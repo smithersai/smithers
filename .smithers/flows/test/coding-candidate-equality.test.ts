@@ -12,6 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import * as MemoryStore from "../../../packages/smithers/agent/memory/src/MemoryStore.ts"
+import * as Jj from "../../../packages/smithers/flows/jj/src/Jj.ts"
 import { checkDelegate, checkLayers } from "../coding/checks.ts"
 import { correctionLayers, CorrectPlan } from "../coding/correction.ts"
 import { NativeCoding } from "../coding/native.ts"
@@ -129,7 +130,7 @@ printf '{"commitId":"${revision.commitId}","changeId":"${revision.changeId}","tr
         Effect.provide(
           engineLayer(
             checkLayers({ repositoryPath, exporterPath, sourceDirectory, fs, environment: { PATH: "/usr/bin:/bin" } })
-              .pipe(Layer.provide(EffectLayer.mergeAll(NodeServices.layer, NativeCrypto.layer)))
+              .pipe(Layer.provide(Layer.mergeAll(NodeServices.layer, NativeCrypto.layer, Jj.layerNoop({}))))
           ).pipe(Layer.provideMerge(EffectLayer.mergeAll(NodeServices.layer, NativeCrypto.layer)))
         )
       )

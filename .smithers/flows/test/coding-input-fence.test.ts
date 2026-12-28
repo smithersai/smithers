@@ -1,5 +1,6 @@
 import * as ScriptedJudge from "@smthrs/agent/ScriptedJudge"
-import { Effect } from "effect"
+import { Effect, Fiber } from "effect"
+import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -88,4 +89,40 @@ test("a bound host refuses TODO input delivery the hosted service declines", asy
   const refusal = await Effect.runPromise(Effect.flip(drain("hosted-run")))
   assert.equal(refusal.code, "assembly_failed")
   assert.equal(service.requests.length, 1)
+})
+
+test("an input-delivery service that never answers refuses the turn at its deadline", async (t) => {
+  let requests = 0
+  let received = () => {}
+  const arrived = new Promise<void>((resolve) => {
+    received = resolve
+  })
+  // Accepts the request and stays silent, as a peer behind a dropped connection does.
+  const server = createServer(() => {
+    requests++
+    received()
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  t.after(() => {
+    server.closeAllConnections()
+    return new Promise<void>((resolve) => server.close(() => resolve()))
+  })
+  bind(t, {
+    SMITHERS_MODEL_PROXY_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/model-proxy`,
+    SMITHERS_MODEL_ROLE_IMPLEMENTER_KEY: "implementer-key"
+  })
+  const refusal = await Effect.runPromise(
+    Effect.gen(function*() {
+      const waiting = yield* Effect.forkChild(Effect.flip(drain("hosted-run")))
+      yield* Effect.promise(() => arrived)
+      yield* TestClock.adjust("29 seconds")
+      assert.equal(waiting.pollUnsafe(), undefined, "a slow answer inside the deadline is still awaited")
+      yield* TestClock.adjust("1 second")
+      // Without a deadline nothing settles the turn; do not hang the suite on it.
+      return waiting.pollUnsafe() === undefined ? undefined : yield* Fiber.join(waiting)
+    }).pipe(Effect.provide(TestClock.layer()))
+  )
+  assert.equal(refusal?.code, "assembly_failed")
+  assert.match(refusal?.message ?? "", /TODO input delivery is unavailable: no answer in 30 seconds/)
+  assert.equal(requests, 1)
 })

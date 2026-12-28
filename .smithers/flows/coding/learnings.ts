@@ -5,7 +5,7 @@ import * as MemoryMine from "@smthrs/agent/MemoryMine"
 import * as Digest from "@smthrs/core/Digest"
 import { Effect, Schema } from "effect"
 import * as MemoryStore from "../../../packages/smithers/agent/memory/src/MemoryStore.ts"
-import type { Plan, Result } from "./schema.ts"
+import type { Finding, Plan, Receipt, Result } from "./schema.ts"
 
 /** The control database is per repository, so one fixed namespace is the repository's. */
 export const namespace = { kind: "flow", id: "coding" } as const
@@ -17,42 +17,51 @@ export type Learning = typeof Learning.Type
 
 const clip = (text: string, limit: number) => text.length <= limit ? text : `${text.slice(0, limit - 1)}…`
 
+const phase = (receipt: Receipt) => receipt.tier === "slow" ? "review" : "check"
+const checkSignature = (receipt: Receipt) => `check:${MemoryMine.normalize(receipt.checkId)}@${phase(receipt)}`
+const findingSignature = (finding: Finding) => `review:${Digest.digest(MemoryMine.normalize(finding.message))}`
+const failedReceipts = (result: Result) =>
+  result.changes.flatMap((change) => change.receipts)
+    .filter((receipt) => receipt.status === "failed" && receipt.fault !== "infra")
+
 /** Failure identities exclude run, round and commit; those remain provenance. */
 export const failureSignatures = (result: Result): ReadonlyArray<string> =>
   [
-    ...new Set([
-      ...result.changes.flatMap((change) =>
-        change.receipts
-          .filter((receipt) => receipt.status === "failed" && receipt.fault !== "infra")
-          .map((receipt) =>
-            `check:${MemoryMine.normalize(receipt.checkId)}@${receipt.tier === "slow" ? "review" : "check"}`
-          )
-      ),
-      ...result.findings.map((finding) => `review:${Digest.digest(MemoryMine.normalize(finding.message))}`)
-    ])
+    ...new Set([...failedReceipts(result).map(checkSignature), ...result.findings.map(findingSignature)])
   ].sort()
 
-/** One pending note for a failure pattern; replay and later runs reuse its identity. */
+/**
+ * One pending note per failure pattern; replay and later runs reuse its
+ * identity. A note says only what failed under its own pattern, so accepting
+ * one never spends planning memory on the round's other failures.
+ */
 export const learningNotes = (plan: Plan, executionId: string, round: number, result: Result) => {
   if (result.status !== "changes-requested") return []
   const signatures = failureSignatures(result)
   if (signatures.length === 0) return []
-  const findings = result.findings.slice(0, maxFindings).map((finding) => {
+  const lines = new Map<string, Array<string>>()
+  const add = (id: string, line: string) => {
+    const own = lines.get(id) ?? []
+    if (own.length < maxFindings) lines.set(id, [...own, line])
+  }
+  const described = (finding: Finding) => {
     const change = plan.changes.find((change) => change.id === finding.owner)
     return `- ${change?.title ?? finding.owner}: ${clip(finding.message, maxMessage)}`
-  })
-  const checks = result.changes.flatMap((change) => change.receipts)
-    .filter((receipt) => receipt.status === "failed" && receipt.fault !== "infra")
-    .slice(0, maxFindings)
-    .map((receipt) =>
-      `- ${receipt.checkId}@${receipt.tier === "slow" ? "review" : "check"}: ${
-        clip(MemoryMine.sentences(receipt.evidence).join(" "), maxMessage)
-      }`
+  }
+  for (const receipt of failedReceipts(result)) {
+    const id = checkSignature(receipt)
+    add(
+      id,
+      `- ${receipt.checkId}@${phase(receipt)}: ${clip(MemoryMine.sentences(receipt.evidence).join(" "), maxMessage)}`
     )
+    // What the check itself reported belongs to its note.
+    for (const finding of receipt.findings) add(id, described(finding))
+  }
+  for (const finding of result.findings) add(findingSignature(finding), described(finding))
   return signatures.slice(0, maxFindings).map((id) => ({
     namespace,
     id,
-    text: [`Request: ${clip(plan.prompt, 500)}`, ...[...checks, ...findings].slice(0, maxFindings)].join("\n"),
+    text: [`Request: ${clip(plan.prompt, 500)}`, ...lines.get(id) ?? []].join("\n"),
     tags: [],
     provenance: { runId: executionId, iteration: round },
     status: "pending" as const

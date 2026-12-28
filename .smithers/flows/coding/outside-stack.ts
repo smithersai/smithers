@@ -107,7 +107,6 @@ export interface OutsideStacksService {
     stack: OutsideStack,
     implementation: Implementation
   ) => Effect.Effect<void, CodingError>
-  /** Fast-forward the target from `expected` to `head`; a target that moved is `evicted`. */
   /**
    * Fast-forward the target from `expected` to the last of `heads`, the admitted heads in order; a
    * target that moved, or a head rewritten since its checks, is `evicted`.
@@ -617,6 +616,15 @@ export const gate = (
   }
 }
 
+/** The original failure, naming the cleanup that failed after it. Only a CodingError can carry the note. */
+const alsoFailed = <E>(failure: E, cleanup: CodingError): E | CodingError =>
+  failure instanceof CodingError
+    ? new CodingError({
+      code: failure.code,
+      message: `${failure.message}; moving the stack back also failed: ${cleanup.message}`
+    })
+    : failure
+
 const actionLayers = Layer.mergeAll(
   ReadTip.toLayer(({ target, expected, stacks, checks }) =>
     // One receipt per check id, and one outcome per stack id.
@@ -629,6 +637,12 @@ const actionLayers = Layer.mergeAll(
   ApplyStack.toLayer(({ stack, parent }) => Effect.flatMap(OutsideStacks, (stacks) => stacks.apply(stack, parent))),
   SweepStacks.toLayer(({ target, stacks, tip, failure }) =>
     Effect.flatMap(OutsideStacks, (service) => service.sweep(target, stacks, tip)).pipe(
+      // The run reports why it failed. A sweep that also failed is added to it, never put in its place.
+      Effect.catch((error) =>
+        Effect.logError("Outside stacks were not all moved back after a failed run", { target, tip, error }).pipe(
+          Effect.andThen(Effect.fail(alsoFailed(failure, error)))
+        )
+      ),
       Effect.andThen(Effect.fail(failure))
     )
   ),
@@ -637,7 +651,14 @@ const actionLayers = Layer.mergeAll(
       const verdict = gate(stack, earlier, checks, implementation, receipts)
       // Anything not admitted goes back to its own base before the verdict is recorded.
       if (verdict instanceof StackRefused || verdict instanceof CodingError) {
-        yield* Effect.flatMap(OutsideStacks, (stacks) => stacks.restore(target, stack, implementation))
+        // A stack that cannot go back fails the run, so the sweep tries every stack again; the verdict is kept.
+        yield* Effect.flatMap(OutsideStacks, (stacks) => stacks.restore(target, stack, implementation)).pipe(
+          Effect.mapError((error) =>
+            verdict instanceof CodingError
+              ? alsoFailed(verdict, error)
+              : new CodingError({ code: error.code, message: `${error.message}; refused because ${verdict.message}` })
+          )
+        )
         return yield* verdict
       }
       return verdict
@@ -652,7 +673,15 @@ const actionLayers = Layer.mergeAll(
         // moved goes back to its own base, so no admitted work is left off the tip's line.
         // A sweep never moves a stack a bookmark now sits on (a landed advance), so it is safe after any failure;
         // the failure to advance is what the run reports.
-        Effect.tapError(() => service.sweep(target, stacks, expected).pipe(Effect.ignore))
+        Effect.tapError(() =>
+          service.sweep(target, stacks, expected).pipe(Effect.catch((error) =>
+            Effect.logError("Outside stacks were not all moved back after the tip did not advance", {
+              target,
+              expected,
+              error
+            })
+          ))
+        )
       )
       return { target, tip, outcomes }
     })

@@ -5,14 +5,15 @@ import { join } from "node:path"
 import { CommandReceipt } from "../../../packages/smithers/gateway/src/RuntimeBridge.ts"
 import { ModuleOwner } from "../../../packages/smithers/src/internal/ModuleOwner.ts"
 
-type Result = {
-  readonly exitCode: number
+/** How a command ended. A command stopped before it exited has no exit code. */
+export type CommandResult = {
+  readonly exitCode?: number
   readonly stderr: { readonly text: string }
   readonly fault?: "factory" | "infra"
 }
 export interface CommandReceipts {
   readonly begin: (argv: readonly [string, ...Array<string>]) => Effect.Effect<
-    ((result: Result) => Effect.Effect<void, unknown>) | undefined,
+    ((result: CommandResult) => Effect.Effect<void, unknown>) | undefined,
     unknown
   >
   readonly read: (runId: string) => Effect.Effect<CommandReceipt | undefined, unknown>
@@ -41,11 +42,11 @@ export const commandReceipts = (fs: FileSystem.FileSystem, directory: string): C
         }
         // Invalidate the earlier exit before spawning, including failed launches.
         yield* write(receipt)
-        return (result: Result) =>
+        return (result: CommandResult) =>
           write({
             ...receipt,
             status: "completed",
-            exitCode: result.exitCode,
+            ...(result.exitCode === undefined ? {} : { exitCode: result.exitCode }),
             stderr: result.stderr.text,
             ...(result.fault === undefined ? {} : { fault: result.fault })
           })

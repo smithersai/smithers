@@ -83,14 +83,33 @@ const capture = <E>(stream: Stream.Stream<Uint8Array, E>) =>
 const credentialName = /TOKEN|SECRET|PASSWORD|CREDENTIAL|_KEY$/i
 const redaction = "[redacted]"
 
-/** Credentials in a process's environment (a check's build-cache read token),
- * which its retained output must never carry. */
+/** The credentials a URL carries (`http://user:password@proxy`), as a tool may print them: whole, or the password alone, encoded or not. */
+const urlSecrets = (value: string): ReadonlyArray<string> => {
+  const userinfo = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\s]*)@/i.exec(value)?.[1]
+  if (!userinfo) return []
+  const password = userinfo.slice(userinfo.indexOf(":") + 1)
+  let decoded = password
+  try {
+    decoded = decodeURIComponent(password)
+  } catch {
+    // Not percent-encoded; the literal password is already listed.
+  }
+  // `git@` names a login, not a secret; a short password is hidden only beside its user.
+  return [
+    ...(userinfo.includes(":") && password !== "" ? [`${userinfo}@`] : []),
+    ...[userinfo, password, decoded].filter((secret) => secret.length >= 8)
+  ]
+}
+
+/** Credentials in a process's environment (a check's build-cache read token, an
+ * egress proxy's password), which its retained output must never carry. */
 export const environmentSecrets = (environment: Readonly<Record<string, string>> | undefined): Array<string> =>
   [
     ...new Set(
-      Object.entries(environment ?? {}).flatMap(([name, value]) =>
-        credentialName.test(name) && value.length >= 8 ? [value] : []
-      )
+      Object.entries(environment ?? {}).flatMap(([name, value]) => [
+        ...(credentialName.test(name) && value.length >= 8 ? [value] : []),
+        ...urlSecrets(value)
+      ])
     )
   ]
     .sort((a, b) => b.length - a.length)
@@ -225,7 +244,10 @@ export const runSourceProcess = (
       duration: timeoutMs,
       orElse: () =>
         Effect.fail(
-          new CodingError({ code: "execution", message: "Revision check process exceeded its declared timeout" })
+          new CodingError({
+            code: "execution",
+            message: `${argv[0]} exceeded its ${timeoutMs} ms timeout and was stopped`
+          })
         )
     })
   )
@@ -373,7 +395,14 @@ export const prepareFlowDependencies = (options: ImmutableSourceOptions, root: s
       if (!(yield* options.fs.exists(filename))) continue
       const approved = Digest.digest(yield* options.fs.readFile(filename))
       const installed = yield* runSourceProcess(options, argv, root, 120_000)
-      if (installed.exitCode !== 0) return yield* invalid("Pinned flow dependencies could not be resolved")
+      if (installed.exitCode !== 0) {
+        // npm and yarn report some failures on stdout only.
+        const reason = (installed.stderr.tail.text.trim() || installed.stdout.tail.text.trim()).slice(-2_048)
+        return yield* invalid(
+          `Pinned flow dependencies could not be resolved: ${argv.join(" ")} exited with code ${installed.exitCode}` +
+            (reason === "" ? "" : `\n${reason}`)
+        )
+      }
       if (Digest.digest(yield* options.fs.readFile(filename)) !== approved) {
         return yield* invalid("Pinned flow dependency installation changed its lockfile")
       }

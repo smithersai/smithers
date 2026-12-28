@@ -28,7 +28,7 @@ import {
   staleSources
 } from "../coding/planning-sources.ts"
 import { PlanningContext, planningMemory, planningPrompt, ReviewRequest } from "../coding/planning.ts"
-import { CodingError } from "../coding/schema.ts"
+import { CodingError, type Revision } from "../coding/schema.ts"
 import { operations as wikiOperations } from "../wiki/operations.ts"
 import type { PageSpec } from "../wiki/schema.ts"
 
@@ -171,7 +171,17 @@ const Delegate = Flow.make("planning-test/delegate", {
   success: Schema.Json,
   body: (input) => DelegateStep.call(input)
 })
-const gathering = async (root: string, snapshotFailure?: Jj.JjError) => {
+type Row = Pick<Revision, "changeId" | "commitId" | "treeId" | "operationId"> & {
+  readonly kind: "resolved"
+  readonly parentCommitIds: Array<string>
+  readonly description?: string
+}
+/** What one test changes about the repository or the operator's planning policy. */
+type Variation = {
+  readonly history?: (head: Row) => Array<Row>
+  readonly policy?: Partial<Parameters<typeof gather>[0]>
+}
+const gathering = async (root: string, snapshotFailure?: Jj.JjError, variation: Variation = {}) => {
   const write = (path: string, text: string) => writeFile(join(root, path), text)
   await write("RUNTIME.md", "# Runtime\n\nThe runtime starts once.\n")
   await write("runtime.ts", "export const start = () => 1\n")
@@ -238,7 +248,7 @@ const gathering = async (root: string, snapshotFailure?: Jj.JjError) => {
           operationId: revision.operationId,
           head: revision,
           revisions: [],
-          history: [revision]
+          history: variation.history?.(revision) ?? [revision]
         }),
       apply: () => Effect.die("planning memory never edits"),
       publishOriginalSource: () => Effect.die("planning memory never publishes")
@@ -277,7 +287,8 @@ const gathering = async (root: string, snapshotFailure?: Jj.JjError) => {
       flow: `checks/${tier}`,
       tier: tier as "fast" | "slow",
       required: true
-    }))
+    })),
+    ...variation.policy
   }
   const input = { prompt: "Make start idempotent", feedback: "", wiki: { sourceRevision: "main@abc", pages } }
   return (
@@ -379,6 +390,60 @@ test("a snapshot the host cannot take is its own fault, and names the site", asy
     assert.ok(error instanceof CodingError, code)
     assert.equal(error.code, expected, code)
     assert.ok(error.message.startsWith(`${site}: `), error.message)
+  }
+})
+
+const nothingKept = Evaluator.layerScripted((request) =>
+  Object.fromEntries(Object.keys(request.questions).map((id) => [id, { probability: 0.05 }]))
+) as Layer.Layer<never>
+
+test("gather plans on a head whose recent history contains a merge", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "planning-gather-merge-"))
+  t.after(() => rm(root, { force: true, recursive: true }))
+  const row = (head: Row, name: string, parentCommitIds: Array<string>): Row => ({
+    ...head,
+    changeId: name.repeat(32),
+    commitId: name.repeat(40),
+    parentCommitIds
+  })
+  const gathered = await (await gathering(root, undefined, {
+    history: (head) => {
+      const base = row(head, "1", ["0".repeat(40)]), side = row(head, "2", [base.commitId])
+      const main = row(head, "3", [base.commitId]), merge = row(head, "4", [main.commitId, side.commitId])
+      return [base, side, main, merge, { ...head, parentCommitIds: [merge.commitId] }]
+    }
+  }))(nothingKept)
+  assert.equal(gathered._tag, "Success", JSON.stringify(gathered))
+  const context = gathered._tag === "Success" ? gathered.success : undefined
+  assert.deepEqual(context?.history.map((entry) => entry.commitId), ["4".repeat(40), "a".repeat(40)])
+  assert.equal(context?.head.commitId, "a".repeat(40))
+})
+
+test("a planning policy that cannot work is the operator's to fix, not a stale source", async (t) => {
+  // `stale_revision` tells the correction loop to plan again, which cannot change any of these.
+  const root = await mkdtemp(join(tmpdir(), "planning-gather-faults-"))
+  t.after(() => rm(root, { force: true, recursive: true }))
+  const wikiCheck = {
+    id: "wiki",
+    target: "//:wiki",
+    flow: "checks/wiki",
+    tier: "slow" as const,
+    required: true
+  }
+  for (
+    const [site, variation] of [
+      ["memory_budget_invalid", { policy: { historyLimit: 0 } }],
+      ["memory_budget_invalid", { policy: { maxMemoryBytes: 1 } }],
+      ["wiki_check_without_wiki", { policy: { wiki: false, checks: [wikiCheck] } }],
+      ["context_over_budget", { history: (head) => [{ ...head, description: "x".repeat(129 * 1024) }] }]
+    ] satisfies ReadonlyArray<readonly [string, Variation]>
+  ) {
+    const gathered = await (await gathering(root, undefined, variation))(nothingKept)
+    assert.equal(gathered._tag, "Failure", site)
+    const error = gathered._tag === "Failure" ? gathered.failure : undefined
+    assert.ok(error instanceof CodingError, site)
+    assert.equal(error.code, "check_configuration", `${site}: ${error.message}`)
+    assert.match(error.message, new RegExp(site))
   }
 })
 

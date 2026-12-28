@@ -862,3 +862,35 @@ test("the hosted glob refuses a root outside the workspace", async (t) => {
     }).pipe(Effect.provide(NodeServices.layer))
   )
 })
+
+test("the hosted glob refuses a pattern that leaves its root, and never names a match through a link", async (t) => {
+  const root = await workspace(t)
+  const outside = await mkdtemp(join(tmpdir(), "coding-hosted-glob-"))
+  t.after(() => rm(outside, { recursive: true, force: true }))
+  await writeFile(join(outside, "secret.txt"), "secret\n")
+  await mkdir(join(root, "docs"))
+  await writeFile(join(root, "docs", "notes..txt"), "kept\n")
+  await writeFile(join(root, "docs", "plain.txt"), "kept\n")
+  await symlink(outside, join(root, "docs", "linked"))
+  await Effect.runPromise(
+    Effect.gen(function*() {
+      const { coding } = yield* hostedFiles(root)
+      for (
+        const pattern of [
+          "../*",
+          "docs/../../*",
+          `${outside}/*`,
+          `{docs,${outside}}/*`,
+          "{docs,..}/*"
+        ]
+      ) {
+        const refused = yield* Effect.flip(coding.glob(pattern, { root }))
+        assert.equal(refused.reason._tag, "PermissionDenied", pattern)
+      }
+      const found = yield* coding.glob("docs/*.txt", { root })
+      assert.deepEqual([...found].sort(), ["docs/notes..txt", "docs/plain.txt"], "a name may contain dots")
+      const through = yield* coding.glob("docs/linked/*", { root })
+      assert.deepEqual(through, [])
+    }).pipe(Effect.provide(NodeServices.layer))
+  )
+})

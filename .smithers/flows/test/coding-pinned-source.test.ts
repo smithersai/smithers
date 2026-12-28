@@ -199,7 +199,11 @@ test("a failed pinned dependency install refuses before repository loading", asy
   const temporary = await realpath(await mkdtemp(join(tmpdir(), "coding-pinned-dependencies-fail-")))
   t.after(() => rm(temporary, { recursive: true, force: true }))
   await writeFile(join(temporary, "pnpm-lock.yaml"), "pinned lockfile")
-  await writeFile(join(temporary, "pnpm"), "#!/bin/sh\nexit 1\n", { mode: 0o700 })
+  await writeFile(
+    join(temporary, "pnpm"),
+    "#!/bin/sh\necho \"ERR_PNPM_FETCH_401 via http://agent:proxy-password@proxy.example.test\" >&2\nexit 1\n",
+    { mode: 0o700 }
+  )
   const { platform } = await import("../../../packages/smithers/src/internal/NodeControlHost.ts")
   const { prepareFlowDependencies } = await import("../coding/immutable-source.ts")
   let imports = 0
@@ -209,13 +213,19 @@ test("a failed pinned dependency install refuses before repository loading", asy
       yield* prepareFlowDependencies({
         repositoryPath: temporary,
         fs,
-        environment: { PATH: temporary + ":/usr/bin:/bin" }
+        environment: {
+          PATH: temporary + ":/usr/bin:/bin",
+          HTTPS_PROXY: "http://agent:proxy-password@proxy.example.test"
+        }
       }, temporary)
       imports++
     }).pipe(Effect.result, Effect.provide(platform.host))
   )
   assert.equal(result._tag, "Failure")
   assert.equal(imports, 0)
+  const message = result._tag === "Failure" ? String((result.failure as { message?: string }).message) : ""
+  assert.match(message, /pnpm install .*exited with code 1\nERR_PNPM_FETCH_401/, "the installer's reason is reported")
+  assert.doesNotMatch(message, /proxy-password/)
 })
 
 test("the repository host admits only its pinned TODO descriptor before loading a body", async (t) => {

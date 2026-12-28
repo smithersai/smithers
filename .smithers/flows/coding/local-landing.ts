@@ -189,6 +189,8 @@ export const make = (options: Options) =>
       Effect.flatMap((id) => commit.test(id) ? Effect.succeed(id) : Effect.fail(invalid(`${target} is not a commit`)))
     )
     const marker = (requestId: string) => `smithers/landing ${requestId}`
+    /** The bookmark that keeps a described candidate findable by its request, and the branch of its pull request. */
+    const branchFor = (requestId: string) => `smithers/landing-${requestId}`
     const described = (description: string) => `description(exact:${JSON.stringify(`${description}\n`)})`
     // An absent revision is nothing to abandon, and jj skips one already hidden, so a replay is a no-op.
     const abandonRevset = (revset: string) => jj(["abandon", "-r", `present(${revset})`]).pipe(Effect.asVoid)
@@ -202,11 +204,15 @@ export const make = (options: Options) =>
         if (!commit.test(tip) || atoms.some((id) => !commit.test(id))) {
           return yield* invalid("A candidate needs full immutable native commit IDs")
         }
-        // A crashed earlier attempt leaves its marked commits; they are not a candidate.
-        yield* abandonRevset(
-          `${described(`${marker(requestId)} merge`)} | ${described(`${marker(requestId)} candidate`)}`
-        )
         const main = yield* readMain
+        // A crashed earlier attempt leaves its marked commits, or a described candidate under
+        // this request's bookmark; neither is a candidate now. Landed work is never abandoned.
+        const leftovers = [
+          described(`${marker(requestId)} merge`),
+          described(`${marker(requestId)} candidate`),
+          `bookmarks(exact:"${branchFor(requestId)}")`
+        ]
+        yield* abandonRevset(`(${leftovers.join(" | ")}) ~ ::${main}`)
         // The commits to land are the tip's line after main. This request's
         // validated atoms must all be on it: an atom main already has, or one
         // on another line, is not this request's delivery.
@@ -242,6 +248,8 @@ export const make = (options: Options) =>
           yield* abandonRevset(placeholder)
           return yield* evicted(`The cleaned tip changes nothing on ${target}`)
         }
+        // The summary replaces the marker, so the bookmark takes over naming the request first.
+        yield* jj(["bookmark", "set", "--allow-backwards", branchFor(requestId), "-r", placeholder])
         yield* jj(["describe", "-r", placeholder, "-m", cleanup.summary])
         const mainChange = yield* one(main, "change_id", `The ${target} bookmark`)
         const read = yield* native.read([mainChange, placeholder]).pipe(
@@ -280,16 +288,32 @@ export const make = (options: Options) =>
         if (landed !== to) return yield* invalid(`${target} is ${landed}, not ${to}`)
         return landed
       })
+    /** Landed work needs no request bookmark. Main already moved, so a refusal here is only logged. */
+    const release = (landed: string) =>
+      jj(["log", "--no-graph", "-r", landed, "-T", "local_bookmarks.map(|b| b.name() ++ \"\\n\").join(\"\")"]).pipe(
+        Effect.flatMap((result) => {
+          const names = lines(result.stdout.text).filter((name) => /^smithers\/landing-[0-9a-f-]{36}$/.test(name))
+          return names.length === 0
+            ? Effect.void
+            : Effect.asVoid(jj(["bookmark", "delete", ...names.map((name) => `exact:"${name}"`)]))
+        }),
+        Effect.catch((error) => Effect.logWarning(`The landed candidate kept its bookmark: ${error.message}`))
+      )
     const fastForward = (prepared: LandingCandidate) =>
       Effect.gen(function*() {
         const main = yield* readMain
-        if (main === prepared.candidate.commitId) return main
+        if (main === prepared.candidate.commitId) {
+          yield* release(main)
+          return main
+        }
         if (main !== prepared.main.commitId) {
           return yield* evicted(
             `${target} moved from ${prepared.main.commitId} to ${main} after the candidate was verified`
           )
         }
-        return yield* moveTarget(prepared.candidate.commitId, main)
+        const landed = yield* moveTarget(prepared.candidate.commitId, main)
+        yield* release(landed)
+        return landed
       })
     const advanceGreenPrefix = (input: GreenPrefixInput): Effect.Effect<GreenPrefixOutcome, CodingError> =>
       Effect.gen(function*() {
@@ -404,7 +428,6 @@ export const make = (options: Options) =>
       })
     const abandon = (prepared: LandingCandidate) => abandonRevset(prepared.candidate.commitId)
     const gh = (args: ReadonlyArray<string>) => run(["gh", ...args], ghMinutes)
-    const branchFor = (requestId: string) => `smithers/landing-${requestId}`
     const viewPull = (branch: string) =>
       gh(["pr", "view", branch, "--json", "number,url,state,headRefOid,headRefName,baseRefName,mergeCommit"]).pipe(
         Effect.flatMap((result) => {

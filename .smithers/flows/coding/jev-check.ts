@@ -289,13 +289,11 @@ export const judge = (
       const verdict = jevVerdict(comparison, rule, states, answers)
       verdicts.push({ rule: rule.id, verdict: verdict.verdict, summary: verdict.summary, findings: verdict.findings })
     }
-    const findings = verdicts.flatMap((verdict) =>
-      verdict.verdict === "fail"
-        ? verdict.findings.map((found) => finding(`${found.path}:${found.line} ${verdict.rule}: ${found.message}`))
-        : verdict.verdict === "uncertain"
-        ? [finding(`${verdict.rule}: ${verdict.summary}`)]
-        : []
-    )
+    // An unsure answer elsewhere never hides a hunk Jev did flag: the repair needs both.
+    const findings = verdicts.flatMap((verdict) => [
+      ...(verdict.verdict === "uncertain" ? [finding(`${verdict.rule}: ${verdict.summary}`)] : []),
+      ...verdict.findings.map((found) => finding(`${found.path}:${found.line} ${verdict.rule}: ${found.message}`))
+    ])
     return receipt(findings.length ? "failed" : "passed", { judge: "jev", questions, rules: verdicts }, findings)
   })
 

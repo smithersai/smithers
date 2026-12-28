@@ -155,7 +155,7 @@ const cited = (comparison: RuleComparison, path: string, line: number): number =
  * below {@link CLEAN_PROBABILITY} clears it, and anything between or a missing
  * answer is indecisive. Every answer decisive and none flagged is a pass, a
  * decisive flag is a fail, and one indecisive hunk makes the whole check
- * uncertain. A path in `partial` had a hunk Jev saw only a prefix of, so it is
+ * uncertain, with the hunks it did flag still named in the findings. A path in `partial` had a hunk Jev saw only a prefix of, so it is
  * never examined and, unless a hunk is flagged, the check is uncertain. An
  * evaluation Jev could not answer at all never reaches here: the caller fails
  * with {@link jevUnavailable} instead of inventing a verdict. */
@@ -179,12 +179,17 @@ export const jevVerdict = (
   })
   const unsure = decided.filter((value) => value === undefined).length
   const flagged = states.filter((_, index) => decided[index] === true)
+  const findings = flagged.slice(0, 40).map((state) => ({
+    path: state.path,
+    line: cited(comparison, state.path, state.line),
+    message: check.rule
+  }))
   if (unsure) {
     return {
       verdict: "uncertain",
       summary: `Jev was unsure about ${unsure} of ${states.length} hunks against ${named}`,
       examinedPaths,
-      findings: []
+      findings
     }
   }
   if (!flagged.length && partial.length) {
@@ -202,11 +207,7 @@ export const jevVerdict = (
     verdict: "fail",
     summary: `Jev flagged ${flagged.length} of ${states.length} hunks against ${named}`,
     examinedPaths,
-    findings: flagged.slice(0, 40).map((state) => ({
-      path: state.path,
-      line: cited(comparison, state.path, state.line),
-      message: check.rule
-    }))
+    findings
   }
 }
 

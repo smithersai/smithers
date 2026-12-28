@@ -287,3 +287,40 @@ test("a rejected correction round records distinct pending patterns that plannin
   )
   assert.deepEqual(await host.runPromise(acceptedLearnings), [{ id: notes[0]!.id, text: notes[0]!.text }])
 })
+
+test("each note says only what failed under its own pattern", () => {
+  const receipt = (checkId: string, evidence: string, message: string): Receipt => ({
+    checkId,
+    target: checkId,
+    tier: "slow",
+    change: "owner",
+    commitId: "commit-owner",
+    treeId: "tree-owner",
+    inputDigest: "fixture",
+    status: "failed",
+    evidence,
+    findings: [{ owner: "owner", sourceCommitId: "commit-owner", message }]
+  })
+  const result: Result = {
+    status: "changes-requested",
+    findings: [rejected("Name the empty case").findings[0]!, rejected("Drop the dead branch").findings[0]!],
+    changes: [{
+      implementation: implementation(1, revision("prefix")),
+      receipts: [receipt("Lint", "Unused import", "a.ts:3 unused"), receipt("Types", "TS2322", "b.ts:9 not assignable")]
+    }]
+  }
+  const texts = new Map(learningNotes(plan, "run", 1, result).map((note) => [note.id, note.text]))
+  assert.equal(
+    texts.get("check:lint@review"),
+    "Request: Record what failed\n- Lint@review: Unused import\n- Title owner: a.ts:3 unused"
+  )
+  assert.equal(
+    texts.get("check:types@review"),
+    "Request: Record what failed\n- Types@review: TS2322\n- Title owner: b.ts:9 not assignable"
+  )
+  const reviews = [...texts].filter(([id]) => id.startsWith("review:")).map(([, text]) => text).sort()
+  assert.deepEqual(reviews, [
+    "Request: Record what failed\n- Title owner: Drop the dead branch",
+    "Request: Record what failed\n- Title owner: Name the empty case"
+  ])
+})

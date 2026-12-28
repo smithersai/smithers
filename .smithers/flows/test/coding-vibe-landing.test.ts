@@ -697,7 +697,9 @@ const localModes = [
   "pr-crash",
   "pr-open",
   "pr-checks-failed",
-  "pr-pending-then-passed"
+  "pr-pending-then-passed",
+  "pr-registered-late",
+  "ff-check-down"
 ] as const
 for (const mode of localModes) {
   test(`vibe landing without the backend: ${mode}`, { timeout: 60_000 }, async (t) => {
@@ -771,6 +773,10 @@ for (const mode of localModes) {
           if (mode === "pr-checks-failed") {
             return { status: "failed" as const, checks: [{ name: "ci", bucket: "fail" }] }
           }
+          // GitHub reports no checks at all until the pull request's CI registers them.
+          if (mode === "pr-registered-late" && observations === 1) {
+            return { status: "passed" as const, checks: [] }
+          }
           if (mode === "pr-pending-then-passed" && observations === 1) {
             return { status: "pending" as const, checks: [{ name: "ci", bucket: "pending" }] }
           }
@@ -797,14 +803,18 @@ for (const mode of localModes) {
     })
     // The project's checks run on the candidate through the ordinary check action.
     const checks = RunCheck.toLayer(({ implementation, check }) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         calls.push(`check:${check.id}`)
+        // The delegate itself fails, so there is no receipt to judge.
+        if (mode === "ff-check-down") {
+          return Effect.fail(new CodingError({ code: "execution", message: "the check host is down" }))
+        }
         assert.equal(implementation.change, "landing-candidate")
         assert.deepEqual(implementation.head, candidate)
         assert.deepEqual(implementation.parent, mainRevision)
         assert.deepEqual(implementation.writes, ["first", "last"])
         const passed = !mode.startsWith("ff-check") || check.id !== "fast"
-        return {
+        return Effect.succeed({
           ...(mode === "ff-check-outage" && !passed ? { fault: "infra" as const } : {}),
           checkId: check.id,
           target: check.target,
@@ -818,7 +828,7 @@ for (const mode of localModes) {
           findings: passed
             ? []
             : [{ owner: implementation.change, sourceCommitId: candidate.commitId, message: "fast failed" }]
-        }
+        })
       })
     )
     const members = Layer.mergeAll(
@@ -885,8 +895,10 @@ for (const mode of localModes) {
       const count = calls.length
       assert.deepEqual(await host.runPromise(execute), value)
       assert.equal(calls.length, count, "replay uses receipts; main is not moved twice")
-    } else if (mode === "pr-merged" || mode === "pr-open" || mode === "pr-pending-then-passed") {
-      // The pending case waits one real durable round (15 s); nothing is pushed or opened twice.
+    } else if (
+      mode === "pr-merged" || mode === "pr-open" || mode === "pr-pending-then-passed" || mode === "pr-registered-late"
+    ) {
+      // The pending cases wait one real durable round (15 s); nothing is pushed or opened twice.
       const value = await host.runPromise(execute)
       assert.ok("pullRequest" in value && "merge" in value)
       assert.equal(value.pullRequest.number, 41)
@@ -904,12 +916,21 @@ for (const mode of localModes) {
         "one request identity names the branch"
       )
       assert.deepEqual(calls.slice(2), [
-        ...Array<string>(mode === "pr-pending-then-passed" ? 2 : 1).fill("checks"),
+        ...Array<string>(mode === "pr-pending-then-passed" || mode === "pr-registered-late" ? 2 : 1).fill("checks"),
         "merge"
       ])
       const count = calls.length
       assert.deepEqual(await host.runPromise(execute), value)
       assert.equal(calls.length, count, "replay uses receipts; nothing is merged twice")
+    } else if (mode === "ff-check-down") {
+      const error = await host.runPromise(Effect.flip(execute))
+      assert(error instanceof CodingError)
+      assert.deepEqual([error.code, error.message], ["execution", "the check host is down"])
+      assert.deepEqual(
+        calls.map((call) => call.replace(/:[0-9a-f-]{36}$/, "")),
+        ["prepare", "check:fast", "abandon"],
+        "a candidate nothing could check is dropped, and the run keeps the check's own error"
+      )
     } else if (mode === "ff-check-outage") {
       // A check the host could not run says nothing about the candidate: no eviction, no fast-forward.
       const error = await host.runPromise(Effect.flip(execute))

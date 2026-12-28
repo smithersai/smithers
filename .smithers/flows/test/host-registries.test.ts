@@ -14,6 +14,7 @@ test("built native and coding hosts expose their actual private registrations", 
           const id of [
             "coding/prepare-vibe-candidate",
             "coding/fast-forward-vibe",
+            "coding/drop-vibe-candidate",
             "coding/open-vibe-local-pull",
             "coding/merge-vibe-local-pull",
             "coding/AwaitVibePullChecks",
@@ -59,6 +60,7 @@ test(
         const id of [
           "coding/prepare-vibe-candidate",
           "coding/fast-forward-vibe",
+          "coding/drop-vibe-candidate",
           "coding/open-vibe-local-pull",
           "coding/merge-vibe-local-pull",
           "coding/AwaitVibePullChecks",

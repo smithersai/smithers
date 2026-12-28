@@ -306,3 +306,14 @@ test("a mode, rename or copy change reaches Jev, so an executable script never p
     "diff --git a/src/a.sh b/src/b.sh\nsimilarity index 100%\nrename from src/a.sh\nrename to src/b.sh"
   ])
 })
+
+test("an unsure answer never hides a hunk Jev did flag", async () => {
+  const { result } = await run((request) => ({
+    violates: { probability: (request.state as { hunk: string }).hunk.includes("console.log") ? 0.97 : 0.5 }
+  }))
+  assert.equal(result._tag === "Success" && result.success.status, "failed")
+  const messages = result._tag === "Success" ? result.success.findings.map((finding) => finding.message) : []
+  assert.equal(messages.length, 2)
+  assert.match(messages[0]!, /^no-console: Jev was unsure about 1 of 2 hunks/)
+  assert.equal(messages[1], "src/a.ts:2 no-console: The changed lines add no console.log call.")
+})

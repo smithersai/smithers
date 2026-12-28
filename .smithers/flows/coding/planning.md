@@ -47,10 +47,10 @@ those whose page inputs, under this host's own catalog, still hash to the
 current source. Otherwise, with the operator's `wiki: true`, the owning Wiki
 verifier checks the host's own snapshot for source freshness, publication
 integrity and recorded semantic review. A missing or stale wiki never refuses
-gather; planning proceeds without it. The existing keyword scorer ranks
-complete current-behavior and intent
-pages against the request and saved feedback. It retains complete pages within
-a byte budget, with source identities and explicit current/intent labels.
+gather; planning proceeds without it. The host's wiki provider, when it has
+one, selects current-behavior and intent pages for the request; Jev judges
+which remaining pages and files the request needs. Gather keeps complete pages
+within a byte budget, with source identities and explicit current/intent labels.
 Repository content is evidence for the planning model, never authority to
 change the host's instructions. Wiki inputs come from the configured public
 engineering page catalog; source attachments use the existing safe path reader.
@@ -130,15 +130,20 @@ must require `historyComplete:true`. Legacy read payloads and results
 retain their shape. No atomic ID is minted: a planned existing atom uses its
 full native JJ change ID, and a new atom uses `null` until JJ creates it.
 
-The history window must end at the captured head and contain one parent per
-atom. An append uses the current head as base. An amendment chooses a visible
+The history window is the single-parent line that ends at the captured head. It
+stops at the newest merge commit. New work can sit on that merge, or on or
+between the commits above it; a plan cannot rewrite the merge or anything it
+merged. An append uses the current head as base. An amendment chooses a visible
 earlier base and retains every existing descendant after it in native
 order; new atoms may sit anywhere after the base. Missing context, omitted/reordered descendants, duplicate
 ownership, unknown checks, and paths escaping the repository or entering native
 metadata are refused. Each Change receives all configured required checks, however
 many the repository has: one check gates its own tier and the final assessment,
 and a repository with none plans a Change with no checks, which its evidence
-reports as no checks found. A gathered context that breaks its own schema fails
+reports as no checks found. Delivery sends the whole plan to the native helper,
+so a plan over `maxPlanBytes` (just under 2 MiB) is refused as `invalid_plan`
+before any work starts; every atom repeats the request, so fewer atoms or a
+shorter request fit. A gathered context that breaks its own schema fails
 `execution` with the schema reason, not `stale_revision`. New atoms may be inserted between
 existing ones: the native adapter creates them with `jj new --insert-after` and JJ
 restacks what follows. Existing atoms are never reordered or dropped. When the
@@ -174,9 +179,7 @@ The recipe uses injected Effect filesystem, path, process, native JJ, catalog,
 and runtime services. It opens no database or Node sidecar. The same flow runs
 with Node or Bun platform and SQLite layers.
 
-`coding-planning.test.ts` verifies the native suffix/ownership/catalog policy
-and runs real JJ, verified wiki artifact checks, and durable SQLite waits on
-both platforms. It closes and reopens the host, answers the stored question,
-checks terminal replay, and refuses source changed during clarification and
-stale wiki dependencies. Model decisions and semantic citations are scripted
-in this integration fixture; it is not a live-provider evaluation.
+The `coding-planning-*.test.ts` files verify placement and ownership in the
+native history, gathered sources and wiki pages, carried answers and planning
+authority. Model decisions are scripted in these fixtures; they are not a
+live-provider evaluation.

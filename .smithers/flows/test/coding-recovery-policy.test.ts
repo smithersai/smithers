@@ -16,6 +16,7 @@ test("TODO shell and delivery actions explicitly declare recovery policy", () =>
     ["coding/queue-vibe-append", "irreversible"],
     ["coding/prepare-vibe-candidate", "irreversible"],
     ["coding/fast-forward-vibe", "irreversible"],
+    ["coding/drop-vibe-candidate", "irreversible"],
     ["coding/advance-green-prefix", "irreversible"],
     ["coding/open-vibe-local-pull", "irreversible"],
     ["coding/merge-vibe-local-pull", "irreversible"]
@@ -23,6 +24,7 @@ test("TODO shell and delivery actions explicitly declare recovery policy", () =>
   const reconciled = new Set([
     "coding/prepare-vibe-candidate",
     "coding/fast-forward-vibe",
+    "coding/drop-vibe-candidate",
     "coding/advance-green-prefix",
     "coding/open-vibe-local-pull",
     "coding/merge-vibe-local-pull"

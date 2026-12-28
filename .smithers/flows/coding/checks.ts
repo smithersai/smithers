@@ -2,8 +2,9 @@
 import { Action, Flow, Interpreter } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import * as Executable from "@smthrs/registry/Executable"
-import { Clock, Effect, Layer, Path, Schema, Semaphore } from "effect"
-import type { CommandReceipts } from "./command-receipts.ts"
+import { Cause, Clock, Effect, Exit, Layer, Path, Schema, Semaphore } from "effect"
+import * as Jj from "../../../packages/smithers/flows/jj/src/Jj.ts"
+import type { CommandReceipts, CommandResult } from "./command-receipts.ts"
 import {
   changedSourceFiles,
   contained,
@@ -13,7 +14,7 @@ import {
   sourceFileIdentities,
   withImmutableSource
 } from "./immutable-source.ts"
-import { Check, checkInputDigest, CodingError, type Finding, Implementation, Receipt } from "./schema.ts"
+import { Check, checkInputDigest, CodingError, type Finding, Implementation, Receipt, reviewBase } from "./schema.ts"
 
 /** A command as a person types it; an argument with spaces or quotes is quoted. */
 const commandLine = (argv: ReadonlyArray<string>) =>
@@ -87,6 +88,58 @@ export type CheckHostOptions = ImmutableSourceOptions & {
 }
 const invalid = (message: string) => new CodingError({ code: "invalid_receipt", message })
 
+/** One path of a `diff --git` header. {@link Jj.Jj} quotes a path that holds a space, a quote, a backslash or a control character. */
+const headerSide = String.raw`"[ab]/(?:[^"\\]|\\.)*"|[ab]/[^ "]+`
+const patchHeader = new RegExp(`^diff --git (${headerSide}) (${headerSide})$`)
+const escaped: Readonly<Record<string, string>> = { n: "\n", r: "\r", t: "\t" }
+const headerPath = (side: string) =>
+  (side.startsWith("\"")
+    ? side.slice(1, -1).replace(/\\([0-7]{3}|.)/g, (_, code: string) =>
+      escaped[code] ?? (code.length === 3 ? String.fromCharCode(Number.parseInt(code, 8)) : code))
+    : side).slice(2)
+
+/**
+ * Every path a git patch touches, sorted: both sides of a rename or copy, a
+ * deleted file, and a file whose only change is its mode. `undefined` when a
+ * header cannot be read, so a caller never takes a partial list for the whole.
+ */
+export const patchPaths = (patch: string): ReadonlyArray<string> | undefined => {
+  const paths = new Set<string>()
+  for (const line of patch.split("\n")) {
+    // Hunk lines start with a space, +, - or a backslash, so this is a header.
+    if (!line.startsWith("diff --git ")) continue
+    const sides = patchHeader.exec(line)
+    if (sides === null) return undefined
+    paths.add(headerPath(sides[1]!)).add(headerPath(sides[2]!))
+  }
+  return [...paths].sort()
+}
+
+/**
+ * The files the Change really touches, read from its immutable commits. The
+ * agent's own `writes` report is commentary: a file it forgot to name must
+ * still select its targets. Only a head with no single commit below it falls
+ * back to the declared paths, since nothing says what it applies to.
+ */
+const changedFiles = (implementation: Implementation) =>
+  Effect.gen(function*() {
+    const base = reviewBase(implementation)
+    if (base === undefined) return implementation.writes
+    const patch = yield* (yield* Jj.Jj).diff(base, implementation.head.commitId).pipe(Effect.mapError((error) =>
+      new CodingError({
+        code: "execution",
+        message: `The check could not read the implementation diff: ${error.message.slice(0, 512)}`
+      })
+    ))
+    return patchPaths(patch) ?? (yield* invalid("The implementation diff names a file the check cannot read"))
+  })
+
+/** What a command receipt says about a command that produced no result. */
+const endedWithout = (cause: Cause.Cause<unknown>) => {
+  const reason = Cause.squash(cause)
+  return (reason instanceof Error ? reason.message : String(reason)).slice(0, 2_048)
+}
+
 /** Supply this layer to the existing native action table and register checkDelegate. */
 export const checkLayers = (options: CheckHostOptions) => {
   // Each check owns an exported tree, dependency install and build processes.
@@ -139,23 +192,37 @@ export const checkLayers = (options: CheckHostOptions) => {
         if (path.isAbsolute(command.cwd) || command.cwd.split(/[\\/]/).includes("..")) {
           return yield* invalid("Check cwd must remain inside the exported source tree")
         }
-        const complete = yield* (options.commandReceipts?.begin(command.argv) ?? Effect.succeed(undefined))
+        const files = yield* changedFiles(implementation)
+        // The Change's files, one per line, so a check can select only the
+        // targets they affect (checks/affected-*).
+        if (files.some((file) => file.includes("\n"))) {
+          return yield* invalid("A changed path contains a line break; the check cannot name it")
+        }
+        const record = yield* (options.commandReceipts?.begin(command.argv) ?? Effect.succeed(undefined))
+        let recorded = false
+        const complete = (result: CommandResult) =>
+          Effect.suspend(() => {
+            if (record === undefined || recorded) return Effect.void
+            recorded = true
+            return record(result)
+          })
         return yield* withImmutableSource(options, implementation.head, (tree, root) =>
           Effect.gen(function*() {
             const cwd = yield* fs.realPath(path.resolve(root, command.cwd))
             if (!contained(root, cwd, path)) {
               return yield* invalid("Check cwd resolves outside its immutable source export")
             }
-            // The Change's written paths, one per line, so a check can select
-            // only the targets they affect (checks/affected-*).
-            if (implementation.writes.some((file) => file.includes("\n"))) {
-              return yield* invalid("A written path contains a line break; the check cannot name it")
-            }
-            const environment = { ...options.environment, SMITHERS_CHECK_FILES: implementation.writes.join("\n") }
+            const environment = { ...options.environment, SMITHERS_CHECK_FILES: files.join("\n") }
             const originalFiles = yield* sourceFileIdentities(fs, root)
             const startedAt = yield* Clock.currentTimeMillis
             const execution = yield* runSourceProcess({ ...options, environment }, command.argv, cwd, command.timeoutMs)
               .pipe(Effect.result)
+            const passed = execution._tag === "Success" && execution.success.exitCode === 0
+            const fault = execution._tag === "Success" && command.infraExitCodes?.includes(execution.success.exitCode)
+              ? "infra" as const
+              : "factory" as const
+            // The command's own result, recorded before anything below can refuse it.
+            if (execution._tag === "Success") yield* complete({ ...execution.success, ...(passed ? {} : { fault }) })
             const changedPaths = yield* changedSourceFiles(fs, root, originalFiles)
             if (changedPaths.length > 0) {
               // Move the failed export out of the scoped temporary directory.
@@ -185,9 +252,6 @@ export const checkLayers = (options: CheckHostOptions) => {
             if (execution._tag === "Failure") return yield* Effect.fail(execution.failure)
             const result = execution.success
             const finishedAt = yield* Clock.currentTimeMillis
-            const passed = result.exitCode === 0
-            const fault = command.infraExitCodes?.includes(result.exitCode) ? "infra" as const : "factory" as const
-            if (complete !== undefined) yield* complete({ ...result, ...(passed ? {} : { fault }) })
             return {
               checkId: check.id,
               target: check.target,
@@ -222,7 +286,20 @@ export const checkLayers = (options: CheckHostOptions) => {
                   sourceCommitId: tree.commitId
                 })]
             }
-          }))
+          })).pipe(
+            // A command that never returned a result (a failed export, a timeout,
+            // an interrupted check) still ends its receipt, or it reads as running.
+            Effect.onExit((exit) =>
+              Exit.isSuccess(exit) ? Effect.void : complete({
+                stderr: {
+                  text: Cause.hasInterruptsOnly(exit.cause) ? "The check was interrupted" : endedWithout(exit.cause)
+                },
+                fault: "infra"
+              }).pipe(Effect.catch((error) =>
+                Effect.logWarning("A check's command receipt was not completed", { check: check.id, error })
+              ))
+            )
+          )
       }).pipe(
         Effect.scoped,
         (effect) => checks === undefined ? effect : checks.withPermits(1)(effect),

@@ -29,9 +29,9 @@ const result = yield* Request.execute({
 This is a new private flow entry and internal result shape, not a new public
 Smithers package API. The gateway continues to use its existing plan, approval,
 run and watch operations. There is no additional endpoint, database, queue or
-executor. The host advertises `coding-request/v1` only when its operator has
-provided the owning planning configuration and its verified declaration is
-available in the catalog.
+executor. The standalone `coding/request` route is retired (`registry.ts`) and
+answers "start a TODO"; a TODO composes the same flow when the operator has
+provided the owning planning configuration.
 
 The composition prepares a plan from current source files, existing repository
 documents and native JJ history. It admits the observed source before the

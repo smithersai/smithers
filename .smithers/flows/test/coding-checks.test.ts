@@ -16,7 +16,7 @@ import { Rule } from "../../../packages/smithers/flows/capability/src/Permission
 import * as NodeJj from "../../../packages/smithers/flows/jj/src/node/NodeJj.ts"
 import { ModuleOwner } from "../../../packages/smithers/src/internal/ModuleOwner.ts"
 import { catalogLayers } from "../coding/catalog.ts"
-import { checkDelegate, checkLayers } from "../coding/checks.ts"
+import { checkDelegate, checkLayers, patchPaths } from "../coding/checks.ts"
 import { commandReceipts } from "../coding/command-receipts.ts"
 import { type Check, type Implementation, Receipt, receiptMatches, type Revision } from "../coding/schema.ts"
 import { RunCheck } from "../coding/workflow.ts"
@@ -26,6 +26,41 @@ const CheckRun = Flow.make("acceptance/RegisteredCheck", {
   success: Receipt,
   error: RunCheck.errorSchema,
   body: (input) => RunCheck.call(input)
+})
+
+test("the changed files are every path a git patch names, however the change is recorded", () => {
+  const patch = [
+    "diff --git a/src/edited.ts b/src/edited.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/edited.ts",
+    "+++ b/src/edited.ts",
+    "@@ -1,2 +1,2 @@",
+    " diff --git a/context.ts b/context.ts",
+    "-diff --git a/removed-line.ts b/removed-line.ts",
+    "+diff --git a/added-line.ts b/added-line.ts",
+    "diff --git a/old.ts b/new.ts",
+    "rename from old.ts",
+    "rename to new.ts",
+    "diff --git a/run.sh b/run.sh",
+    "old mode 100644",
+    "new mode 100755",
+    "diff --git a/logo.png b/logo.png",
+    "Binary files a/logo.png and b/logo.png differ",
+    String.raw`diff --git "a/with space.ts" "b/with space.ts"`,
+    String.raw`diff --git "a/quote\"d\\ta\tb.ts" "b/quote\"d\\ta\tb.ts"`,
+    ""
+  ].join("\n")
+  assert.deepEqual(patchPaths(patch), [
+    "logo.png",
+    "new.ts",
+    "old.ts",
+    "quote\"d\\ta\tb.ts",
+    "run.sh",
+    "src/edited.ts",
+    "with space.ts"
+  ])
+  assert.deepEqual(patchPaths(""), [], "an empty diff changes nothing")
+  assert.equal(patchPaths("diff --git a/plain.ts b/plain.ts\ndiff --git a/two words.ts b/two words.ts\n"), undefined)
 })
 
 const exporter = process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY
@@ -97,8 +132,16 @@ process.exit(mode==='fail'?7:value==='old source'?0:9);
     atoms: [revision],
     head: revision,
     reads: [],
+    // The agent's report names one of the five files its commit really changed.
     writes: ["value.txt"]
   }
+  const changed = [
+    ".gitignore",
+    ".smithers/flows/checks/schema/flow.mdx",
+    "alias-value.txt",
+    "value.txt",
+    "verify.mjs"
+  ].join("\n")
   const loadExecutable = () =>
     Effect.runPromise(
       Effect.gen(function*() {
@@ -143,6 +186,7 @@ process.exit(mode==='fail'?7:value==='old source'?0:9);
         signals: [],
         rules: [[
           new Rule({ effect: "allow", pattern: new CapabilityPattern({ action: "proc:spawn", resource: "**" }) }),
+          new Rule({ effect: "allow", pattern: new CapabilityPattern({ action: "jj:diff", resource: "**" }) }),
           ...[root, `${root}/**`].flatMap((resource) =>
             (["fs:read", "fs:write"] as const).map((action) =>
               new Rule({ effect: "allow", pattern: new CapabilityPattern({ action, resource }) })
@@ -220,8 +264,8 @@ process.exit(mode==='fail'?7:value==='old source'?0:9);
   )
   assert.equal(
     JSON.parse(passed.evidence).stdout.trim(),
-    "old source|value.txt",
-    "the check reads the Change's written paths"
+    `old source|${changed}`,
+    "the check reads the files the commit changed, not the ones its agent remembered to report"
   )
   assert.equal(await readFile(join(root, "value.txt"), "utf8"), "new live source")
   assert.equal(
@@ -259,7 +303,7 @@ process.exit(mode==='fail'?7:value==='old source'?0:9);
   )
   assert.equal(
     failed.findings[0]?.output,
-    "stdout:\nold source|value.txt",
+    `stdout:\nold source|${changed}`,
     "the repair reads the end of the output the evidence holds"
   )
   assert.equal(await readFile(started, "utf8"), "started\nstarted\n")
@@ -361,6 +405,35 @@ process.exit(mode==='fail'?7:value==='old source'?0:9);
     await Effect.runPromise(commandReceipts(fs, join(temporary, "private-audit")).read("check-audit-root")),
     missingAudit
   )
+  // A command that ends without a result, and one whose result is refused, both end their receipt.
+  const shell = async (script: string, timeoutMs: number) => {
+    await host.dispose()
+    await writeFile(
+      definition,
+      "---\ndescription: Shell check.\nflows: [coding/CommandCheck]\ncapabilities: ['*']\n---\n" +
+        JSON.stringify({ argv: ["/bin/sh", "-c", script], cwd: ".", timeoutMs }) + "\n"
+    )
+    executable = await loadExecutable()
+    host = ManagedRuntime.make(runtime())
+    return { ...check, flowDigest: Descriptor.executionDigest(executable.descriptor)! }
+  }
+  await assert.rejects(
+    run(await shell("/bin/sleep 60", 1_000), "check-timeout"),
+    /\/bin\/sh exceeded its 1000 ms timeout/
+  )
+  const stopped = await Effect.runPromise(audit.read("check-audit-root"))
+  assert.equal(stopped?.status, "completed")
+  assert.equal(stopped?.exitCode, undefined, "a stopped command has no exit code to claim")
+  assert.equal(stopped?.fault, "infra")
+  assert.match(stopped?.stderr ?? "", /exceeded its 1000 ms timeout/)
+  await assert.rejects(
+    run(await shell("echo rewritten > value.txt; echo note >&2", 10_000), "check-modified-tree"),
+    /modified tracked files/
+  )
+  const modified = await Effect.runPromise(audit.read("check-audit-root"))
+  assert.equal(modified?.status, "completed")
+  assert.equal(modified?.exitCode, 0, "the command's own exit is kept when its tree is refused")
+  assert.equal(modified?.stderr?.trim(), "note")
   assert.equal(await Effect.runPromise(audit.read("unknown-root")), undefined)
   for (const directory of directories) {
     await assert.rejects(access(directory), "temporary exports must be cleaned after process release")

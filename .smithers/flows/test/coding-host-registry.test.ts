@@ -6,8 +6,8 @@ import * as Registry from "@smthrs/registry/Registry"
 import { Effect } from "effect"
 import * as EffectLayer from "effect/Layer"
 import assert from "node:assert/strict"
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import * as HostRegistry from "../coding/host-registry.ts"
@@ -104,6 +104,67 @@ test("archive relocation refuses links and collisions without changing retained 
     await assert.rejects(run(HostRegistry.relocateExecutionArchive(root, state)), /conflicts/)
     assert.equal(await readFile(join(root, ".flows", "objects", "retained"), "utf8"), "legacy")
     assert.equal(await readFile(join(state, "registry", ".flows", "objects", "retained"), "utf8"), "current")
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
+test("entries the ordinary CLI writes after the first migration merge on the next start", async () => {
+  const temporary = await mkdtemp(join(parent, ".host-registry-"))
+  const root = join(temporary, "source"), state = join(temporary, "state")
+  const archive = join(state, "registry", ".flows")
+  const write = async (path: string, text: string) => {
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, text)
+  }
+  try {
+    await write(join(root, ".flows", "objects", "one"), "one")
+    await write(join(root, ".flows", "executions", "a.json"), "a")
+    await run(HostRegistry.relocateExecutionArchive(root, state))
+    // The CLI publishes again: an object the archive already holds, a new one, and a nested one.
+    await write(join(root, ".flows", "objects", "one"), "one")
+    await write(join(root, ".flows", "objects", "two"), "two")
+    await write(join(root, ".flows", "objects", "nested", "three"), "three")
+    await write(join(root, ".flows", "executions", "b.json"), "b")
+    await run(HostRegistry.relocateExecutionArchive(root, state))
+    for (
+      const [path, text] of [
+        ["objects/one", "one"],
+        ["objects/two", "two"],
+        ["objects/nested/three", "three"],
+        ["executions/a.json", "a"],
+        ["executions/b.json", "b"]
+      ]
+    ) assert.equal(await readFile(join(archive, path!), "utf8"), text)
+    assert.deepEqual(await readdir(join(root, ".flows")), [], "nothing is left to migrate again")
+
+    // A crashed publisher's lease on each side says nothing about the records and never blocks a start.
+    await write(join(root, ".flows", "executions", "b.json.lock"), "pid 1")
+    await write(join(archive, "executions", "b.json.lock"), "pid 2")
+    await write(join(root, ".flows", "executions", ".snapshot-x", "partial"), "half")
+    await run(HostRegistry.relocateExecutionArchive(root, state))
+    assert.equal(await readFile(join(root, ".flows", "executions", "b.json.lock"), "utf8"), "pid 1")
+    assert.equal(await readFile(join(archive, "executions", "b.json.lock"), "utf8"), "pid 2")
+    assert.deepEqual((await readdir(join(root, ".flows", "executions"))).sort(), [".snapshot-x", "b.json.lock"])
+
+    // One conflicting record refuses the whole migration before anything moves, and names both copies.
+    await write(join(root, ".flows", "executions", "b.json"), "different")
+    await write(join(root, ".flows", "objects", "four"), "four")
+    await assert.rejects(run(HostRegistry.relocateExecutionArchive(root, state)), (error: Error) => {
+      assert.match(error.message, /conflicts with retained state/)
+      assert.ok(error.message.includes(join(root, ".flows", "executions", "b.json")))
+      assert.ok(error.message.includes(join(archive, "executions", "b.json")))
+      return true
+    })
+    assert.equal(await readFile(join(root, ".flows", "executions", "b.json"), "utf8"), "different")
+    assert.equal(await readFile(join(archive, "executions", "b.json"), "utf8"), "b")
+    assert.equal(await readFile(join(root, ".flows", "objects", "four"), "utf8"), "four", "nothing moved")
+
+    // A link in the archive is never followed or replaced.
+    await rm(join(root, ".flows", "executions", "b.json"))
+    await symlink(join(temporary, "elsewhere"), join(root, ".flows", "objects", "linked"))
+    await assert.rejects(run(HostRegistry.relocateExecutionArchive(root, state)), /unsupported entry/)
+    assert.ok((await lstat(join(root, ".flows", "objects", "linked"))).isSymbolicLink())
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }

@@ -198,3 +198,33 @@ test("redaction covers every credential name, overlapping values and a truncated
   )
   assert.deepEqual(redactOutput({ text: "ends smi", truncated: true }, secrets), { text: "ends smi", truncated: true })
 })
+
+test("a proxy's credentials are redacted whether a tool prints the URL, the password, or its decoded form", () => {
+  const environment = {
+    HTTPS_PROXY: "http://agent:p%40ssword-1@proxy.example.test:8080",
+    NO_PROXY: "localhost,example.test",
+    REGISTRY: "https://registry.example.test/path/@scope/name",
+    TOKEN_ONLY: "https://ghs_abcdefgh@git.example.test/o/r"
+  }
+  const secrets = environmentSecrets(environment)
+  const printed = [
+    `curl: (56) CONNECT to ${environment.HTTPS_PROXY} failed`,
+    "auth agent:p%40ssword-1 rejected; password p@ssword-1",
+    `fatal: ${environment.TOKEN_ONLY} not found`,
+    `GET ${environment.REGISTRY} 200`
+  ].join("\n")
+  const { text } = redactOutput({ text: printed, truncated: false }, secrets)
+  assert.doesNotMatch(text, /ssword-1|ghs_abcdefgh/)
+  assert.match(text, /proxy\.example\.test:8080 failed/, "the proxy's host still says where the call went")
+  assert.ok(text.includes(environment.REGISTRY), "an @ in a path is not a credential")
+  assert.deepEqual(environmentSecrets({ HTTP_PROXY: "http://u:pw@proxy.example.test" }), ["u:pw@"])
+  assert.deepEqual(
+    environmentSecrets({
+      HTTP_PROXY: "http://proxy.example.test:8080",
+      ALL_PROXY: "not a url",
+      REMOTE: "ssh://git@git.example.test/o/r"
+    }),
+    [],
+    "a URL without credentials has nothing to hide"
+  )
+})

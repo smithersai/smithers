@@ -39,9 +39,13 @@ edit, and twenty-four fail the pass with `read_only_cap`.
 ## Learnings
 
 After each pass, `coding/record-learning` writes a pass that ended
-`changes-requested` as one `pending` note in the `flow:coding` memory namespace:
-the request and each finding. Its id derives from the correction execution and
-round, and the action is journaled, so replay writes nothing twice. A store
+`changes-requested` as `pending` notes in the `flow:coding` memory namespace,
+one for each failure pattern and at most twenty a pass. A pattern is a failed
+check (`check:<id>@<phase>`) or one review finding (`review:<digest>`). Its note
+holds the request and what failed under that pattern alone. The id excludes the
+run, round and commit, so a later run that hits the same pattern keeps the
+existing note, its provenance and its status. The action is journaled, so replay
+writes nothing twice. A store
 failure is logged and never blocks the correction. Accept a note with
 `smithers memory notes status <id> accepted`; planning reads only accepted notes.
 
@@ -159,8 +163,9 @@ const result = yield * CorrectChange.execute({
 ```
 
 Each Change names its existing atoms by JJ change id and carries its checks.
-Its atoms' `writes` must be the paths the Change really changes: command checks
-receive them as the Change's files, and adoption cannot measure them.
+Its atoms' `writes` name the paths the Change is meant to change; adoption
+cannot measure them. Command checks do, from the Change's commits
+(see [checks.md](checks.md#check-only-the-affected-targets)).
 `coding/adopt-stack-change` reads the native history once and adopts the
 Changes as a `changes-requested` result whose first Change owns the findings.
 The correction then runs the ordinary repair round described above: select an

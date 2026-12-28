@@ -4,7 +4,7 @@ import { sourceRefusal } from "./source-refusal.ts"
  */
 import * as Digest from "@smthrs/core/Digest"
 import { Action } from "@smthrs/flow"
-import { Cause, Context, Effect, Layer, Option, Redacted, Schema, Stream } from "effect"
+import { Cause, Context, Effect, Layer, Option, PlatformError, Redacted, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 import { helperPath } from "./helper.ts"
@@ -14,6 +14,7 @@ import {
   FileRecovery,
   ImportSource,
   isNativeCode,
+  maxHelperRequestBytes,
   type NativeCode,
   NativeCodingError,
   Operation,
@@ -120,6 +121,9 @@ const transportOperations: ReadonlySet<unknown> = new Set([
   "stack.propose"
 ])
 
+/** Operations whose request carries files or a whole plan, not only identities. */
+const contentOperations: ReadonlySet<unknown> = new Set(["apply_files", "create_source", "stack.candidate"])
+
 /** Effect's injected spawner owns acquisition, cancellation and process cleanup
  * on both Node and Bun. The native helper owns JJ and identity.
  */
@@ -130,18 +134,22 @@ export const nativeLayer = (options: NativeOptions) =>
     const invoke = (request: object) =>
       Effect.gen(function*() {
         const input = JSON.stringify({ ...request, repositoryPath: options.repositoryPath })
-        const bound =
-          "operation" in request && (request.operation === "apply_files" || request.operation === "create_source")
-            ? 2 * 1024 * 1024
-            : 64 * 1024
+        const bound = "operation" in request && contentOperations.has(request.operation)
+          ? maxHelperRequestBytes
+          : 64 * 1024
         if (new TextEncoder().encode(input).length > bound) {
           return yield* failure("invalid_request", "Native coding request exceeds its bounded payload size")
         }
         const spawner = "operation" in request && transportOperations.has(request.operation)
           ? Option.getOrElse(transport, () => guarded)
           : guarded
+        // Without a helper nothing was sent, so there is no receipt to recover by retrying.
+        const executable = yield* Effect.try({
+          try: () => helperPath(options),
+          catch: (error) => failure("host_unavailable", error instanceof Error ? error.message : String(error))
+        })
         const process = yield* spawner.spawn(
-          ChildProcess.make(helperPath(options), ["--local"], {
+          ChildProcess.make(executable, ["--local"], {
             stdin: Stream.make(new TextEncoder().encode(input)),
             ...(options.nativeRepositoryToken !== undefined && "operation" in request &&
                 ["import_source", "publish_source", "stack.candidate", "stack.propose"].includes(
@@ -154,7 +162,11 @@ export const nativeLayer = (options: NativeOptions) =>
               : {}),
             cwd: options.repositoryPath
           })
-        )
+        ).pipe(Effect.mapError((error) =>
+          error instanceof PlatformError.PlatformError && error.reason._tag === "NotFound"
+            ? failure("host_unavailable", `Native workspace helper could not start: ${executable} was not found`)
+            : error
+        ))
         const [stdout, stderr, exitCode] = yield* Effect.all([
           capture(process.stdout, 16 * 1024 * 1024),
           capture(process.stderr, 64 * 1024),

@@ -208,6 +208,7 @@ test("fast-forward lander: main that moves after the candidate is verified evict
   assert.match(error.message, new RegExp(`main moved from ${prepared.main.commitId} to ${moved}`))
   assert.equal(commitOf(root, "main"), moved, "main is never moved sideways")
   await Effect.runPromise(lander.abandon(prepared))
+  assert.deepEqual(bookmarksOf(root), ["main"], "its bookmark goes with it")
   const visible = jj(root, "log", "--no-graph", "-r", "all()", "-T", "commit_id ++ \"\\n\"").split("\n")
   assert.ok(!visible.includes(prepared.candidate.commitId), "the evicted candidate is gone")
   await Effect.runPromise(lander.abandon(prepared))
@@ -224,6 +225,46 @@ test("fast-forward lander: a conflicting main evicts the tip before any candidat
   assert.equal(markers(root), "", "the conflicted merge is abandoned")
   assert.equal(commitOf(root, "main"), moved)
   assert.equal(commitOf(root, "@"), workingCopy)
+})
+
+const bookmarksOf = (cwd: string) => jj(cwd, "bookmark", "list", "-T", "name ++ \"\\n\"").split("\n").filter(Boolean)
+
+test("a candidate survives no crash: the next attempt finds the described one by its request and drops it", async (t) => {
+  const { root, cleanup, workingCopy } = await repository(t)
+  // The host dies after the candidate carries its final summary and before the lander answers.
+  const dying = await landerOf(root, "fast-forward", environment, () => {
+    throw new Error("the host stopped")
+  })
+  await assert.rejects(Effect.runPromise(dying.prepare(cleanup, requestId)), /the host stopped/)
+  const summarized = () =>
+    jj(
+      root,
+      "log",
+      "--no-graph",
+      "-r",
+      `description(exact:${JSON.stringify(`${cleanup.summary}\n`)})`,
+      "-T",
+      "commit_id ++ \"\\n\""
+    )
+      .split("\n").filter(Boolean)
+  const [orphan] = summarized()
+  assert.ok(orphan, "the crash left a commit that reads like finished work")
+
+  const lander = await landerOf(root, "fast-forward")
+  const prepared = await Effect.runPromise(lander.prepare(cleanup, requestId))
+  assert.deepEqual(summarized(), [prepared.candidate.commitId], "one candidate is visible after the retry")
+  assert.notEqual(prepared.candidate.commitId, orphan)
+  assert.equal(commitOf(root, "@"), workingCopy)
+
+  // Landing removes the request's bookmark, and a later attempt never abandons landed work.
+  assert.ok(bookmarksOf(root).includes(`smithers/landing-${requestId}`))
+  assert.equal(await Effect.runPromise(lander.fastForward(prepared)), prepared.candidate.commitId)
+  assert.deepEqual(bookmarksOf(root), ["main"])
+  jj(root, "bookmark", "create", `smithers/landing-${requestId}`, "-r", "main")
+  assert.equal((await failure(lander.prepare(cleanup, requestId))).code, "evicted")
+  assert.equal(commitOf(root, "main"), prepared.candidate.commitId)
+  assert.equal(await Effect.runPromise(lander.fastForward(prepared)), prepared.candidate.commitId)
+  assert.deepEqual(bookmarksOf(root), ["main"], "a lost reply still removes the bookmark")
 })
 
 test("fast-forward lander: refusals before any commit is written", async (t) => {

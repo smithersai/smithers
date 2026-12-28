@@ -69,12 +69,10 @@ not fully bind. A rebased revision therefore replays every cacheable target
 whose content key is unchanged, and runs the rest; there is no separate
 diff-based selection. Bun's package cache lives beside it, so a replayed check
 does not download its dependencies again. This cache is evidence for one
-workspace VM: check code runs as the same user and could write it. On a Cloud
-box, repository checks (not setup, inspection or reproduction commands) also
-get the box's read-only remote cache credential
-(`SMITHERS_CACHE_URL`, with the token as `SMITHERS_CACHE_TOKEN` and
-`SMITHERS_CACHE_READ_TOKEN`), so they can replay the repository's published
-results; it never publishes, and it is removed from the host's own environment.
+workspace VM: check code runs as the same user and could write it. The host
+removes a provisioned remote cache URL and its tokens (`SMITHERS_CACHE_*`) from
+its own environment at startup, and no check, model or tool receives them
+(`check-environment.ts`).
 The example requires an explicit host `environment.PATH` containing `node`;
 without a supplied PATH the command must name an absolute executable. Tools
 that need HOME, a package cache or other build settings receive those explicitly.
@@ -101,10 +99,22 @@ Every command receipt records `startedAt` and `finishedAt`, the epoch
 milliseconds around its process, so a TODO can show how long each check took.
 Older receipts omit them.
 
+A check's `required` flag decides selection, not weight. A plan always includes
+every required check and may add an optional one. A selected check binds either
+way: its findings request changes, and a failed fast check stops the next
+Change only when it is required. The one other difference is a failed receipt
+with no findings, which requests changes only for a required check.
+
 Invalid exports,
 missing executables, timeouts and unavailable cleanup fail execution instead of
 inventing validation evidence. Output is drained and a bounded prefix is stored
 in the existing receipt, with truncation disclosed.
+
+The host's private command audit (`command-receipts.ts`) records each command
+as `running` before it starts and as `completed` when it ends. The exit code is
+recorded before the tree comparison below can refuse the result. A command that
+never returned one (a failed export, a timeout, an interrupted check) completes
+without an exit code, with `fault: "infra"` and the reason.
 
 Command checks compare the exported tracked files before and after execution,
 including executable modes, symlink targets and replaced parent directories.
@@ -143,7 +153,9 @@ purposes; a completed execution still replays its own recorded result.
 
 New private structures are the JSON command declaration (`argv`, `cwd`,
 `timeoutMs`, optional `infraExitCodes`) and `CheckHostOptions` (`repositoryPath`, existing host `fs`, optional `exporterPath`
-and optional `environment`). The process result is converted into the existing
+and optional `environment`). `checkLayers` also needs the host's native `Jj`
+service, which reads the Change's diff. The process result is converted into the
+existing
 `Receipt` schema. No public package API or persisted table is added.
 
 ## Review wiki prose through the same check protocol
@@ -172,7 +184,8 @@ hunk carries its diff header, so mode, rename and copy changes reach Jev, and a
 file with no text hunk, such as a mode change, is judged on its header alone. A
 binary change in scope fails as uncertain. A decisive flag or an unsure answer
 fails the receipt with a finding; more than 256 questions or a diff over 1 MB
-fails without asking. An unreachable Jev fails the check;
+fails without asking. An unsure answer never hides a hunk Jev did flag: the
+receipt carries both. An unreachable Jev fails the check;
 no other model answers in its place. See `.smithers/flows/checks/lint/flow.mdx`.
 
 ## Review on a second provider
@@ -226,15 +239,22 @@ the store on its next run.
 
 ## Check only the affected targets
 
-The command receives the Change's written paths in `SMITHERS_CHECK_FILES`,
-one per line. `checks/affected-lint` (fast) and `checks/affected-test` (slow)
+The command receives the files the Change really changed in
+`SMITHERS_CHECK_FILES`, one per line. The check host reads them from the diff
+between the commit the implementation applies to and its head, the same diff
+the Jev check reads: edited, added, deleted and mode-only files, and both names
+of a rename. The agent's own `writes` report is not used, so a file it forgot
+to name still selects its targets. A head with no single commit below it has no
+such diff and keeps its declared paths.
+`checks/affected-lint` (fast) and `checks/affected-test` (slow)
 pass them to `smthrs affected` through `.smithers/flows/checks/coding-check.sh affected
 <verb> <patterns>`, with `.github/ci-known-red.json` as the known-red list. A
 Change whose affected target is newly red fails its gate, so `FastGate` stops
 the next Change and correction feeds the failure back to the owning one. A
 target already on the known-red list is reported but does not fail the check.
-A Change that wrote nothing affects no target and passes. `coding/verify`
-hands a rebased stack candidate's changed paths to the same checks.
+A Change whose commits change nothing affects no target and passes. A rebased
+stack candidate (`coding/verify`) is measured the same way, against the commit
+it was rebased onto.
 
 ### Reserved stack operations
 

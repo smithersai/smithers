@@ -276,6 +276,23 @@ test("slow infrastructure receipts refuse correction findings after exact valida
   ])
 })
 
+test("an optional check binds once a plan selects it, unless its failure reports nothing to fix", () => {
+  const change = plan.changes[0]!, impl = implementation(change.id)
+  for (const required of [true, false]) {
+    const check: Check = { ...change.checks.find((entry) => entry.id === "review")!, required }
+    const selected: Plan = { ...plan, changes: [{ ...change, checks: [check] }] }
+    const failed: Receipt = { ...receipt(impl, check), status: "failed", fault: "factory" }
+    const finding = { owner: change.id, sourceCommitId: impl.head.commitId, message: "Handle the empty list" }
+    assert.deepEqual(receiptFindings(selected, 0, impl, check, { ...failed, findings: [finding] }), [finding])
+    assert.deepEqual(
+      receiptFindings(selected, 0, impl, check, failed).map((entry) => entry.message),
+      required ? ["review: failed"] : [],
+      "only a required check's silent failure still requests changes"
+    )
+    assert.deepEqual(receiptFindings(selected, 0, impl, check, receipt(impl, check)), [])
+  }
+})
+
 test("a receipt from a previous commit cannot unlock the next Change", { timeout: 60_000 }, async (t) => {
   const repo = await fixture(t), implemented: string[] = []
   const runtime = wiring(repo, ({ change }) =>

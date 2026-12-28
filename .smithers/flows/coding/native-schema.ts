@@ -2,6 +2,11 @@
 import * as Fault from "@smthrs/flow/Fault"
 import { Schema } from "effect"
 
+/** The largest request the packaged helper's `--local` mode reads (`smithers_jj_export.rs`). */
+export const maxHelperRequestBytes = 2 * 1024 * 1024
+/** The largest plan delivery can send: the helper's request less room for its other fields. */
+export const maxPlanBytes = maxHelperRequestBytes - 64 * 1024
+
 export const ChangeId = Schema.String.check(Schema.isPattern(/^[k-z]{32}$/))
 const CommitId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))
 const OperationId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{128}$/))

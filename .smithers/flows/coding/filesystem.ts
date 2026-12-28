@@ -507,10 +507,21 @@ export const confineReads = <F extends FileSystem.FileSystem>(fs: F, canonicalRo
     access: (path, options) => Effect.flatMap(guard("access", path), (absolute) => fs.access(absolute, options)),
     exists: (path) => Effect.flatMap(guard("exists", path), (absolute) => fs.exists(absolute)),
     glob: (pattern, options) =>
-      Effect.flatMap(
-        guard("glob", options?.root ?? root),
-        (absolute) => fs.glob(pattern, { ...options, root: absolute })
-      ),
+      Effect.gen(function*() {
+        const absolute = yield* guard("glob", options?.root ?? root)
+        // A pattern can leave its root on its own: `../*`, `/etc/*`, `{..,src}/*`, `{/etc,src}/*`.
+        if (isAbsolute(pattern) || pattern.split(/[\\/{},()|]/).includes("..") || /[{,(|][\\/]/.test(pattern)) {
+          return yield* Effect.fail(denied("glob", pattern))
+        }
+        const found = yield* fs.glob(pattern, { ...options, root: absolute })
+        // Whatever the pattern said, only a match that resolves inside the tree is named.
+        const inside = yield* Effect.forEach(found, (path) =>
+          guard("glob", resolve(absolute, path)).pipe(
+            Effect.as([path]),
+            Effect.orElseSucceed((): Array<string> => [])
+          ))
+        return inside.flat()
+      }),
     readDirectory: (path, options) =>
       Effect.flatMap(guard("readDirectory", path), (absolute) => fs.readDirectory(absolute, options)),
     readFile: (path) => Effect.flatMap(guard("readFile", path), (absolute) => fs.readFile(absolute)),

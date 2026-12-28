@@ -1,6 +1,7 @@
 # Vibing and appending to main
 
-The public `coding/vibe` descriptor's module IS the `coding/Vibe` flow, which
+`coding/Vibe` delivers a TODO's validated work. The TODO plan composes it; the
+standalone `coding/vibe` route is retired and answers "start a TODO". It
 composes three private children in order: `coding/AdmitVibe`,
 `coding/CleanVibeHistory` and `coding/LandVibe`. `LandVibe` appends to main,
 or, for a repository that sends changes upstream, opens a GitHub pull request. Each child leaves its own
@@ -8,12 +9,11 @@ source-qualified receipt for the existing cards. Shipment is separate and not
 implemented. The existing request outcome stops at validated, changes-requested
 or blocked.
 
-The host registers `coding/vibe` when the prompt route's project configuration
-is present together with a landing: the provisioned backend binding, or the
-project's own `landing` (`"fast-forward"` or `"pull-request"`) for a host
-without one; it then advertises the `coding-vibe/v1` capability. Without
-either, the workspace stays local-only and the descriptor is absent from the
-catalog. One `coding/Landing` is bound per host; `ReadLander` records which at
+The host registers these steps when the project configuration is present
+together with a landing: the provisioned backend binding, or the project's own
+`landing` (`"fast-forward"` or `"pull-request"`) for a host without one.
+Without either, the workspace stays local-only. An installed host registers
+only the backend steps, never a local lander's. One `coding/Landing` is bound per host; `ReadLander` records which at
 admission and again at landing, so a restart never switches an in-flight run.
 
 ## Reuse the recorded request
@@ -284,7 +284,10 @@ whose message is the cleanup summary, built with `jj new`/`jj restore` from
 marked temporary commits that are abandoned again, without moving the working
 copy. This request's validated atoms must all lie on the tip's line after
 main. A merge conflict, or a tip that changes nothing, is a typed `evicted`
-refusal naming the paths, and nothing is left behind.
+refusal naming the paths, and nothing is left behind. The finished candidate
+carries the bookmark `smithers/landing-<request>` until it lands or is
+abandoned, so an attempt that restarts after a crash finds and drops the
+earlier one; it never abandons a commit `main` already has.
 
 `"fast-forward"`: every check the plan declared runs once on the candidate
 through the ordinary `RunCheck` action (`coding/verify` checks a rebased stack
@@ -293,7 +296,9 @@ candidate the same way), bound to the candidate's exact commit and tree.
 refuses a sideways or backwards move, and answers `VibeFastForwarded` with the
 new main and the receipts. A failed required check, or a main that moved after
 the candidate was built, evicts: the candidate is abandoned and the run fails
-with `evicted` and the reason, for the worker to redo.
+with `evicted` and the reason, for the worker to redo. A check that could not
+run at all also abandons the candidate, and the run fails with the check's own
+error.
 
 `"pull-request"`: `OpenLocalPull` pushes the candidate unforced to
 `smithers/landing-<request>` on `origin` and opens its pull request with
@@ -303,6 +308,9 @@ colocated Git repository and the operator's `gh auth login`.
 `AwaitVibePullChecks` polls `gh pr checks --required` in durable 15 second
 rounds for up to an hour; failed required checks evict (the pull request stays
 open for its author), pending ones after the last round are `unavailable`.
+GitHub reports no checks until the pull request's CI registers them, so an
+empty answer counts as pending for the first minute and as "no required checks"
+only after it.
 `MergeLocalPull` then squash-merges with the summary and
 `--match-head-commit`; GitHub's branch protection decides, and a refused merge
 leaves the pull request open with GitHub's reason. `VibePullRequested` carries

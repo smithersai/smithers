@@ -201,8 +201,20 @@ const MergeLocalPull = Action.make("coding/merge-vibe-local-pull", {
   error: CodingError,
   nondeterministic: true
 })
+/** A candidate whose checks could not run at all is dropped, and the run fails with the check's own error. */
+const DropCandidate = Action.make("coding/drop-vibe-candidate", {
+  tier: "irreversible",
+  idempotencyKey: ({ prepared }) => prepared.candidate.commitId,
+  retryPolicy: once,
+  payload: { prepared: LandingCandidate, failure: RunCheck.errorSchema },
+  success: Schema.Never,
+  error: RunCheck.errorSchema,
+  nondeterministic: true
+})
 /** GitHub's required checks, observed in durable rounds for up to an hour. */
 const checksIntervalMs = 15_000, checksAttempts = 240
+/** A new pull request has no checks until its CI registers them; only this many empty rounds (one minute) mean it has none. */
+export const checksRegistrationAttempts = 5
 const AwaitPullChecks = Poll.make("coding/AwaitVibePullChecks", {
   input: { pull: LocalPull },
   result: PullChecks,
@@ -278,6 +290,7 @@ const fastForward = (cleanup: VibeCleanup) =>
           ])
         )
       ).pipe(
+        Node.catch({ onFailure: Node.capture({}, (failure) => DropCandidate.call({ prepared, failure })) }),
         Node.map(Node.capture({}, (receipts: Readonly<Record<string, Receipt>>) => Object.values(receipts))),
         Node.bindPlanned(Node.capture({}, (receipts) => FastForward.call({ cleanup, prepared, receipts })))
       )))
@@ -620,10 +633,24 @@ const localLandingLayers = Layer.mergeAll(
       return yield* landing.openPull(prepared, requestIdFor(instance.executionId, "vibe-landing"))
     })
   ),
-  ObserveChecks.toLayer(({ pull }) =>
+  DropCandidate.toLayer(({ prepared, failure }) =>
+    Effect.gen(function*() {
+      const landing = yield* requireLocal
+      yield* landing.abandon(prepared).pipe(
+        Effect.catch((error) => Effect.logWarning(`The unchecked candidate was not dropped: ${error.message}`))
+      )
+      return yield* Effect.fail(failure)
+    })
+  ),
+  ObserveChecks.toLayer(({ pull, attempt }) =>
     Effect.map(
       Effect.flatMap(requireLocal, (landing) => landing.observeChecks(pull)),
-      (checks) => ({ satisfied: checks.status !== "pending", output: checks })
+      (checks) => {
+        const unregistered = checks.status === "passed" && checks.checks.length === 0 &&
+          attempt < checksRegistrationAttempts
+        const output = unregistered ? { status: "pending" as const, checks: [] } : checks
+        return { satisfied: output.status !== "pending", output }
+      }
     )
   ),
   MergeLocalPull.toLayer(({ cleanup, prepared, pull, checks }) =>

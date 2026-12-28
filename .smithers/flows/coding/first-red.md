@@ -6,6 +6,10 @@ each check that fails at the tip. The Changes may come from many authors. The
 answer is the input a correction needs: the earliest failing Change, its
 failing receipt and its findings.
 
+No host registers it yet: `coding-first-red.test.ts` is its only caller, with
+its own check layer. A deployment that wants it adds `firstRedLayers` beside its
+`RunCheck` layer.
+
 ```text
 tip ──▶ reproduce ──▶ last green ──▶ bisect by Change ──▶ verdicts + first red
 ```

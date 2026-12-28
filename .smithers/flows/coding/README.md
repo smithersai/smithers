@@ -94,9 +94,12 @@ after restart. It refuses unavailable or unverified project flows.
 
 ## Host composition
 
-The private [`coding/request`](request.md) entry accepts a prompt, gathers
-current source and native history, prepares a plan, admits its observed source,
-and performs bounded owner correction. A separate `coding/prototype` entry
+A TODO (`todo`) is the entry for new work. It composes
+[`coding/Request`](request.md), which accepts a prompt, gathers current source
+and native history, prepares a plan, admits its observed source, and performs
+bounded owner correction. The older `coding/request` and `coding/vibe` routes
+are retired: calling either answers "start a TODO". A separate
+`coding/prototype` entry
 produces a disposable [source prototype](poc.md) without implementation or
 landing. A real fix does not require a prototype first.
 
@@ -109,7 +112,7 @@ admitted ones. Only a host that lands locally serves it.
 The [`coding/dispatch`](dispatch.md) entry runs exactly one agent turn: a
 prompt, a bounded session window, the seat role and model for that request,
 and the assistant messages the turn produced. It is registered
-unconditionally and, unlike `coding/request`, needs no memory and no check
+unconditionally and, unlike a TODO, needs no memory and no check
 table.
 
 `planning.ts` provides `PreparePlan`: bounded source gathering, request review,
@@ -120,8 +123,8 @@ shapes, native-history windows and deployment authority.
 `PrepareRequest` plans; it never generates the wiki. A stack request carries
 the stack's published wiki pages, and any other request with the operator's
 `planning.wiki: true` reads the host's own verified snapshot when one exists.
-Only pages whose inputs still hash to the source are used, ranked by the
-existing keyword scorer; without them planning proceeds on source and history.
+Only pages whose inputs still hash to the source are used, chosen by the wiki
+provider and Jev; without them planning proceeds on source and history.
 The stack service refreshes the wiki with `coding/wiki` after every fold; see
 [planning-wiki.md](planning-wiki.md). Ordinary native JJ history remains part
 of every coding plan.
@@ -143,7 +146,8 @@ const result = yield* ImplementPlan.execute({ plan })
 The recipe and catalog adapter import no Node or Bun APIs. Deployments inject
 their platform through `@smthrs/flows`' `Runtime`, `@smthrs/platform-node`'s
 `NodeRuntime`, or `@smthrs/platform-bun`'s `BunRuntime`.
-The test file also uses Node's test runner, assertion helpers, and fixture APIs.
+The `coding-*` test files also use Node's test runner, assertion helpers, and
+fixture APIs.
 Do not introduce a Node sidecar as a requirement for a Bun desktop host.
 
 ## Current boundary
@@ -193,7 +197,7 @@ way, starting from that Change's findings instead of a plan. On a long stack
 of Changes from many authors, [FirstRed](first-red.md) runs the slow checks on
 the tip and bisects each failing one, by Change, to the first Change that
 breaks it; its `firstRed` names the Change and findings a correction starts
-from.
+from. No host registers `FirstRed` yet.
 History cleanup, marking work vibed, appending to main and shipment still need
 subsequent ordinary workflow stages; a host with a mythical stack moves main
 along its [green prefix](finalization.md#fast-forward-main-along-a-stacks-green-prefix)
@@ -201,7 +205,7 @@ with `coding/AdvanceGreenPrefix`. A receipt schema alone does not prove that
 an arbitrary delegate performed a real test: deployment adapters must measure
 their native results rather than trust agent assertions.
 
-Ten integration tests exercise a real native flows runtime with SQLite and JJ
+`coding.test.ts` exercises a real native flows runtime with SQLite and JJ
 fixtures: fast failure, stale receipt, wrong parent, earlier-owner feedback,
 overlapping slow review, preflight refusal, and registered child replay across a
 host restart. Review regressions also reject changed executable definitions,

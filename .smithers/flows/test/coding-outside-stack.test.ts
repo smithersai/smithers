@@ -22,6 +22,8 @@ import {
   make as makeOutsideStacks,
   type OutsideStack,
   outsideStackLayers,
+  OutsideStacks,
+  type OutsideStacksService,
   StackRefused
 } from "../coding/outside-stack.ts"
 import { type Check, checkInputDigest, CodingError, type Revision } from "../coding/schema.ts"
@@ -791,4 +793,68 @@ test("an immutable stack already on the tip needs no rewrite and is admitted", a
 
   assert.deepEqual(result.outcomes.map(({ status }) => status), ["admitted"])
   assert.equal(commitOf(root, "vibe"), frozen.head)
+})
+
+/** The real admission service, with some of its jj operations failing. */
+const hostWith = (
+  t: Cleanup,
+  root: string,
+  checks: ReturnType<typeof noChecks>,
+  faults: (service: OutsideStacksService) => Partial<OutsideStacksService>
+) => {
+  const faulty = Layer.effect(
+    OutsideStacks,
+    Effect.map(
+      makeOutsideStacks({ repositoryPath: root, environment }),
+      (service) => ({ ...service, ...faults(service) })
+    )
+  )
+  const host = ManagedRuntime.make(
+    Layer.mergeAll(outsideStackLayers, checks).pipe(
+      Layer.provide(faulty),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, nativeOf(root))),
+      Layer.provideMerge(Action.layerImplementations),
+      Layer.provideMerge(FlowEngine.layerMemory),
+      Layer.provideMerge(NodeCrypto.layer)
+    )
+  )
+  t.after(() => host.dispose())
+  return host
+}
+const jjDown = Effect.fail(new CodingError({ code: "unavailable", message: "jj op log is locked" }))
+
+test("a sweep that fails is added to the run's failure, never put in its place", async (t) => {
+  const { root, tip, stack } = await repository(t)
+  const a = await stack("a", [{ "a2.txt": "a2\n" }])
+  jj(root, "new", tip)
+  const down = RunCheck.toLayer(() =>
+    Effect.fail(new CodingError({ code: "check_infra", message: "the check host is down" }))
+  )
+  const host = hostWith(t, root, down, () => ({ sweep: () => jjDown }))
+  const error = await host.runPromise(Effect.flip(
+    AppendOutsideStack.execute({ target: "vibe", expected: tip, stacks: [a], checks: [fast] }, {
+      executionId: "sweep-down"
+    })
+  ))
+  assert.ok(error instanceof CodingError)
+  assert.equal(error.code, "check_infra", "the run still says why it failed")
+  assert.match(error.message, /the check host is down; moving the stack back also failed: jj op log is locked/)
+})
+
+test("a refused stack that cannot go back fails the run with both the reason and the check's verdict", async (t) => {
+  const { root, tip, stack } = await repository(t)
+  const b = await stack("b", [{ "red.txt": "fails the build\n" }])
+  jj(root, "new", tip)
+  const [first] = rootChanges(root, tip, b.head)
+  const moved = moveTip(root, tip, "outside landing")
+  const host = hostWith(t, root, scriptedChecks(root, []), () => ({ restore: () => jjDown }))
+  const error = await host.runPromise(Effect.flip(
+    AppendOutsideStack.execute({ target: "vibe", expected: moved, stacks: [b], checks: [fast] }, {
+      executionId: "restore-down"
+    })
+  ))
+  assert.ok(error instanceof CodingError)
+  assert.equal(error.code, "unavailable")
+  assert.match(error.message, /jj op log is locked; refused because .*build/)
+  assert.deepEqual(parentsOf(root, `change_id(${first})`), [tip], "the final sweep still moved it back")
 })

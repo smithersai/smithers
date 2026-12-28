@@ -140,9 +140,9 @@ export const serve = async (
         "SMITHERS_WORKSPACE_JJ_EXPORT_BINARY selects the packaged native workspace helper.\n" +
         "Optional SMITHERS_CODING_PLAN_MODEL, SMITHERS_CODING_POC_MODEL, SMITHERS_CODING_WIKI_MODEL and SMITHERS_CODING_REVIEW_MODEL select provider:model roles; review defaults to a second provider.\n" +
         "The project's \"seats\" map routes roles to aliases (sol, luna, opus, sonnet, fable, kimi, qwen) or auto (the routing graph); SMITHERS_CODING_SEATS (JSON) overrides it.\n" +
-        "The provisioned SMITHERS_JJHUB_TOKEN and SMITHERS_JJHUB_API_URL enable coding/vibe; the token is consumed before any tool starts.\n" +
-        "Without them, the project's \"landing\" (\"fast-forward\" or \"pull-request\") lands coding/vibe with jj, git and gh from PATH.\n" +
-        "The provisioned SMITHERS_CACHE_URL and read-only SMITHERS_CACHE_TOKEN reach checks only.\n"
+        "The provisioned SMITHERS_JJHUB_TOKEN and SMITHERS_JJHUB_API_URL deliver a TODO's work; the token is consumed before any tool starts.\n" +
+        "Without them, the project's \"landing\" (\"fast-forward\" or \"pull-request\") lands it with jj, git and gh from PATH.\n" +
+        "The provisioned SMITHERS_CACHE_URL and SMITHERS_CACHE_TOKEN are removed at startup; no check, model or tool inherits them.\n"
     )
   } else {
     if (parsed.positionals.length !== 1 || parsed.positionals[0] !== "serve") {
@@ -311,7 +311,8 @@ export const serve = async (
                 fs,
                 exporterPath: options.exporterPath,
                 sourceDirectory: resolve(stateRoot, "source"),
-                environment: selectEnvironment(["PATH", "HOME"])
+                // The install reaches its registry as checks do: through the host's proxy and CA.
+                environment: checkEnvironment
               }
               return yield* withImmutableCommit(
                 sourceOptions,
@@ -342,7 +343,8 @@ export const serve = async (
                 fs,
                 exporterPath: options.exporterPath,
                 sourceDirectory: resolve(stateRoot, "source"),
-                environment: selectEnvironment(["PATH", "HOME"])
+                // The install reaches its registry as checks do: through the host's proxy and CA.
+                environment: checkEnvironment
               }
               return yield* withPinnedSource(
                 sourceOptions,

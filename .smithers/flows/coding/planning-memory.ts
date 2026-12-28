@@ -20,6 +20,7 @@ import {
   driftOf,
   GatherContext,
   memoryRevision,
+  plannableHistory,
   PlanningContext,
   type PlanningInput,
   staleRevisionMessage,
@@ -86,6 +87,8 @@ const failure = (site: PlanningSite, message: string) => refuse(site, "stale_rev
  * fault in the registry, exactly as {@link contractFailure} already is.
  */
 const hostFault = (site: PlanningSite, message: string) => refuse(site, "execution", message)
+/** The operator's planning policy cannot work as configured; only a person can change it. */
+const misconfigured = (site: PlanningSite, message: string) => refuse(site, "check_configuration", message)
 /**
  * A native snapshot refusal, mapped by what the adapter answered, as request
  * admission already maps the same call (`source-admission.ts`): only a source
@@ -262,7 +265,7 @@ export const gather = (
       !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(maximum) || maximum < 1024 ||
       maximum > 90 * 1024
     ) {
-      return yield* failure(
+      return yield* misconfigured(
         "memory_budget_invalid",
         "Planning memory requires historyLimit 1..100 and maxMemoryBytes 1024..92160"
       )
@@ -277,10 +280,8 @@ export const gather = (
       Effect.catch((error) => Effect.fail(snapshotRefusal(error)))
     )
     const before = yield* native.read([], limit)
-    if (
-      !before.history?.length || before.history.some((row) => row.kind !== "resolved") ||
-      before.head.kind !== "resolved"
-    ) {
+    const line = plannableHistory(before.history ?? [])
+    if (!line.length || line.some((row) => row.kind !== "resolved") || before.head.kind !== "resolved") {
       return yield* failure(
         "native_history_unresolved",
         "Planning requires bounded resolved native history; inspect conflicts or update the installed adapter"
@@ -298,7 +299,7 @@ export const gather = (
         pages: []
       }
     ).pipe(Effect.mapError((error) =>
-      failure("memory_selection_unavailable", `Planning memory could not be selected: ${error.message}`)
+      hostFault("memory_selection_unavailable", `Planning memory could not be selected: ${error.message}`)
     ))
     // Unjudged, `memory` keeps only the request's own paths and drops every
     // wiki page and walked file. Planning on that would be a silent exclusion
@@ -358,7 +359,7 @@ export const gather = (
       return options.wiki === true || !generatedWiki
     })
     if (options.checks.some((check) => check.required && !checks.includes(check))) {
-      return yield* failure(
+      return yield* misconfigured(
         "wiki_check_without_wiki",
         "A required generated-Wiki check is configured while Wiki is disabled; explicitly update the operator policy or enable Wiki"
       )
@@ -369,7 +370,8 @@ export const gather = (
         implementationDigest: identity(options.implementation),
         checks: checks.map((check) => ({ ...check, flowDigest: identity(check.flow) }))
       }),
-      catch: (error) => error instanceof CodingError ? error : failure("planning_executable_unverified", String(error))
+      catch: (error) =>
+        error instanceof CodingError ? error : hostFault("planning_executable_unverified", String(error))
     })
     const after = yield* native.read([], limit)
     if (before.operationId !== after.operationId || JSON.stringify(before.history) !== JSON.stringify(after.history)) {
@@ -378,7 +380,7 @@ export const gather = (
         "Native history changed while gathering memory; gather a new coherent view"
       )
     }
-    const history = before.history.map((row) => {
+    const history = line.map((row) => {
       if (row.kind !== "resolved") {
         throw failure("native_history_conflicted", "Conflicted native history cannot be used to plan")
       }
@@ -421,7 +423,7 @@ export const gather = (
     // Attached file text carries its own per-file and total caps, so the budget
     // here still bounds the native history, the wiki notes and the definitions.
     if (bytes({ ...context, sources: [] }) > 128 * 1024) {
-      return yield* failure(
+      return yield* misconfigured(
         "context_over_budget",
         "Planning context exceeds 128 KiB; narrow the native history or wiki budget"
       )

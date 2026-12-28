@@ -5,6 +5,7 @@ import * as EffectLayer from "effect/Layer"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { layerWired } from "../../../packages/smithers/flows/flow/test/MemoryFlowRuntime.ts"
+import * as Jj from "../../../packages/smithers/flows/jj/src/Jj.ts"
 import { checkDelegate, checkLayers } from "../coding/checks.ts"
 import { CodingError } from "../coding/schema.ts"
 
@@ -52,7 +53,7 @@ test("a registered build-only check refuses before any source export or process"
       Effect.provide(
         layerWired(
           checkLayers({ repositoryPath: "/must-not-export", fs: guarded }).pipe(
-            Layer.provide(EffectLayer.mergeAll(NodeServices.layer, NativeCrypto.layer))
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NativeCrypto.layer, Jj.layerNoop({})))
           )
         ).pipe(Layer.provideMerge(EffectLayer.mergeAll(NodeServices.layer, NativeCrypto.layer)))
       )

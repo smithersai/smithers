@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import * as NotificationQueue from "../../../packages/smithers/notifications/src/NotificationQueue.ts"
+import { maxPlanBytes } from "../coding/native-schema.ts"
 import { contractFailure } from "../coding/planning-memory.ts"
 import {
   declineLayer,
@@ -18,6 +19,7 @@ import {
   emptyWorkingChange,
   finalize,
   GatherContext,
+  plannableHistory,
   PlanningContext,
   planningPolicy,
   PreparePlan,
@@ -181,6 +183,66 @@ test("reordering or dropping an existing descendant is refused", () => {
   assert.throws(
     () => finalize(input, context, draft(a.changeId, [atom(null, "new"), atom(c.changeId, "c")])),
     (error: unknown) => error instanceof CodingError && /retain every existing descendant/.test(error.message)
+  )
+})
+
+test("a merge below the head holds new work, and nothing plans what it merged", () => {
+  // `git merge` leaves main on a two-parent commit; repositories that merge pull requests always have one.
+  const side = revision("side")
+  const merge = { ...revision("m", b), parentCommitIds: [b.commitId, side.commitId] }
+  const after = revision("after", merge)
+  // The native history lists both lines, oldest first, and their order is only topological.
+  for (const rows of [[a, b, side, merge, after], [side, a, b, merge, after]]) {
+    assert.deepEqual(plannableHistory(rows).map((row) => row.changeId), [merge.changeId, after.changeId])
+  }
+  assert.deepEqual(plannableHistory([a, b, merge]).map((row) => row.changeId), [merge.changeId], "the head is a merge")
+  assert.deepEqual(plannableHistory([a, b, c]), [a, b, c], "a linear history is all plannable")
+  assert.deepEqual(plannableHistory([a, c]), [c], "a gap ends the line")
+  assert.deepEqual(plannableHistory([]), [])
+
+  const merged: PlanningContext = { ...context, head: after, history: [merge, after] }
+  const onHead = finalize(input, merged, draft(after.changeId, [atom(null, "✨ feat: d")]))
+  assert.equal(onHead.base.changeId, after.changeId)
+  const onMerge = finalize(input, merged, draft(merge.changeId, [atom(after.changeId, "✨ feat: after, fixed")]))
+  assert.equal(onMerge.base.commitId, merge.commitId)
+  const headIsMerge: PlanningContext = { ...context, head: merge, history: [merge] }
+  assert.equal(
+    finalize(input, headIsMerge, draft(merge.changeId, [atom(null, "✨ feat: d")])).base.changeId,
+    merge.changeId
+  )
+
+  // What the merge brought in is refused by name, not as missing context.
+  assert.throws(
+    () => finalize(input, merged, draft(b.changeId, [atom(null, "✨ feat: d"), atom(after.changeId, "after")])),
+    (error: unknown) =>
+      error instanceof CodingError && error.code === "invalid_plan" &&
+      error.message.includes(`not above merge commit ${merge.commitId.slice(0, 12)}`)
+  )
+  // A merge anywhere above the oldest row is still not a line.
+  assert.throws(
+    () => finalize(input, { ...merged, history: [b, merge, after] }, draft(after.changeId, [atom(null, "d")])),
+    /not a unique resolved linear native chain/
+  )
+})
+
+test("a plan delivery cannot carry is refused before any work, naming its size and the limit", () => {
+  const planOf = (atoms: number, prompt: string) =>
+    finalize(
+      { ...input, prompt },
+      context,
+      draft(c.changeId, Array.from({ length: atoms }, (_, index) => atom(null, `✨ feat: ${index}`)))
+    )
+  // The largest single-atom request plans: the limit is delivery's, not a smaller local one.
+  const single = planOf(1, "x".repeat(32_000))
+  assert.ok(JSON.stringify(single).length > 64_000, "one atom repeats the request, so the plan passes 64 KiB")
+  // JSON escaping and UTF-8 count: a CJK request takes three bytes a character.
+  assert.throws(
+    () => planOf(30, "字".repeat(30_000)),
+    (error: unknown) =>
+      error instanceof CodingError && error.code === "invalid_plan" &&
+      new RegExp(`^The plan is \\d{7} bytes and delivery carries at most ${maxPlanBytes}; .*fewer atoms`).test(
+        error.message
+      )
   )
 })
 

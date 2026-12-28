@@ -25,14 +25,15 @@ The executable accepts the existing command shape:
 smithers-coding-host serve --root /home/developer/workspace --host 0.0.0.0 --port 7331 --listen
 ```
 
-The host reads `<root>/.smithers/coding-project.json` by default for
-`coding/request`; `SMITHERS_CODING_PROJECT` overrides that path. Cloud uses
-this host-side lookup, so the backend does not pass a project path. With the
-provisioned landing binding and reserved `SMITHERS_JJHUB_TOKEN` and
-`SMITHERS_JJHUB_API_URL`, the same launch also registers `coding/vibe`; so
-does a project `landing` of `fast-forward` or `pull-request` on a host without
-that binding, landing with `jj`, `git` and `gh` from `PATH`
-(see [finalization.md](finalization.md)).
+The host reads `<root>/.smithers/coding-project.json` by default for a TODO;
+`SMITHERS_CODING_PROJECT` overrides that path. Cloud uses
+this host-side lookup, so the backend does not pass a project path. The
+provisioned landing binding, with the reserved `SMITHERS_JJHUB_TOKEN` and
+`SMITHERS_JJHUB_API_URL`, delivers a TODO's work; a project `landing` of
+`fast-forward` or `pull-request` selects a local lander on a host without
+that binding, with `jj`, `git` and `gh` from `PATH`
+(see [finalization.md](finalization.md)). The `coding/request` and
+`coding/vibe` routes are retired and answer "start a TODO".
 With a project it also registers `factory/Todo`, which routes each stack request (a TODO) on Jev before it is planned (see [todo.ts](todo.ts)), and `coding/verify`, which runs the required checks on a rebased stack
 candidate, and `coding/wiki` when the project enables its wiki, which refreshes
 and reviews the declared pages.
@@ -91,7 +92,7 @@ project configuration is selected with
 `coding-plan/v1` is advertised only after the configured catalog includes `coding` and `coding/implementation` with their expected native delegates, and the packaged helper verifies the repository's provisioned native binding. Conflicted JJ state refuses startup. The gateway reports the existing protocol version and workspace hash, plus the owning gateway row ID. The ordinary CLI does not advertise this capability.
 
 Providing the private `planning` operator configuration also enables
-[`coding/request`](request.md) and its `coding-request/v1` health capability.
+[`coding/Request`](request.md), which a TODO composes.
 This composes source/native-history preparation, source admission and correction.
 It returns their recorded `Plan` and product outcome through the normal Control
 operations. `coding/prototype` is a separate disposable POC entry; a real fix

@@ -527,7 +527,7 @@ export const adoptChange = (
       parent = current
       return current
     })
-    // Command checks receive these paths as the Change's files; nothing here can measure them.
+    // The caller's claim: nothing here can measure it. Command checks read the Change's files from its commits.
     const writes = [...new Set(change.atoms.flatMap((atom) => atom.writes))]
     if (!writes.length) throw invalidRequest(`${change.id} declares no written paths`)
     return {

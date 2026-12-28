@@ -9,6 +9,7 @@ import { Node } from "@smthrs/plan"
 import type * as Planned from "@smthrs/plan/Planned"
 import { Effect, Layer, Schema } from "effect"
 import { Learning, learningRows, maxLearnings } from "./learnings.ts"
+import { maxPlanBytes } from "./native-schema.ts"
 import { maxSources, Source } from "./planning-sources.ts"
 import { projectMemory } from "./project-memory.ts"
 import {
@@ -41,6 +42,7 @@ export const PlanningContext = Schema.Struct({
   head: Revision,
   // A bounded, oldest-to-newest native chain, ending at head. Its first parent
   // may be outside this window; a plan cannot pretend that omitted code was read.
+  // The oldest row may be a merge commit (see plannableHistory).
   history: Schema.Array(Historical).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
   memory: Schema.Array(Note).check(Schema.isMaxLength(30)),
   wikiCitations: Schema.optionalKey(Schema.Array(WikiCitation).check(Schema.isMaxLength(30))),
@@ -386,13 +388,32 @@ export const emptyWorkingChange = (history: PlanningContext["history"]): string 
     undefined
 }
 
+/**
+ * The part of a gathered history a plan can place work in: the single-parent
+ * line that ends at the head, oldest first. It stops at the newest merge. That
+ * merge is kept because new work can sit on top of it, but what it merged is
+ * not one line, so no plan rewrites it.
+ */
+export const plannableHistory = <Row extends Pick<Revision, "commitId" | "parentCommitIds">>(
+  rows: ReadonlyArray<Row>
+): ReadonlyArray<Row> => {
+  let start = Math.max(0, rows.length - 1)
+  while (
+    start > 0 && rows[start]!.parentCommitIds.length === 1 &&
+    rows[start]!.parentCommitIds[0] === rows[start - 1]!.commitId
+  ) start--
+  return rows.slice(start)
+}
+
 /** Binds model choices to host-measured facts before any mutation is scheduled. */
 export const finalize = (input: typeof PlanningInput.Type, context: PlanningContext, draft: Draft): Plan => {
   const nativeIds = new Set<string>()
   for (const [index, atom] of context.history.entries()) {
+    // Only the oldest row may be a merge: it can hold new work, never be edited.
     if (
-      nativeIds.has(atom.changeId) || atom.parentCommitIds.length !== 1 ||
-      (index > 0 && atom.parentCommitIds[0] !== context.history[index - 1]!.commitId)
+      nativeIds.has(atom.changeId) ||
+      (index > 0 &&
+        (atom.parentCommitIds.length !== 1 || atom.parentCommitIds[0] !== context.history[index - 1]!.commitId))
     ) {
       throw invalid("Planning history is not a unique resolved linear native chain")
     }
@@ -403,7 +424,13 @@ export const finalize = (input: typeof PlanningInput.Type, context: PlanningCont
   }
   let baseIndex = context.history.findIndex((atom) => atom.changeId === draft.baseChangeId)
   if (baseIndex < 0) {
-    throw invalid("The proposed base is outside the gathered native history; gather its missing context first")
+    const oldest = context.history[0]!
+    throw invalid(
+      oldest.parentCommitIds.length > 1
+        ? `The proposed base is not above merge commit ${short(oldest.commitId)} (${oldest.changeId}); ` +
+          "a plan can add work on that merge or change what follows it, not what it merged"
+        : "The proposed base is outside the gathered native history; gather its missing context first"
+    )
   }
   const remaining = context.history.slice(baseIndex + 1).map((atom) => atom.changeId)
   const working = emptyWorkingChange(context.history)
@@ -470,6 +497,15 @@ export const finalize = (input: typeof PlanningInput.Type, context: PlanningCont
     changes
   }
   validatePlan(plan)
+  // Delivery sends the whole plan to the stack. Refuse one it cannot carry now,
+  // not after every Change is implemented and checked.
+  const size = new TextEncoder().encode(JSON.stringify(plan)).length
+  if (size > maxPlanBytes) {
+    throw invalid(
+      `The plan is ${size} bytes and delivery carries at most ${maxPlanBytes}; every atom repeats the request, ` +
+        "so plan fewer atoms or shorten the request"
+    )
+  }
   return plan
 }
 export const planningPolicy = FinalizePlan.toLayer(({ input, context, draft }) =>

@@ -567,7 +567,13 @@ export const roleSeats = (options: Options, suppliedSeats?: SeatResolver.Service
                   }
                 },
                 catch: () => new Seat.SeatUnresolved({ seat, message: "Factory model is unavailable" })
-              })
+              }).pipe(Effect.timeoutOrElse({
+                duration: hostedDeadline,
+                orElse: () =>
+                  Effect.fail(
+                    new Seat.SeatUnresolved({ seat, message: `Factory model did not answer in ${hostedDeadline}` })
+                  )
+              }))
             const durableCurrent = (callKey?: string) =>
               Effect.gen(function*() {
                 if (callKey === undefined) return yield* current()
@@ -657,6 +663,9 @@ const defaultRoles = (implementationModel: string, models: RoleModels): Readonly
   "flow/author": implementationModel
 })
 
+/** How long the hosted seat and input-fence services may take to answer; a silent peer never stalls a turn. */
+const hostedDeadline = "30 seconds"
+
 /** The repository's role→seat declaration with the operator's pins over it. */
 const effectiveSeats = (options: Pick<Options, "planning" | "seats">): Readonly<Record<string, string>> => ({
   ...options.planning?.seats,
@@ -693,7 +702,16 @@ export const nativePlatform = (
         if (!response.ok) throw new Error("Input delivery unavailable")
       },
       catch: () => new HarnessError({ code: "assembly_failed", message: "TODO input delivery is unavailable" })
-    })
+    }).pipe(Effect.timeoutOrElse({
+      duration: hostedDeadline,
+      orElse: () =>
+        Effect.fail(
+          new HarnessError({
+            code: "assembly_failed",
+            message: `TODO input delivery is unavailable: no answer in ${hostedDeadline}`
+          })
+        )
+    }))
   },
   reentryCheckpoint: (runId, flowId) => flowId === "todo" ? todoBringBoundary(runId) : Effect.void,
   agentLimits: options.planning?.limits,
