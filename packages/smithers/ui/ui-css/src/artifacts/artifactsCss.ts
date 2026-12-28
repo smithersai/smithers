@@ -8,6 +8,7 @@ import { tokens as t } from "../tokens.ts";
 
 export const CODING_ARTIFACTS_CSS_ID = "coding-artifacts";
 
+const insetFocus = `outline:2px solid ${t.ringBorder}; outline-offset:-2px;`;
 const focusRing = `outline:none; border-color:${t.ringBorder}; box-shadow:0 0 0 3px ${t.ring};`;
 
 export const artifactsCss = `
@@ -41,7 +42,7 @@ a.sui-pkginfo-name:hover { text-decoration:underline; text-underline-offset:3px;
 .sui-schema { border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.foreground}; overflow:hidden; }
 .sui-schema-trigger { display:flex; align-items:center; gap:6px; width:100%; padding:8px 12px; border:none; background:${t.surface2}; color:${t.foreground}; font:inherit; font-size:13px; font-weight:650; text-align:left; cursor:pointer; }
 .sui-schema-trigger:hover { background:${t.secondary}; }
-.sui-schema-trigger:focus-visible { ${focusRing} }
+.sui-schema-trigger:focus-visible { ${insetFocus} }
 .sui-schema-trigger::before { content:""; flex:none; width:0; height:0; border-left:4px solid ${t.mutedForeground}; border-top:4px solid transparent; border-bottom:4px solid transparent; transition:transform .12s ease; }
 .sui-schema[data-state='open'] > .sui-schema-trigger::before { transform:rotate(90deg); }
 .sui-schema-content { padding:8px 12px 12px; }
@@ -56,7 +57,7 @@ a.sui-pkginfo-name:hover { text-decoration:underline; text-underline-offset:3px;
 .sui-stack { border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.foreground}; overflow:hidden; }
 .sui-stack-trigger { display:flex; align-items:center; gap:6px; width:100%; padding:8px 12px; border:none; background:${t.surface2}; color:${t.foreground}; font:inherit; font-size:${t.fontSizeCompact}; font-weight:650; text-align:left; cursor:pointer; }
 .sui-stack-trigger:hover { background:${t.secondary}; }
-.sui-stack-trigger:focus-visible { ${focusRing} }
+.sui-stack-trigger:focus-visible { ${insetFocus} }
 .sui-stack-trigger::before { content:""; flex:none; width:0; height:0; border-left:4px solid ${t.mutedForeground}; border-top:4px solid transparent; border-bottom:4px solid transparent; transition:transform .12s ease; }
 .sui-stack[data-state='open'] > .sui-stack-trigger::before { transform:rotate(90deg); }
 .sui-stack-content { padding:4px 0; }
@@ -82,7 +83,7 @@ a.sui-pkginfo-name:hover { text-decoration:underline; text-underline-offset:3px;
 .sui-tests-suite { border:1px solid ${t.border}; border-radius:${t.radiusControl}; overflow:hidden; }
 .sui-tests-suite-trigger { display:flex; align-items:center; gap:8px; width:100%; padding:6px 10px; border:none; background:${t.surface2}; color:${t.foreground}; font:inherit; font-size:13px; text-align:left; cursor:pointer; }
 .sui-tests-suite-trigger:hover { background:${t.secondary}; }
-.sui-tests-suite-trigger:focus-visible { ${focusRing} }
+.sui-tests-suite-trigger:focus-visible { ${insetFocus} }
 .sui-tests-suite-trigger::before { content:""; flex:none; width:0; height:0; border-left:4px solid ${t.mutedForeground}; border-top:4px solid transparent; border-bottom:4px solid transparent; transition:transform .12s ease; }
 .sui-tests-suite[data-state='open'] > .sui-tests-suite-trigger::before { transform:rotate(90deg); }
 .sui-tests-suite-name { font-weight:650; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
