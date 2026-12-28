@@ -186,6 +186,7 @@ const slowSweepDatabase = Effect.gen(function*() {
 /** Observe completed sweep iterations through the next delegated heartbeat sleep. */
 const sweepTicks = Effect.gen(function*() {
   const clock = yield* Clock.Clock
+  const store = yield* RunStore.RunStore
   const scheduled = yield* Queue.unbounded<number>()
   let count = 0
   let started = false
@@ -211,7 +212,11 @@ const sweepTicks = Effect.gen(function*() {
         // A sweep schedules detached drains. Its next sleep proves scheduling
         // finished, while follow joins those drains without starting idle runs.
         // Wait for their journal writes before observing or advancing time.
+        // A drain of a flow this driver has not registered writes nothing, and
+        // joining it as TestFlow is refused while its row read is in flight.
         for (const executionId of yield* driver.active) {
+          const row = yield* store.get(executionId)
+          if (JSON.parse(row.stateJson).flowName !== TestFlow._tag) continue
           yield* driver.execute(TestFlow, { executionId, payload: {}, discard: false, follow: true })
         }
       }
