@@ -50,7 +50,7 @@ const scripted = (answer: string): Model.Model =>
       ])
   })
 
-/** Every declared seat resolves to the scripted model: the only seam to a live run. */
+/** The resolver supplies the scripted model. ScriptedJudge checks completion separately. */
 const seats = (model: Model.Model) =>
   SeatResolver.layer({
     resolve: (id) =>
