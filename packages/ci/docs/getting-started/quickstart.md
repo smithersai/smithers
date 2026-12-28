@@ -683,10 +683,10 @@ No tool reads the cache: it is never in your checkout
 
 ## Report a live check on GitHub
 
-In a trusted pnpm workspace
-with Smithers CI installed as a development dependency, confirm that
-`pnpm exec smithers-ci check --help` works. Then add one step after checkout
-and installation.
+Use a version of Smithers CI that supports `smithers-ci check`.
+In a trusted pnpm workspace with Smithers CI installed as a development
+dependency, run `pnpm exec smithers-ci check --help`. Confirm that the help
+lists `--fast` before adding this step after checkout and installation.
 
 ```yaml
 - name: Smithers CI

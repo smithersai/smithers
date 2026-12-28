@@ -96,6 +96,14 @@ describe("quickstart report", () => {
     commits
   }
 
+  it("verifies live check support in the workspace before adding the workflow step", () => {
+    const live = guide.split("## Report a live check on GitHub")[1]?.split("\n##")[0]
+    const beforeStep = live?.split("```yaml")[0]?.replace(/\s+/g, " ")
+    expect(beforeStep).toContain("version of Smithers CI that supports `smithers-ci check`")
+    expect(beforeStep).toContain("`pnpm exec smithers-ci check --help`")
+    expect(live).toContain("run: pnpm exec smithers-ci check --fast")
+  })
+
   it("saves each launcher's output privately and counts only the ten measured pairs", () => {
     expect(guide.match(/report=\$\(mktemp \/tmp\/smithers-ci\.XXXXXXXX\) &&\n  .+ --commits 10 --json > "\$report"/g))
       .toHaveLength(3)
