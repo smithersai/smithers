@@ -228,13 +228,44 @@ describe("the notes of the generated files", () => {
       ].join("\n")
     )
     const document = inventory(parsed.jobs)
-    expect(stepsOf(content(document, workflowPath))[0]).toMatchObject({ with: { "persist-credentials": false } })
+    expect(stepsOf(content(document, workflowPath))[0]?.with).toEqual({
+      "persist-credentials": false,
+      "fetch-depth": 0
+    })
     const notes = content(document, notesPath)
-    for (const setting of ["fetch-depth is left at 1", "fetch-tags is left at false"]) {
-      expect(notes).toContain("build step 1: " + setting + " by the generated checkout")
-    }
+    expect(notes).not.toContain("fetch-depth is left")
+    expect(notes).not.toContain("fetch-tags is left")
     if (persist) expect(notes).toContain("build step 1: persist-credentials is set to false by the generated checkout")
     else expect(notes).not.toContain("persist-credentials")
+  })
+
+  it("fetches full history only for jobs that agree on an initial full checkout", () => {
+    const build = (name: string, depth: string, before = "") =>
+      readWorkflow(
+        ".github/workflows/ci.yml",
+        `on: push
+jobs:
+  ${name}:
+    runs-on: ubuntu-latest
+    steps:
+${before}      - uses: actions/checkout@v4
+        with: { fetch-depth: ${depth} }
+      - run: git rev-list --count HEAD
+`
+      ).jobs[0]!
+    const first = build("test", "0")
+    const second = build("lint", "'0'")
+    const shallow = build("build", "1")
+    const checkout = (jobs: ReadonlyArray<Job>) => stepsOf(content(inventory(jobs), workflowPath))[0]?.with
+    const defaults = { "persist-credentials": false }
+    expect(checkout([first, second])).toEqual({ ...defaults, "fetch-depth": 0 })
+    expect(checkout([first, shallow])).toEqual(defaults)
+    expect(content(inventory([first, shallow]), notesPath)).toContain("shared checkout keeps fetch-depth at 1")
+    expect(checkout([build("late", "0", "      - run: echo before\n")])).toEqual(defaults)
+    expect(checkout([build("repeat", "0", "      - uses: actions/checkout@v4\n")])).toEqual(defaults)
+    expect(checkout([build("some", "2")])).toEqual(defaults)
+    expect(checkout([build("unknown", "0, fetch-tags: maybe")])).toEqual(defaults)
+    expect(checkout([build("dynamic", "'${{ inputs.depth }}'")])).toEqual(defaults)
   })
 
   it("name each job the inventory leaves out, with why", () => {

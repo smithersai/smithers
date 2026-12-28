@@ -1346,7 +1346,13 @@ const renderWorkflow = (
     // The job's token is not left in the checkout's `.git/config`, where every later step could read it.
     step([
       Yaml.entry("uses", pinned(checkoutAction, refs)),
-      Yaml.entry("with", Yaml.mapping([Yaml.entry("persist-credentials", false)]))
+      Yaml.entry(
+        "with",
+        Yaml.mapping([
+          Yaml.entry("persist-credentials", false),
+          ...(plan.fullHistory ? [Yaml.entry("fetch-depth", 0)] : [])
+        ])
+      )
     ]),
     // smithers-ci runs on this Node. A repository that sets up its own Node gets its version in the next
     // steps.

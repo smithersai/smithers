@@ -188,6 +188,8 @@ interface JobState extends Shape {
   userRan: boolean
   /** True once an unconditional checkout has made the repository's files available to setup actions. */
   checkedOut: boolean
+  /** History is a property of the shared checkout, never a change partway through a job. */
+  readonly checkouts: Array<{ where: string; inputs: unknown; full: boolean }>
   /** Variables a setup action that ran would have set. */
   readonly setupNames: Set<string>
   /** Whether setup-zig set both cache paths relative to this job's checkout. */
@@ -1524,9 +1526,17 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
         ? only.residual
         : textOf(filled.parts)
     }
-    for (const detail of checkoutNotes(raw["with"])) note(job, hostAction, `${where}: ${detail}`)
     const problems = checkoutProblems(raw["with"], state.facts.repository, read)
     state.checkedOut = problems.length === 0 && ran.kind === "always"
+    const inputs = actionInputs(raw["with"])
+    const tags = inputs["fetch-tags"]
+    state.checkouts.push({
+      where,
+      inputs,
+      full: state.checkedOut && !state.ran && context.scope.depth === 0 &&
+        asScalar(inputs["fetch-depth"])?.trim() === "0" &&
+        (tags === undefined || /^(?:true|false)$/i.test(asScalar(tags)?.trim() ?? ""))
+    })
     for (const problem of problems) {
       note(job, "checkout", `${where} ${problem}`)
     }
@@ -2123,6 +2133,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     ran: false,
     userRan: false,
     checkedOut: false,
+    checkouts: [],
     placed: 0,
     keys: [],
     apart: false,
@@ -2184,8 +2195,15 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
   if (quotedValue) {
     note(job, "shell", `${name} puts a matrix value holding a quote into a script`)
   }
+  const fullHistory = state.checkouts.length === 1 && state.checkouts[0]?.full === true
+  for (const checkout of state.checkouts) {
+    for (const detail of checkoutNotes(checkout.inputs, fullHistory)) {
+      note(job, hostAction, `${checkout.where}: ${detail}`)
+    }
+  }
   const results = {
     ...job,
+    ...(fullHistory ? { fullHistory: true as const } : {}),
     ...(state.kept.length === 0 ? {} : { kept: state.kept }),
     ...(state.unkept.length === 0 ? {} : { unkept: state.unkept })
   }
