@@ -927,7 +927,7 @@ passes 101 obligations across eight modules; all three new mutations fail their 
 tokenization, rendering and durable execution retain the boundaries stated above.
 
 <!-- inventory:start -->
-4360 executable functions, callbacks and effect blocks, enumerated from the compiler's original-source AST.
+4361 executable functions, callbacks and effect blocks, enumerated from the compiler's original-source AST.
 
 | File and line | Function | Class | Proof or reason |
 | --- | --- | --- | --- |
@@ -3404,6 +3404,7 @@ tokenization, rendering and durable execution retain the boundaries stated above
 | `src/web/main.vibe:1268` | `subscriptions/callback@1099/modelToDependencies` | pure logic | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
 | `src/web/main.vibe:1269` | `subscriptions/callback@1099/dependenciesToStream` | pure logic | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
 | `src/web/main.vibe:1269` | `subscriptions/callback@1099/dependenciesToStream/callback@1269` | effectful shell | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
+| `src/web/main.vibe:1272` | `subscriptions/callback@1099/dependenciesToStream/callback@1269/callback@1272` | wiring | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
 | `src/web/main.vibe:1274` | `subscriptions/callback@1099/dependenciesToStream/callback@1269/callback@1274` | effectful shell | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
 | `src/web/main.vibe:1277` | `subscriptions/callback@1099/dependenciesToStream/callback@1269/callback@1277` | wiring | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
 | `src/web/main.vibe:1281` | `subscriptions/callback@1099/modelToDependencies` | wiring | Calls proved six-field surface/tour projections, pane/media/response guards, scroll/focus policies and conversation transitions. Full Model composition, account/People transitions, numeric counter domains, retry selection and command execution remain unproved. |
