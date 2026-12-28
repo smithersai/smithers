@@ -17,6 +17,7 @@ const fixture = (
   const events: string[] = []
   const receipts: RolloutReceipt[] = []
   const host: RolloutHost = {
+    exclusive: (work) => work(),
     lastReceipt: async () => options.last ?? null,
     capture: async () => {
       events.push("capture")

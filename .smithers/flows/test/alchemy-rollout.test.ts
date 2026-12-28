@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -90,7 +92,12 @@ after(() => {
 const exit = (code: number) => ["node", "-e", `process.exit(${code})`]
 const deployment = (
   origin: string,
-  options: { deploy?: ReadonlyArray<string>; smoke?: ReadonlyArray<string>; token?: string } = {}
+  options: {
+    deploy?: ReadonlyArray<string>
+    smoke?: ReadonlyArray<string>
+    token?: string
+    limits?: AlchemyDeployment["limits"]
+  } = {}
 ): AlchemyDeployment => {
   const directory = mkdtempSync(join(tmpdir(), "alchemy-rollout-"))
   scratch.push(directory)
@@ -109,7 +116,8 @@ const deployment = (
     cloudflare: { api: `${origin}/client/v4`, account: "account", token: options.token ?? token },
     receipts: join(directory, "receipts", "prod.json"),
     env: { ...process.env, ORIGIN: origin },
-    serving: { attempts: 1, delay: 0 }
+    serving: { attempts: 1, delay: 0 },
+    ...(options.limits && { limits: options.limits })
   }
 }
 
@@ -226,6 +234,105 @@ test("a run interrupted after publishing is restored by the next run", async () 
   assert.equal(receipt.status, "rolled-back")
   assert.deepEqual(receipt.failedChecks, ["interrupted"])
   assert.equal(fake.newest(site).versions[0]!.version_id, "site-1")
+})
+
+/** Resolves once `path` exists; the test's own timeout bounds the wait. */
+const appears = async (path: string) => {
+  while (!existsSync(path)) await new Promise((resolve) => setTimeout(resolve, 10))
+}
+
+test("a second rollout is refused while one deploys, and leaves its release and receipt alone", {
+  timeout: 30_000
+}, async () => {
+  const fake = await cloudflare()
+  const options = deployment(fake.origin)
+  const started = join(options.directory, "started"), proceed = join(options.directory, "proceed")
+  const slow = `
+    const { existsSync, writeFileSync } = require("node:fs")
+    writeFileSync(${JSON.stringify(started)}, "")
+    const wait = setInterval(async () => {
+      if (!existsSync(${JSON.stringify(proceed)})) return
+      clearInterval(wait)
+      await fetch(process.env.ORIGIN + "/deploy", { method: "POST" })
+    }, 10)`
+  const first = rollout(alchemyHost({ ...options, deploy: ["node", "-e", slow] }))
+  await appears(started)
+  // The same stack from another checkout: only the receipt path is shared.
+  const second = await rollout(alchemyHost({ ...options, directory: tmpdir() }))
+  assert.equal(second.status, "refused")
+  assert.deepEqual(second.failedChecks, ["lease"])
+  assert.equal(second.previous, null)
+  assert.equal(JSON.parse(readFileSync(options.receipts, "utf8")).status, "publishing")
+  writeFileSync(proceed, "")
+  assert.equal((await first).status, "passed")
+  assert.deepEqual(fake.posted, [])
+  assert.equal(fake.newest(site).versions[0]!.version_id, "site-2")
+})
+
+test("a killed rollout frees the lease, and the next one restores what it left", { timeout: 30_000 }, async (t) => {
+  const fake = await cloudflare()
+  const options = deployment(fake.origin)
+  const child = spawn(process.execPath, [
+    "--input-type=module",
+    "-e",
+    `import { alchemyHost } from ${JSON.stringify(new URL("../rollout/alchemy.ts", import.meta.url).href)}
+     import { rollout } from ${JSON.stringify(new URL("../rollout/runtime.ts", import.meta.url).href)}
+     const options = JSON.parse(process.argv[1])
+     const host = alchemyHost({ ...options, env: process.env })
+     await rollout({ ...host, publish: async () => { await host.publish(); process.kill(process.pid, "SIGKILL") } })`,
+    JSON.stringify({ ...options, env: {} })
+  ], { env: options.env, stdio: ["ignore", "ignore", "inherit"] })
+  t.after(() => child.kill("SIGKILL"))
+  const [, signal] = await once(child, "exit")
+  assert.equal(signal, "SIGKILL")
+  assert.equal(fake.newest(site).versions[0]!.version_id, "site-2")
+  const receipt = await rollout(alchemyHost(options))
+  assert.equal(receipt.status, "rolled-back")
+  assert.deepEqual(receipt.failedChecks, ["interrupted"])
+  assert.equal(fake.newest(site).versions[0]!.version_id, "site-1")
+})
+
+test("a deploy past its limit is killed with its children before the baseline is restored", {
+  timeout: 30_000
+}, async () => {
+  const fake = await cloudflare()
+  const options = deployment(fake.origin, { limits: { request: 5_000, command: 1_500 } })
+  const pid = join(options.directory, "pid")
+  // The command's child is what would still deploy after the command itself is gone.
+  const deploy = ["sh", "-c", `sleep 60 & echo $! > ${pid}; wait`]
+  const receipt = await rollout(alchemyHost({ ...options, deploy }))
+  assert.equal(receipt.status, "rolled-back")
+  assert.deepEqual(receipt.failedChecks, ["publish"])
+  assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" })
+})
+
+test("an interrupted run stops its deploy command", { timeout: 30_000 }, async () => {
+  const fake = await cloudflare()
+  const options = deployment(fake.origin)
+  const pid = join(options.directory, "pid")
+  const controller = new AbortController()
+  const deploy = ["sh", "-c", `echo $$ > ${pid}.next; mv ${pid}.next ${pid}; exec sleep 60`]
+  const running = rollout(alchemyHost({ ...options, deploy }), controller.signal)
+  await appears(pid)
+  controller.abort(new Error("interrupted"))
+  assert.equal((await running).status, "rolled-back")
+  assert.throws(() => process.kill(Number(readFileSync(pid, "utf8")), 0), { code: "ESRCH" })
+})
+
+test("a provider that never answers refuses the rollout instead of holding the lease", {
+  timeout: 30_000
+}, async () => {
+  const silent = createServer(() => {})
+  await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve))
+  try {
+    const origin = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`
+    const receipt = await rollout(alchemyHost(deployment(origin, { limits: { request: 200, command: 1_000 } })))
+    assert.equal(receipt.status, "refused")
+    assert.deepEqual(receipt.failedChecks, ["capture"])
+  } finally {
+    silent.closeAllConnections()
+    silent.close()
+  }
 })
 
 test("an unreadable receipt store refuses the rollout", async () => {

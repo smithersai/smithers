@@ -32,7 +32,7 @@ export function assertWorkerQualified(app: WorkerApp, artifact: WorkerArtifact, 
 }
 
 /** The private host holds the exclusive lease, immutable artifact and durable receipts. */
-export interface WorkerRolloutPorts extends Omit<RolloutHost, "publish" | "beforePublish"> {
+export interface WorkerRolloutPorts extends Omit<RolloutHost, "publish" | "beforePublish" | "exclusive"> {
   /** Reconcile interrupted publication and assert the lease and captured live version still match. */
   beforePublish(): Promise<void>
   qualification(): Promise<WorkerQualification>
@@ -50,6 +50,8 @@ export function qualifiedWorkerHost(app: WorkerApp, input: WorkerArtifact, ports
   }
   return {
     ...ports,
+    // The private host lends these ports only inside its own exclusive production lease.
+    exclusive: (work) => work(),
     checks: ["qualified-artifact", ...ports.checks],
     rollbackChecks: [
       "qualified-artifact",
@@ -63,13 +65,13 @@ export function qualifiedWorkerHost(app: WorkerApp, input: WorkerArtifact, ports
       assertWorkerQualified(app, artifact, await ports.qualification())
     },
     publish: () => ports.publish(artifact),
-    check: async (name, release, phase) =>
+    check: async (name, release, phase, signal) =>
       name === "qualified-artifact"
         ? {
           status: release.revision === artifact.revision && await ports.verifyArtifact(release, artifact)
             ? "passed"
             : "failed"
         }
-        : ports.check(name, release, phase)
+        : ports.check(name, release, phase, signal)
   }
 }

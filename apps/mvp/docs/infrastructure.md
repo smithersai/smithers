@@ -378,7 +378,7 @@ The following steps also apply to manual recovery.
 
    To roll back, restore the previously captured 100% versions through the rollout flow, then verify `/version.json` and the smoke checks. Keep the rolled-back receipt; never delete Worker resources or edit state to claim the failed version is live. Rerun `pnpm plan` before retrying: it must plan an update for each Worker whose serving version differs from its last successful publication. Migrations remain applied.
 
-   The run is the deploy record: its output is the receipt, naming what served before, what was published, each check and the restore. `.flows/rollout/smithers-mvp-prod.json` keeps the newest receipt, so the next run restores a run that stopped mid-deploy before it deploys again.
+   The run is the deploy record: its output is the receipt, naming what served before, what was published, each check and the restore. `~/.local/state/smithers-rollout/smithers-mvp-prod.json` keeps the newest receipt for every checkout on the machine, so the next run restores a run that stopped mid-deploy before it deploys again. A second run on the machine is refused while one deploys.
 4. Check it. First the health spec, which cold-loads the landing page and both repositories, signed out and signed in, in eight browsers at once, and fails on any server error, failed request, console error or page error ([Server and console errors](#server-and-console-errors)):
 
    ```sh

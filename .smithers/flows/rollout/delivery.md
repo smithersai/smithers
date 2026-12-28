@@ -127,15 +127,30 @@ Keep the service manager running across logout and reboot. On other hosts
 schedule the same `once` command every minute in the dedicated clone.
 Pause new timer runs with `touch "$HOME/.config/smithers-delivery/paused"`.
 Let any active deployment finish. Inspect the service journal, Smithers
-runs in `engine.db`, rollback receipts in `rollout/` and this read-only query.
+runs in `engine.db`, the newest rollback receipt in
+`$HOME/.local/state/smithers-rollout/` and this read-only query. Every
+rollout of the app on this machine shares that receipt and one lock beside
+it: a second rollout is refused with the failed check `lease`. The lock
+does not reach another machine, so deploy the app from one host.
 
 ```sh
-sqlite3 -readonly "$state/delivery.db" 'select target,sha,version,status,attempts from jobs order by rowid desc limit 30'
+sqlite3 -readonly "$state/delivery.db" 'select target,sha,version,status,attempts,failures from jobs order by rowid desc limit 30'
+```
+
+A failed delivery is retried after a minute, then after twice as long each
+time, up to 15 minutes. A revision that production ran and whose checks failed is
+`rejected`: the rollout has restored the previous release, and the controller
+never applies that revision again on its own. The service stays failed, and the
+targets that depend on it wait, until a newer revision merges or you decide the
+checks were wrong and queue the same one again.
+
+```sh
+node --import vibelang/register "$runner" retry "$state" mvp
 ```
 
 The cursor and queued jobs commit atomically. One SQLite writer lock prevents
 overlapping ticks. A new process probes live state before retrying. A newer
-approved revision can supersede failed app jobs. Immutable releases stay
+approved revision can supersede failed and rejected app jobs. Immutable releases stay
 ordered. Preserve the state directory and authenticated provider receipts
 across restarts. A proposed PR, queued workflow or successful tag push alone
 does not establish that a deployment succeeded.

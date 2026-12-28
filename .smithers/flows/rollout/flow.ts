@@ -13,6 +13,7 @@
 import { Action, Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import { Config, Effect, Redacted, Schema } from "effect"
+import { homedir } from "node:os"
 import { join } from "node:path"
 import { repositoryRoot } from "../automation/run-module.ts"
 import { alchemyHost } from "./alchemy.ts"
@@ -54,9 +55,15 @@ export const Execute = Action.make("rollout/execute", {
 
 /** One rollout on `host`: a passed receipt succeeds, any other fails with the receipt. */
 export const execute = (host: RolloutHost) =>
-  Effect.tryPromise({ try: () => rollout(host), catch: () => "Rollout receipt unavailable" }).pipe(
+  Effect.tryPromise({ try: (signal) => rollout(host, signal), catch: () => "Rollout receipt unavailable" }).pipe(
     Effect.flatMap((receipt) => receipt.status === "passed" ? Effect.succeed(receipt) : Effect.fail(receipt))
   )
+
+/**
+ * The newest receipt of the app's production rollouts. One path for every checkout on this machine, so two of them can
+ * neither deploy at once nor miss a run that stopped.
+ */
+export const mvpReceipt = () => join(homedir(), ".local/state/smithers-rollout/smithers-mvp-prod.json")
 
 /** `apps/mvp`'s production stack, read from the environment `mvp-prod-env` sets. */
 export const mvp = Effect.gen(function*() {
@@ -74,7 +81,7 @@ export const mvp = Effect.gen(function*() {
       account: yield* Config.String("CLOUDFLARE_ACCOUNT_ID"),
       token: Redacted.value(yield* Config.Redacted("CLOUDFLARE_API_TOKEN"))
     },
-    receipts: join(root, ".flows/rollout/smithers-mvp-prod.json"),
+    receipts: mvpReceipt(),
     env: process.env
   })
 }).pipe(Effect.mapError(() => "Rollout needs APP_DOMAIN, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN"))
@@ -88,8 +95,8 @@ export default Flow.make("rollout", {
     "deploy:rollout",
     "proc:spawn:pnpm run deploy --yes",
     "proc:spawn:node ops/deploy-smoke/run.ts",
-    "net:get:api.cloudflare.com/**",
-    "net:post:api.cloudflare.com/**"
+    "net:get:api.cloudflare.com",
+    "net:post:api.cloudflare.com"
   ],
   effects: {
     reads: ["deployment/**"],

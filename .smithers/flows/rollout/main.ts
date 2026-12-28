@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync } from "node:fs"
 import { isAbsolute, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
-import { cursor, drain, enqueue, exclusive } from "./delivery.ts"
+import { cursor, drain, enqueue, exclusive, retry } from "./delivery.ts"
 import { type Production, production } from "./production.ts"
 import { approved, draft, propose, review } from "./proposal.ts"
 import { assertHistory, fetchMain } from "./source.ts"
@@ -16,9 +16,11 @@ async function main() {
   }
   if (
     !value || !isAbsolute(value) ||
-    (mode === "review" ? adapter !== undefined : !adapter || !["init", "once"].includes(mode ?? ""))
+    (mode === "review" ? adapter !== undefined : !adapter || !["init", "once", "retry"].includes(mode ?? ""))
   ) {
-    throw new Error("Usage: plan BASE_SHA | init /state BASE_SHA | review /state | once /state /private/host.mjs")
+    throw new Error(
+      "Usage: plan BASE_SHA | init /state BASE_SHA | review /state | once /state /private/host.mjs | retry /state TARGET"
+    )
   }
   process.umask(0o077)
   mkdirSync(value, { recursive: true })
@@ -26,6 +28,11 @@ async function main() {
   const outside = (path: string) => path !== root && !path.startsWith(root + sep)
   if (!outside(state)) throw new Error("Keep state outside the source repository")
   await exclusive(state, async (db) => {
+    if (mode === "retry" && adapter) {
+      retry(db, adapter)
+      process.stdout.write("Queued " + adapter + " again\n")
+      return
+    }
     const previous = cursor(db)
     const tip = fetchMain(root)
     if (mode === "review") {
@@ -60,7 +67,7 @@ async function main() {
       }
     }
     process.stdout.write(JSON.stringify({ tip, results }) + "\n")
-    if (results.some((row) => row.status === "failed")) process.exitCode = 1
+    if (results.some((row) => row.status === "failed" || row.status === "rejected")) process.exitCode = 1
   })
 }
 

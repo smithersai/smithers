@@ -9,9 +9,9 @@
  * Database migrations run forward only: a restore brings the older Workers
  * back over the migrated schema, as a manual rollback did.
  */
-import { spawn } from "node:child_process"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
+import { runProcess } from "../land/process.mjs"
 import type { Release, RolloutHost, RolloutReceipt } from "./runtime.ts"
 
 /** Where the stack is, how it deploys, and what proves a release healthy. */
@@ -27,12 +27,17 @@ export interface AlchemyDeployment {
   /** The origin whose `/version.json` names the build it serves. */
   readonly site: string
   readonly cloudflare: { readonly api: string; readonly account: string; readonly token: string }
-  /** The file the newest receipt is kept in, across runs. */
+  /**
+   * The file the newest receipt is kept in, across runs. Every rollout of this stack on this machine uses the same
+   * path: the lease is a lock beside it, and the next run reads it to recover one that stopped.
+   */
   readonly receipts: string
   /** Commands' environment. */
   readonly env: NodeJS.ProcessEnv
   /** How often, and how many milliseconds apart, `serving` reads before it fails: edges cache briefly. */
   readonly serving?: { readonly attempts: number; readonly delay: number }
+  /** How many milliseconds one HTTP request, and one deploy or check command, may take before it counts as failed. */
+  readonly limits?: { readonly request: number; readonly command: number }
 }
 
 /** The check every phase runs: the stack serves exactly the release. */
@@ -57,25 +62,51 @@ export const parseVersions = (text: string): Readonly<Record<string, string>> =>
     })
   )
 
-/** Runs `argv` in `directory` with the terminal's output; resolves its exit code, 1 when it can't start. */
-const exitCode = (argv: ReadonlyArray<string>, directory: string, env: NodeJS.ProcessEnv): Promise<number> =>
-  new Promise((resolve) => {
-    // Output goes to the operator's terminal, never into a receipt: it can carry credentials.
-    const child = spawn(argv[0]!, argv.slice(1), { cwd: directory, env, stdio: ["ignore", "inherit", "inherit"] })
-    child.on("error", () => resolve(1))
-    child.on("close", (code) => resolve(code ?? 1))
-  })
+/**
+ * Runs `work` under a lock in the database at `path`, or answers null when another process or caller holds it. The
+ * operating system drops the lock when its holder dies, so a crash never leaves it held.
+ */
+const locked = async <A>(path: string, work: () => Promise<A>): Promise<A | null> => {
+  // Loaded here: a host that only reads this module to list its flows may not have SQLite.
+  const { DatabaseSync } = await import("node:sqlite")
+  mkdirSync(dirname(path), { recursive: true })
+  const lock = new DatabaseSync(path)
+  try {
+    try {
+      lock.exec("BEGIN IMMEDIATE")
+    } catch (error) {
+      if ((error as { readonly errcode?: number }).errcode === 5) return null // SQLITE_BUSY
+      throw error
+    }
+    return await work()
+  } finally {
+    lock.close()
+  }
+}
 
 /** Adapt an Alchemy stack to the rollout policy in `runtime.ts`. */
 export function alchemyHost(deployment: AlchemyDeployment): RolloutHost {
   const { api, account, token } = deployment.cloudflare
   const names = Object.keys(deployment.checks)
+  const limits = deployment.limits ?? { request: 30_000, command: 60 * 60_000 }
+  /** Runs `argv` with the terminal's output; resolves its exit code, 1 when it can't start or outlives its limit. */
+  const exitCode = (argv: ReadonlyArray<string>, signal?: AbortSignal): Promise<number> =>
+    // Output goes to the operator's terminal, never into a receipt: it can carry credentials. A command past its limit
+    // is killed with every process it started, so nothing still deploys while the baseline is restored.
+    runProcess(argv[0]!, argv.slice(1), {
+      cwd: deployment.directory,
+      env: deployment.env,
+      stream: true,
+      timeoutMs: limits.command,
+      ...(signal && { signal })
+    }).then((result) => result.status ?? 1, () => 1)
   if (names.length === 0 || names.includes(SERVING)) {
     throw new Error(`Alchemy rollout needs checks other than ${SERVING}`)
   }
   const cloudflare = async (path: string, init: RequestInit = {}) => {
     const response = await fetch(`${api}/accounts/${encodeURIComponent(account)}${path}`, {
       ...init,
+      signal: AbortSignal.timeout(limits.request),
       headers: { authorization: `Bearer ${token}`, accept: "application/json", "content-type": "application/json" }
     })
     if (!response.ok) throw new Error(`Cloudflare answered ${response.status}`)
@@ -104,7 +135,10 @@ export function alchemyHost(deployment: AlchemyDeployment): RolloutHost {
     return newest.versions[0]!.version_id
   }
   const build = async (): Promise<string> => {
-    const response = await fetch(`${deployment.site}/version.json`, { headers: { "cache-control": "no-cache" } })
+    const response = await fetch(`${deployment.site}/version.json`, {
+      signal: AbortSignal.timeout(limits.request),
+      headers: { "cache-control": "no-cache" }
+    })
     if (!response.ok) throw new Error(`version.json answered ${response.status}`)
     const { build } = (await response.json()) as { readonly build?: unknown }
     if (typeof build !== "string" || build === "") throw new Error("version.json names no build")
@@ -125,6 +159,7 @@ export function alchemyHost(deployment: AlchemyDeployment): RolloutHost {
   }
   const { attempts, delay } = deployment.serving ?? { attempts: 12, delay: 5_000 }
   return {
+    exclusive: (work) => locked(`${deployment.receipts}.lock`, work),
     checks: [SERVING, ...names],
     rollbackChecks: [SERVING, ...names],
     // The baseline and a restored release are only read: a check command may write to production.
@@ -146,15 +181,15 @@ export function alchemyHost(deployment: AlchemyDeployment): RolloutHost {
       renameSync(next, deployment.receipts)
     },
     capture,
-    publish: async () => {
-      const code = await exitCode(deployment.deploy, deployment.directory, deployment.env)
+    publish: async (signal) => {
+      const code = await exitCode(deployment.deploy, signal)
       if (code !== 0) throw new Error(`The deploy exited ${code}`)
       return capture()
     },
-    check: async (name, release) => {
+    check: async (name, release, _phase, signal) => {
       if (name !== SERVING) {
         return {
-          status: await exitCode(deployment.checks[name]!, deployment.directory, deployment.env) === 0
+          status: await exitCode(deployment.checks[name]!, signal) === 0
             ? "passed"
             : "failed"
         }

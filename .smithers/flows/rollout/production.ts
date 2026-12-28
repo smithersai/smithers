@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { type Apply, type Job, stacks } from "./delivery.ts"
-import { rollout } from "./runtime.ts"
+import { mvpReceipt } from "./flow.ts"
+import { rollout, type RolloutReceipt } from "./runtime.ts"
 import { git, github, publish } from "./source.ts"
 import { qualifiedWorkerHost, type WorkerArtifact, type WorkerRolloutPorts } from "./worker.ts"
 
@@ -42,22 +43,51 @@ export const command: Command = (cwd, [program, ...args], env) =>
     })
   })
 
-export async function deploy(root: string, job: Job, lease: Lease, exec: Command = command) {
+/** Production ran this revision, its checks failed and the rollout went back: applying it again would do the same. */
+export class Rejected extends Error {}
+const wentBack = (receipt: RolloutReceipt) =>
+  (receipt.status === "rolled-back" || receipt.status === "rollback-failed") &&
+  receipt.checks.some((check) => check.status === "failed")
+
+/** The receipt of a rollout that began at or after `since`; an older one belongs to another revision. */
+const receiptSince = (path: string, since: number): RolloutReceipt | undefined => {
+  try {
+    const receipt = JSON.parse(readFileSync(path, "utf8")) as RolloutReceipt
+    return Date.parse(receipt.startedAt) >= since ? receipt : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function deploy(
+  root: string,
+  job: Job,
+  lease: Lease,
+  exec: Command = command,
+  receipts: string = mvpReceipt()
+) {
   const target = job.target
   if (target === "npm") throw new Error("Use the trusted publisher")
   if (target === "bugs") {
     const { artifact, ports } = await lease.worker()
     if (artifact.revision !== job.sha) throw new Error("Wrong artifact revision")
     const receipt = await rollout(qualifiedWorkerHost("bug-worker", artifact, ports))
-    if (receipt.status !== "passed") throw new Error("Worker rollout failed")
-    return
+    if (receipt.status === "passed") return
+    if (wentBack(receipt)) throw new Rejected("Worker checks failed")
+    throw new Error("Worker rollout failed")
   }
   const cwd = join(root, stacks[target])
   const env = await lease.environment()
   if (target === "mvp") {
     await exec(cwd, ["pnpm", "run", "deploy:preflight"], env)
     await exec(cwd, ["pnpm", "run", "plan"], env)
-    await exec(root, ["pnpm", "exec", "smthrs", "flow", "start", "rollout", "--wait"], env)
+    const started = Date.now()
+    try {
+      await exec(root, ["pnpm", "exec", "smthrs", "flow", "start", "rollout", "--wait"], env)
+    } catch (error) {
+      const receipt = receiptSince(receipts, started)
+      throw receipt && wentBack(receipt) ? new Rejected("App checks failed") : error
+    }
     return
   }
   if (target === "sh") {
@@ -101,7 +131,6 @@ export async function reconcile(job: Job, host: Production, apply: (lease: Lease
 }
 
 // Use a fresh checkout of the fetched object, never the controller's working tree.
-// Keep rollout recovery state outside it, including after an interrupted deploy.
 export async function checkout(
   root: string,
   state: string,
@@ -123,9 +152,6 @@ export async function checkout(
     git(cwd, "checkout", "--detach", job.sha)
     if (git(cwd, "rev-parse", "HEAD") !== job.sha) throw new Error("Checkout mismatch")
     if (job.target === "mvp") {
-      mkdirSync(join(state, "rollout"), { recursive: true })
-      mkdirSync(join(cwd, ".flows"), { recursive: true })
-      symlinkSync(join(state, "rollout"), join(cwd, ".flows/rollout"))
       await command(cwd, ["pnpm", "--dir", "apps/mvp", "run", "deploy:install"])
       await command(cwd, ["pnpm", "install", "--frozen-lockfile", "--filter", "@smithers/release-workflows..."])
     } else if (job.target !== "proposal") {
@@ -139,15 +165,30 @@ export async function checkout(
 
 export const production = (root: string, state: string, host: Production): Apply => async (job) => {
   if (job.target !== "npm") {
-    return reconcile(job, host, (lease) =>
-      job.target === "bugs"
-        ? deploy(root, job, lease)
-        : checkout(root, state, job, (cwd) => deploy(cwd, job, lease)))
+    // Remembered here, because the private host may wrap what its lease's work throws.
+    let rejected = false
+    const apply = async (lease: Lease) => {
+      try {
+        await (job.target === "bugs"
+          ? deploy(root, job, lease)
+          : checkout(root, state, job, (cwd) => deploy(cwd, job, lease)))
+      } catch (error) {
+        rejected = error instanceof Rejected
+        throw error
+      }
+    }
+    return reconcile(job, host, apply).catch((error) => {
+      if (rejected) return "rejected" as const
+      throw error
+    })
   }
+  // A release without its review yet is waiting, not failing: ask again on the next pass.
+  let reviewed = true
   return publish(
     job,
     github(root, job.sha, async (tag) => {
-      if (await host.fablePassed(job.sha) !== true) throw new Error("Missing release review")
+      reviewed = await host.fablePassed(job.sha) === true
+      if (!reviewed) throw new Error("Missing release review")
       await checkout(root, state, job, async (cwd) => {
         git(cwd, "fetch", "--tags", "origin", "refs/heads/main:refs/remotes/origin/main")
         git(cwd, "merge-base", "--is-ancestor", job.sha, "refs/remotes/origin/main")
@@ -158,5 +199,8 @@ export const production = (root: string, state: string, host: Production): Apply
         git(cwd, "push", "--no-follow-tags", "origin", "refs/tags/" + tag)
       })
     })
-  )
+  ).catch((error) => {
+    if (!reviewed) return "pending" as const
+    throw error
+  })
 }

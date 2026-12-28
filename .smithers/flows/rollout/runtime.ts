@@ -33,6 +33,11 @@ export interface RolloutReceipt {
 }
 /** The host owns serialization, bounded I/O, immutable versions and durable receipt storage. */
 export interface RolloutHost {
+  /**
+   * Runs `work` while no other rollout can change this deployment. Answers null, without running it, when another
+   * rollout holds the lease: that rollout's unfinished receipt would otherwise read as an interrupted one.
+   */
+  exclusive<A>(work: () => Promise<A>): Promise<A | null>
   /** The newest receipt in the durable store, read under the host's exclusive lease. */
   lastReceipt(): Promise<RolloutReceipt | null>
   checks: ReadonlyArray<string>
@@ -42,8 +47,9 @@ export interface RolloutHost {
   skippedChecks?: ReadonlyArray<string>
   capture(): Promise<Release>
   beforePublish?(): Promise<void>
-  publish(): Promise<Release>
-  check(name: string, release: Release, phase: Phase): Promise<{ status: "passed" | "failed" }>
+  /** `signal` ends the deploy command when the run is interrupted. */
+  publish(signal?: AbortSignal): Promise<Release>
+  check(name: string, release: Release, phase: Phase, signal?: AbortSignal): Promise<{ status: "passed" | "failed" }>
   restore(release: Release): Promise<void>
   record(receipt: RolloutReceipt): Promise<void>
 }
@@ -64,14 +70,19 @@ const recorder = (host: RolloutHost, receipt: RolloutReceipt) => async (status: 
   await host.record(receipt)
 }
 
-const verify = async (host: RolloutHost, release: Release, phase: Phase): Promise<Array<CheckResult>> => {
+const verify = async (
+  host: RolloutHost,
+  release: Release,
+  phase: Phase,
+  signal?: AbortSignal
+): Promise<Array<CheckResult>> => {
   const results: Array<CheckResult> = []
   for (const name of phase === "candidate" ? host.checks : (host.previousChecks ?? host.checks)) {
     // Never copy exception messages: provider/process errors can contain credentials.
     try {
       results.push({
         name,
-        status: (await host.check(name, release, phase)).status === "passed" ? "passed" : "failed"
+        status: (await host.check(name, release, phase, signal)).status === "passed" ? "passed" : "failed"
       })
     } catch {
       results.push({ name, status: "failed" })
@@ -137,8 +148,9 @@ export async function reconcile(host: RolloutHost, interrupted: RolloutReceipt):
 /**
  * Failed deployment checks restore the baseline; upstream failures only fail the run.
  * An interrupted earlier run is reconciled first; a run that had to restore production publishes nothing.
+ * While another rollout runs, this one is refused and records nothing, so the newest receipt stays the running one's.
  */
-export async function rollout(host: RolloutHost): Promise<RolloutReceipt> {
+export async function rollout(host: RolloutHost, signal?: AbortSignal): Promise<RolloutReceipt> {
   if (
     host.checks.length === 0 || host.previousChecks?.length === 0 || new Set(host.checks).size !== host.checks.length ||
     host.rollbackChecks.length === 0 || host.rollbackChecks.some((name) => !host.checks.includes(name))
@@ -157,6 +169,15 @@ export async function rollout(host: RolloutHost): Promise<RolloutReceipt> {
     rollback: "not-needed",
     reverification: []
   }
+  return await host.exclusive(() => leased(host, receipt, signal)) ??
+    { ...receipt, status: "refused", failedChecks: ["lease"] }
+}
+
+const leased = async (
+  host: RolloutHost,
+  receipt: RolloutReceipt,
+  signal?: AbortSignal
+): Promise<RolloutReceipt> => {
   const record = recorder(host, receipt)
   let last: RolloutReceipt | null
   try {
@@ -192,10 +213,10 @@ export async function rollout(host: RolloutHost): Promise<RolloutReceipt> {
   }
   await record("publishing") // A storage failure here prevents publication.
   try {
-    receipt.candidate = await host.publish()
+    receipt.candidate = await host.publish(signal)
     if (!receipt.candidate.version || !receipt.candidate.revision) throw new Error("Missing published identity")
     await record("checking")
-    receipt.checks = await verify(host, receipt.candidate, "candidate")
+    receipt.checks = await verify(host, receipt.candidate, "candidate", signal)
     receipt.failedChecks = receipt.checks.filter((c) => c.status !== "passed").map((c) => c.name)
     if (!receipt.failedChecks.some((name) => host.rollbackChecks.includes(name))) {
       await record(receipt.failedChecks.length === 0 ? "passed" : "failed")

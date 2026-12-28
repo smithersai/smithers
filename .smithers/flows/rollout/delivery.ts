@@ -63,7 +63,9 @@ export const Delivery = Flow.make("main-delivery", {
   body: Node.capture({ implementationVersion: "main-delivery/v1" }, (input) => Deliver.call(input))
 })
 
-export type Apply = (job: Job) => Promise<"verified" | "pending">
+/** `rejected`: production ran this revision, its checks failed, and the rollout went back to the previous release. */
+export type Outcome = "verified" | "pending" | "rejected"
+export type Apply = (job: Job) => Promise<Outcome>
 const run = (root: string, job: Job, attempt: number, apply: Apply) => {
   const implementation = Deliver.toLayer(
     (request) => {
@@ -100,6 +102,11 @@ export async function exclusive<A>(root: string, work: (db: DatabaseSync) => Pro
           attempts INTEGER DEFAULT 0, status TEXT DEFAULT 'queued', PRIMARY KEY(target,sha)
         );
       `)
+      // A queue written before failures were counted has neither column.
+      const columns = new Set(db.prepare("PRAGMA table_info(jobs)").all().map((column) => column.name))
+      for (const name of ["failures", "retry_at"]) {
+        if (!columns.has(name)) db.exec(`ALTER TABLE jobs ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`)
+      }
       return await work(db)
     } finally {
       db.close()
@@ -122,7 +129,7 @@ export function enqueue(db: DatabaseSync, tip: string, jobs: Array<Job>) {
       // Never coalesce immutable npm release cuts.
       if (job.target !== "npm") {
         db.prepare(
-          "UPDATE jobs SET status='superseded' WHERE target=? AND status IN ('queued','failed','running','pending')"
+          "UPDATE jobs SET status='superseded' WHERE target=? AND status IN ('queued','failed','running','pending','rejected')"
         ).run(job.target)
       }
       db.prepare("INSERT INTO jobs(target,sha,version) VALUES(?,?,?)").run(job.target, job.sha, job.version)
@@ -135,25 +142,49 @@ export function enqueue(db: DatabaseSync, tip: string, jobs: Array<Job>) {
   }
 }
 
-export async function drain(root: string, db: DatabaseSync, apply: Apply) {
-  const results = []
+/** Puts a target's rejected or failing revision back in the queue: a person's decision, never the controller's. */
+export function retry(db: DatabaseSync, target: string) {
+  const { changes } = db.prepare(
+    "UPDATE jobs SET status='queued',failures=0,retry_at=0 WHERE target=? AND status IN ('rejected','failed')"
+  ).run(target)
+  if (Number(changes) === 0) throw new Error("No rejected or failed delivery for that target")
+}
+
+// A minute after the first failure, then twice as long each time, up to a quarter of an hour.
+const backoff = (failures: number) => Math.min(15, 2 ** (failures - 1)) * 60_000
+
+/**
+ * One pass over the queue. A failure is retried after its backoff. A rejected revision is never applied again on its
+ * own: it would take production down once a pass. It waits for a newer revision or for `retry`, and meanwhile holds
+ * back the targets that depend on it.
+ */
+export async function drain(root: string, db: DatabaseSync, apply: Apply, now = Date.now()) {
+  const results: Array<{ target: Job["target"]; sha: string; status: string }> = []
   const blocked = new Set<string>()
   const rows = db.prepare(`
-    SELECT target,sha,version FROM jobs WHERE status IN ('queued','running','pending','failed') ORDER BY rowid
-  `).all() as Array<Job>
+    SELECT target,sha,version,status,failures,retry_at FROM jobs
+    WHERE status IN ('queued','running','pending','failed','rejected') ORDER BY rowid
+  `).all() as Array<Job & { status: string; failures: number; retry_at: number }>
   const priority = (job: Job) => job.target === "npm" ? order.length : order.indexOf(job.target)
   rows.sort((a, b) => priority(a) - priority(b))
-  for (const job of rows) {
+  for (const { failures, retry_at, status: was, ...job } of rows) {
     const { target, sha } = job
     if (
       blocked.has(target) || (target === "observer" && (blocked.has("bugs") || blocked.has("ci"))) ||
       (target === "redirects" && (blocked.has("mvp") || blocked.has("flows")))
     ) continue
+    if (was === "rejected" || retry_at > now) {
+      blocked.add(target)
+      if (was === "rejected") results.push({ target, sha, status: was })
+      continue
+    }
     const row = db.prepare(`
       UPDATE jobs SET attempts=attempts+1,status='running' WHERE target=? AND sha=? RETURNING attempts
     `).get(target, sha)
     const status = await run(root, job, Number(row?.attempts), apply).catch(() => "failed")
-    db.prepare("UPDATE jobs SET status=? WHERE target=? AND sha=?").run(status, target, sha)
+    const failed = status === "failed" ? failures + 1 : 0
+    db.prepare("UPDATE jobs SET status=?,failures=?,retry_at=? WHERE target=? AND sha=?")
+      .run(status, failed, failed === 0 ? 0 : now + backoff(failed), target, sha)
     if (status !== "verified") blocked.add(target)
     results.push({ target, sha, status })
   }
