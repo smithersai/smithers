@@ -33,7 +33,13 @@ export const replies = (recorded: string): ReadonlyArray<ReadonlyArray<Timed>> =
     if (line.trim() === "") continue
     const { at, event } = JSON.parse(line) as {
       at: number
-      event: { _tag: string; delta?: ModelEvent.ModelEvent; message?: { stopReason?: string } | string; code?: string }
+      event: {
+        _tag: string
+        delta?: ModelEvent.ModelEvent
+        message?: { stopReason?: string } | string
+        code?: string
+        summaryCall?: object
+      }
     }
     if (event._tag === "model-requested") {
       out.push([])
@@ -43,7 +49,10 @@ export const replies = (recorded: string): ReadonlyArray<ReadonlyArray<Timed>> =
       out.at(-1)!.push({ after: Math.max(0, at - last), delta: event.delta })
       last = at
     }
-    if (event._tag === "replay-failure" && out.length > 0) {
+    // A context overflow is the one recorded failure the harness answers itself, by compacting; the
+    // reply after it belongs to that. Any other failure was retried or ended the run.
+    const overflowed = event._tag === "model-failed" && event.code === "context_overflow"
+    if ((event._tag === "replay-failure" || overflowed) && out.length > 0) {
       out.at(-1)!.push({
         after: Math.max(0, at - last),
         delta: { type: "settle", stopReason: "error" },
@@ -54,8 +63,10 @@ export const replies = (recorded: string): ReadonlyArray<ReadonlyArray<Timed>> =
       })
       last = at
     }
-    // The harness journals the reply's end as `model-settled`, not as a delta.
-    if (event._tag === "model-settled" && out.length > 0) {
+    // The harness journals the reply's end as `model-settled`, not as a delta. A compaction's own call
+    // ends with the compaction.
+    const summarized = event._tag === "compaction-settled" && event.summaryCall !== undefined
+    if ((event._tag === "model-settled" || summarized) && out.length > 0) {
       out.at(-1)!.push({
         after: Math.max(0, at - last),
         delta: {

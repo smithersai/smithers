@@ -2,13 +2,14 @@ import * as Seat from "@smthrs/agent/Seat"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import { expect, it } from "bun:test"
 import { Effect } from "effect"
-import { mkdtempSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
 import * as Print from "../src/print.ts"
 import * as Runtime from "../src/runtime.ts"
+import * as Session from "../src/session.ts"
 import { Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -199,4 +200,200 @@ it("reports each denied flow once on the notice line, from any worker", async ()
   controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
   await printed
   expect(lines).toEqual(["denied bash; SMITHERS_TUI_APPROVE=all allows"])
+})
+
+const open = (cwd: string, continued: boolean): Print.Conversation => {
+  const conversation = Print.conversation(cwd, continued)
+  if ("error" in conversation) throw new Error(conversation.error)
+  return conversation
+}
+
+it("hands a continued conversation its earlier answer, on a worker of its own", async () => {
+  const first = fake()
+  const cwd = first.host.cwd
+  expect(Print.conversation(cwd, true)).toEqual({ error: "No conversation to continue in this directory" })
+  const opened = open(cwd, false)
+  const options = { workerSeat: "worker:test", delegable: [] }
+  const printed = Print.run({ ...options, host: first.host, prompt: "Find the cause", conversation: opened })
+  await tick()
+  expect(first.inputs.get(Print.rootId)?.history).toEqual([])
+  first.controls.get(Print.rootId)!({ _tag: "done", answer: "The cache key is stale" })
+  await printed
+
+  const second = fake({ cwd })
+  const next = open(cwd, true)
+  expect(next.writer.file).toBe(opened.writer.file)
+  const again = Print.run({ ...options, host: second.host, prompt: "Fix it", conversation: next })
+  await tick()
+  expect(second.inputs.get("print-2")).toMatchObject({
+    prompt: "Fix it",
+    history: [{ kind: "exchange", user: "Find the cause", answer: "The cache key is stale" }]
+  })
+  second.controls.get("print-2")!({ _tag: "failed", message: "boom", detail: "boom" })
+  expect(await again).toMatchObject({ _tag: "failed" })
+
+  // A failed turn is not lost: the next one is told what was asked and that it did not finish.
+  const history = open(cwd, true).history
+  expect(history[0]).toMatchObject({ user: "Find the cause", answer: "The cache key is stale" })
+  expect(history[1]).toMatchObject({ kind: "exchange", user: "Fix it" })
+  expect(JSON.stringify(history[1])).toContain("stopped before it finished")
+  expect(JSON.stringify(history[1])).toContain("Last error: boom")
+})
+
+it("continues a killed run from its worker's steps, and never restarts that worker on its own", async () => {
+  const { host, inputs } = fake()
+  const opened = open(host.cwd, false)
+  void Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation: opened })
+  await tick()
+  const step = (event: object) => inputs.get(Print.rootId)!.onEvent(event as never)
+  step({ _tag: "cell-produced", cell: { text: "await ctx.call(\"edit\", {})" } })
+  step({ _tag: "cell-printed", text: "renamed src/index.js" })
+  // The process dies here: nothing settles the turn.
+  const saved = Session.restore(Session.load(opened.writer.file))
+  expect(saved.workspace.tabs.map(({ id, status }) => ({ id, status }))).toEqual([{ id: "print", status: "cancelled" }])
+  const reopened = fake({ cwd: host.cwd })
+  const workspace = new Workspace({
+    host: reopened.host,
+    workerSeat: "worker:test",
+    history: () => [],
+    persist: () => {},
+    restored: saved.workspace
+  })
+  await tick()
+  expect(reopened.inputs.size).toBe(0)
+  workspace.dispose()
+
+  const next = open(host.cwd, true)
+  expect(next.root).toBe("print-2")
+  expect(next.history).toHaveLength(1)
+  expect(next.history[0]).toMatchObject({ kind: "exchange", user: "Rename it" })
+  expect(JSON.stringify(next.history[0])).toContain("ctx.call")
+  expect(JSON.stringify(next.history[0])).toContain("renamed src/index.js")
+})
+
+it("shows a printed answer when a terminal opens the conversation", async () => {
+  const { host, inputs, controls } = fake()
+  const conversation = open(host.cwd, false)
+  const printed = Print.run({ host, prompt: "Why?", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  inputs.get(Print.rootId)!.onEvent({
+    _tag: "resolved",
+    message: { role: "assistant", content: [{ type: "text", text: "Because of the key" }] }
+  } as never)
+  controls.get(Print.rootId)!({ _tag: "done", answer: "Because of the key" })
+  await printed
+  const { transcript, workspace } = Session.restore(Session.load(conversation.writer.file))
+  expect(transcript.items.map((item) => [item.kind, "text" in item ? item.text : ""])).toEqual([
+    ["user", "Why?"],
+    ["answer", "Because of the key"]
+  ])
+  expect(workspace.tabs).toMatchObject([{ id: "print", status: "done", answer: "Because of the key" }])
+})
+
+it("tells a turn every stopped run before it, in order, and still does once a later turn answers", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const options = { workerSeat: "worker:test", delegable: [] }
+  const start = async (prompt: string, continued: boolean) => {
+    const { host, inputs, controls } = fake({ cwd })
+    const conversation = open(cwd, continued)
+    void Print.run({ ...options, host, prompt, conversation })
+    await tick()
+    return { input: inputs.get(conversation.root)!, settle: controls.get(conversation.root)! }
+  }
+  const first = await start("Rename it", false)
+  first.input.onEvent({ _tag: "cell-produced", cell: { text: "rename()" } } as never)
+  first.input.onEvent({ _tag: "cell-printed", text: "renamed src/index.js" } as never)
+  // Killed, and the next run is killed before its first step.
+  await start("Carry on", true)
+  const third = await start("Finish it", true)
+  const asked = (history: ReadonlyArray<object>) => history.map((entry) => "user" in entry ? entry.user : undefined)
+  expect(asked(third.input.history)).toEqual(["Rename it", "Carry on"])
+  expect(JSON.stringify(third.input.history[0])).toContain("renamed src/index.js")
+  third.settle({ _tag: "done", answer: "Finished" })
+  await tick()
+  const { history } = open(cwd, true)
+  expect(asked(history)).toEqual(["Rename it", "Carry on", "Finish it"])
+  expect(JSON.stringify(history[0])).toContain("renamed src/index.js")
+  expect(history[2]).toMatchObject({ answer: "Finished" })
+})
+
+it("keeps a stopped run in its place after a compaction, and lets one that was compacted away go", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  const turn = (text: string, answer?: string) => {
+    writer.append({ type: "user", at: 1, text, by: "user" })
+    writer.append({
+      type: "outcome",
+      at: 2,
+      prompt: text,
+      outcome: answer === undefined ? { _tag: "cancelled" } : { _tag: "done", answer }
+    })
+  }
+  const asked = () => open(cwd, true).history.map((entry) => "user" in entry ? entry.user : undefined)
+  turn("one", "1")
+  turn("two", "2")
+  turn("stopped")
+  turn("three", "3")
+  writer.append({ type: "compact", at: 3, dropped: 1 })
+  expect(asked()).toEqual(["two", "stopped", "three"])
+  turn("four", "4")
+  writer.append({ type: "compact", at: 4, dropped: 2 })
+  expect(asked()).toEqual(["four"])
+})
+
+it("says once that a conversation could not be saved, and still answers", async () => {
+  const { host, controls } = fake()
+  const lines: Array<string> = []
+  const conversation = Print.conversation(host.cwd, false, (failure) => lines.push(failure._tag))
+  if ("error" in conversation) throw new Error(conversation.error)
+  // A directory where the file belongs refuses every append.
+  mkdirSync(conversation.writer.file, { recursive: true })
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
+  expect(await printed).toEqual({ _tag: "done", answer: "ok" })
+  expect(lines).toEqual(["SessionWriteFailed"])
+})
+
+it("saves a killed worker's chosen model, so resuming it by hand never chooses again", async () => {
+  const { host, inputs } = fake({ routes: true })
+  const conversation = open(host.cwd, false)
+  void Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  inputs.get(Print.rootId)!.onSeat!({ seat: "openai:gpt-6.1-sol", variant: null, backups: [] })
+  await tick()
+  const [tab] = Session.restore(Session.load(conversation.writer.file)).workspace.tabs
+  expect(tab).toMatchObject({ id: Print.rootId, status: "cancelled", seat: "openai:gpt-6.1-sol" })
+})
+
+it("refuses to continue a conversation another running process has open", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  writer.append({ type: "user", at: 1, text: "Rename it", by: "user" })
+  const before = readFileSync(writer.file, "utf8")
+  writeFileSync(`${writer.file}.terminal-${process.ppid}`, "")
+  const refused = Print.conversation(cwd, true)
+  expect(refused).toHaveProperty("error")
+  expect("error" in refused && refused.error).toContain("open in another Smithers process")
+  // The other process is still running that turn, so nothing settles it.
+  expect(readFileSync(writer.file, "utf8")).toBe(before)
+})
+
+it("never pays a model to caption a worker nobody will see", async () => {
+  const asked: Array<string> = []
+  const { host, inputs, controls } = fake({
+    describe: async ({ title }) => {
+      asked.push(title)
+      return title
+    }
+  })
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [] })
+  await tick()
+  const delegate = await flow(inputs.get(Print.rootId)!.runtime!, "agent.delegate")
+  await Effect.runPromise(delegate.run({ input: { id: "child", title: "Child", prompt: "x" } } as never))
+  await tick()
+  controls.get(`${Print.rootId}/child`)!({ _tag: "done", answer: "ok" })
+  controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
+  await printed
+  expect(asked).toEqual([])
 })

@@ -1488,6 +1488,7 @@ accept `--approve ask`.
 ```sh
 smthrs code
 smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --continue -p "Now add a test for it"
 smthrs code ./project --record
 ```
 
@@ -1497,7 +1498,7 @@ JSON without calling a model. Both commands support the same flags, including
 
 ### Token budgets
 
-`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--environment <name>` runs the TUI in a saved execution environment.
+`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--continue --print <prompt>` answers in the latest conversation, from the steps a killed or failed run had taken, and exits 1 when the directory has no conversation or another Smithers process has it open. A print run that uses all of its steps without finishing also exits 1. `--environment <name>` runs the TUI in a saved execution environment.
 
 | Setting | Default | Scope |
 | --- | --- | --- |

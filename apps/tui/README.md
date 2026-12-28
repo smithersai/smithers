@@ -40,6 +40,7 @@ bun run tui --help              # command-line options
 bun run tui -c                   # continue the latest conversation here
 bun run tui -r                   # pick a conversation
 bun run tui -p "prompt"          # print one answer and exit
+bun run tui -c -p "and tests?"   # continue the latest conversation and print the answer
 bun run tui --record             # latest saved conversation and its workers as JSON
 bun run tui --model openai:gpt-6.1-sol
 ```
@@ -168,6 +169,20 @@ worker, and an ask that reaches the person fails, since nobody is at the
 terminal. A failure prints its headline and what to do, such as the key to set,
 which the interactive card keeps under Ctrl+O. When Smithers cannot name the
 cause, it also prints the path of `tui.log`, which holds the full error.
+A run that uses all 40 frames without completing its task fails and exits 1; it
+does not print a partial answer as if it had finished.
+
+Print mode saves its conversation like an interactive one. `-c -p "…"` continues
+the latest conversation in the directory, whether it was printed or interactive,
+and exits 1 when there is none. A run that was killed or failed is continued from
+the steps it had taken. Opening a printed conversation with `-c` alone shows its
+answers and workers, and never restarts a print run that was killed.
+While another Smithers process has the conversation open, `-c -p` exits 1 and
+changes nothing. A terminal does not open one that a print run is still writing.
+
+In a repository, every worker starts with the names of its files: the working
+directory's own, then those of each directory that fits whole, 60 at most.
+Outside a repository, or for an agent that may not read files, nothing is listed.
 
 With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
 An explicit `--approve` takes precedence. In a saved record, a positive

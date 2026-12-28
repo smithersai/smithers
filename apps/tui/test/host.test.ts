@@ -30,7 +30,7 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import * as Agents from "../src/agents.ts"
 import * as Approvals from "../src/approvals.ts"
 import * as FlowControl from "../src/flow-control.ts"
@@ -681,6 +681,23 @@ const pollingTurn = async (delegate: (attempt: number) => unknown) => {
   }
 }
 
+/** A recorded model that always asks for another frame. */
+const idlingReplay = (directory: string): string => {
+  const file = join(directory, "idling.jsonl")
+  const delta = (value: object) => JSON.stringify({ at: 0, event: { _tag: "model-delta", delta: value } })
+  writeFileSync(
+    file,
+    [
+      JSON.stringify({ at: 0, event: { _tag: "model-requested" } }),
+      delta({ type: "text-start", id: "cell" }),
+      delta({ type: "text-delta", id: "cell", text: "```cell\nconsole.log(\"still looking\")\n```" }),
+      delta({ type: "text-end", id: "cell" }),
+      JSON.stringify({ at: 0, event: { _tag: "model-settled", message: { stopReason: "stop" } } })
+    ].join("\n")
+  )
+  return file
+}
+
 /** A recorded model whose every reply delegates and completes in the same cell, before the result exists. */
 const claimingReplay = (directory: string): string => {
   const file = join(directory, "claiming.jsonl")
@@ -771,6 +788,134 @@ describe("Host.run frame budget", () => {
 
     expect(answer).toBe("Stopped after 8 frames.\nRequested: Fix tab.read output")
   })
+
+  test("a worker starts knowing its repository's files, and one that may not read is told none", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
+    roots.push(cwd)
+    mkdirSync(join(cwd, ".git"))
+    const reply = doneReplay(cwd, "ctx.done(\"ok\")")
+    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const told = async (extra: Partial<Host.TurnInput>) => {
+      const requests: Array<string> = []
+      await host.run({
+        prompt: "look",
+        role: "worker",
+        seat: `replay:${reply}`,
+        history: [],
+        onEvent: (event) => {
+          if (event._tag === "model-requested") requests.push(JSON.stringify(event.request))
+        },
+        ...extra
+      }).done
+      expect(requests.length).toBeGreaterThan(0)
+      return requests[0]!.includes(basename(reply))
+    }
+    try {
+      expect(await told({})).toBe(true)
+      expect(await told({ agent: { name: "blind", digest: "d", system: "s", flows: [], envelope: [] } })).toBe(false)
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+
+  test("a worker that never completes fails, and its card can resume it", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
+    roots.push(cwd)
+    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    try {
+      const outcome = await host.run({
+        prompt: "fix it",
+        role: "worker",
+        seat: `replay:${idlingReplay(cwd)}`,
+        history: [],
+        onEvent: () => {}
+      }).done
+      if (outcome._tag !== "failed") throw new Error(`Expected a failure, got ${JSON.stringify(outcome)}`)
+      expect(outcome.message).toContain("used all 40 frames")
+      expect(FailureCopy.describe(outcome.error)).toMatchObject({
+        headline: "Worker ran out of frames",
+        actions: ["resume", "switch-model", "details"]
+      })
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+})
+
+describe("Host.run bounds one model call", () => {
+  test.each([
+    ["on this machine", "http://127.0.0.1:9", 1_800_000],
+    ["on this machine by name", "http://localhost:9", 1_800_000],
+    ["elsewhere", "https://models.invalid", 300_000]
+  ])("by where its server is: %s", async (_, url, limit) => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-limit-"))
+    roots.push(cwd)
+    const host = Host.make({
+      cwd,
+      environment: { OPENAI_API_KEY: "k", SMITHERS_OPENAI_COMPATIBLE_BASE_URL: url },
+      judge: ScriptedJudge.layer
+    })
+    try {
+      const armed = Promise.withResolvers<number>()
+      const turn = host.run({
+        prompt: "answer",
+        role: "worker",
+        seat: "openai:local",
+        history: [],
+        onEvent: (event) => {
+          if (event._tag === "discipline-armed") armed.resolve(event.modelCallMs)
+        }
+      })
+      expect(await Promise.race([armed.promise, turn.done])).toBe(limit)
+      turn.cancel()
+      await turn.done
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+})
+
+describe("Host.run replays a recorded context overflow", () => {
+  test("compacts with the recorded summary and finishes", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-overflow-"))
+    roots.push(cwd)
+    const reply = readFileSync(doneReplay(cwd, "console.log(\"looked\")", "ctx.done(\"recovered\")"), "utf8").split(
+      "\n"
+    )
+    const line = (event: object) => JSON.stringify({ at: 0, event })
+    const file = join(cwd, "overflow.jsonl")
+    writeFileSync(
+      file,
+      [
+        ...reply.slice(0, 5),
+        line({ _tag: "model-requested", purpose: "frame" }),
+        line({ _tag: "model-failed", purpose: "frame", code: "context_overflow", message: "too long" }),
+        line({ _tag: "model-requested", purpose: "compaction" }),
+        line({ _tag: "model-delta", delta: { type: "text-start", id: "summary" } }),
+        line({ _tag: "model-delta", delta: { type: "text-delta", id: "summary", text: "looked around" } }),
+        line({ _tag: "model-delta", delta: { type: "text-end", id: "summary" } }),
+        line({ _tag: "compaction-settled", summaryCall: { usage: {} } }),
+        ...reply.slice(5)
+      ].join("\n")
+    )
+    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const events: Array<AgentEvent.AgentEvent> = []
+    try {
+      const outcome = await host.run({
+        prompt: "look",
+        role: "worker",
+        seat: `replay:${file}`,
+        history: [],
+        onEvent: (event) => events.push(event)
+      }).done
+      expect(outcome).toEqual({ _tag: "done", answer: "recovered" })
+      // A reply with no end is asked for again, and the next recorded reply would answer as the summary.
+      const settled = events.find((event) => event._tag === "compaction-settled")
+      expect(JSON.stringify(settled?.summary)).toContain("looked around")
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
 })
 
 describe("Host.run shell monitors pass the approval gate", () => {

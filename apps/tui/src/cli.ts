@@ -8,7 +8,7 @@ import * as Budget from "./budget.ts"
 export const usage = `Usage: smithers-tui [directory] [options]
 
   -m, --model <provider:id>  Chat model
-  -c, --continue             Continue the latest session
+  -c, --continue             Continue the latest session, also with --print
   -r, --resume               Choose a session
   -p, --print <prompt>       Print one answer and exit
       --record               Print the latest session's change record as JSON
@@ -69,8 +69,8 @@ export const parse = (args: ReadonlyArray<string>, cwd: string) => {
       if (conflict !== undefined) return { error: `--record cannot be used with --${conflict}` } as const
     }
     if (values.continue && values.resume) return { error: "Choose --continue or --resume" } as const
-    if (values.print !== undefined && (values.continue || values.resume)) {
-      return { error: "--print cannot resume an interactive conversation" } as const
+    if (values.print !== undefined && values.resume) {
+      return { error: "--resume opens a picker; use --continue with --print" } as const
     }
     if (values.model !== undefined && values.model.trim() === "") return { error: "--model needs a model" } as const
     if (values.print !== undefined && values.print.trim() === "") return { error: "--print needs a prompt" } as const

@@ -32,6 +32,7 @@ import { Flow, FlowRuntime } from "@smthrs/flow"
 import type * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as CompletionClaim from "@smthrs/harness/CompletionClaim"
 import type * as FlowBinding from "@smthrs/harness/FlowBinding"
+import { HarnessError } from "@smthrs/harness/HarnessError"
 import * as Sandbox from "@smthrs/harness/Sandbox"
 import * as Steering from "@smthrs/harness/Steering"
 import * as CapabilitySet from "@smthrs/kernel/CapabilitySet"
@@ -220,6 +221,14 @@ export interface Host {
   readonly dispose: () => Promise<void>
 }
 
+/** A worker that used every frame and never said its task was complete has no answer to report. */
+const framesExhausted = (frames: number): HarnessError =>
+  new HarnessError({
+    code: "model_failed",
+    message: `The worker used all ${frames} frames without completing its task`,
+    cause: { _tag: "FramesExhausted", frames }
+  })
+
 /**
  * Bun's fetch is the transport. It honours `HTTPS_PROXY`/`NO_PROXY` itself;
  * the Undici client `smithers run` uses cannot run under Bun, which the
@@ -285,6 +294,26 @@ const memberPorts: Runtime.Ports = {
   answer: () => {
     throw new Error(memberRefusal)
   }
+}
+
+/**
+ * The whole time one call to a model on this machine may take. A CPU can need
+ * more than the default 300 s for one long reply, and cutting it off throws the
+ * work away and starts it again. A stream that goes silent for 300 s still
+ * ends, except at `xhigh` and `max` effort, where only this limit applies. It
+ * follows the turn's first seat: a backup the turn fails over to keeps it.
+ */
+const localModelCallMs = 1_800_000
+
+/** Whether a seat is served by an OpenAI-compatible server on this machine. */
+const onThisMachine = (seat: string, environment: Readonly<Record<string, string | undefined>>): boolean => {
+  // A ChatGPT login goes to OpenAI whatever this address says.
+  const url = seat.startsWith("openai:") && environment.SMITHERS_OPENAI_AUTH !== "chatgpt"
+    ? environment.SMITHERS_OPENAI_COMPATIBLE_BASE_URL
+    : undefined
+  const hostname = url === undefined ? undefined : URL.parse(url)?.hostname
+  return hostname !== undefined &&
+    (hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname))
 }
 
 /** Builds a host for `cwd`. The runtime is shared by every turn. */
@@ -620,6 +649,10 @@ export const make = (options: {
       const settled = Deferred.makeUnsafe<string, unknown>()
       let answer = ""
       let reply = ""
+      // Whether any cell said the task is complete. A budget that ends the run after that
+      // still carries the answer it handed back; one that ends it before has no answer.
+      let completed = false
+      let spentFrames: number | undefined
       const maxFrames = input.role === "coordinator" ? 8 : 40
       // Only the coordinator: its completion demands are all disarmed, so a
       // budget ending never carries a bounced answer this would drop.
@@ -683,6 +716,14 @@ export const make = (options: {
           }))
         )
       }
+      // A placed worker's files are on its box, and an agent that may not read is told no names.
+      const files = input.role === "worker" && box === undefined &&
+          CapabilitySet.allows(
+            CapabilitySet.fromPatterns(turn.capabilityEnvelope),
+            Capability.make("fs:read", `${options.cwd}/*`)
+          )
+        ? Context.files(options.cwd)
+        : undefined
       const body = agent.run({
         session,
         seat,
@@ -693,7 +734,12 @@ export const make = (options: {
           }
           : { capacity: { park: false } }),
         prompt: input.prompt,
-        system: [...turn.system, ...(box === undefined ? [] : [Box.teaching(box)]), ...variant],
+        system: [
+          ...turn.system,
+          ...(files === undefined ? [] : [files]),
+          ...(box === undefined ? [] : [Box.teaching(box)]),
+          ...variant
+        ],
         // The coordinator is never judged, so it is shown every file whole.
         // A placed worker follows the box checkout's rules, never this tree's.
         instructions: box === undefined ? Context.instructions(options.cwd) : yield* Box.instructions(services, box),
@@ -702,6 +748,7 @@ export const make = (options: {
           ? {}
           : { modelParams: ModelRequest.GenerationParams.make({ reasoningEffort: turn.reasoningEffort }) }),
         registry,
+        ...(onThisMachine(chosen, env) ? { modelCallMs: localModelCallMs } : {}),
         ...(opened === undefined ? {} : { memory: opened.memory }),
         plugins: Runtime.plugins(input.runtime, callMs),
         flows: turn.flows.map((source) => boundedCalls(source, callMs)),
@@ -763,7 +810,11 @@ export const make = (options: {
             }
             if (event._tag === "model-settled" && requested !== undefined) credit.answered(requested)
             if (event._tag === "suspended") suspension = event.reason
-            if (event._tag === "resolved") answer = text(event.message.content)
+            if (event._tag === "transition-applied" && event.transition._tag === "complete") completed = true
+            if (event._tag === "resolved") {
+              answer = text(event.message.content)
+              if (input.role === "worker" && !completed) spentFrames = maxFrames
+            }
             if (event._tag === "model-requested" || event._tag === "model-retried") reply = ""
             if (event._tag === "model-delta" && event.delta.type === "text-delta") reply += event.delta.text
             yield* Effect.promise(() => Promise.resolve(input.onEvent(event)))
@@ -780,7 +831,9 @@ export const make = (options: {
       yield* engine.register(flow, () =>
         Effect.onExit(body, (exit) =>
           Exit.isSuccess(exit)
-            ? Deferred.succeed(settled, answer)
+            ? spentFrames === undefined
+              ? Deferred.succeed(settled, answer)
+              : Deferred.fail(settled, framesExhausted(spentFrames))
             : Deferred.failCause(settled, exit.cause))).pipe(Scope.provide(scope))
       yield* engine.execute(flow, { executionId, payload: {}, discard: true })
       return yield* Deferred.await(settled)

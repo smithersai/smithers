@@ -44,8 +44,8 @@ const approval = (name: "code" | "tui", flags: z.output<typeof options>, preset:
   if (name === "tui") return flags.approve
   if (flags.continue && flags.resume) throw new CliError.UsageError({ message: "Choose --continue or --resume" })
   if (flags.print !== undefined) {
-    if (flags.continue || flags.resume) {
-      throw new CliError.UsageError({ message: "--print cannot resume an interactive conversation" })
+    if (flags.resume) {
+      throw new CliError.UsageError({ message: "--resume opens a picker; use --continue with --print" })
     }
     if (flags.approve === "ask") throw new CliError.UsageError({ message: "--approve ask needs the interactive TUI" })
     if (!flags.print.trim()) throw new CliError.UsageError({ message: "--print needs a prompt" })

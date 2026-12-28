@@ -1,5 +1,6 @@
 import { KeyEvent } from "@opentui/core"
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   appendFileSync,
@@ -7,8 +8,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
+  rmSync,
   statSync,
+  utimesSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -855,4 +859,78 @@ it("stores model-call timing without duplicating the prompt and conversation", (
     expect(statSync(writer.file).mode & 0o777).toBe(0o600)
     expect(statSync(Session.directory("/work/private")).mode & 0o777).toBe(0o700)
   }
+})
+
+describe("a conversation open in one process", () => {
+  const beside = (file: string) => readdirSync(join(file, "..")).filter((name) => name !== basename(file)).sort()
+  const other = (file: string, mode: Session.Mode, pid = process.ppid) => {
+    mkdirSync(join(file, ".."), { recursive: true })
+    writeFileSync(`${file}.${mode}-${pid}`, "")
+    return () => rmSync(`${file}.${mode}-${pid}`)
+  }
+
+  it("is marked until every hold in the process is released, and leaves nothing behind", () => {
+    const { file } = Session.create("/work/held")
+    const [first, second] = [Session.hold(file, "terminal"), Session.hold(file, "terminal")]
+    if ("pid" in first || "pid" in second) throw new Error("refused its own conversation")
+    first.release()
+    first.release()
+    expect(beside(file)).toEqual([`${basename(file)}.terminal-${process.pid}`])
+    second.release()
+    expect(beside(file)).toEqual([])
+  })
+
+  it("is never shared with a print run, and two terminals may share it", () => {
+    const { file } = Session.create("/work/held-elsewhere")
+    for (
+      const [theirs, ours, allowed] of [
+        ["print", "print", false],
+        ["print", "terminal", false],
+        ["terminal", "print", false],
+        ["terminal", "terminal", true]
+      ] as const
+    ) {
+      const gone = other(file, theirs)
+      const held = Session.hold(file, ours)
+      expect(held).toEqual(allowed ? { release: expect.any(Function) } : { pid: process.ppid })
+      if ("release" in held) held.release()
+      // A refused process takes its own mark back and leaves the other's.
+      expect(beside(file)).toEqual([`${basename(file)}.${theirs}-${process.ppid}`])
+      gone()
+    }
+  })
+
+  it("still sees a print run when the disk refuses a terminal's own mark, and refuses a print run its mark", () => {
+    const { file } = Session.create("/work/held-unmarked")
+    const free = Session.hold(file, "terminal")
+    if ("release" in free) free.release()
+    // A directory where the mark belongs refuses the write.
+    for (const mode of ["terminal", "print"]) mkdirSync(`${file}.${mode}-${process.pid}`)
+    expect(Session.hold(file, "terminal")).toEqual({ release: expect.any(Function) })
+    const gone = other(file, "print")
+    expect(Session.hold(file, "terminal")).toEqual({ pid: process.ppid })
+    gone()
+    expect(() => Session.hold(file, "print")).toThrow()
+  })
+
+  it("ignores and clears a mark written before this boot, whoever has its process id now", () => {
+    const { file } = Session.create("/work/held-before-boot")
+    other(file, "print")
+    utimesSync(`${file}.print-${process.ppid}`, 0, 0)
+    const held = Session.hold(file, "print")
+    expect(beside(file)).toEqual([`${basename(file)}.print-${process.pid}`])
+    if ("release" in held) held.release()
+  })
+
+  it("ignores and clears the mark of a process that is gone", () => {
+    const { file } = Session.create("/work/held-by-none")
+    const release = Session.hold(file, "print")
+    if ("pid" in release) throw new Error("refused")
+    release.release()
+    other(file, "print", spawnSync(process.execPath, ["--version"]).pid)
+    const held = Session.hold(file, "print")
+    expect(beside(file)).toEqual([`${basename(file)}.print-${process.pid}`])
+    if ("release" in held) held.release()
+    expect(beside(file)).toEqual([])
+  })
 })

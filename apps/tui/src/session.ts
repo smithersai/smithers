@@ -30,8 +30,8 @@ import {
   writeFileSync,
   writeSync
 } from "node:fs"
-import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import { homedir, uptime } from "node:os"
+import { basename, dirname, join } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type * as Activity from "./activity.ts"
 import type * as Changes from "./changes.ts"
@@ -536,6 +536,88 @@ export const reopen = (file: string): Writer => {
     }
   }
 }
+
+const running = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // Another user's process answers EPERM, and it is running.
+    return (error as NodeJS.ErrnoException).code !== "ESRCH"
+  }
+}
+
+/** Whether a file is older than this boot, so the process that wrote it is gone whoever has its id now. */
+const beforeBoot = (file: string): boolean => {
+  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs
+  // A minute's grace, since the clock may have been set after the boot.
+  return written !== undefined && written < Date.now() - uptime() * 1000 - 60_000
+}
+
+/** How a process has a conversation open: a print run appends one turn, a terminal any number. */
+export type Mode = "print" | "terminal"
+export type Held = { readonly release: () => void } | {
+  /** The process that has it open, so this one may not. */
+  readonly pid: number
+}
+/** This process's marks, by how often each is held; the first one arranges to clear them at exit. */
+const marks = new Map<string, number>()
+const clearMarks = () => {
+  for (const mark of marks.keys()) rmSync(mark, { force: true })
+}
+
+/**
+ * Marks a conversation open in this process until released or this process
+ * exits. A turn another process is running reads as interrupted, so a print
+ * run never shares a conversation, with a terminal or another print run. Two
+ * terminals still may.
+ *
+ * Each process has a mark of its own and writes it before it looks for others,
+ * so of two that start together at least one sees the other. A mark whose
+ * process is gone means nothing, so a crash needs no takeover.
+ *
+ * Throws when the disk refuses a print run's mark. A terminal opens unmarked
+ * then, unless a print run has the conversation.
+ */
+export const hold = (file: string, mode: Mode): Held => {
+  const folder = dirname(file)
+  const mark = join(folder, `${basename(file)}.${mode}-${process.pid}`)
+  let held = false
+  try {
+    privateFolder(folder)
+    writeFileSync(mark, "", { mode: 0o600 })
+    if (marks.size === 0) process.once("exit", clearMarks)
+    marks.set(mark, (marks.get(mark) ?? 0) + 1)
+    held = true
+  } catch (error) {
+    if (mode === "print" || !existsSync(folder)) throw error
+  }
+  const release = () => {
+    if (!held) return
+    held = false
+    const left = marks.get(mark)! - 1
+    if (left > 0) return void marks.set(mark, left)
+    marks.delete(mark)
+    if (marks.size === 0) process.off("exit", clearMarks)
+    rmSync(mark, { force: true })
+  }
+  for (const name of readdirSync(folder)) {
+    if (!name.startsWith(`${basename(file)}.`)) continue
+    const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
+    const pid = Number(other?.[2])
+    if (other === null || pid === process.pid) continue
+    if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
+    else if (mode === "print" || other[1] === "print") {
+      release()
+      return { pid }
+    }
+  }
+  return { release }
+}
+
+/** Why a conversation did not open. */
+export const busy = (pid: number): string =>
+  `That conversation is open in another Smithers process (pid ${pid}). Wait for it to finish`
 
 /** The disk refused a session record: a full disk, a removed folder, lost permission. */
 export interface WriteFailed {

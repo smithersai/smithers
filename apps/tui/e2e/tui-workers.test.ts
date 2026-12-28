@@ -527,13 +527,12 @@ describe("approvals", () => {
     expect(allowed.math).toContain("a + b")
     const denied = run(undefined, ["--approve", "deny"])
     expect(denied.signal).toBeNull()
-    expect(denied.status).toBe(0)
-    expect(denied.stdout).toBe(
-      "The frame budget of 40 is exhausted. The run stops here; the last transition was a request to continue.\n"
-    )
-    expect(denied.stdout).not.toMatch(/fixed/i)
+    // Nothing was fixed, so the run fails: a script must not read a spent budget as an answer.
+    expect(denied.status).toBe(1)
+    expect(denied.stdout).toBe("")
     expect(denied.stderr).toBe(
-      "denied bash; SMITHERS_TUI_APPROVE=all allows\ndenied edit; SMITHERS_TUI_APPROVE=all allows\n"
+      "denied bash; SMITHERS_TUI_APPROVE=all allows\ndenied edit; SMITHERS_TUI_APPROVE=all allows\n" +
+        "Worker ran out of frames\nIt stopped without an answer.\n"
     )
     expect(denied.math).toBe(denied.originalMath)
     const refused = run("ask")

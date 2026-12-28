@@ -6,7 +6,7 @@ import * as Log from "./log.ts"
  *   --approve        ask: y/n per consequential call; deny: refuse them; all (default): run them
  *   --budget-tokens  stop a turn or worker at this many tokens (default 200M; 0 or none disables)
  *   --budget-daily-tokens  stop new model calls at this many tokens per UTC day (default 2B)
- *   -c, --continue   continue the latest session in this directory
+ *   -c, --continue   continue the latest session in this directory, also with -p
  *   -r, --resume     pick a session to continue
  *   -p, --print      run one prompt and print the answer
  *   --box            run worker tools in a Smithers Cloud workspace, owner/repo/id (or SMITHERS_BOX)
@@ -84,8 +84,19 @@ export const run = async (
   }, tuiRuntime)
 
   if (values.print !== undefined) {
+    const conversation = Print.conversation(
+      cwd,
+      values.continue === true,
+      (failure) => console.error(Failures.line("session", failure, `Details: ${Log.path()}`))
+    )
+    if ("error" in conversation) {
+      await host.dispose()
+      console.error(conversation.error)
+      process.exit(1)
+    }
     const outcome = await Print.run({
       host,
+      conversation,
       prompt: values.print,
       workerSeat: replay === undefined ? available.workerSeat ?? seat : seat,
       model: values.model,

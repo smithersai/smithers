@@ -159,6 +159,21 @@ export function App(props: AppProps) {
       renderer.off("frame", Debug.frame)
     }
   }, [renderer])
+  // Print mode refuses to continue a conversation a terminal has open.
+  const held = useRef<(() => void) | undefined>(undefined)
+  const hold = (file: string): number | undefined => {
+    let opened: Session.Held = { release: () => {} }
+    try {
+      opened = Session.hold(file, "terminal")
+    } catch (error) {
+      // No folder to write to: the conversation says so when it cannot be saved either.
+      Log.write("session.hold", error)
+    }
+    if ("pid" in opened) return opened.pid
+    held.current?.()
+    held.current = opened.release
+    return undefined
+  }
   const [restored] = useState((): {
     current: ReturnType<typeof Session.restore> | undefined
     file: string | undefined
@@ -167,6 +182,8 @@ export function App(props: AppProps) {
     damaged?: string
   } => {
     if (props.resume === undefined) return { current: undefined, file: undefined }
+    const pid = hold(props.resume)
+    if (pid !== undefined) return { current: undefined, file: undefined, damaged: `${Session.busy(pid)}.` }
     try {
       const recovered = Session.recover(Session.load(props.resume))
       return { current: Session.restore(recovered.records), file: props.resume, receipt: recovered.receipt }
@@ -209,7 +226,9 @@ export function App(props: AppProps) {
   const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
+    if (restored.file === undefined) hold(writer.current.file)
     if (restored.receipt !== undefined) writer.current.append(restored.receipt)
+    return () => held.current?.()
   }, [])
   /** Status items, keys and plugin panels from every owner; runtime panels stay in the workspace. */
   const [contributions] = useState(() => {
@@ -1500,6 +1519,7 @@ export function App(props: AppProps) {
     const state = Session.restore(recovered.records)
     durableWriter.current = next
     writer.current = Session.guarded(next, unsaved)
+    hold(next.file)
     if (recovered.receipt !== undefined) writer.current.append(recovered.receipt)
     entries.current = state.entries
     if (records.length > 0) history.current = new Editor.History(state.prompts)
@@ -1547,10 +1567,14 @@ export function App(props: AppProps) {
   }, [adopt, props.host.cwd, setStatus])
 
   const openSession = useCallback((file: string) => {
+    // Marked from here on, so no print run takes it while it loads; the switch keeps the mark.
+    const pid = hold(file)
+    if (pid !== undefined) return setStatus(`${Session.busy(pid)}.`, "danger")
     let records: ReadonlyArray<Session.Record>
     try {
       records = Session.load(file)
     } catch (error) {
+      hold(durableWriter.current.file)
       return setStatus(Session.quarantine(file, error), "danger")
     }
     const state = adopt(Session.reopen(file), records)

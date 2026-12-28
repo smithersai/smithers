@@ -3,7 +3,7 @@ import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -395,6 +395,20 @@ test("resuming keeps durable history without replaying a completed prompt", asyn
   await enter()
   expect(turns[0]?.history).toEqual([{ kind: "exchange", user: "Saved request", answer: "Saved answer" }])
   expect(Session.list(cwd).map((summary) => summary.file)).toEqual([saved.file])
+})
+
+test("continuing a conversation a print run still has open says so and starts another", async () => {
+  const saved = Session.create(cwd)
+  saved.append({ type: "user", at: 100, text: "Still printing" })
+  const before = readFileSync(saved.file, "utf8")
+  writeFileSync(`${saved.file}.print-${process.ppid}`, "")
+  await mount({ resume: saved.file })
+  await waitFor(() => setup!.captureCharFrame().includes("open in another Smithers process"))
+  expect(readFileSync(saved.file, "utf8")).toBe(before)
+  await type("Something else")
+  await enter()
+  expect(turns[0]?.history).toEqual([])
+  expect(readFileSync(saved.file, "utf8")).toBe(before)
 })
 
 test("new conversation is refused while work runs and succeeds after completion", async () => {

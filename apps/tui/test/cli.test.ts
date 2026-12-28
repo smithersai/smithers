@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -32,7 +32,7 @@ it("shows help without validating the workspace or starting a model", () => {
 
 it("refuses invalid options and ignored extra inputs before changing directory", () => {
   for (
-    const args of [["--unknown"], ["--model"], ["/", "/tmp"], ["-c", "-r"], ["-p", "hi", "-c"], ["-m", ""], ["-p", " "]]
+    const args of [["--unknown"], ["--model"], ["/", "/tmp"], ["-c", "-r"], ["-p", "hi", "-r"], ["-m", ""], ["-p", " "]]
   ) {
     expect(Cli.parse(args, "/")).toHaveProperty("error")
   }
@@ -82,17 +82,66 @@ it("refuses redirected interactive streams while print mode still works", () => 
   expect(transcripts(sessions)).toEqual([])
   const printed = spawnSync("bun", [app, "--print", "ping"], { encoding: "utf8", env, timeout: 10_000 })
   expect(printed.status, printed.stderr).toBe(0)
-  // The root worker's transcript lands in the session directory the child was given, nowhere else.
+  // The conversation and its root worker land in the session directory the child was given, nowhere else.
   const written = transcripts(sessions)
-  expect(written).toHaveLength(1)
-  expect(written[0]).toMatch(/\/workers\/[^/]+\.jsonl$/)
-  const [header, prompt] = readFileSync(join(sessions, written[0]!), "utf8").split("\n")
+  expect(written).toHaveLength(2)
+  const worker = written.find((name) => /\/workers\/[^/]+\.jsonl$/.test(name))
+  const [header, prompt] = readFileSync(join(sessions, worker!), "utf8").split("\n")
   expect(JSON.parse(header!)).toMatchObject({ type: "session" })
   expect(JSON.parse(prompt!)).toMatchObject({ type: "user", text: "ping" })
   expect(printed.stdout.trim()).toBe("pong")
   expect(printed.stderr).toBe("")
   // The test's own bound covers both child bounds under a loaded suite.
 }, 25_000)
+
+it("continues a printed conversation from another process, and refuses when there is none", () => {
+  const app = resolve(import.meta.dir, "../src/main.tsx")
+  const sessions = mkdtempSync(join(tmpdir(), "tui-print-sessions-"))
+  const env = childEnv("pong.jsonl", sessions)
+  const print = (...args: ReadonlyArray<string>) =>
+    spawnSync("bun", [app, ...args], { encoding: "utf8", env, timeout: 10_000 })
+  const none = print("-c", "-p", "ping")
+  expect(none.status).toBe(1)
+  expect(none.stdout).toBe("")
+  expect(none.stderr).toBe("No conversation to continue in this directory\n")
+  expect(transcripts(sessions)).toEqual([])
+  expect(print("-p", "ping").status).toBe(0)
+  const again = print("-c", "-p", "ping again")
+  expect(again.status, again.stderr).toBe(0)
+  expect(again.stdout.trim()).toBe("pong")
+  // One conversation holds both turns; each turn has its own worker.
+  const written = transcripts(sessions)
+  const conversations = written.filter((name) => !name.includes("/workers/"))
+  expect(conversations).toHaveLength(1)
+  expect(written).toHaveLength(3)
+  const records = readFileSync(join(sessions, conversations[0]!), "utf8").trim().split("\n").map((line) =>
+    JSON.parse(line)
+  )
+  expect(records.filter((record) => record.type === "user").map((record) => record.text)).toEqual([
+    "ping",
+    "ping again"
+  ])
+}, 45_000)
+
+it("refuses to continue a printed conversation that is still running", async () => {
+  const app = resolve(import.meta.dir, "../src/main.tsx")
+  const sessions = mkdtempSync(join(tmpdir(), "tui-print-sessions-"))
+  const env = childEnv("pong.jsonl", sessions)
+  const running = spawn("bun", [app, "-p", "ping"], { env: { ...env, SMITHERS_TUI_REPLAY_HOLD_MS: "8000" } })
+  const exited = new Promise((settle) => running.once("exit", settle))
+  try {
+    for (let waited = 0; transcripts(sessions).length < 2 && waited < 100; waited++) await Bun.sleep(100)
+    const second = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: 10_000 })
+    expect(second.status).toBe(1)
+    expect(second.stderr).toContain("open in another Smithers process")
+    // The refused run settled nothing: the first still answers, and then it can be continued.
+    expect(await exited).toBe(0)
+  } finally {
+    running.kill()
+  }
+  const third = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: 10_000 })
+  expect(third.status, third.stderr).toBe(0)
+}, 45_000)
 
 it("print mode delegates, waits for its children and prints their aggregate", () => {
   const app = resolve(import.meta.dir, "../src/main.tsx")
