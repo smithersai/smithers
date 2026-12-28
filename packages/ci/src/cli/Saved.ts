@@ -160,6 +160,34 @@ const lease = (dir: string, probe: boolean) => {
 }
 
 /**
+ * Fill the compiler's cache from another process, so this one's timers keep running.
+ *
+ * In a checkout VibeLang compiles inside a synchronous module hook. A worker that imported the replay cold could
+ * neither beat nor see a stop request until the compiler returned: 16 seconds alone, over a minute on a busy machine.
+ * The compiler leads its own process group, and abandoning the wait ends the whole group. If the compiler fails,
+ * the import that follows says why. A published package holds compiled modules, so it starts nothing.
+ *
+ * @since 1.0.0
+ * @private
+ */
+export const compileAhead =
+  (preload: () => ReadonlyArray<string>, entry: string) => async (signal: AbortSignal): Promise<void> => {
+    const loader = preload()
+    if (loader.length === 0) return
+    const child = spawn(process.execPath, [...loader, entry, "--compile"], { detached: true, stdio: "ignore" })
+    const end = () => {
+      try {
+        process.kill(-child.pid!, "SIGKILL")
+      } catch {
+        // The group has already ended.
+      }
+    }
+    signal.addEventListener("abort", end)
+    await new Promise((resolve) => child.once("exit", resolve).once("error", resolve))
+    signal.removeEventListener("abort", end)
+  }
+
+/**
  * Platform operations that require Node file descriptor flags, a kernel
  * transaction, signal hooks, or a detached child with redirected descriptors.
  *
@@ -168,6 +196,7 @@ const lease = (dir: string, probe: boolean) => {
  */
 export const nodeHost = {
   api,
+  prepare: compileAhead(layout.preload, layout.here),
   store,
   privateDir,
   read,
@@ -549,13 +578,15 @@ export async function runSaved(argv: ReadonlyArray<string>, cwd: string, env: En
 }
 
 /**
- * Start a detached benchmark only when Node executes this file directly.
+ * Start a detached benchmark, or only compile what one runs, when Node executes this file directly.
  *
  * @since 1.0.0
  * @private
  */
 export async function startWorker(argv: ReadonlyArray<string>, env: Environment): Promise<void> {
-  if (argv[1] !== layout.here || argv[2] !== "--worker") return
+  if (argv[1] !== layout.here) return
+  if (argv[2] === "--compile") return void (await api())
+  if (argv[2] !== "--worker") return
   process.umask(0o077)
   try {
     process.exitCode = await (await load()).worker(nodeHost, argv.slice(3), env)

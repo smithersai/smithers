@@ -30,6 +30,8 @@ const journal = (extra: Environment = {}) => {
   const host: SavedHost = {
     ...nodeHost,
     root: () => root,
+    // This process has the replay loaded already.
+    prepare: async () => {},
     detach: async (cwd, clean, args) => {
       expect(cwd).toBe(root)
       expect(args[0]).toBe("--worker")
@@ -104,6 +106,22 @@ describe("saved benchmark handoff", () => {
     expect(JSON.parse((await run(["status", id, "--json"])).out).state).toBe("interrupted")
     expect((await run(["resume", id])).code).toBe(0)
     expect(queue[1]?.args[1]).toBe("2")
+  })
+
+  it("reports the outcome a stale worker published just before it released its lease", async () => {
+    const { start, run, host } = journal()
+    const { id, folder, save } = await start()
+    save("owner", process.pid)
+    save("pulse", 1)
+    save("stop", true)
+    utimesSync(join(folder, "pulse"), 1, 1)
+    const status = await run(["status", id, "--json"], {
+      acquire: (path) => {
+        save("done.json", { state: "stopped", code: 143, at: 2 })
+        return host.acquire(path)
+      }
+    })
+    expect(JSON.parse(status.out)).toMatchObject({ state: "stopped", code: 143 })
   })
 
   it("isolates interrupted launches and unreadable neighbors, and reserves generation one on retry", async () => {
@@ -214,37 +232,49 @@ describe("saved benchmark handoff", () => {
     expect((await run(["status", stale.id])).out).toContain("revision or execution plan changed")
   })
 
-  it("acknowledges a stop and releases the lease while the replay module is still loading", async () => {
-    const { start, root, env, host, run } = journal()
-    const { id, args, clean, read } = await start()
-    let loading = false
-    const { promise: pending } = Promise.withResolvers<typeof flow>()
-    const generation = runWorker(
-      {
-        ...host,
-        api: () => {
-          loading = true
-          return pending
-        }
-      },
-      args,
-      clean
-    )
-    await Effect.runPromise(
-      Effect.gen(function*() {
-        const running = yield* Effect.forkChild(generation)
-        yield* TestClock.adjust(1)
-        expect(loading).toBe(true)
-        const stopping = yield* Effect.forkChild(controller(host, ["stop", id], root, env))
-        yield* TestClock.adjust(450)
-        expect(running.pollUnsafe()).toBeDefined()
-        expect(yield* Fiber.join(running)).toBe(143)
-        expect(yield* Fiber.join(stopping)).toBe(0)
-      }).pipe(Effect.provide([TestClock.layer(), TestConsole.layer]))
-    )
-    expect(read("done.json")).toMatchObject({ state: "stopped", code: 143 })
-    expect((await run(["resume", id])).code).toBe(0)
-  })
+  it.each(["compiling", "loading"])(
+    "acknowledges a stop and releases the lease while the replay is still %s",
+    async (phase) => {
+      const { start, root, env, host, run } = journal()
+      const { id, args, clean, read } = await start()
+      const reached: Array<string> = []
+      let compiler: AbortSignal | undefined
+      const { promise: pending } = Promise.withResolvers<never>()
+      const generation = runWorker(
+        {
+          ...host,
+          prepare: (signal) => {
+            reached.push("compiling")
+            compiler = signal
+            return phase === "compiling" ? pending : Promise.resolve()
+          },
+          api: () => {
+            reached.push("loading")
+            return pending
+          }
+        },
+        args,
+        clean
+      )
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          const running = yield* Effect.forkChild(generation)
+          yield* TestClock.adjust(1)
+          expect(reached).toEqual(phase === "compiling" ? ["compiling"] : ["compiling", "loading"])
+          expect(compiler?.aborted).toBe(false)
+          const stopping = yield* Effect.forkChild(controller(host, ["stop", id], root, env))
+          yield* TestClock.adjust(450)
+          expect(running.pollUnsafe()).toBeDefined()
+          expect(yield* Fiber.join(running)).toBe(143)
+          expect(yield* Fiber.join(stopping)).toBe(0)
+        }).pipe(Effect.provide([TestClock.layer(), TestConsole.layer]))
+      )
+      expect(read("done.json")).toMatchObject({ state: "stopped", code: 143 })
+      // Nobody waits for the compiler any more, so it must end too.
+      expect(compiler?.aborted).toBe(phase === "compiling")
+      expect((await run(["resume", id])).code).toBe(0)
+    }
+  )
 
   it("honors a stop during loading and leaves a failure receipt if loading fails", async () => {
     const { start } = journal()

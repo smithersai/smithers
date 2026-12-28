@@ -15,8 +15,11 @@ afterAll(() => {
   for (const root of created) rmSync(root, { recursive: true, force: true })
 })
 
-/** A workspace with the three required programs, each ending as `exits` says, and a `zig` that ends as `zig` says. */
-const workspace = (exits: { ci?: number; smthrs?: number; dprint?: number; zig?: number }, shell = toolCachesShell) => {
+/** A workspace with the four required programs, each ending as `exits` says, and a `zig` that ends as `zig` says. */
+const workspace = (
+  exits: { ci?: number; smthrs?: number; replay?: number; dprint?: number; zig?: number },
+  shell = toolCachesShell
+) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "tool-caches-")))
   created.push(root)
   const program = (file: string, text: string) => {
@@ -31,6 +34,21 @@ const workspace = (exits: { ci?: number; smthrs?: number; dprint?: number; zig?:
     `console.error("smithers-ci says why"); process.exit(${exits.ci ?? 0})\n`
   )
   program("node_modules/.bin/smthrs", script("smthrs", exits.smthrs ?? 0))
+  program(
+    "packages/ci/node_modules/vibelang/package.json",
+    JSON.stringify({ name: "vibelang", type: "module", exports: { "./register": "./register.mjs" } })
+  )
+  program("packages/ci/node_modules/vibelang/register.mjs", "process.env.COMPILER = 'on'\n")
+  program(
+    "packages/ci/src/cli/Saved.ts",
+    `import { appendFileSync } from "node:fs"
+appendFileSync(${
+      JSON.stringify(join(root, "ran"))
+    }, ["replay", process.env.COMPILER, process.argv[2]].join(" ") + "\\n")
+console.error("replay says why")
+process.exit(${exits.replay ?? 0})
+`
+  )
   program("packages/ci/node_modules/.bin/dprint", script("dprint", exits.dprint ?? 0))
   const bin = join(root, "bin")
   if (exits.zig !== undefined) program("bin/zig", script("zig", exits.zig))
@@ -63,13 +81,14 @@ describe("//packages/ci:toolCaches", () => {
   it("starts no Zig build in the shared setup even when Zig is installed", () => {
     const ran = workspace({ zig: 0 })
     expect(ran.status).toBe(0)
-    expect(readFileSync(join(ran.root, "ran"), "utf8")).toBe("smthrs ran\ndprint ran\n")
+    expect(readFileSync(join(ran.root, "ran"), "utf8")).toBe("smthrs ran\nreplay on --compile\ndprint ran\n")
   })
 
   it.each(
     [
       ["ci", "node packages/ci/bin/smithers-ci.mjs --help", "smithers-ci says why"],
       ["smthrs", "node_modules/.bin/smthrs --help", "smthrs says why"],
+      ["replay", "node --import vibelang/register src/cli/Saved.ts --compile", "replay says why"],
       ["dprint", "node_modules/.bin/dprint output-file-paths", "dprint says why"]
     ] as const
   )("fails with what %s printed when it fails", (name, command, why) => {

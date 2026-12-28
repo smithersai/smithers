@@ -357,10 +357,14 @@ effect function replay(dir: string, folder: string, plan: string, root: string, 
     if (host.platform === "darwin" && env["SMITHERS_CI_REQUIRE_JAIL"] === "1") {
       try Console.error("Strict replay requires Linux namespaces. Run on a supported Linux host.")
     } else if (!(try exists(stop)) && (try valid)) {
-      // A cold module load can outlast the controller's stop deadline. Only race the import.
+      // A cold compile can outlast the controller's stop deadline, and an import that compiles stops this
+      // process's timers. Compile in another process first, then race only that and the import.
       // Once execution starts, the replay owns cancellation and cleanup.
       const flow = try.race [
-        tryPromise({ try: host.api, catch: unavailable }),
+        effect {
+          try tryPromise({ try: host.prepare, catch: unavailable })
+          return try tryPromise({ try: host.api, catch: unavailable })
+        },
         effect {
           while (!(try exists(stop))) try sleep(150)
           return undefined

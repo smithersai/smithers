@@ -63,6 +63,8 @@ export const toolCachesShell = [
   "required() { log=\"$(mktemp)\"; if \"$@\" > \"$log\" 2>&1; then rm -f \"$log\"; else status=$?; echo \"toolCaches: $* failed ($status)\" >&2; cat \"$log\" >&2; rm -f \"$log\"; exit \"$status\"; fi; }",
   "required node packages/ci/bin/smithers-ci.mjs --help",
   "required node_modules/.bin/smthrs --help",
+  // The help above loads no replay. Compile it here once: a suite of cold workers each compiles it at the same time.
+  "(cd packages/ci && required node --import vibelang/register src/cli/Saved.ts --compile)",
   "(cd packages/ci && required node_modules/.bin/dprint output-file-paths)"
 ].join("\n")
 
