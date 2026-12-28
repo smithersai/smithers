@@ -56,7 +56,7 @@ const ROLES: ReadonlyArray<Role | null> = [null, "guest", "member", "maintainer"
 const RANK: ReadonlyMap<Role | null, number> = new Map<Role | null, number>(ROLES.map((role, index) => [role, index]))
 const rank = (role: Role | null): number => RANK.get(role) ?? -1
 
-/** The 17 BYOA tools: the least role each needs, and whether it writes. */
+/** The BYOA tools: the least role each needs, and whether it writes. */
 const CATALOG: Readonly<Record<string, { readonly minimum: Role | null; readonly writes: boolean }>> = {
   repo_tree: { minimum: null, writes: false },
   repo_read_file: { minimum: null, writes: false },
@@ -75,6 +75,9 @@ const CATALOG: Readonly<Record<string, { readonly minimum: Role | null; readonly
   todo_list: { minimum: null, writes: false },
   todo_draft: { minimum: "member", writes: true },
   work_link_post: { minimum: "maintainer", writes: true },
+  todo_retry: { minimum: "member", writes: true },
+  workflow_start: { minimum: "member", writes: true },
+  workflow_run_get: { minimum: "member", writes: false },
 }
 const TOOLS = Object.keys(CATALOG)
 
@@ -97,6 +100,9 @@ const VALID: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   todo_list: {},
   todo_draft: { title: "Ship", prompt: "Ship it." },
   work_link_post: { number: 1, kind: WORK_LINK_KINDS[0], ref: "main", status: WORK_LINK_STATES[0] },
+  todo_retry: { number: 1, idempotencyKey: "retry-1" },
+  workflow_start: { flow: "issue/repro", idempotencyKey: "start-1" },
+  workflow_run_get: { runId: "run-1" },
 }
 
 const SCOPES: ReadonlyArray<ReadonlyArray<McpScope>> = [[], ["mcp:read"], ["mcp:write"], ["mcp:read", "mcp:write"]]
@@ -151,6 +157,11 @@ const depsOf = (world: World): McpToolDeps => {
     listTodos: (owner, name) => reached("listTodos", [owner, name], []),
     draftTodo: (params) => reached("draftTodo", [params.owner, params.name, params], { id: "draft-1", state: "draft" as const }),
     postWorkLink: (params) => reached("postWorkLink", [params.owner, params.name, params], { recorded: true }),
+    retryTodo: (actor, owner, name, number, opId) => reached("retryTodo", [owner, name, { actor, number, opId }], { retried: true }),
+    workflows: {
+      start: (actor, owner, name, id, flow, input) => reached("startWorkflow", [owner, name, { actor, id, flow, input }], { runId: id }),
+      inspect: (repoId, runId) => reached("inspectWorkflow", [...repoId.split("/"), runId], { runId, status: "succeeded" }),
+    },
   }
 }
 
@@ -268,7 +279,7 @@ const HOSTILE_TEXT = HOSTILE.filter((value): value is string => typeof value ===
 
 const KEYS = [
   "owner", "repo", "repository", "ref", "path", "id", "q", "state", "limit", "cursor", "number", "title", "body", "prompt",
-  "acceptance", "idempotencyKey", "kind", "status", "url", "summary", "__proto__", "constructor",
+  "acceptance", "idempotencyKey", "kind", "status", "url", "summary", "flow", "input", "runId", "__proto__", "constructor",
 ] as const
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
@@ -337,6 +348,20 @@ const outOfBounds = (call: World["calls"][number], login: string): string | unde
         ? undefined
         : "postWorkLink: fields"
     }
+    case "retryTodo":
+    case "startWorkflow": {
+      const actor = record["actor"] as Actor
+      const id = call.dep === "retryTodo" ? record["opId"] : record["id"]
+      if (actor.login !== login || viaOf(actor) !== "agent") return `${call.dep}: attribution`
+      if (typeof id !== "string" || !UUID_V5.test(id)) return `${call.dep}: id`
+      if (call.dep === "retryTodo") return isIssueNumber(record["number"]) ? undefined : "retryTodo: number"
+      return isText(record["flow"], 1, 200) && (record["flow"] as string).split("/").every((part) => /^[a-z0-9][a-z0-9._-]*$/.test(part)) &&
+          Object.values(record["input"] as object).every((value) => ["string", "boolean", "number"].includes(typeof value))
+        ? undefined
+        : "startWorkflow: fields"
+    }
+    case "inspectWorkflow":
+      return isText(third, 1, 256) ? undefined : "inspectWorkflow: runId"
     default:
       return undefined
   }
@@ -347,9 +372,8 @@ const outOfBounds = (call: World["calls"][number], login: string): string | unde
 // ---------------------------------------------------------------------------------------------------------------------
 
 describe("BYOA MCP tools under adversarial input", () => {
-  it("the catalog is the 17 tools the reference names, each with its least role, and none is a person-only act", () => {
+  it("the catalog is exactly the tools the reference names, each with its least role, and none is a person-only act", () => {
     expect(TOOL_SPECS.map((spec) => spec.name).sort()).toEqual([...TOOLS].sort())
-    expect(TOOL_SPECS).toHaveLength(17)
     for (const spec of TOOL_SPECS) {
       expect([spec.name, spec.minimum, spec.access === "write"]).toEqual([spec.name, CATALOG[spec.name]?.minimum, CATALOG[spec.name]?.writes])
       expect(isBlockedName(spec.name)).toBe(false)
@@ -413,9 +437,8 @@ describe("BYOA MCP tools under adversarial input", () => {
       }), pureExecutions)
   })
 
-  it("each tool runs exactly at its least role and above: gating is monotone, a refused call reaches no dep, and the listing agrees", async () => {
+  it("every tool runs exactly at its least role and above: gating is monotone, a refused call reaches no dep, and the listing agrees", async () => {
     const arbitrary = Arbitrary.schema(Schema.Struct({
-      tool: int(0, TOOLS.length - 1),
       scopes: int(0, SCOPES.length - 1),
       anonymous: Schema.Boolean,
       isPublic: Schema.Boolean,
@@ -423,43 +446,44 @@ describe("BYOA MCP tools under adversarial input", () => {
     }))
     await holds(arbitrary, (input) =>
       Effect.gen(function* () {
-        const tool = TOOLS[input.tool] ?? "repo_tree"
-        const reference = CATALOG[tool] ?? { minimum: null, writes: false }
         const scopes = SCOPES[input.scopes] ?? []
-        const args = {
-          ...VALID[tool],
-          ...(input.named === "owner-repo" ? { owner: "octo", repo: "hello" } : input.named === "repository" ? { repository: "octo/hello" } : {}),
-        }
-        const ran: Array<boolean> = []
-        for (const role of ROLES) {
-          const world = worldOf(role, input.isPublic)
-          const registry = registryOf(world)
-          const principal = input.anonymous ? Option.none<McpPrincipal>() : Option.some(principalOf(role, scopes))
-          const effective = input.anonymous ? null : role
-          const outcome = outcomeOf(yield* Effect.exit(registry.callTool(tool, args, contextOf(principal))))
-          const readAllowed = (input.isPublic && reference.minimum === null) || (!input.anonymous && scopes.includes("mcp:read"))
-          const expected = reference.writes
-            ? input.anonymous ? "authentication" : !scopes.includes("mcp:write") || rank(effective) < rank(reference.minimum) ? "forbidden" : "ok"
-            : !readAllowed || (!input.isPublic && effective === null) || rank(effective) < rank(reference.minimum)
-            ? "forbidden"
-            : "ok"
-          must(outcome === expected, `${tool} as ${String(effective)}: ${outcome}, expected ${expected}`)
-          must((outcome === "ok") === (world.calls.length > 0), `${tool} as ${String(effective)}: ${outcome} with ${world.calls.length} dep calls`)
-          // A write asks the auth service for the reference's least role, never a lower one.
-          if (reference.writes) must(world.minimums.every((minimum) => minimum === reference.minimum), `${tool} asked for ${world.minimums.join(",")}`)
-          if (outcome === "ok") {
-            const where = input.named === "default" ? REPO : { owner: "octo", name: "hello" }
-            must(world.calls.every((call) => call.args[0] === where.owner && call.args[1] === where.name), `${tool} read another repository`)
+        // Every tool in every case: sampling one per case can leave a tool's gate unchecked.
+        for (const [tool, reference] of Object.entries(CATALOG)) {
+          const args = {
+            ...VALID[tool],
+            ...(input.named === "owner-repo" ? { owner: "octo", repo: "hello" } : input.named === "repository" ? { repository: "octo/hello" } : {}),
           }
-          // On a public repository the listing shows a tool exactly when the call runs.
-          if (input.isPublic) {
-            const listed = (yield* registry.listTools(principal, REPO)).some((descriptor) => descriptor.name === tool)
-            must(listed === (outcome === "ok"), `${tool} as ${String(effective)}: listed ${listed}, ${outcome}`)
+          const ran: Array<boolean> = []
+          for (const role of ROLES) {
+            const world = worldOf(role, input.isPublic)
+            const registry = registryOf(world)
+            const principal = input.anonymous ? Option.none<McpPrincipal>() : Option.some(principalOf(role, scopes))
+            const effective = input.anonymous ? null : role
+            const outcome = outcomeOf(yield* Effect.exit(registry.callTool(tool, args, contextOf(principal))))
+            const readAllowed = (input.isPublic && reference.minimum === null) || (!input.anonymous && scopes.includes("mcp:read"))
+            const expected = reference.writes
+              ? input.anonymous ? "authentication" : !scopes.includes("mcp:write") || rank(effective) < rank(reference.minimum) ? "forbidden" : "ok"
+              : !readAllowed || (!input.isPublic && effective === null) || rank(effective) < rank(reference.minimum)
+              ? "forbidden"
+              : "ok"
+            must(outcome === expected, `${tool} as ${String(effective)}: ${outcome}, expected ${expected}`)
+            must((outcome === "ok") === (world.calls.length > 0), `${tool} as ${String(effective)}: ${outcome} with ${world.calls.length} dep calls`)
+            // A write asks the auth service for the reference's least role, never a lower one.
+            if (reference.writes) must(world.minimums.every((minimum) => minimum === reference.minimum), `${tool} asked for ${world.minimums.join(",")}`)
+            if (outcome === "ok") {
+              const where = input.named === "default" ? REPO : { owner: "octo", name: "hello" }
+              must(world.calls.every((call) => call.args[0] === where.owner && call.args[1] === where.name), `${tool} read another repository`)
+            }
+            // On a public repository the listing shows a tool exactly when the call runs.
+            if (input.isPublic) {
+              const listed = (yield* registry.listTools(principal, REPO)).some((descriptor) => descriptor.name === tool)
+              must(listed === (outcome === "ok"), `${tool} as ${String(effective)}: listed ${listed}, ${outcome}`)
+            }
+            ran.push(outcome === "ok")
           }
-          ran.push(outcome === "ok")
+          // Monotone: once a role may, every role above it may.
+          must(ran.every((may, index) => !may || ran.slice(index).every(Boolean)), `${tool} is not monotone in role: ${ran.join(",")}`)
         }
-        // Monotone: once a role may, every role above it may.
-        must(ran.every((may, index) => !may || ran.slice(index).every(Boolean)), `${tool} is not monotone in role: ${ran.join(",")}`)
         return true
       }), pureExecutions)
   })
