@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Annotation, type ChangeSet, Compartment, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, keymap, lineNumbers, WidgetType } from "@codemirror/view";
 import { type Collaborator, type FieldSelection, personLane } from "@smthrs/ui";
 import { useLayoutEffect, useRef } from "react";
@@ -92,11 +92,49 @@ const theme = EditorView.theme({
   ".cm-gutters": { backgroundColor: "transparent", borderRight: "1px solid var(--border, #e5e0d6)", color: "var(--text-faint, #8a8579)" },
 });
 
-/** The selection of `state`'s main range, as the host counts it. */
-const selectionIn = (state: EditorState): FieldSelection => ({
-  anchor: state.selection.main.anchor,
-  head: state.selection.main.head,
-});
+// CodeMirror counts each line break once. Index only the extra characters in CRLF
+// so moving a caret doesn't scan the whole file. A caret inside a pair snaps left.
+function fileText(text: string) {
+  const pairs: number[] = [];
+  for (let at = text.indexOf("\r\n"); at !== -1; at = text.indexOf("\r\n", at + 2)) pairs.push(at);
+
+  function pairsBefore(position: number, inEditor: boolean) {
+    let low = 0;
+    let high = pairs.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      const start = pairs[mid]! - (inEditor ? mid : 0);
+      if (start < position) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
+  const inFile = (position: number) => position + pairsBefore(position, true);
+  const inEditor = (position: number) => position - pairsBefore(position, false);
+  const selectionIn = ({ anchor, head }: FieldSelection) => ({ anchor: inFile(anchor), head: inFile(head) });
+
+  // Splice only the edited ranges, preserving untouched endings even in mixed files.
+  function apply(changes: ChangeSet) {
+    const separator = /\r\n?|\n/.exec(text)?.[0] ?? "\n";
+    let result = "";
+    let cursor = 0;
+    function append(part: string) {
+      // Joining a lone CR to a lone LF must still leave two breaks.
+      if (result.endsWith("\r") && part.startsWith("\n")) result += "\n";
+      result += part;
+    }
+    changes.iterChanges((from, to, _fromB, _toB, inserted) => {
+      append(text.slice(cursor, inFile(from)));
+      append(inserted.sliceString(0, inserted.length, separator));
+      cursor = inFile(to);
+    });
+    append(text.slice(cursor));
+    return result;
+  }
+
+  return { text, inEditor, selectionIn, apply };
+}
 
 /** Edits a file's text in CodeMirror, together with `collaborators`. */
 export function CodeEditor({
@@ -110,11 +148,13 @@ export function CodeEditor({
 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
+  const file = useRef<ReturnType<typeof fileText> | null>(null);
   const access = useRef(new Compartment());
   const latest = useRef({ onChange, onSelectionChange });
   latest.current = { onChange, onSelectionChange };
 
   useLayoutEffect(() => {
+    file.current = fileText(value);
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -131,12 +171,14 @@ export function CodeEditor({
           EditorView.updateListener.of((update) => {
             const typed = update.docChanged && !update.transactions.some((transaction) => transaction.annotation(outside));
             if (typed) {
-              latest.current.onChange?.(update.state.doc.toString(), {
-                base: update.startState.doc.toString(),
-                selection: selectionIn(update.state),
+              const base = file.current!;
+              file.current = fileText(base.apply(update.changes));
+              latest.current.onChange?.(file.current.text, {
+                base: base.text,
+                selection: file.current.selectionIn(update.state.selection.main),
               });
             } else if (update.selectionSet && !update.docChanged) {
-              latest.current.onSelectionChange?.(selectionIn(update.state));
+              latest.current.onSelectionChange?.(file.current!.selectionIn(update.state.selection.main));
             }
           }),
         ],
@@ -151,22 +193,29 @@ export function CodeEditor({
 
   useLayoutEffect(() => {
     const view = editor.current!;
-    const now = view.state.doc.toString();
-    if (now !== value) {
+    if (file.current!.text !== value) {
+      file.current = fileText(value);
+      const now = view.state.doc.toString();
+      const next = value.replace(/\r\n?/g, "\n");
       // One change between the common start and end, which CodeMirror maps the selection and scroll through.
       let from = 0;
-      const shortest = Math.min(now.length, value.length);
-      while (from < shortest && now[from] === value[from]) from++;
+      const shortest = Math.min(now.length, next.length);
+      while (from < shortest && now[from] === next[from]) from++;
       let end = 0;
-      while (end < shortest - from && now[now.length - 1 - end] === value[value.length - 1 - end]) end++;
+      while (end < shortest - from && now[now.length - 1 - end] === next[next.length - 1 - end]) end++;
       view.dispatch({
-        changes: { from, to: now.length - end, insert: value.slice(from, value.length - end) },
+        changes: { from, to: now.length - end, insert: next.slice(from, next.length - end) },
         annotations: [outside.of(true), Transaction.addToHistory.of(false)],
       });
     }
+    const { inEditor } = file.current!;
     view.dispatch({
       effects: [
-        setCollaborators.of(collaborators),
+        setCollaborators.of(collaborators.map((person) => ({
+          ...person,
+          anchor: inEditor(person.anchor),
+          head: inEditor(person.head),
+        }))),
         access.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       ],
     });
