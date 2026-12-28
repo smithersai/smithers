@@ -29,6 +29,11 @@
 
 ### Fixed
 
+- `Consensus.withPermit` keeps renewing the lease while interrupted work
+  finishes cleanup. A peer can no longer take over just because cleanup
+  outlasts the heartbeat timeout.
+- `EngineEvent.relativePath` accepts Windows paths that differ from the
+  repository root in drive letter case. Directory names still match exactly.
 - Execution replay rejects malformed diagnostic names, invalid positions and
   invalid control event identifiers. A later complete fact can restore coverage
   for a known execution.

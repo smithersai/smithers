@@ -178,6 +178,35 @@ for (const [name, layer] of implementations) {
   })
 }
 
+it.effect("renews the permit through interrupted cleanup before admitting a peer", () =>
+  Effect.gen(function*() {
+    const service = yield* Consensus.makeLocal
+    const entered = yield* Deferred.make<void>()
+    const cleaning = yield* Deferred.make<void>()
+    const events: Array<string> = []
+    const cleanup = Effect.gen(function*() {
+      yield* Deferred.succeed(cleaning, undefined)
+      yield* Effect.sleep("40 seconds")
+      events.push("cleaned")
+    })
+    const work = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never), Effect.ensuring(cleanup))
+    const holder = yield* service.withPermit("resource", owner, alive, work).pipe(Effect.forkChild)
+    yield* Deferred.await(entered)
+    const cancelling = yield* Fiber.interrupt(holder).pipe(Effect.forkChild)
+    yield* Deferred.await(cleaning)
+    // A different host can take over only after the heartbeat goes stale.
+    const peer = { ...other, hostId: "remote" }
+    const enter = Effect.sync(() => events.push("entered"))
+    const waiter = yield* service.withPermit("resource", peer, dead, enter).pipe(Effect.forkChild)
+    yield* TestClock.adjust("35 seconds")
+    const duringCleanup = events.slice()
+    yield* TestClock.adjust("7 seconds")
+    yield* Fiber.join(cancelling)
+    expect(duringCleanup).toEqual([])
+    expect(events).toEqual(["cleaned", "entered"])
+    yield* Fiber.join(waiter)
+  }))
+
 // Each live test builds its own layer. Overlap the real lease intervals while
 // keeping the TestClock cases above sequential.
 describe.concurrent("resource permit renewal", () => {
