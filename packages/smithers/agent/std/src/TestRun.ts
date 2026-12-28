@@ -125,6 +125,15 @@ export const Outcome = Schema.Struct({
   exitCode: Schema.Number,
   passed: Schema.Number.annotate({ description: "Tests reported passing, possibly incomplete when parsed is false" }),
   failed: Schema.Array(Schema.String).annotate({ description: "Ids of the tests reported failing or erroring" }),
+  reruns: Schema.optional(Schema.Number).annotate({
+    description: "Failed attempts the runner repeated in this run; absent when it reported none"
+  }),
+  recovered: Schema.optional(Schema.Array(Schema.Struct({
+    id: Schema.String,
+    attempts: Schema.Number.annotate({ description: "Attempts observed, counting the one that passed" })
+  }))).annotate({
+    description: "Tests counted as passed that failed earlier in this same run. They are flaky, not clean passes"
+  }),
   parsed: Schema.Boolean.annotate({
     description:
       "Whether the complete report could be read. Base attribution is omitted unless both reports are complete"
@@ -361,7 +370,7 @@ const execute = (
       : `${result.stdout}\n${result.stderr}`
     const tail = truncateBytes(combined, MAX_SHELL_OUTPUT_BYTES, { keep: "tail" })
     const capturedDroppedBytes = result.stdoutDroppedBytes + result.stderrDroppedBytes
-    const reading = TestReport.read(result)
+    const reading = TestReport.read(result, options.cwd)
     // A lost section can hide a second test with the same name. Display-only
     // tail truncation leaves the original capture intact.
     const report = capturedDroppedBytes > 0 ? { ...reading, parsed: false } : reading
@@ -379,6 +388,8 @@ const execute = (
         exitCode: result.exitCode,
         passed: report.passed,
         failed: report.failed,
+        ...(report.reruns === undefined ? {} : { reruns: report.reruns }),
+        ...(report.recovered === undefined ? {} : { recovered: report.recovered }),
         parsed: report.parsed,
         tail: tail.text,
         tailTruncated: capturedDroppedBytes > 0 || tail.truncated,

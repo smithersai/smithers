@@ -215,7 +215,7 @@ describe("TestReport", () => {
     {
       name: "TAP duplicate failure descriptions",
       output: "1..2\nnot ok 1 - broken\nnot ok 2 - broken",
-      expected: { passed: 0, failed: ["broken"], reportedFailed: 2, parsed: false }
+      expected: { passed: 0, failed: ["broken (test 1)", "broken (test 2)"], reportedFailed: 2, parsed: false }
     },
     {
       name: "TAP incomplete skip capture",
@@ -278,6 +278,80 @@ describe("TestReport", () => {
   it.each(["1..1\nok 1 - a\n1..1", "1..1\nok 1 - a\nBail out!"])("rejects ambiguous TAP completion %j", (text) => {
     const base = TestReport.parse("1..1\nnot ok 1 - a")
     expect(TestReport.attribute(TestReport.parse(text), base)).toBeUndefined()
+  })
+
+  // R044: `node --test --test-reporter=tap` over two files that each hold a failing `result count`.
+  const nodeFailure = (position: number, name: string, location: string) =>
+    [
+      `# Subtest: ${name}`,
+      `not ok ${position} - ${name}`,
+      "  ---",
+      "  duration_ms: 0.915125",
+      "  type: 'test'",
+      `  location: '${location}'`,
+      "  failureType: 'testCodeFailure'",
+      "  error: |-",
+      "    Expected values to be strictly equal:",
+      "    ",
+      "    3 !== 4",
+      "    ",
+      "  code: 'ERR_ASSERTION'",
+      "  ..."
+    ].join("\n")
+  const nodeRun = (...results: ReadonlyArray<string>) =>
+    ["TAP version 13", ...results, `1..${results.length}`, `# tests ${results.length}`].join("\n")
+
+  it("counts same-named failures in two files as two failures", () => {
+    const tree = (root: string) =>
+      TestReport.parse(
+        nodeRun(
+          nodeFailure(1, "result count", `${root}/first.test.mjs:3:1`),
+          nodeFailure(2, "result count", `${root}/second.test.mjs:3:1`)
+        ),
+        root
+      )
+    const report = tree("/repo")
+    expect(report).toMatchObject({
+      passed: 0,
+      failed: ["result count (first.test.mjs)", "result count (second.test.mjs)"],
+      reportedFailed: 2,
+      parsed: true
+    })
+    // The base tree is another directory, so the ids hold no part of it.
+    expect(TestReport.attribute(report, tree("/repo/.flows-test-base/run-1"))).toEqual({
+      introduced: [],
+      preexisting: report.failed,
+      fixed: []
+    })
+  })
+
+  it.each([
+    ["a file outside the runner's directory", ["/other/a.test.mjs:3:1", "/other/b.test.mjs:3:1"], [
+      "same (/other/a.test.mjs)",
+      "same (/other/b.test.mjs)"
+    ]],
+    ["two lines of one file", ["/repo/a.test.mjs:3:1", "/repo/a.test.mjs:9:1"], [
+      "same (a.test.mjs:3)",
+      "same (a.test.mjs:9)"
+    ]],
+    ["one line of a loop", ["/repo/a.test.mjs:3:1", "/repo/a.test.mjs:3:1"], ["same (test 1)", "same (test 2)"]]
+  ])("lists every failure but refuses attribution for %s", (_, places, failed) => {
+    const report = TestReport.parse(
+      nodeRun(...places.map((place, index) => nodeFailure(index + 1, "same", place))),
+      "/repo"
+    )
+    expect(report).toMatchObject({ failed, reportedFailed: 2, parsed: false })
+    expect(TestReport.attribute(report, report)).toBeUndefined()
+  })
+
+  it("does not blame a change when only one tree tells same-named tests apart", () => {
+    const first = nodeFailure(1, "same", "/repo/a.test.mjs:3:1")
+    const both = TestReport.parse(nodeRun(first, nodeFailure(2, "same", "/repo/b.test.mjs:3:1")), "/repo")
+    const one = TestReport.parse(nodeRun(first, "ok 2 - same"), "/repo")
+    expect(both).toMatchObject({ failed: ["same (a.test.mjs)", "same (b.test.mjs)"], parsed: true })
+    expect(one).toMatchObject({ failed: ["same"], parsed: true })
+    expect(TestReport.attribute(both, one)).toBeUndefined()
+    expect(TestReport.attribute(one, both)).toBeUndefined()
   })
 
   it("keeps an escaped TAP directive in the test name", () => {
@@ -459,6 +533,55 @@ describe("TestReport", () => {
       reportedFailed: 1,
       parsed: true
     })
+  })
+
+  // R044: pytest 9.2.0 with pytest-rerunfailures 16.7 and `--reruns 2`.
+  const retried = (
+    id: string,
+    last: string
+  ) => [`${id} RERUN   [ 33%]`, `${id} RERUN   [ 33%]`, `${id} ${last}  [ 33%]`]
+  const tally = "===================== 1 failed, 2 passed, 4 rerun in 0.03s ====================="
+  const shortSummary = "=========================== short test summary info ============================"
+  const rerunSummary = "=========================== rerun test summary info ============================"
+
+  it.each([
+    ["verbose progress", [
+      ...retried("test_flaky.py::test_flaky", "PASSED"),
+      "test_flaky.py::test_steady PASSED  [ 66%]",
+      ...retried("test_flaky.py::test_broken", "FAILED"),
+      shortSummary,
+      "FAILED test_flaky.py::test_broken - assert False",
+      tally
+    ]],
+    ["the -rR section", [
+      "test_flaky.py RR..RRF   [100%]",
+      rerunSummary,
+      "RERUN test_flaky.py::test_flaky",
+      "RERUN test_flaky.py::test_flaky",
+      "PASSED test_flaky.py::test_flaky",
+      "RERUN test_flaky.py::test_broken",
+      "RERUN test_flaky.py::test_broken",
+      "FAILED test_flaky.py::test_broken",
+      tally
+    ]]
+  ])("keeps the retry history that %s reports", (_, lines) => {
+    expect(TestReport.parse(lines.join("\n"))).toMatchObject({
+      passed: 2,
+      failed: ["test_flaky.py::test_broken"],
+      reportedFailed: 1,
+      parsed: true,
+      reruns: 4,
+      recovered: [{ id: "test_flaky.py::test_flaky", attempts: 3 }]
+    })
+  })
+
+  it("counts reruns it cannot name, and adds nothing to a run without any", () => {
+    const quiet = TestReport.parse("test_flaky.py RR.   [100%]\n1 passed, 2 rerun in 0.03s")
+    expect(quiet).toMatchObject({ passed: 1, failed: [], parsed: true, reruns: 2 })
+    expect(quiet).not.toHaveProperty("recovered")
+    const clean = TestReport.parse("test_a.py::test_x PASSED\n1 passed in 0.03s")
+    expect(clean).not.toHaveProperty("reruns")
+    expect(clean).not.toHaveProperty("recovered")
   })
 
   it("says plainly when it recognised nothing", () => {
