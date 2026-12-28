@@ -39,9 +39,10 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       # The menu suite writes the browser bundle into the shared site directory.
-      - name: Check canvas fit, creator themes and menu navigation
+      - name: Check canvas fit, code selection, creator themes and menu navigation
         run: |
           node --test --test-concurrency=1 \
             apps/patterns-site/canvas-fit-browser.test.mjs \
+            apps/patterns-site/code-selection-browser.test.mjs \
             apps/patterns-site/create-flow-theme.test.mjs \
             apps/patterns-site/menu-guide-browser.test.mjs
