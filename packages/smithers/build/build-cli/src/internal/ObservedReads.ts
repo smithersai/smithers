@@ -3637,6 +3637,17 @@ export const defaultIo: Io = {
   }
 }
 
+/**
+ * How a status reader answers `undefined` for a missing path, for those that can: an error costs far more than the
+ * answer ({@link onceEach}). Held by the reader itself, so reads that replace `lstat` are asked with their own.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const withoutError = new WeakMap<Io["lstat"], (path: string) => NodeFs.Stats | undefined>([
+  [defaultIo.lstat, (path) => NodeFs.lstatSync(path, { throwIfNoEntry: false })]
+])
+
 /** One block of a file being digested: the reads are synchronous, so every file shares it. */
 const block = Buffer.allocUnsafe(1024 * 1024)
 
@@ -4485,14 +4496,14 @@ const onceEach = (io: Io): Io & { readonly status: (path: string) => NodeFs.Stat
     NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined
   >()
   const listed = new Map<string, ReadonlyArray<string>>()
-  const host = io.lstat === defaultIo.lstat
+  const quietly = withoutError.get(io.lstat)
   const ask = (
     path: string
   ): NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined => {
     if (seen.has(path)) return seen.get(path)
     let stats: NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined
     try {
-      stats = host ? NodeFs.lstatSync(path, { throwIfNoEntry: false }) : io.lstat(path)
+      stats = quietly === undefined ? io.lstat(path) : quietly(path)
     } catch (cause) {
       stats = codeOf(cause) === "ENOENT" ? { missing: cause } : { failed: cause }
     }
@@ -4637,7 +4648,7 @@ export const observe = (
   /** The files of the workspace the run read that hold each variable's name. */
   const naming = new Map<string, Array<string>>()
   const namesHeld = heldNames(variableNames)
-  const sourceReads = EnvironmentReads.collect(variableNames)
+  const sourceReads = EnvironmentReads.collect(variableNames, undefined, EnvironmentReads.perRun)
   // heldNames also matches names with a zero byte between characters.
   const overlap = variableNames.reduce((length, name) => Math.max(length, 2 * name.length - 2), 0)
   const beyond = options.outside?.using?.(io) ?? options.outside ?? ((path: string): string => measure(path, io))
@@ -4647,11 +4658,13 @@ export const observe = (
    * (every file is searched, and `used` leaves those out after) until there is enough to search to ask git first.
    */
   let telling: ReadonlySet<string> | undefined
+  const asData = (variables?.readAsData ?? []).map((path) => NodePath.posix.join(options.root, path))
+  const isData = (path: string): boolean => asData.some((directory) => under(path, directory))
   /** Measures a path, and looks for the variables' names in a file of the workspace as it is read. */
   const measured = (path: string): string =>
     !under(path, options.root)
       ? beyond(path)
-      : sourceReads.complete() || (telling?.has(path) === false && !EnvironmentReads.isSource(path))
+      : sourceReads.complete()
       ? measure(path, io)
       : measure(path, {
         ...io,
@@ -4659,16 +4672,23 @@ export const observe = (
           // Capture the exact bytes being hashed. Static accesses in installed
           // tools and in files labeled as data are still dependencies.
           const source = EnvironmentReads.isSource(file)
+          const whole = source && sourceReads.wants(file)
+          // What an installed file that is no source spells counts only beside a source that may read any name.
+          const seek = source || !isData(path) ? sourceReads.seeker(file) : undefined
+          // Once a source may read any name, every name but those sought is held already.
+          const named = !source && telling?.has(path) !== false && !sourceReads.anyName()
+          if (!whole && !named && seek === undefined) return digestOf(file, io)
           const parts: Array<Buffer> = []
           let bytesRead = 0
           const found = new Set<string>()
           let tail = ""
           const scan = (bytes: Buffer): void => {
-            if (source) {
+            seek?.(bytes)
+            if (whole) {
               bytesRead += bytes.length
               if (bytesRead <= EnvironmentReads.sourceLimit) parts.push(Buffer.from(bytes))
-              return
             }
+            if (!named) return
             const text = tail + bytes.toString("latin1")
             for (const name of namesHeld(text)) found.add(name)
             tail = overlap === 0 ? "" : text.slice(-overlap)
@@ -4682,9 +4702,12 @@ export const observe = (
             }
             digest = createHash("sha256").update(data).digest("hex")
           }
-          if (source) {
-            if (bytesRead > EnvironmentReads.sourceLimit) sourceReads.uncertain()
-            else sourceReads.source(file, parts.length === 1 ? parts[0]! : Buffer.concat(parts), digest)
+          seek?.()
+          if (whole) {
+            if (bytesRead <= EnvironmentReads.sourceLimit) {
+              sourceReads.source(file, parts.length === 1 ? parts[0]! : Buffer.concat(parts), digest)
+            } else if (seek === undefined) sourceReads.uncertain()
+            else sourceReads.tooLarge()
           }
           for (const name of found) {
             const files = naming.get(name)
@@ -5537,16 +5560,17 @@ export const observe = (
   }
   /** The variables the run could have used, each with what it held. */
   const used = (given: Variables): ReadonlyArray<readonly [string, string]> => {
+    const perRun = new Set(EnvironmentReads.perRun)
     const names = new Set(given.shown)
+    /** The names whose values show. */
+    const values = new Set(given.shown)
     for (const name of sourceReads.finish()) names.add(name)
     const command = EnvironmentReads.commandNames(given.text)
     for (const name of variableNames) if (command.has(name)) names.add(name)
     // A name in a file git leaves out, such as an installed tool, says nothing: many tools hold names they never
     // act on. Nor does one in a file the run reads as data, such as a workflow that names what its runner sets. A
     // name in the rest of the workspace's own text is the run's to read.
-    const data = (given.readAsData ?? []).map((path) => NodePath.posix.join(options.root, path))
-    const holders = [...new Set([...naming.values()].flat())]
-      .filter((file) => !data.some((directory) => under(file, directory)))
+    const holders = [...new Set([...naming.values()].flat())].filter((file) => !isData(file))
     const left = holders.length === 0 || telling !== undefined
       ? new Set<string>()
       : (given.ignored ?? ignoredByGit(options.root))(holders)
@@ -5560,7 +5584,10 @@ export const observe = (
     // A value in a file the run wrote and left. What a locked install fetched is fixed by a lockfile, not by the run.
     const sought = variableNames.flatMap((name) => {
       const value = given.values[name]
-      return names.has(name) || value === undefined || value.length < minimumValueLength ? [] : [[name, value] as const]
+      return (names.has(name) && (values.has(name) || !perRun.has(name))) || value === undefined ||
+          value.length < minimumValueLength
+        ? []
+        : [[name, value] as const]
     })
     // A file smaller than every value, or no file, holds none of them, and is not read.
     const fewest = Math.min(...sought.map(([, value]) => fewestBytes(value)))
@@ -5573,10 +5600,15 @@ export const observe = (
         data = io.readFile(path)
       } catch {
         // A file that cannot be read may hold any of them.
-        for (const [name] of sought) names.add(name)
+        for (const [name] of sought) values.add(name)
         break
       }
-      for (const [name, value] of sought) if (bytesHoldValue(data, value)) names.add(name)
+      for (const [name, value] of sought) if (bytesHoldValue(data, value)) values.add(name)
+    }
+    for (const name of values) names.add(name)
+    // What kept one of these may have kept the whole environment, and the shortest are not looked for by value.
+    if (sourceReads.anyName() && [...perRun].some((name) => values.has(name))) {
+      for (const name of variableNames) if (perRun.has(name)) names.add(name)
     }
     return [...names].sort(byCodeUnit).map((name) => [name, heldAs(given.values[name])] as const)
   }
@@ -6186,10 +6218,12 @@ export const changed = (
     if (view?.isOmitted(path)) return `${path} cannot be verified`
     const produced = view?.hasEntry(path)
     if (produced) {
-      // Legacy rows lack stat evidence. An archive may contain only some hard links
-      // or restore a file without its special permission bits. Check those on disk.
+      // Legacy rows lack stat evidence, and an archive may restore a file without its special permission bits.
+      // Check those on disk. The link count is held below against what the producer left: an install that links
+      // its files to a store outside the job, as pnpm does, leaves the same count wherever it runs. Its archive
+      // holds one of the names, so a tree put back from it would show a count no run of the job ever saw.
       const stat = overlay?.stats?.get(path)
-      if (stat === undefined || stat[1] > 1 || (stat[0] & 0o7000) !== 0) return `${path} cannot be verified`
+      if (stat === undefined || (stat[0] & 0o7000) !== 0) return `${path} cannot be verified`
     }
     const differs = (current: NodeFs.Stats): boolean =>
       (current.mode & 0o7777) !== mode || (current.isDirectory() ? -1 : current.nlink) !== nlink

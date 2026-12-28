@@ -1618,6 +1618,46 @@ export const actual = (machine: Machine) => (path: string): string =>
     ? NodePath.dirname(machine.directory)
     : path
 
+/** What a build puts beside its machines: another workspace's directory, the hold on one, and one set aside. */
+const besideMachines = /^[0-9a-f]{16}(?:\.lock|\.gone-[0-9]+-[0-9a-f]{8})?$/
+
+/**
+ * The directory in a machine's own that its job's keeper runs in, made when
+ * the machine's first target runs. No target is given its path.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const jobDirectory = "job"
+
+/**
+ * Reads whose listings leave out the names builds put in a machine's own
+ * directory, in the directory machines are kept in, `kept`, and in the one
+ * above it. A resolver that walks up from a job's checkout lists all three, as
+ * esbuild does for every bundle. The first holds the keeper's directory once a
+ * target ran ({@link jobDirectory}). The second holds a directory for each
+ * machine made so far, and none when a record is checked before any is. The
+ * third changes with every other build on the host. None says anything about
+ * the job, so a record that held them would never answer. Any other name there
+ * still counts.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const unlisted = (kept: string, io: ObservedReads.Io = ObservedReads.defaultIo): ObservedReads.Io => {
+  const beside = NodePath.dirname(kept)
+  return {
+    ...io,
+    readdir: (path) => {
+      // Only a build writes in `kept`, which it empties before its first target ({@link prepare}).
+      if (path === kept) return []
+      const names = io.readdir(path)
+      if (path === beside) return names.filter((name) => !besideMachines.test(name))
+      return NodePath.dirname(path) === kept ? names.filter((name) => name !== jobDirectory) : names
+    }
+  }
+}
+
 /**
  * Reads that take each path through `place` first.
  *
@@ -1642,7 +1682,7 @@ export const through = (
   },
   lstat: (path) => io.lstat(place(path)),
   readlink: (path) => io.readlink(place(path)),
-  readdir: (path) => io.readdir(place(path)),
+  readdir: (path) => unlisted(place(holder), io).readdir(place(path)),
   readFile: (path) => io.readFile(place(path)),
   head: (path, length) => io.head(place(path), length),
   // A file of any size, as the reads given digest one: never held whole where they do not hold it.

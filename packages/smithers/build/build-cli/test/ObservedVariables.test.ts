@@ -88,6 +88,12 @@ const fixture = async () => {
   await write("src/both.ts", `export const at = [process.env.${runId}, process.env.${commit}]\n`)
   await write("build/bundle.sh", `/usr/bin/printenv ${runId} > out/bundle.js\n`)
   await write("build/pass.sh", `/bin/echo "$${runId}" > /dev/null\n`)
+  // What `debug` does when it loads, and a tool that keeps the name it looks up in another file.
+  await write(
+    "node_modules/debug/node.js",
+    "exports.options = Object.keys(process.env).filter((key) => /^debug_/i.test(key))\n"
+  )
+  await write("node_modules/stamp/names.js", "module.exports = [\"GITHUB_SHA\"]\n")
   const reads = "/bin/cat input.txt > /dev/null"
   /** An observed test given the run's id by value. */
   const byValue = (shell: string) =>
@@ -99,6 +105,14 @@ const fixture = async () => {
     })
   const observed = (shell: string) =>
     S.Shell.Test({ sandbox: "none", data: [S.glob("**")], shell, observe: { env: [commit, attempt] } })
+  /** An observed test given the commit as a step of a GitHub job is, that loads `debug`. */
+  const listing = (shell: string) =>
+    S.Shell.Test({
+      sandbox: "none",
+      data: [S.glob("**")],
+      shell: `/bin/cat node_modules/debug/node.js > /dev/null; ${shell}`,
+      observe: { env: ["GITHUB_SHA"] }
+    })
   /** An observed test that reads the workflows as data. */
   const reading = (shell: string) =>
     S.Shell.Test({
@@ -140,6 +154,9 @@ const fixture = async () => {
           bundles: byValue("/bin/mkdir -p out && /bin/sh build/bundle.sh"),
           envFile: byValue("/usr/bin/env > env.txt"),
           handed: byValue("/bin/sh build/pass.sh"),
+          lists: listing(reads),
+          listsNamed: listing("/bin/cat node_modules/stamp/names.js > /dev/null"),
+          listsKept: listing("/usr/bin/env > listed.txt"),
           // The same variable given the way that always keys on it.
           inherited: S.Shell.Test({
             sandbox: "none",
@@ -166,7 +183,8 @@ const fixture = async () => {
       ...environment,
       [commit]: process.env[commit],
       [attempt]: process.env[attempt],
-      [runId]: process.env[runId]
+      [runId]: process.env[runId],
+      GITHUB_SHA: process.env["GITHUB_SHA"]
     },
     log: (line: string) => {
       logs.push(line)
@@ -392,5 +410,19 @@ describe("a host that cannot observe a run", () => {
     expect(await given({ [commit]: id("b") }, () => run(["plain"], unobserving))).toEqual({ plain: "ran" })
     await write("docs/readme.md", "changed\n")
     expect(await given({ [commit]: id("b") }, () => run(["plain"], unobserving))).toEqual({ plain: "ran" })
+  })
+})
+
+describe("an observed test whose tool goes through the whole environment", () => {
+  tracedIt("is answered at another commit unless the tool names the commit or keeps its value", async () => {
+    const { logs, run } = await fixture()
+    const all = ["lists", "listsNamed", "listsKept"]
+    expect(await given({ GITHUB_SHA: id("a") }, () => run(all))).toEqual(each(all, "ran"))
+    logs.length = 0
+    expect(await given({ GITHUB_SHA: id("b") }, () => run(all)), logs.join("\n"))
+      .toEqual({ lists: "hit", listsNamed: "ran", listsKept: "ran" })
+    for (const name of ["listsNamed", "listsKept"]) {
+      expect(logs).toContain(`//:${name}  runs again: the variable GITHUB_SHA has another value`)
+    }
   })
 })

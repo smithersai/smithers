@@ -1369,7 +1369,7 @@ const executeWith = (
       const started = machineJobs.get(machine.name)
       if (started !== undefined) return started
       const starting = (async (): Promise<MachineJob | undefined> => {
-        const directory = NodePath.join(machine.directory, "job")
+        const directory = NodePath.join(machine.directory, Machine.jobDirectory)
         await Fs.mkdir(directory, { recursive: true })
         const argv = JobKeeper.namespaced(
           bwrap,
@@ -4016,16 +4016,16 @@ const executeWith = (
       node: PackageNode
     ): {
       readonly measured: (path: string) => string
-      readonly io: ObservedReads.Io | undefined
+      readonly io: ObservedReads.Io
       readonly place: (path: string) => string
     } => {
-      if (node.machine === undefined) return { measured: stateOf, io: undefined, place: (path) => path }
+      if (node.machine === undefined) return { measured: stateOf, io: hostIo(), place: (path) => path }
       const made = machineOf(node)
       const place = Machine.actual(made ?? Machine.named(machinesKept!, NodeFs.realpathSync(root), node.machine))
       const measured = made === undefined ? unmade!.measured : stateOf
       return {
         measured: (path) => measured(place(path)),
-        io: Machine.through(place, made === undefined ? unmade!.io : undefined),
+        io: Machine.through(place, made === undefined ? unmade!.io : hostIo()),
         place
       }
     }
@@ -4104,6 +4104,56 @@ const executeWith = (
     const keptPath = (real: string, path: string): string =>
       path === real ? "." : path.startsWith(`${real}/`) ? path.slice(real.length + 1) : path
     const fromKept = (real: string, name: string): string => name.startsWith("/") ? name : NodePath.join(real, name)
+    const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
+    /** The manifest of what a record's run left, or `undefined` where none is kept. */
+    const manifestOf = async (
+      node: PackageNode,
+      record: ObservedReads.Record
+    ): Promise<ObservedManifest.Manifest | undefined> => {
+      const ref = record.kept?.manifest
+      if (ref === undefined || record.kept === undefined) return undefined
+      const machine = node.machine !== undefined
+      const temp = temporary()
+      const cacheKey = [
+        ref.digest,
+        record.kept.archive,
+        machine ? "1" : "0",
+        ...record.kept.gone
+      ].join("\0")
+      if (manifestCache.has(cacheKey)) return manifestCache.get(cacheKey)
+      const loaded = await ObservedManifest.read(recordStore, ref, {
+        archive: record.kept.archive,
+        gone: record.kept.gone,
+        allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
+      })
+      manifestCache.set(cacheKey, loaded)
+      return loaded
+    }
+    /**
+     * How many names each file put back from an archive had when its step left it, and the change time of the last
+     * file put back with it, on the file system's clock. A recorded run starts later on that clock
+     * ({@link ObservedReads.markStart}).
+     */
+    const namesLeft = new Map<string, readonly [links: number, untilMs: number]>()
+    /**
+     * The host's reads, with the link count its step left for a file put back from an archive. pnpm links each file
+     * it installs to its store, and an archive holds only the name in the tree: the count on disk is then one no
+     * run of the job ever saw. A file linked, replaced or written since has a later change time and its own count.
+     */
+    const withNamesLeft = (path: string, stats: NodeFs.Stats): NodeFs.Stats => {
+      const left = namesLeft.get(path)
+      if (left !== undefined && stats.isFile() && stats.ctimeMs <= left[1]) stats.nlink = left[0]
+      return stats
+    }
+    const asLeft: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      lstat: (path) => withNamesLeft(path, ObservedReads.defaultIo.lstat(path))
+    }
+    ObservedReads.withoutError.set(asLeft.lstat, (path) => {
+      const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
+      return stats === undefined ? undefined : withNamesLeft(path, stats)
+    })
+    const hostIo = (): ObservedReads.Io => namesLeft.size === 0 ? ObservedReads.defaultIo : asLeft
     /**
      * Why what a record's run left cannot be put back, or `undefined` when it can: its kept files are there, and
      * what the run left outside the workspace is still as it left it.
@@ -4487,12 +4537,19 @@ const executeWith = (
             const times = ObservedReads.putBackTimes(held.map(([, time]) => time), began, now)
             const seconds = (time: bigint): number => Number(time) / 1e9
             held.forEach(([path], index) => NodeFs.lutimesSync(path, seconds(now), seconds(times[index]!)))
-            return true
+            const last = held.at(-1)
+            return last === undefined ? 0 : NodeFs.lstatSync(last[0]).ctimeMs
           } catch {
-            return false
+            return undefined
           }
         })
-        if (!timed) return false
+        if (timed === undefined) return false
+        const manifest = yield* joined(() => manifestOf(node, stored))
+        for (const [name, [, links]] of manifest?.stats ?? []) {
+          const path = found(fromKept(real, name))
+          if (links > 1) namesLeft.set(path, [links, timed])
+          else namesLeft.delete(path)
+        }
         wroteHere.set(node.label, { label: node.label, id: stored.id!, made: wrote.made, touched: wrote.touched })
         // The tree holds other files than the plan measured: a target that waits for this one is measured again.
         wroteBy.set(node.label, ++writes)
@@ -4662,30 +4719,6 @@ const executeWith = (
         }
         /** A dependency that runs nothing, as a group of files does, holds nobody back. */
         const still = (label: string): boolean => kept.has(label) || byLabel.get(label)?.rule === "Filegroup"
-        const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
-        const loadManifest = async (
-          node: PackageNode,
-          record: ObservedReads.Record
-        ): Promise<ObservedManifest.Manifest | undefined> => {
-          const ref = record.kept?.manifest
-          if (ref === undefined || record.kept === undefined) return undefined
-          const machine = node.machine !== undefined
-          const temp = temporary()
-          const cacheKey = [
-            ref.digest,
-            record.kept.archive,
-            machine ? "1" : "0",
-            ...record.kept.gone
-          ].join("\0")
-          if (manifestCache.has(cacheKey)) return manifestCache.get(cacheKey)
-          const loaded = await ObservedManifest.read(recordStore, ref, {
-            archive: record.kept.archive,
-            gone: record.kept.gone,
-            allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
-          })
-          manifestCache.set(cacheKey, loaded)
-          return loaded
-        }
         const overlayFor = async (node: PackageNode): Promise<ObservedOverlay.Overlay | undefined> => {
           const before = dependenciesOf(node.label)
           const upstream = inOrder.filter((earlier) =>
@@ -4717,7 +4750,7 @@ const executeWith = (
               }
               if (record.kept?.manifest === undefined) return undefined
               if (!ObservedReads.outsideHolds(record, seenBy(producer).measured)) return undefined
-              const manifest = await loadManifest(producer, record)
+              const manifest = await manifestOf(producer, record)
               if (manifest === undefined) return undefined
               const key = record.kept.manifest.digest
               if (agreedKey !== undefined && agreedKey !== key) return undefined
@@ -4731,7 +4764,7 @@ const executeWith = (
               if (record.left !== true) {
                 previousByRecord.set(`${producer.label}\0${record.id!}`, ObservedManifest.empty(record.id!))
               } else if (record.kept?.manifest !== undefined) {
-                const manifest = await loadManifest(producer, record)
+                const manifest = await manifestOf(producer, record)
                 if (manifest !== undefined) previousByRecord.set(`${producer.label}\0${record.id!}`, manifest)
               }
             }
@@ -4842,6 +4875,7 @@ const executeWith = (
           byValue: observed.byValue
         },
         root: realPlace,
+        io: machine === undefined ? hostIo() : Machine.unlisted(NodePath.dirname(machine.directory), hostIo()),
         held: commitHolds,
         ignore: [
           ...ObservedReads.ignored(

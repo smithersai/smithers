@@ -783,6 +783,66 @@ describe("an observed target on a machine", () => {
     expect(made()).toEqual(["reads"])
   })
 
+  // What esbuild does for every bundle, and so Vite, Vitest and tsup: it lists each directory above the checkout. The
+  // one machines are kept in holds the machines made so far, and is empty when the record is checked.
+  tracedIt("is answered after it listed every directory above its checkout", async () => {
+    const { kept, logs, run, write } = await fixture((base) => ({
+      walks: on(
+        "job",
+        `d=$PWD; while [ "$d" != "${base}" ]; do ls -a "$d" > /dev/null || exit 1; d=$(dirname "$d"); done; grep -q a a.txt`
+      ),
+      other: on("other", "grep -q b b.txt")
+    }))
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    logs.length = 0
+    expect(await run(["walks"]), logs.join("\n")).toEqual({ walks: "hit" })
+    // Another job's machine is made first, and another workspace's build leaves its own directories on the host.
+    await write("b.txt", "b, changed\n")
+    await write(Path.join(kept, "0123456789abcdef.gone-12-89abcdef", "job", "x"), "")
+    await write(Path.join(kept, "fedcba9876543210.lock"), "")
+    expect(await run(["other", "walks"]), logs.join("\n")).toEqual({ other: "ran", walks: "hit" })
+    // A file a person put there is the host's, and the job listed it.
+    await write(Path.join(kept, "tsconfig.json"), "{}\n")
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    expect(logs).toContain(`//:walks  runs again: ${kept} gained or lost an entry`)
+    await write("a.txt", "a, changed\n")
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    expect(logs).toContain("//:walks  runs again: a.txt changed")
+  })
+
+  // What pnpm does: it links each installed file to its store, so the file has two names. Node asks for the status of
+  // every module it loads, and the store is in the home, where nothing the install left is kept.
+  tracedIt("is answered after it looked at a file an answered install linked to its store", async () => {
+    const { logs, made, run, write } = await fixture(() => {
+      const install = on(
+        "job",
+        "mkdir -p ~/.store deps && cp a.txt ~/.store/a && ln ~/.store/a deps/a && test \"$(stat -c %h deps/a)\" = 2"
+      )
+      const lint = on("job", "stat deps/a > /dev/null && grep -q a deps/a && grep -q ok shared.txt", [install])
+      const test = on("job", "stat deps/a > /dev/null && grep -q a deps/a && grep -q b b.txt", [install, lint])
+      const build = on("job", "stat deps/a > /dev/null && grep -q a deps/a", [install, lint, test])
+      const linked = on("job", "ln deps/a deps/b && grep -q b b.txt", [install, lint, test, build])
+      return { install, lint, test, build, linked, counts: on("job", "stat deps/a > /dev/null", [install, linked]) }
+    })
+    const names = ["lint", "test", "build"]
+    expect(await run(names)).toEqual({ install: "ran", lint: "ran", test: "ran", build: "ran" })
+    logs.length = 0
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "hit", build: "hit" })
+    expect(made()).toEqual([])
+    // Only the test reads the changed file. The install is put back for it from an archive, which holds one name of
+    // the file, and the build after it still finds what it read.
+    await write("b.txt", "b, changed\n")
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "ran", build: "hit" })
+    // What the test read from the archive is what it reads after a real install.
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "hit", build: "hit" })
+    await write("a.txt", "a, changed\n")
+    expect(await run(names)).toEqual({ install: "ran", lint: "ran", test: "ran", build: "ran" })
+    // A step that links the file again changes how many names it has, put back or not.
+    expect(await run(["counts"])).toMatchObject({ install: "hit", linked: "ran", counts: "ran" })
+    await write("b.txt", "b, changed again\n")
+    expect(await run(["counts"]), logs.join("\n")).toMatchObject({ install: "hit", linked: "ran", counts: "hit" })
+  })
+
   // What `zig build` does in a fresh checkout: it makes `.zig-cache/h` and opens a manifest there to read and
   // write, making it if it is not there. The manifest was recorded as a file the run read, so in the next fresh
   // checkout the step ran again: `.zig-cache/h/<digest> is gone`.
