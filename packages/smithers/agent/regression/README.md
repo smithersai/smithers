@@ -69,7 +69,7 @@ loop and its seams, not durability and not a real catalog.
 | `checkpoint-at-base-is-never-silently-ignored` | A call that names `ctx.base` on a host that pins no trees is refused rather than run, because a reading of the live tree presented as a reading of the pinned one is a proof of nothing. |
 | `checkpoint-refuses-a-write-at-a-pinned-tree` | A flow that declares a write is refused at a checkpoint before it reaches the engine: a checkpoint is a read-only view of a tree that has already been, and nothing runs. |
 | `checkpoint-is-refused-by-a-host-that-pins-nothing` | `ctx.base` is always there and costs nothing; a mint on a host with no store is a catchable refusal at the line that asked, not a failed run. |
-| `repl-completion-stops-the-calls-after-it` | `ctx.done` takes effect where it is called: the flow calls a cell would have made after it never reach the boundary, and they fail soft rather than throwing. |
+| `repl-completion-stops-the-calls-after-it` | `ctx.done` takes effect where it is called: the first answer stands and later flow calls never reach the boundary. |
 | `repl-read-only-cap-takes-ctx-justify` | The read-only cap holds a run that only reads, and `ctx.justify` is the answer that buys quiet frames. |
 | `max-frames-stops-the-run` | A run that never completes stops at its frame budget and reports a typed harness failure. |
 | `seat-unresolved-is-typed` | A host with no model for the declared seat refuses before any model call, as a typed error. |
@@ -103,10 +103,13 @@ not supply an independent grade.
 Cases are self-evidencing rather than count-based wherever the prompt makes that
 possible. The correction case answers with valid JSON only when the prompt
 carries the correction teaching, so a boundary that stopped re-prompting reports
-the wrong answer and not merely a different call count. The read-only case
-records `probe:demanded` only if the structural demand actually reached the
-model, and the park case answers only when the refusal text reached it, so a
-loop that suspended quietly cannot pass by ending some other way.
+the wrong answer. Both read-only cases record `probe:demanded` only when the
+demand names the current read-only streak. The third frame sees the first
+demand. On the fourth, the control sees a second demand and the run that
+called `ctx.justify` records `probe:reading`, even though the first demand
+remains in its history. Both runs
+must stop with `read_only_cap`. The park case answers only when the refusal text
+reached it, so a loop that suspended quietly cannot pass by ending some other way.
 
 ## Files
 
@@ -167,8 +170,8 @@ red run:
   `packages/smithers/agent/test`, not here.
 - **Most failures are matched by tag, not by content.** A case that expects
   `/harness/HarnessError` would still pass if the harness raised that tag for a
-  different reason. The two unattended park cases additionally require
-  `approval_unavailable` before reducing the failure to an observation.
+  different reason. The unattended park cases additionally require
+  `approval_unavailable` and the read-only scenarios require `read_only_cap`.
 
 ## Character evals: how an agent profile speaks and acts
 
