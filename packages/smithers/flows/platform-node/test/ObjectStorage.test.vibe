@@ -57,3 +57,16 @@ it.live("honors the inclusive start cursor within a sorted prefix", () => effect
     expect([...beyond.entries()]).toEqual([])
   })
 })
+
+it.live("lists at most limit keys, from the start cursor, as a Durable Object does", () => effect {
+  const store = try acquireRelease(Effect.try(() => TestNodeRuntime.sqliteObjectStorage()), (store) => Effect.sync(() => store.close()))
+  try promise(() => store.put({ "event/1": 1, "event/2": 2, "event/3": 3, "other/2": 4 }))
+  const first = try promise(() => store.list({ prefix: "event/", limit: 2 }))
+  const next = try promise(() => store.list({ prefix: "event/", start: "event/2", limit: 1 }))
+  const all = try promise(() => store.list({ prefix: "event/", limit: 9 }))
+  try Effect.try(() => {
+    expect([...first.keys()]).toEqual(["event/1", "event/2"])
+    expect([...next.keys()]).toEqual(["event/2"])
+    expect(all.size).toBe(3)
+  })
+})
