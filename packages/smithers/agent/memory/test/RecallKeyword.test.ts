@@ -120,6 +120,34 @@ describe("RecallKeyword", () => {
     expect(rows.map((row) => row.key)).toEqual(["a"])
   })
 
+  it("preserves the first overflowing rank in either bank order at exact UTF-8 boundaries", async () => {
+    const bytes = (rows: ReadonlyArray<Recall.Result>) => new TextEncoder().encode(JSON.stringify(rows)).length
+    await withMemory(Effect.gen(function*() {
+      yield* TestClock.setTime(17)
+      const row = (bank: string, key: string, text: string) => ({ bank, key, text, score: 1, updatedAtMs: 17 })
+      for (const [index, first] of ["💚", "中", "\\", "a", "é", "\""].entries()) {
+        const left = "left" + index
+        const right = "right" + index
+        const a = row(left, "a", "release")
+        const b = row(left, "b".repeat(128), first + "release")
+        const z = row(right, "z", "release")
+        for (const result of [b, z, a]) yield* note(result.bank, result.key, result.text)
+        const one = { ...b, text: first }
+        const solo = bytes([one])
+        const pair = bytes([a, one])
+        expect(bytes([a, z])).toBeLessThan(solo)
+        // Only a row that cannot fit on its own may be skipped for a shorter match.
+        for (const banks of [[left, right], [right, left]]) {
+          const read = (maxTokens: number) => Keyword.recall({ banks, query: "release", maxTokens })
+          expect(yield* read(solo - 1)).toEqual([a, z])
+          expect(yield* read(solo)).toEqual([a])
+          expect(yield* read(pair - 1)).toEqual([a])
+          expect(yield* read(pair)).toEqual([a, one])
+        }
+      }
+    }))
+  })
+
   it("keeps the same rows as an unbounded read when small rows fill the budget", async () => {
     const result = await Effect.runPromise(
       Effect.gen(function*() {

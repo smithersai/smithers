@@ -143,6 +143,35 @@ describe("Recall", () => {
     expect(Recall.capRecallResults([row, large, row], exact)).toEqual([row])
   })
 
+  it("matches a linear code-point scan across escaped text and oversized keys", () => {
+    const bytes = (rows: ReadonlyArray<Recall.Result>) => new TextEncoder().encode(JSON.stringify(rows)).length
+    const alphabet = ["a", "💚", "\n", "\u0001", "é", "\\", "\"", "中"]
+    let seed = 0x419e784f
+    const draw = (size: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return (seed >>> 4) % size
+    }
+    const sample = () => alphabet[draw(alphabet.length)]!
+    for (let trial = 0; trial < 600; trial++) {
+      const first = sample()
+      const a = { bank: "bank", key: "a".repeat(1 + draw(90)), text: first + sample().repeat(draw(8)), score: 1 }
+      const b = { bank: "bank", key: "b", text: sample(), score: 1 }
+      const minimum = bytes([{ ...a, text: first }])
+      const cap = trial % 3 === 0 ? minimum - 1 : trial % 3 === 1 ? minimum : draw(248)
+      const expected: Array<Recall.Result> = []
+      for (const row of [a, b]) {
+        let text = ""
+        for (const point of row.text) {
+          if (bytes([...expected, { ...row, text: text + point }]) > cap) break
+          text += point
+        }
+        if (text.length > 0) expected.push({ ...row, text })
+        if (text.length > 0 && text !== row.text) break
+      }
+      expect(Recall.capRecallResults([a, b], cap), JSON.stringify({ trial, cap, a, b })).toEqual(expected)
+    }
+  })
+
   it("drops empty-text rows and accepts an empty result set", () => {
     expect(Recall.capRecallResults([{ bank: "a", key: "k", text: "", score: 1 }], 2048)).toEqual([])
     expect(Recall.capRecallResults([], 2048)).toEqual([])
