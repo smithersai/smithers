@@ -77,7 +77,7 @@ it.live("storage/history-snapshot", () => run("storage/history-snapshot", Schema
   const base = { ...emptyHistory, seq: 1, epics: [{ id: "e1", title: "Epic " + text }] }
   try store.seed(base)
   const event = { type: "EpicOpened" as const, seq: 2, id: `e${id + 2}`, title: "Next" }
-  try store.append(event)
+  try store.append([event])
   const after = try store.load()
   const sequencer = try HistoryObject.history(object)
   const state = try sequencer.read()

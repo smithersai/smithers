@@ -148,3 +148,15 @@ than choosing a replacement. The wiki host validates the page at the chosen comm
 and SQLite engine with an injected faulty GitHub: a failure after branch or commit creation, an upstream advance,
 then automatic retry and explicit recovery keep one branch, commit and review per request, with every branch start,
 commit fence and review base equal to the original. No dependency is added.
+
+## Package review, 2026-12-28: order, size and receipts
+
+- A write reads its body before it takes its turn, so a slow upload holds nobody up. Reads take no turn at all; each
+  has its own 12-second deadline ([0030](0030-read-deadlines-and-object-health.md)).
+- Acceptance-gate changes merge into the state stored now, not the state read before GitHub or a reviewer answered.
+  Two approvals recorded at once both stay.
+- The issue list is one stored value, and Cloudflare refuses a value over 2 MiB. Above 1 MiB, bodies and notes longer
+  than 512 bytes move to rows of their own (`worker/IssueText.vibe`), written before the list that names them, and
+  come back when it is read.
+- Issue and wiki runs settled for a day are removed, as account runs already were. `issues/admitted/*` stays: it
+  keeps a repeated create from opening a second issue.

@@ -1,0 +1,57 @@
+// The tour's event stream comes back however it stops: a stream that fails or ends is followed again from the start,
+// after 2 seconds, then twice as long each time up to 30, and one that delivered an event starts over at 2.
+import { expect, it } from "@effect/vitest"
+import { TestClock } from "effect/testing"
+import type { Actions } from "../src/actions/Actions.vibe"
+import type { Event } from "../src/core/conversation.vibe"
+import { Factory, Unavailable } from "../src/core/Factory.vibe"
+import { MockFactory } from "../src/core/MockFactory.vibe"
+import { type Message, subscriptions } from "../src/web/main.vibe"
+import { container, remove } from "./support/browser.ts"
+import { overlaid } from "./support/overlaid.vibe"
+
+type Entries = Record<string, { readonly dependenciesToStream: (dependencies: unknown) => Stream.Stream<Message, never, Factory | Actions> }>
+const LOST = Stream.fail(new Unavailable({ reason: "connection interrupted" }))
+const ENDED: Stream.Stream<Event> = Stream.empty
+const TOLD: Stream.Stream<Event> = Stream.make({ type: "TourStarted" as const, seq: 1, id: "tour" })
+
+/** The virtual seconds at which the tour is followed, each follow answered by the next of `streams`, over `seconds`. */
+effect function follows(streams: ReadonlyArray<Stream.Stream<Event, Unavailable>>, seconds: number) {
+  const node = try acquireRelease(sync(container), (node) => sync(() => remove(node)))
+  const at: Array<number> = []
+  const heard: Array<string> = []
+  const base = try Factory
+  const factory = overlaid(base, {
+    events: () => Stream.unwrap(effect {
+      at.push((try Clock.currentTimeMillis) / 1000)
+      return streams[at.length - 1] ?? Stream.never
+    }),
+  })
+  const entry = (subscriptions(node.ownerDocument, node.ownerDocument) as unknown as Entries).tourEvents!
+  const following = entry.dependenciesToStream({ active: true, session: "s", epoch: 0 })
+    |> Stream.runForEach(%, (message) => sync(() => { heard.push(message._tag) }))
+  fork.scoped ((following as void!never!Factory) |> Effect.provideService(%, Factory, factory))
+  try TestClock.adjust(`${seconds} seconds`)
+  return { at, heard }
+}
+
+it.effect("follows a stream that ended again, as one that failed", () => scoped(effect {
+  provide MockFactory {
+    const open = Stream.concat(TOLD, Stream.never)
+    const ended = try follows([ENDED, open], 3)
+    const lost = try follows([LOST, open], 3)
+    try Effect.try(() => {
+      expect(ended).toEqual({ at: [0, 2], heard: ["ReceivedTourEvent"] })
+      expect(lost.heard).toEqual(ended.heard)
+      expect(lost.at.map((time) => time - lost.at[0]!)).toEqual([0, 2])
+    })
+  }
+}))
+
+it.effect("waits twice as long each time, up to 30 seconds, and starts over once an event arrives", () => scoped(effect {
+  provide MockFactory {
+    const { at } = try follows([LOST, LOST, ENDED, LOST, LOST, LOST, TOLD, LOST], 200)
+    // 2, 4, 8, 16, 30 and 30 seconds after each loss; then the seventh follow delivered an event before it ended.
+    try Effect.try(() => expect(at.map((time, i) => i === 0 ? 0 : time - at[i - 1]!)).toEqual([0, 2, 4, 8, 16, 30, 30, 2, 4]))
+  }
+}))

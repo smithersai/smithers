@@ -1,11 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import {
-  actionRoot, alarmAgent, bootstrapsHistory, alarmName, alarmOwner, answered, crossOriginRefused, draftForbidden, pendingPost,
-  readsPostOwner, recordsParticipation, sandboxRole, signedOutRoute, writeActor,
+  actionRoot, alarmAgent, bootstrapsHistory, alarmName, alarmOwner, crossOriginRefused, draftForbidden, recordsParticipation,
+  sandboxRole, signedOutRoute, writeActor,
 } from "../worker/apiObjectDecision.vibe"
-
-const post = (id: string) => ({ id, inReplyTo: "", author: "person" as const, done: false })
-const reply = (id: string, to: string, done: boolean) => ({ id, inReplyTo: to, author: "agent" as const, done })
 
 describe("the API Worker's object decisions", () => {
   it("finds a reply run's conversation", () => {
@@ -14,27 +11,23 @@ describe("the API Worker's object decisions", () => {
     expect(actionRoot("-reply")).toBe("")
     expect(actionRoot("run-reply-x")).toBe("run-reply-x")
   })
-  it("answers the first person's post without a finished reply", () => {
-    expect(pendingPost([])).toBe(-1)
-    expect(pendingPost([reply("a", "", true)])).toBe(-1)
-    expect(pendingPost([post("p1"), reply("r1", "p1", true), post("p2"), reply("r2", "p2", false), post("p3")])).toBe(2)
-    expect(pendingPost([post("p1"), reply("r1", "p1", true)])).toBe(-1)
-    expect(answered([reply("r", "p", false)], "p")).toBe(false)
-    expect(answered([reply("r", "p", true)], "p")).toBe(true)
+  it("answers a post as its own author, whoever asked for the run", () => {
+    expect(alarmOwner(true, "ada", "will")).toBe("ada")
+    expect(alarmOwner(true, "", "will")).toBe("")
+    expect(alarmOwner(true, undefined, "will")).toBe("")
+    expect(alarmOwner(true, "ada", undefined)).toBe("ada")
+    expect(alarmName(true, "Ada", "Will")).toBe("Ada")
+    expect(alarmName(true, undefined, "Will")).toBe("Guest")
+    expect(alarmAgent(true, true, "person")).toBe(true)
   })
-  it("acts for the request's owner and name, else the post's, else nobody as Guest", () => {
-    expect(readsPostOwner(undefined, 0)).toBe(true)
-    expect(readsPostOwner("will", 0)).toBe(false)
-    expect(readsPostOwner(undefined, -1)).toBe(false)
-    expect(alarmOwner("will", "ada")).toBe("will")
-    expect(alarmOwner(undefined, "ada")).toBe("ada")
-    expect(alarmOwner(undefined, undefined)).toBe("")
-    expect(alarmName("Will", "Ada")).toBe("Will")
-    expect(alarmName(undefined, "Ada")).toBe("Ada")
-    expect(alarmName(undefined, undefined)).toBe("Guest")
-    expect(alarmAgent(false, "person")).toBe(true)
-    expect(alarmAgent(true, "person")).toBe(false)
-    expect(alarmAgent(true, "agent")).toBe(true)
+  it("otherwise acts for the run's owner and name, else nobody as Guest", () => {
+    expect(alarmOwner(false, "ada", "will")).toBe("will")
+    expect(alarmOwner(false, "ada", undefined)).toBe("")
+    expect(alarmName(false, "Ada", "Will")).toBe("Will")
+    expect(alarmName(false, "Ada", undefined)).toBe("Guest")
+    expect(alarmAgent(false, false, "person")).toBe(true)
+    expect(alarmAgent(false, true, "person")).toBe(false)
+    expect(alarmAgent(false, true, "agent")).toBe(true)
   })
   it("refuses a signed-in write from another origin and records an accepted post", () => {
     expect(crossOriginRefused("u1", false)).toBe(true)

@@ -15,7 +15,8 @@ import type { Principal, Repository } from "./Issues.vibe"
 /** The embedded wiki is versioned with this app, separately from VibeLang's issue tracker. */
 export interface WikiRepository extends Repository { readonly root: string; readonly branch?: string }
 export const wikiRepository: WikiRepository = { owner: "smithersai", name: "smithers", api: "https://api.github.com", agent: "", root: "apps/vibelang/wiki" }
-import type { Storage } from "./Objects.vibe"
+import { EXECUTION_RETENTION, type Storage } from "./Objects.vibe"
+import { type Serial, unordered } from "./ObjectOrder.vibe"
 import { GitHubDelegate, asPerson, refusalOf, type Connection } from "./GitHubDelegate.vibe"
 import { submissionBase } from "./SubmissionBase.vibe"
 import { PublicReads, READ_PATIENCE } from "./PublicReads.vibe"
@@ -207,8 +208,12 @@ export effect function githubWikiHost(repo: WikiRepository = wikiRepository, sto
   return host
 }
 
-/** Runs the exact browser/agent flow with the object's persistent engine, then answers the HTTP request. */
-export effect function serveWiki(hostId: string, storage: Storage, repo: WikiRepository = wikiRepository) {
+/**
+ * Runs the exact browser/agent flow with the object's persistent engine, then answers the HTTP request. `writes` runs one
+ * write at a time. The body is read before a write takes its turn, and a page load takes none, so neither a slow body
+ * nor a draft the model is writing delays a reader.
+ */
+export effect function serveWiki(hostId: string, storage: Storage, repo: WikiRepository = wikiRepository, writes: Serial = unordered) {
   const request = try HttpServerRequest.HttpServerRequest
   const url = new URL(request.url, "https://wiki.invalid")
   if (!objectPath(url.pathname, "/api/wiki")) return HttpServerResponse.empty({ status: 404 })
@@ -222,7 +227,10 @@ export effect function serveWiki(hostId: string, storage: Storage, repo: WikiRep
       |> Effect.timeout(%, "3 seconds")) catch () => undefined)
   const input = Schema.decodeUnknownOption(WikiRequest)(body)
   if (Option.isNone(input) || !requestKey(input.value.key)) return HttpServerResponse.jsonUnsafe({ reason: "invalid" }, { status: 400 })
-  const result = try Effect.result(executeWiki(hostId, storage, input.value, repo))
+  // Only this request holds a page load's new key, so nothing can run beside it or ask for its receipt again.
+  const load = request.method === "GET"
+  const work = executeWiki(hostId, storage, input.value, repo, load)
+  const result = try Effect.result(load ? work : writes(work))
   if (result._tag === "Failure") {
     const reason = result.failure._tag === "WikiFailure" ? result.failure.reason : "unavailable"
     const status = wikiRefusalStatus(reason)
@@ -371,8 +379,11 @@ export effect function hydrateWikiState(storage: Storage, state: typeof WikiStat
   return nextDraft === undefined ? { ...state, pages: nextPages } : { ...state, pages: nextPages, draft: nextDraft }
 }
 
-/** The same durable execution for HTTP, CLI/MCP and a delegated chat tool. */
-export effect function executeWiki(hostId: string, storage: Storage, input: WikiRequest, repo: WikiRepository = wikiRepository) {
+/**
+ * The same durable execution for HTTP, CLI/MCP and a delegated chat tool. `once` says nobody can ask for this key again,
+ * so how its receipt is encoded is remembered here and not stored: a page load leaves nothing its swept run would.
+ */
+export effect function executeWiki(hostId: string, storage: Storage, input: WikiRequest, repo: WikiRepository = wikiRepository, once = false) {
   const payload = try (Schema.decodeUnknownEffect(WikiRequest)(input) |> Effect.mapError(%, () => new WikiFailure({ reason: "invalid", unwritten: true })))
   if (!requestKey(payload.key)) throw new WikiFailure({ reason: "invalid" })
   if (payload.op === "read" && (payload.base !== "" || payload.text !== "")) throw new WikiFailure({ reason: "invalid", unwritten: true })
@@ -384,6 +395,7 @@ export effect function executeWiki(hostId: string, storage: Storage, input: Wiki
   let fresh = false
   let hydrateReq = false
   let activeTarget = ""
+  let spilledOnce = false
   const injected = try Effect.serviceOption(WikiHost)
   const innerHost = Option.isSome(injected) ? injected.value : try githubWikiHost(repo, storage, () => fresh)
   const host: WikiHost.Shape = {
@@ -391,14 +403,15 @@ export effect function executeWiki(hostId: string, storage: Storage, input: Wiki
       const hydrated = hydrateReq ? try hydrateWikiRequest(storage, request) : request
       const state = try innerHost.perform(hydrated)
       const dehydrated = try dehydrateWikiState(storage, state)
-      if (dehydrated.encoded) try storageCall(() => storage.put(`${WIKI_BLOB_RES_MARKER}${activeTarget}`, 1))
+      if (dehydrated.encoded && once) spilledOnce = true
+      else if (dehydrated.encoded) try storageCall(() => storage.put(`${WIKI_BLOB_RES_MARKER}${activeTarget}`, 1))
       return dehydrated.value
     },
   }
   const executionId = try wikiExecutionId(keyOf(actor), payload.op, payload.key)
   if (payload.recovery !== undefined && !requestKey(payload.recovery)) throw new WikiFailure({ reason: "invalid" })
   const { recovery, ...original } = payload
-  const runtime = (id: string) => Layer.merge(CloudflareRuntime.layer({ hostId, executionId: id, flow: flow._tag }, wikiEditRegistration), RunInspection.layerWith({ flows: wikiEditFlows }))
+  const runtime = (id: string) => Layer.merge(CloudflareRuntime.layer({ hostId, executionId: id, flow: flow._tag, retention: EXECUTION_RETENTION }, wikiEditRegistration), RunInspection.layerWith({ flows: wikiEditFlows }))
     |> Layer.provide(%, ObjectDatabase.layer(storage))
     |> Layer.provide(%, Layer.succeed(WikiHost, host))
   // Only an explicit retry of a settled failure starts another execution. A lost success joins its receipt.
@@ -453,7 +466,7 @@ export effect function executeWiki(hostId: string, storage: Storage, input: Wiki
         |> Effect.andThen(%, Metric.update(Metric.withAttributes(Metric.counter("vibelang_wiki_deadline", { incremental: true }), { op: payload.op }), 1))
         |> Effect.andThen(%, Effect.fail(new WikiFailure({ reason: "unavailable", code: "unavailable" }))))
       : Effect.die(defect)))
-  const resEncoded = (try storageCall(() => storage.get(`${WIKI_BLOB_RES_MARKER}${target}`))) === 1
+  const resEncoded = once ? spilledOnce : (try storageCall(() => storage.get(`${WIKI_BLOB_RES_MARKER}${target}`))) === 1
   const hydrated = resEncoded ? try hydrateWikiState(storage, result) : result
   return { ...hydrated, role: roleOf(actor) }
 }

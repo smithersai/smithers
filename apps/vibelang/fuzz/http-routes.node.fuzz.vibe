@@ -94,8 +94,9 @@ function expectedStatus(input: Case, text: string, valid: boolean): number {
     default: {
       if (!(length >= 0 && length <= MAX_WRITE_BYTES)) return 413
       if (text.length > MAX_WRITE_BYTES) return 413
-      // A body the Worker could not read, or an empty one, is the empty object: only `fold` and `export` accept it.
-      const usable = valid || (text === "" && (input.route === "fold" || input.route === "export"))
+      // An empty body is the empty object, which only `fold` and `export` accept. One the Worker could not read is refused.
+      const read = input.body !== "unreadable" || input.length === "zero"
+      const usable = valid || (read && text === "" && (input.route === "fold" || input.route === "export"))
       if (!usable) return 400
       return input.answer === "fault" ? 503 : input.answer === "refused" ? statusOf(input.refusal) : 200
     }
@@ -184,7 +185,7 @@ const Door = Schema.Struct({ path: Schema.Literals(["list", "commands", "runs", 
 it.live("http/doors", () => run("http/doors", Door, (input) => effect {
   const none = () => input.fault ? Effect.fail(failed) : succeed([] as never[])
   const api: ActionsApi = {
-    list: none, read: none,
+    list: () => input.fault ? Effect.fail(failed) : succeed({ runs: [], next: undefined }), read: none,
     start: () => succeed(null), rerun: () => succeed(null), cancel: () => succeed(null),
     events: () => succeed(HttpServerResponse.empty({ status: 200 })),
   }

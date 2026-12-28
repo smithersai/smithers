@@ -116,3 +116,7 @@ Review R1 D4, 2026-11-23 (Neon-D4-002, Fable-D4-001, Fable-D4-002):
   changes a proved contract in `src/core/conversation.vibe`; the host refusal above is the guard until it is re-proved.
 - SDK gap: `@smthrs/integrations` `GitHubAuth` has no `checkToken`. The check lives in `worker/Accounts.vibe` until
   the SDK has one.
+
+Package review, 2026-12-28: a device code GitHub authorized is marked so in the pending grant. If a later attempt with
+that grant is refused, the grant is removed and the person is told to run login again, instead of retrying a code
+that can't work.

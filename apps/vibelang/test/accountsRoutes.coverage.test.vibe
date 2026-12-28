@@ -9,6 +9,7 @@ import { TestNodeRuntime } from "@smthrs/platform-node"
 import { pages } from "../src/core/wiki.vibe"
 import * as Accounts from "../worker/Accounts.vibe"
 import type { Storage } from "../worker/Objects.vibe"
+import { IssueHost } from "../src/core/issueFlows.vibe"
 import { wikiRepository } from "../worker/Wiki.vibe"
 import { fakeClient, seed } from "../fuzz/issues-node-fake.vibe"
 import { BROKER, delegated as connectionHost, reach } from "../fuzz/delegated.vibe"
@@ -38,13 +39,26 @@ effect function world(setup: Partial<Accounts.Setup> = {}, delegated = true) {
   const start = () => Accounts.make("accounts-routes", store.storage, { ...setupWith(github([{ id: 1, login: "will" }, { id: 7, login: "ada" }])), ...(delegated ? { delegate: site.delegate } : {}), ...setup }) |> Effect.provideService(%, HttpClient.HttpClient, network)
   const accounts = try start()
   /** One browser request from the site's own origin. */
-  const call = (method: string, path: string, cookie = "", body?: unknown) => effect {
+  const call = (method: string, path: string, cookie = "", body?: unknown, address = "192.0.2.1") => effect {
     const request = try HttpClientRequest.toWeb(HttpClientRequest.make(method as "GET" | "POST")(ORIGIN + path)
-      |> HttpClientRequest.setHeaders(%, { origin: ORIGIN, cookie })
+      |> HttpClientRequest.setHeaders(%, { origin: ORIGIN, cookie, "cf-connecting-ip": address })
       |> (body === undefined ? identity : HttpClientRequest.bodyJsonUnsafe(body))(%))
     const response = try (accounts.fetch |> Effect.provideService(%, HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)))
     return HttpServerResponse.toWeb(response)
   }
+  /** A write whose body opens and never ends, as a client that stops sending leaves it. */
+  const stall = (path: string) => effect {
+    const request = try HttpClientRequest.toWeb(HttpClientRequest.post(ORIGIN + path)
+      |> HttpClientRequest.bodyStream(%, Stream.concat(Stream.succeed(new TextEncoder().encode("{")), Stream.never), { contentType: "application/json" })
+      |> HttpClientRequest.setHeaders(%, { origin: ORIGIN, "content-length": "100" }))
+    const response = try (accounts.fetch |> Effect.provideService(%, HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)))
+    return response.status
+  }
+  /** Both public pages loaded together: their statuses, or undefined past two seconds. */
+  const loads = all([call("GET", "/api/issues"), call("GET", "/api/wiki?page=" + PAGE)], { concurrency: 2 })
+    |> Effect.map(%, (answers) => answers.map((answer) => answer.status))
+    |> Effect.timeoutOption(%, "2 seconds")
+    |> Effect.map(%, Option.getOrUndefined)
   /** The browser sign-in: the start, then GitHub's return with the person's code. */
   const signIn = effect (person: number) => {
     const start = try call("GET", "/api/auth/sign-in")
@@ -63,10 +77,96 @@ effect function world(setup: Partial<Accounts.Setup> = {}, delegated = true) {
   const signOutEveryone = effect {
     for (const key of (try promise(() => store.storage.list({ prefix: "session/" }))).keys()) try promise(() => store.storage.delete(key))
   }
-  return { accounts, start, store, site, call, signIn, device, connect, connection, hooks, signOutEveryone }
+  return { accounts, start, store, site, fake, call, stall, loads, signIn, device, connect, connection, hooks, signOutEveryone }
 }
 
 const body = (response: globalThis.Response) => promise(() => response.json())
+
+describe("a public page load", () => {
+  it.live("waits for no writer's body, signed out or not", () => scoped(effect {
+    const w = try world()
+    const idle = try w.loads
+    const stalls = fork all(["/api/wiki", "/api/issues", "/api/wiki", "/api/issues"].map(w.stall), { concurrency: "unbounded" })
+    try sleep("100 millis")
+    const loaded = try w.loads
+    expect(idle).toHaveLength(2)
+    expect(loaded).toEqual(idle)
+    expect(join stalls).toEqual([400, 400, 400, 400])
+  }), 60_000)
+
+  it.live("waits for no write GitHub has not answered, and an approval made while it was away is kept", () => scoped(effect {
+    const entered = try Deferred.make<void>()
+    const release = try Deferred.make<void>()
+    const arrived = try Deferred.make<void>()
+    const listed = try Deferred.make<void>()
+    let slowRead = false
+    const issue = (vip: "" | "In review" | "Accepted") => ({ number: 7, githubId: 7001, title: "Slow", body: "", author: "ada", age: "now", state: "open" as const, labels: [], parent: 0, task: "" as const, assignee: "", vip, review: "", path: "", comments: 0, notes: [] })
+    const issues: IssueHost.Shape = { perform: effect (request) => {
+      if (request.op === "new") { try Deferred.succeed(entered, undefined); try Deferred.await(release) }
+      if (request.op === "read" && slowRead) { slowRead = false; try Deferred.succeed(arrived, undefined); try Deferred.await(listed) }
+      return { seq: 1, items: [issue(request.op === "new" ? "" : request.op === "accept" ? "In review" : "Accepted")] }
+    } }
+    provide Layer.succeed(IssueHost, issues) {
+      const w = try world()
+      const will = try w.signIn(1)
+      const write = (op: string, key: string) => ({ op, number: 7, parent: 0, title: "Slow", text: "Slow", assignee: "", example: "", prior: "", key })
+      const writing = fork w.call("POST", "/api/issues", will, write("new", "held"))
+      try Deferred.await(entered)
+      expect((try w.loads)?.[0]).toBe(200)
+      try Deferred.succeed(release, undefined)
+      expect((join writing).status).toBe(200)
+      // A page load that read the gate state before the approval and answers after it must not write the approval away.
+      slowRead = true
+      const loading = fork w.call("GET", "/api/issues")
+      try Deferred.await(arrived)
+      expect((try w.call("POST", "/api/issues", will, write("accept", "approve"))).status).toBe(200)
+      try Deferred.succeed(listed, undefined)
+      join loading
+      expect(try body(try w.call("GET", "/api/issues"))).toMatchObject({ items: [{ number: 7, vip: "Accepted", approvedBy: "will" }] })
+    }
+  }), 60_000)
+
+  it.live("deletes a day-old settled run and leaves nothing a swept run would", () => scoped(effect {
+    const w = try world()
+    // Over 256 KiB, so its receipt keeps the text by reference.
+    w.fake.files[`${wikiRepository.root}/${PAGE}.md`] = "# Page\n\n" + "text ".repeat(60_000)
+    const runs = () => Number(w.store.storage.sql.exec("SELECT count(*) AS n FROM flows_runs").toArray()[0]!["n"])
+    for (let n = 0; n < 3; n++) try w.loads
+    const loaded = try body(try w.call("GET", "/api/wiki?page=" + PAGE))
+    expect(JSON.stringify(loaded)).toContain("text text text")
+    const before = runs()
+    for (const path of ["/api/issues", "/api/wiki?page=" + PAGE]) {
+      try Effect.try(() => w.store.storage.sql.exec("UPDATE flows_runs SET finished_at_ms = 1 WHERE finished_at_ms IS NOT NULL").toArray())
+      try w.call("GET", path)
+      expect(runs()).toBe(1)
+    }
+    expect(before).toBeGreaterThanOrEqual(7)
+    expect((try promise(() => w.store.storage.list({ prefix: "wiki/blob-res/" }))).size).toBe(0)
+  }), 60_000)
+})
+
+describe("starting a browser sign-in", () => {
+  it.live("ten a minute from one address, and other addresses wait for none of them", () => scoped(effect {
+    const w = try world()
+    const statuses: Array<number> = []
+    for (let n = 0; n < 11; n++) statuses.push((try w.call("GET", "/api/auth/sign-in", "", undefined, "192.0.2.9")).status)
+    const other = try w.call("GET", "/api/auth/sign-in", "", undefined, "192.0.2.10")
+    expect(statuses).toEqual([...Array(10).fill(302), 429])
+    expect(other.status).toBe(302)
+  }), 60_000)
+
+  it.live("looks at one page of sessions each time, and every expired one goes in turn", () => scoped(effect {
+    const w = try world()
+    const seeded = (prefix: string, expires: number) => Object.fromEntries(Array.from({ length: 125 }, (_, n) => [`session/${prefix}${String(n).padStart(3, "0")}`, { id: "7", login: "ada", expires }]))
+    try promise(() => w.store.storage.put(seeded("live", Number.MAX_SAFE_INTEGER)))
+    try promise(() => w.store.storage.put(seeded("old", 1)))
+    const left = effect () => [...(try promise(() => w.store.storage.list({ prefix: "session/" }))).keys()].map((key) => key.startsWith("session/old") ? "old" : "live")
+    try w.call("GET", "/api/auth/sign-in", "", undefined, "192.0.2.20")
+    expect((try left()).length).toBe(250)
+    for (let n = 1; n < 4; n++) try w.call("GET", "/api/auth/sign-in", "", undefined, `192.0.2.2${n}`)
+    expect(try left()).toEqual(Array(125).fill("live"))
+  }), 60_000)
+})
 
 describe("the GitHub App install link", () => {
   it.live("sends a person to the configured App and answers unavailable without one", () => scoped(effect {

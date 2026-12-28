@@ -24,6 +24,7 @@ import { ledgerOver, logOver, type KeyValue } from "./ObjectStorage.vibe"
 import type { HistoryReader } from "../src/history/tools.vibe"
 import { HistoryTools } from "./HistoryTools.vibe"
 import { ChatModel, registration, Replies, Spend } from "./Reply.vibe"
+import { TurnAuthors } from "./TurnAuthors.vibe"
 import * as Sequencer from "./Sequencer.vibe"
 import { unanswered } from "../src/core/flows.vibe"
 import type { Refusal } from "../src/core/decide.vibe"
@@ -44,6 +45,14 @@ export function tourExecutionIdOf(tour: string): string {
 }
 
 const dispatchedKey = (post: string) => `dispatched/${post}`
+
+const HeldReply = Schema.fromJsonString(Schema.Struct({ flow: Schema.Literal(Reply._tag), payload: Schema.Struct({ post: Schema.String }) }))
+
+/** The post whose reply is the one execution this object holds, so the only post its next alarm can answer. */
+export effect function heldPost(storage: KeyValue): (string | undefined)!! {
+  const held = Schema.decodeUnknownOption(HeldReply)(try promise(() => storage.get(ExecutionObject.intentKey)))
+  return Option.isSome(held) ? held.value.payload.post : undefined
+}
 
 /** `ExecutionObject.Storage` over the object's own key-value storage and alarm. */
 export function executionStorage(storage: KeyValue): ExecutionObject.Storage {
@@ -241,7 +250,7 @@ effect function execute<E>(
 export function repliesOf(sequencer: Sequencer.Sequencer): Replies.Shape {
   return {
     start: sequencer.start,
-    history: sequencer.history,
+    history: effect (post) => try sequencer.history(post, Option.getOrUndefined(try Effect.serviceOption(TurnAuthors))?.heard),
     append: sequencer.append,
     restart: sequencer.restart,
     finish: sequencer.finish,

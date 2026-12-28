@@ -54,6 +54,18 @@ it.effect("serves the home, health and known assets", () => effect {
   })
 })
 
+it.effect("tells the browser to trust a page's or asset's own type, and to frame, rebase or plug nothing in", () => effect {
+  for (const path of ["/", "/media/logo-dark.svg"]) {
+    const response = try get(path)
+    try Effect.try(() => {
+      expect(response.status).toBe(200)
+      expect(response.headers.get("content-type")).toContain(path === "/" ? "text/html" : "image/svg+xml")
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+      expect(response.headers.get("content-security-policy")).toBe("object-src 'none'; base-uri 'none'; frame-ancestors 'self'")
+    })
+  }
+})
+
 it.effect("hands every /api/ path to the API Worker when it is bound, health included", () => effect {
   const seen: Array<string> = []
   const api = {

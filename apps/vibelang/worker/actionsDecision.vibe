@@ -170,6 +170,32 @@ export function indexedRun(id: string, source: string | undefined, indexed: bool
   return id === source || !indexed
 }
 
+/** The run index's place for a run requested at `at` ms: 13 digits that fall as time passes, so keys list newest first. */
+//@ verify
+//@ requires at >= 0
+//@ ensures 0 <= \result && \result <= 9999999999999
+//@ ensures at <= 9999999999999 ==> \result == 9999999999999 - at
+export function recencyOf(at: number): number {
+  return at <= 9999999999999 ? 9999999999999 - at : 0
+}
+
+/** A run list's cursor: the 13-digit place and the id of the first run the page before left out. */
+//@ verify
+//@ ensures \result == \matches("^[0-9]{13}-a[a-zA-Z0-9-]{1,64}$", cursor)
+export function runCursorValid(cursor: string): boolean {
+  return /^[0-9]{13}-a[a-zA-Z0-9-]{1,64}$/.test(cursor)
+}
+
+/**
+ * Whether an index row can name a run of flow `filter`: any row when nothing filters, or when the row predates recorded
+ * flows; else its own flow, and a post's row for the replies its conversation holds.
+ */
+//@ verify
+//@ ensures \result == (filter == "" || indexed == undefined || indexed == filter || (filter == "vibelang/Reply" && indexed == "vibelang/Post"))
+export function listsFlow(filter: string, indexed: string | undefined): boolean {
+  return filter === "" || indexed === undefined || indexed === filter || (filter === "vibelang/Reply" && indexed === "vibelang/Post")
+}
+
 /** Whether an invocation runs on the history host (worker/HistoryActions): everything but a post and a tour. */
 //@ verify
 //@ ensures \result == (kind != "post" && kind != "tour")

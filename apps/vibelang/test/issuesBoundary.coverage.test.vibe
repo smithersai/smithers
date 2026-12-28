@@ -157,6 +157,37 @@ describe("the durable issues execution", () => {
     return { storage, seen, run }
   }
 
+  it.live("stores and answers more issue text than one stored value holds, and keeps approvals and the specification", () => effect {
+    const text = (n: number) => `${n} ` + "é".repeat(40_000)
+    const many = Array.from({ length: 40 }, (_, n) => record({ number: n + 1, githubId: n + 1, vip: n === 0 ? "Accepted" : "", body: text(n), notes: [{ age: "", author: "ada", text: `short ${n}`, event: false }, { age: "", author: "ada", text: text(-n), event: false }] }))
+    const { run, storage } = world(authorityOf(person()), () => many)
+    try promise(() => storage.put("gates/state", { seq: 0, items: [record({ number: 1, vip: "Accepted", approvedBy: "will" })] }))
+    const read = try run(asking({ key: "long" }))
+    const replayed = try run(asking({ key: "long" }))
+    const revised = try run(asking({ op: "spec-revise", revision: 0, text: "# Specification", key: "revise" }))
+    const again = try run(asking({ key: "later" }))
+    const stored = try promise(() => storage.get("gates/state"))
+    try Effect.try(() => {
+      expect(new TextEncoder().encode(JSON.stringify(many)).byteLength).toBeGreaterThan(6_000_000)
+      expect(read.items.map((item) => [item.body, item.notes.map((note) => note.text)])).toEqual(many.map((item) => [item.body, item.notes.map((note) => note.text)]))
+      expect(read).not.toHaveProperty("spilled")
+      expect(read.items[0]).toMatchObject({ vip: "Accepted", approvedBy: "will" })
+      expect(replayed).toEqual(read)
+      expect(revised.items).toEqual(read.items)
+      expect(revised.specification?.text).toBe("# Specification")
+      expect(again.specification?.text).toBe("# Specification")
+      expect(again.seq).toBeGreaterThan(revised.seq)
+      expect(new TextEncoder().encode(JSON.stringify(stored)).byteLength).toBeLessThan(1_048_576)
+    })
+  }, 60_000)
+
+  it.live("revises nothing for unchanged specification text", () => effect {
+    const { run } = world(authorityOf(person()))
+    const first = try run(asking({ op: "spec-revise", revision: 0, text: "# One", key: "one" }))
+    const same = try run(asking({ op: "spec-revise", revision: 1, text: "# One", key: "same" }))
+    try Effect.try(() => expect([same.seq, same.specification?.revision]).toEqual([first.seq, 1]))
+  }, 60_000)
+
   it.live("keys a principal with an empty id as public: the signed-out execution, not a person's", () => effect {
     let actor: Issues.Principal | undefined = undefined
     const { run, seen } = world({ current: () => sync(() => actor) })

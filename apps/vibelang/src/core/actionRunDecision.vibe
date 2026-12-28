@@ -26,6 +26,16 @@ export function startRuns(exists: boolean, state: string, conversational: boolea
   return !exists || state === "queued" || (conversational && state === "running")
 }
 
+/**
+ * Who may cancel a run and read its result: a maintainer, or the person it runs for. Guests share the one empty id, so a
+ * guest's run, only ever a tour, is every guest's. Everything else a run records is public.
+ */
+//@ verify
+//@ ensures \result == (role == "maintainer" || person == owner)
+export function runAccess(role: string, person: string, owner: string): boolean {
+  return role === "maintainer" || person === owner
+}
+
 /** A settled run's state. */
 export type Settled = "passed" | "failed"
 

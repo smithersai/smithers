@@ -32,7 +32,7 @@ function faulty(w: Effect.Success<ReturnType<typeof world>>, start: Directory.Ru
     const storage = (try w.object("fault-index")).storage
     return Directory.directory("fault-index", storage, {
       request: effect (id) => { const obj = try w.object(id); return try promise(() => obj.storage.get<RunRequest>("action/request")) },
-      read: effect (id) => try Runs.read((try w.object(id)).sequencer),
+      read: effect (id, reader) => { const obj = try w.object(id); return try Runs.readAs(obj.storage, obj.sequencer, reader) },
       start,
       cancel: effect (id, role, owner) => try Effect.mapError((try w.object(id)).host.cancel(id, role, owner), () => new Unreachable({ what: "action" })),
     }, w.authority)
@@ -73,5 +73,5 @@ it.live("actions/directory-edges", () => run("actions/directory-edges", Input, (
   if (result._tag !== "Failure") throw new Finding({ report: "directory-edges check 6" })
   const told = Cause.pretty(result.cause)
   if (fault === "unreachable" ? !told.includes("Unreachable") : !told.includes("second")) throw new Finding({ report: "directory-edges check 7" })
-  return (try broken.list("")).length === 0
+  return (try broken.list("", w.reader, "")).runs.length === 0
 }), undefined, { chosen }), 120_000)

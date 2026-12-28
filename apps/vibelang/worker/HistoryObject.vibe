@@ -62,8 +62,8 @@ export function storeOver(storage: KeyValue): Store {
       const listed = try promise(() => storage.list({ prefix: EVENT, start: eventKey(after + 1) }))
       return [...listed.values()] as ReadonlyArray<Event>
     },
-    append: effect (event: Event) => {
-      try promise(() => storage.put({ [eventKey(event.seq)]: event }))
+    append: effect (events: ReadonlyArray<Event>) => {
+      try promise(() => storage.put(Object.fromEntries(events.map((event) => [eventKey(event.seq), event]))))
     },
     seed: effect (history: History) => {
       const json = try Effect.orDie(Effect.try(() => JSON.stringify(history)))

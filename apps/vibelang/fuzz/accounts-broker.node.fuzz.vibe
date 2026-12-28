@@ -123,11 +123,13 @@ effect function world(slug: boolean, brokered: boolean, named: boolean, legacy =
     encryptionKey: KEY, ...(smithers === undefined ? {} : { delegate: smithers.delegate }), ...(brokered ? { broker: { origin: BROKER, secret: SECRET } } : named ? { broker: { origin: BROKER } } : {}), ...(slug ? { appSlug: "vibelang fixture" } : {}),
   }), HttpClient.HttpClient, client)
   const jars = new Map<string, Jar>([[SITE, new Map()], [BROKER, new Map()]])
+  let asked = 0
   /** One browser request: the origin's cookies, then the response's Set-Cookie into that jar. */
   effect function ask(url: string, options: { readonly method?: "GET" | "POST"; readonly origin?: string; readonly site?: string; readonly body?: string; readonly cookies?: Jar; readonly stream?: boolean; readonly form?: boolean; readonly url?: string; readonly chunks?: ReadonlyArray<string> | "stall" } = {}) {
     const target = new URL(url).origin
     const jar = options.cookies ?? jars.get(target) ?? new Map()
-    let request = HttpClientRequest.make(options.method ?? "GET")(url)
+    // Each request comes from its own visitor, so a long walk's sign-ins never meet the per-visitor limit.
+    let request = HttpClientRequest.make(options.method ?? "GET")(url) |> HttpClientRequest.setHeader(%, "cf-connecting-ip", `visitor-${++asked}`)
     if (options.origin !== undefined) request = HttpClientRequest.setHeader(request, "origin", options.origin)
     if (options.site !== undefined) request = HttpClientRequest.setHeader(request, "sec-fetch-site", options.site)
     if (jar.size > 0) request = HttpClientRequest.setHeader(request, "cookie", [...jar].map(([name, value]) => `${name}=${value}`).join("; "))
@@ -564,8 +566,8 @@ effect function play(input: typeof Input.Type, brokered: boolean, named: boolean
         break
       }
       case "queued": {
-        // Connected, a write waits on an unreachable GitHub holding the issue lock; a read queued behind it is answered
-        // unavailable at its 13-second queue deadline, never left waiting. The write is then abandoned. Virtual time.
+        // Connected, a write waits on an unreachable GitHub holding the issue lock; a read doesn't wait for it, and is
+        // answered by its own 12-second deadline. The write is then abandoned. Virtual time.
         // Only a connected person's write reaches GitHub and holds the lock; a drawn step in any other state is skipped.
         if (!brokered || signedIn === undefined || signedIn.agent || !kvOf(w).has("delegation/" + signedIn.id)) break
         const body = JSON.stringify({ op: "new", number: 0, parent: 0, title: "Fuzzed", text: "Fuzzed", assignee: "", example: "", prior: "", key: `q${op.n}` })
@@ -579,7 +581,7 @@ effect function play(input: typeof Input.Type, brokered: boolean, named: boolean
           return { read, waited }
         }, 40)
         try seen(read)
-        if (read.status !== 503 || waited < 13_000) return try refute(op.kind, 250)
+        if (read.status !== 503 || waited > 12_500) return try refute(op.kind, 250)
         break
       }
       case "stall": {

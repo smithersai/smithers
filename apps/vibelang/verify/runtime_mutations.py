@@ -7,7 +7,7 @@ CASES = [
      'return try Semaphore.withPermits(lock, 1)(effect {', 'return try (effect {',
      'twenty concurrent admissions'),
     ('runtime-usage-zero', 'worker/CallBudget.vibe', 'test/callBudget.test.vibe',
-     'const usable = usableCall(settled, Budget.reportsTokens(usage))', 'const usable = usableCall(settled, true)',
+     'try Effect.sync(() => usableCall(settled, Budget.reportsTokens(usage)))', 'try Effect.sync(() => usableCall(settled, true))',
      'missing usage'),
     ('runtime-meter-clock', 'src/core/sandboxMeter.vibe', 'test/sandboxMeter.test.vibe',
      'meterStep(used, count, cursor, end, month, boundary, prior)',

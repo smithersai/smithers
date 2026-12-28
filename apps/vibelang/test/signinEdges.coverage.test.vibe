@@ -145,6 +145,26 @@ describe("a factory or GitHub that answers wrongly", () => {
     }
   }), 60_000)
 
+  it.live("an approved grant GitHub refuses the second time is spent: the next login starts a new one", () => scoped(effect {
+    provide NodeServices.layer, NodeHttpServer.layerTest, live {
+      let polls = 0
+      // GitHub authorizes the code once, as it does; the factory fails that once.
+      const origin = try serve((method, path) => path === "/login/oauth/access_token" && ++polls > 1 ? json({ error: "incorrect_device_code" }) : factoryAndGitHub(authorized, json({ error: "account unavailable" }, 503))(method, path))
+      const directory = try (try FileSystem.FileSystem).makeTempDirectoryScoped()
+      provide configured(origin, directory) {
+        try writePending(try pendingFor(origin))
+        const refused = try message(signIn(NO_WAIT))
+        const spent = try message(signIn(NO_WAIT))
+        const fresh = try signIn(NO_WAIT)
+        try Effect.try(() => {
+          expect(refused).toBe(`Sign-in at ${origin} was refused.`)
+          expect(spent).toBe("GitHub refused the device sign-in. Run login again for a new code.")
+          expect(fresh).toMatchObject({ status: "started", userCode: "ABCD-EFGH" })
+        })
+      }
+    }
+  }), 60_000)
+
   it.live.each([
     ["no JSON", () => succeed(HttpServerResponse.text("not json"))],
     ["a session without its cookie", () => json({ login: "ada" })],

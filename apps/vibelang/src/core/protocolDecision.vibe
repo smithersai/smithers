@@ -29,6 +29,16 @@ export function routeKind(method: string, rest: string | undefined): "read" | "p
   return ""
 }
 
+/**
+ * A run's own conversation, `action-<run id>`, takes no public write: the actions API alone writes to it, after checking
+ * who asks. Its reads stay public, as the run is.
+ */
+//@ verify
+//@ ensures \result == (kind != "read" && kind != "events" && conversation.startsWith("action-"))
+export function runWriteRefused(kind: string, conversation: string): boolean {
+  return kind !== "read" && kind !== "events" && conversation.startsWith("action-")
+}
+
 /** Only a bounded positive body length is read. */
 //@ verify
 //@ ensures \result == (length > 0 && length <= maximum)

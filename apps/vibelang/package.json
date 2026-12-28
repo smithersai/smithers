@@ -14,7 +14,7 @@
     "typecheck": "pnpm wiki:build && vibelang -p tsconfig.json --noEmit && vibelang -p worker/tsconfig.json --noEmit",
     "test:designs": "node --test wiki/designs/build.test.mjs",
     "test:design-shots": "node --test wiki/designs/shots.test.mjs",
-    "test:proofs": "node --test verify/inventory_test.cjs verify/fuzz_affected_test.cjs verify/browser_unreachable_test.cjs",
+    "test:proofs": "node --test verify/inventory_test.cjs verify/fuzz_affected_test.cjs verify/browser_unreachable_test.cjs verify/targets_test.cjs",
     "test:landing": "python3 verify/lsc_fresh.py && node --test verify/landing_test.cjs",
     "test:unit": "pnpm test:designs && pnpm test:proofs && pnpm build:surfaces && pnpm build:scripts && vitest run",
     "test": "pnpm test:landing && pnpm test:unit",

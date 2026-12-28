@@ -1,0 +1,28 @@
+// Whose turns the agent reads (wiki/decisions/0019-sign-in-and-roles.md). Everyone posts in one room, and the agent acts
+// with the role of the person it answers, so a turn by someone who may do less never reaches it: such a turn could
+// otherwise ask a maintainer's agent for what its author may not do.
+import { rank, type Role } from "../src/core/conversation.vibe"
+import { turnHeard } from "../src/core/sequenceDecision.vibe"
+import { postOwnerKey } from "./ObjectStorage.vibe"
+import type { Storage } from "./Objects.vibe"
+import type { Unreachable } from "./Unreachable.vibe"
+
+/** The posts whose turns the acting person's agent reads. Without this service it reads every turn. */
+export service TurnAuthors {
+  heard(posts: ReadonlyArray<string>): ReadonlySet<string>!!
+}
+
+/** The posts, `answered` included, by people whose role now is at least `acting`; a post with no owner is a guest's. */
+export effect function heardPosts(storage: Storage, roleOf: (owner: string) => Role!Unreachable, acting: Role, answered: string, posts: ReadonlyArray<string>) {
+  const owners = try promise(() => storage.list({ prefix: postOwnerKey("") }))
+  const ownerOf = (post: string) => String(owners.get(postOwnerKey(post)) ?? "")
+  const people = [...new Set(posts.map(ownerOf))]
+  const ranks = new Map(try all(people.map((owner) => effect {
+    // A role that can't be read is a guest's: the agent reads less, never more.
+    const role = owner === "" ? "viewer" as const : roleOf(owner) catch () => "viewer" as const
+    return [owner, rank(role)] as const
+  }), { concurrency: 4 }))
+  const heard: ReadonlySet<string> = new Set(posts.filter((post) => turnHeard(post === answered, ranks.get(ownerOf(post))!, rank(acting))))
+  try (Effect.logInfo("vibelang.reply.turns") |> Effect.annotateLogs(%, { posts: posts.length, heard: heard.size }))
+  return heard
+}

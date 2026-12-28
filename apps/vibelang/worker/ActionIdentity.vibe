@@ -6,7 +6,10 @@ import { cookieOf } from "./Accounts.vibe"
 import { admittedRole, signedIn } from "./accountsDecision.vibe"
 import type { Unreachable } from "./Unreachable.vibe"
 export interface Principal { readonly owner: string; readonly role: Role; readonly name?: string; readonly agent?: boolean }
-export const signedOut = { request: () => succeed({ owner: "", role: "viewer" as const }), role: (_owner: string) => succeed("viewer" as const) }
+/** Who asks about a run: their account id ("" for a guest) and their current role. */
+export type Reader = Pick<Principal, "owner" | "role">
+export const GUEST: Reader = { owner: "", role: "viewer" }
+export const signedOut = { request: () => succeed(GUEST), role: (_owner: string) => succeed("viewer" as const) }
 export service ActionIdentity {
   static readonly defaultValue = () => signedOut
   request(): Principal!Unreachable!HttpServerRequest.HttpServerRequest

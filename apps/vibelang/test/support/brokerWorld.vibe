@@ -8,10 +8,13 @@ export function brokerOf(hostOrigin: string): string {
   return hostOrigin.replace("127.0.0.1", "localhost")
 }
 
+/** Each sign-in is its own visitor's: one address starts ten a minute (0019). */
+let visitors = 0
+
 /** Sign in at the site, approve at the broker's GitHub stand-in, and hand the code back to the site. */
 export effect function brokerSignIn(hostOrigin: string) {
   const http = try HttpClient.HttpClient
-  const start = try http.get(hostOrigin + "/api/auth/sign-in")
+  const start = try http.execute(HttpClientRequest.get(hostOrigin + "/api/auth/sign-in") |> HttpClientRequest.setHeader(%, "cf-connecting-ip", `visitor-${++visitors}`))
   const pending = start.cookies.cookies["vibelang-sign-in"]!.value
   const atBroker = try http.get(start.headers.location!)
   const browser = atBroker.cookies.cookies["smithers-broker"]!.value

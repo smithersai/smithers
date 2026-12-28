@@ -66,7 +66,7 @@ it.effect("a later follow read validates stored events even after the state was 
   const store = try memoryStore()
   const sequencer = try make(store)
   try sequencer.read()
-  try store.append({ ...planned, rank: 2 ** 53 })
+  try store.append([{ ...planned, rank: 2 ** 53 }])
   const result = try Effect.exit(Stream.runCollect(Stream.take(sequencer.follow(0), 1)))
   try Effect.try(() => {
     expect(Exit.isFailure(result)).toBe(true)

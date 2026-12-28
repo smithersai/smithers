@@ -21,6 +21,8 @@ import { type Storage, postExecutionId, EXECUTION_RETENTION } from "./Objects.vi
 import * as Sequencer from "./Sequencer.vibe"
 import { afterOf, eventStream } from "./Http.vibe"
 import { bodyLimit, withinBodyLimit } from "./workerDecision.vibe"
+import { serial } from "./ObjectOrder.vibe"
+import { visitorLimit } from "./VisitorLimit.vibe"
 import { logOver } from "./ObjectStorage.vibe"
 import { accountRoute, bootstrapGrant, mayConnect, openOperation, ownOrigin, signedIn, brokerPendingAccepted, brokerStateAccepted, callbackAccepted, connectConfirmed, connectRefused, connectReturn, failureAnswer, grantActor, grantNeedsAuthority, grantUnchanged, originAccepted, personId, pruned, sameSiteRequest, sandboxOriginAdmitted, secretsAccepted, stepOutcome, unexpired, writeOriginAdmitted, admittedRole } from "./accountsDecision.vibe"
 
@@ -63,6 +65,8 @@ export interface Setup {
 
 /** How many members one `GET /api/roles` page answers; the next page starts `after` its last id. */
 export const MEMBERS_PAGE = 100
+/** The most rows of each kind one sign-in start looks at for expired ones. */
+export const PRUNE_PAGE = 100
 
 /** GitHub's check-token answer, as far as this host reads it: the App the token was issued to. */
 const CheckedToken = Schema.Struct({ app: Schema.Struct({ client_id: Schema.String }) })
@@ -172,10 +176,12 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
   // Serializes the object's storage writes. No request holds it while GitHub or smithers.sh answers, and no read takes it.
   const lock = try Semaphore.make(1)
   const locked = <A, E, R>(work: A!E!R) => Semaphore.withPermits(lock, 1)(work)
-  // One minute per window, with bounded memory even when every address is new.
-  let deviceWindowEnds = 0
-  const deviceAttempts = new Map<string, number>()
-  const issueLock = try Semaphore.make(1)
+  /** Each address starts ten browser sign-ins and ten device sign-ins a minute. */
+  const startAdmitted = visitorLimit(10)
+  const deviceAdmitted = visitorLimit(10)
+  const visitorOf = (request: HttpServerRequest.HttpServerRequest) => request.headers["cf-connecting-ip"] ?? "unknown"
+  const issueOrder = { writes: try serial(), gates: try serial() }
+  const wikiWrites = try serial()
   const policy: Policy.Shape = {
     authorize: effect (actor, action) => {
       if (!(try sequencer.allows(actor, action))) throw new Denied({ action, least: leastRole(action) })
@@ -255,29 +261,35 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
     return result as A
   }
 
-  // The flow owns read/retry deadlines. This boundary also bounds time queued behind an unrelated write.
-  const readResponse = <E, R>(work: HttpServerResponse.HttpServerResponse!E!R, method: string, budget: Duration.Input = "6 seconds") => method !== "GET" ? work : (work
-    |> Effect.timeout(%, budget)
-    |> Effect.catchTag(%, "TimeoutError", () => effect {
-      try Metric.update(Metric.counter("vibelang_read_queue_deadline", { incremental: true }), 1)
-      try Effect.logWarning("vibelang.read.queue.deadline")
-      return json({ reason: "unavailable" }, 503)
-    })
-    |> Effect.withSpan(%, "vibelang.account.read"))
+  /** An account write's body: its text, or the refusal of one over 2 KiB or slower than three seconds. */
+  effect function accountBody(request: HttpServerRequest.HttpServerRequest) {
+    if (!withinBodyLimit(Number(request.headers["content-length"]), bodyLimit("account"))) return { refusal: json({ error: "body size" }, 413) }
+    const bounded = request.text
+      |> Effect.provideService(%, HttpServerRequest.MaxBodySize, ByteSize.bytes(bodyLimit("account")))
+      |> Effect.timeoutOption(%, "3 seconds")
+    const read = bounded catch () => undefined
+    if (read === undefined) return { refusal: json({ error: "body size" }, 413) }
+    return Option.isNone(read) ? { refusal: json({ error: "body timeout" }, 408) } : { text: read.value }
+  }
 
   /**
-   * A sign-in nobody finished leaves its row; the next start deletes every expired one, as the broker's own store
-   * does, so an unauthenticated caller can hold at most ten minutes of rows. A session nobody signed out of goes the
-   * same way once its 30 days pass.
+   * A sign-in nobody finished leaves its row, and a session nobody signed out of outlives its 30 days. Each start looks
+   * at one page of each kind for expired rows, the next start at the page after it, so an unauthenticated start reads a
+   * fixed number of rows however many people are signed in.
    */
   effect function pruneExpired() {
     const now = try Clock.currentTimeMillis
     let count = 0
     for (const [prefix, expiresOf] of [["broker/", (value: unknown) => (value as { readonly claims?: { readonly expires?: unknown } } | undefined)?.claims?.expires], ["sign-in/", (value: unknown) => (value as { readonly expires?: unknown } | undefined)?.expires], ["session/", (value: unknown) => (value as { readonly expires?: unknown } | undefined)?.expires]] as const) {
-      for (const [key, value] of try promise(() => storage.list({ prefix }))) {
+      const from = try get("prune-from/" + prefix)
+      const rows = [...(try promise(() => storage.list({ prefix, limit: PRUNE_PAGE, ...(typeof from === "string" ? { start: from } : {}) }))).entries()]
+      for (const [key, value] of rows) {
         const expires = expiresOf(value)
         if (pruned(typeof expires === "number" ? expires : undefined, now)) { try remove(key); count += 1 }
       }
+      const last = rows[PRUNE_PAGE - 1]
+      if (last !== undefined) try put("prune-from/" + prefix, last[0])
+      else if (from !== undefined) try remove("prune-from/" + prefix)
     }
     try (Effect.logInfo("vibelang.account.prune") |> Effect.annotateLogs(%, { pruned: count }))
   }
@@ -301,15 +313,7 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
       // journal and logs carry only the outcome. The CLI keeps the session cookie, never the token, so the App's own
       // token is revoked once read: it must not evict the person's GitHub connection.
       if (body === undefined) return json({ error: "body" }, 400)
-      const now = try Clock.currentTimeMillis
-      if (now >= deviceWindowEnds) {
-        deviceAttempts.clear()
-        deviceWindowEnds = now + 60_000
-      }
-      const visitor = request.headers["cf-connecting-ip"] ?? "unknown"
-      const attempts = deviceAttempts.get(visitor) ?? 0
-      if (attempts >= 10 || (attempts === 0 && deviceAttempts.size >= 10_000)) return json({ error: "rate-limit" }, 429)
-      deviceAttempts.set(visitor, attempts + 1)
+      if (!deviceAdmitted(visitorOf(request), try Clock.currentTimeMillis)) return json({ error: "rate-limit" }, 429)
       const token = Redacted.make(body.token)
       if (!(try setup.issuedHere(token))) return json({ error: "sign-in" }, 401)
       const person = setup.github.user(token) catch () => null
@@ -357,6 +361,7 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
         return HttpServerResponse.empty({ status: 303, headers: { ...noStore, location: "/?issues=1" } })
       }))
     }
+    if (route === "sign-in" && !startAdmitted(visitorOf(request), try Clock.currentTimeMillis)) return HttpServerResponse.text("Too many sign-ins. Try again in a minute.", { status: 429, headers: { ...noStore, "retry-after": "60" } })
     if (route === "sign-in") return try locked(mutation("start", effect {
       try pruneExpired()
       if (setup.broker !== undefined && broker === undefined) return json({ error: "sign-in unavailable" }, 503)
@@ -496,7 +501,7 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
         current: effect () => ({ id: owner, login: "", role: try sequencer.role(owner) }),
         authorize: (op) => policy.authorize(owner, wikiPolicyAction(op)) |> Effect.mapError(%, () => new WikiFailure({ reason: "forbidden" })),
       }
-      const result = try Effect.result(Semaphore.withPermits(issueLock, 1)(executeWiki(hostId, storage, { op: "draft", page, base: "", text: ask, key })
+      const result = try Effect.result(wikiWrites(executeWiki(hostId, storage, { op: "draft", page, base: "", text: ask, key })
         |> Effect.provideService(%, WikiAuthority, authority)
         |> Effect.provideService(%, HttpClient.HttpClient, http)))
       return result._tag === "Failure" ? result.failure._tag === "WikiFailure" ? result.failure.reason : "unavailable" : null
@@ -531,10 +536,12 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
           },
         }
         const agent = try Config.option(Config.String("VIBELANG_AGENT_ASSIGNEE"))
-        return try readResponse(Semaphore.withPermits(issueLock, 1)(serveIssues(hostId, storage, { ...repository, agent: Option.getOrElse(agent, () => "") }, (person) => Effect.orDie(Semaphore.withPermits(lock, 1)(mutation("participation", effect { try sequencer.grant(person.id, person.id, "community", "participation") }))))
+        const participates = (person: Principal) => Effect.orDie(locked(mutation("participation", effect { try sequencer.grant(person.id, person.id, "community", "participation") })))
+        return try (serveIssues(hostId, storage, { ...repository, agent: Option.getOrElse(agent, () => "") }, participates, issueOrder)
           |> Effect.provideService(%, IssueAuthority, authority)
           |> Effect.provideService(%, HttpClient.HttpClient, http)
-          |> delegated(%)), request.method, "13 seconds")
+          |> delegated(%)
+          |> Effect.withSpan(%, "vibelang.account.issues"))
       }
       if (url.pathname === "/api/wiki") {
         if (!sameSiteRequest(url.origin, setup.origin, request.method, request.headers.origin)) return json({ error: "origin" }, 403)
@@ -556,35 +563,26 @@ export effect function make(hostId: string, storage: Storage, setup: Setup) {
             try (policy.authorize(actor.id, wikiPolicyAction(op)) |> Effect.mapError(%, () => new WikiFailure({ reason: "forbidden" })))
           },
         }
-        return try readResponse(Semaphore.withPermits(issueLock, 1)(serveWiki(hostId, storage)
+        return try (serveWiki(hostId, storage, undefined, wikiWrites)
           |> Effect.provideService(%, WikiAuthority, wikiAuthority)
           |> Effect.provideService(%, HttpClient.HttpClient, http)
-          |> delegated(%)), request.method)
+          |> delegated(%)
+          |> Effect.withSpan(%, "vibelang.account.wiki"))
       }
       if ((url.pathname === "/api/auth/device" || url.pathname === CALLBACK) && request.method === "POST") {
         if (!ownOrigin(url.origin, setup.origin) || !writeOriginAdmitted(request.method, request.headers.origin, setup.origin, url.pathname, request.headers["sec-fetch-site"])) return json({ error: "origin" }, 403)
-        if (!withinBodyLimit(Number(request.headers["content-length"]), bodyLimit("account"))) return json({ error: "body size" }, 413)
-        const bounded = request.text
-          |> Effect.provideService(%, HttpServerRequest.MaxBodySize, ByteSize.bytes(bodyLimit("account")))
-          |> Effect.timeoutOption(%, "3 seconds")
-        const read = bounded catch () => undefined
-        if (read === undefined) return json({ error: "body size" }, 413)
-        if (Option.isNone(read)) return json({ error: "body timeout" }, 408)
-        body = read.value
+        const read = try accountBody(request)
+        if (read.refusal !== undefined) return read.refusal
+        body = read.text
       }
       if (url.pathname === "/api/roles" && request.method === "POST") {
         if (!sameSiteRequest(url.origin, setup.origin, request.method, request.headers.origin)) return json({ error: "origin" }, 403)
         const actor: Identity = try current(presented(request))
         // Refused before a byte of the body is read: a visitor, and a person's agent (a device session).
         if (!signedIn(actor.id) || grantActor(actor.agent === true) === "agent") return json({ refusal: "forbidden" }, 403)
-        if (!withinBodyLimit(Number(request.headers["content-length"]), bodyLimit("account"))) return json({ error: "body size" }, 413)
-        const bounded = request.text
-          |> Effect.provideService(%, HttpServerRequest.MaxBodySize, ByteSize.bytes(bodyLimit("account")))
-          |> Effect.timeoutOption(%, "3 seconds")
-        const read = bounded catch () => undefined
-        if (read === undefined) return json({ error: "body size" }, 413)
-        if (Option.isNone(read)) return json({ error: "body timeout" }, 408)
-        body = read.value
+        const read = try accountBody(request)
+        if (read.refusal !== undefined) return read.refusal
+        body = read.text
       }
       return try (handle(body ?? "") |> Effect.catchCause(%, () => effect {
         try Metric.update(Metric.withAttributes(Metric.counter("vibelang_account_steps", { incremental: true }), { step: "request", outcome: "failed" }), 1)

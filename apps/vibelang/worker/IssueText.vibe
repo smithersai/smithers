@@ -1,0 +1,38 @@
+// Long issue text kept out of the values that hold every issue (wiki/decisions/0022): the run's journal entry and the
+// stored gate state each hold at most about 2 MB, and anyone who can open a GitHub issue adds to both.
+import { IssueFailure, type IssuesState } from "../src/core/issueSchemas.vibe"
+import type { WikiFailure } from "../src/core/wikiSchemas.vibe"
+import type { Storage } from "./Objects.vibe"
+import { spillsTexts } from "./workerDecision.vibe"
+import { decodeWikiText, encodeWikiText, jsonBytes } from "./Wiki.vibe"
+
+type State = typeof IssuesState.Type
+
+/** A state of more JSON bytes than this keeps each body and note over LONG bytes as its own content-addressed value. */
+export const MOST_INLINE = 1024 * 1024
+export const LONG = 512
+
+/** `state` with `text` applied to every body and note. */
+effect function rewritten(state: State, text: (value: string) => string!WikiFailure): State!IssueFailure {
+  const kept = (value: string) => Effect.mapError(text(value), () => new IssueFailure({ reason: "unavailable" }))
+  const items: Array<State["items"][number]> = []
+  for (const item of state.items) {
+    const notes: Array<typeof item.notes[number]> = []
+    for (const note of item.notes) notes.push({ ...note, text: try kept(note.text) })
+    items.push({ ...item, body: try kept(item.body), notes })
+  }
+  return { ...state, items }
+}
+
+/** `state` as it is stored: whole, or marked `spilled` with its long texts by reference. */
+export effect function spillIssues(storage: Storage, state: State): State!IssueFailure {
+  if (!spillsTexts(state.spilled === true, jsonBytes(state), MOST_INLINE)) return state
+  return { ...(try rewritten(state, (value) => Effect.map(encodeWikiText(storage, value, true, LONG), (stored) => stored.value))), spilled: true }
+}
+
+/** A stored state with every text back in place. */
+export effect function wholeIssues(storage: Storage, state: State): State!IssueFailure {
+  if (state.spilled !== true) return state
+  const { spilled: _spilled, ...stored } = state
+  return try rewritten(stored, (value) => decodeWikiText(storage, value))
+}

@@ -107,7 +107,7 @@ it("a refused request id keeps its first journaled payload when reused", async (
         const refused = try w.directory.start(original, "maintainer")
         const replayed = try w.directory.start(original, "maintainer")
         const changed = try w.directory.start(request("arefused", "vibelang/Post", { nonsense: 1 }, w.person.id), "maintainer")
-        const listed = try w.directory.list("")
+        const listed = (try w.directory.list("", w.reader, "")).runs
         const counted = (try Metric.value(metric)).count - before
         try Effect.try(() => {
           expect([refused, replayed, changed]).toEqual(["input", "input", "conflict"])

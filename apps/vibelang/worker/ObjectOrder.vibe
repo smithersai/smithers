@@ -1,0 +1,13 @@
+// How one object orders work that interleaves while GitHub or a model answers (wiki/decisions/0030).
+/** Runs one caller's work at a time. */
+export type Serial = <A, E, R>(work: A!E!R) => A!E!R
+
+/** One caller's turn at a time, first come first served. */
+export effect function serial() {
+  const lock = try Semaphore.make(1)
+  const order: Serial = (work) => Semaphore.withPermits(lock, 1)(work)
+  return order
+}
+
+/** For a host with one caller. */
+export const unordered: Serial = (work) => work

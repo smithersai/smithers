@@ -3462,8 +3462,10 @@ stop, start again and a command that reads it back at generation 2.
 
 **accounts-read-deadline** (`bench/accounts-read-deadline.bench.vibe`). The Accounts object on a loopback server. A
 signed-in person's new issue waits in the injected `IssueHost` on a latch, as a write GitHub has not answered does;
-the issue list read queued behind it answers 503 `unavailable` after at least 5.9 s, the write then lands, and a later
-read answers 200. The time is the deadline: this checks the bound holds, not throughput.
+the issue list read queued behind it answered 503 `unavailable` after at least 5.9 s, the write then landed, and a
+later read answered 200. The recorded time is that deadline. Since 2026-12-28 a read takes no write turn
+([0030](decisions/0030-read-deadlines-and-object-health.md)): the bench now checks that it answers 200 within 2 s
+while the write is held, and has not been recorded again.
 
 Limitations: node:sqlite and an alarm field, not workerd scheduling; scripted model, so no inference latency; the held
 write is a latch, not GitHub; MockFactory's in-memory sandbox, not a Container.

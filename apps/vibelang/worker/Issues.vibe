@@ -1,7 +1,7 @@
 import { performSpecification, emptySpecification } from "../src/core/specification.vibe"
 import { IssuesState } from "../src/core/issueSchemas.vibe"
 import { VipWriter } from "../src/core/VipWriter.vibe"
-import { Digest } from "effect/crypto"
+import { Digest, SecureRandom } from "effect/crypto"
 import { Base64 } from "effect/encoding"
 // GitHub is authoritative (GH-1). The host supplies a freshly authenticated person for every durable operation.
 import { GitHub } from "@smthrs/integrations"
@@ -12,7 +12,9 @@ import { canLinkIssues } from "../src/core/issueGraphDecision.vibe"
 import { applyIssues, approveVip, emptyIssues, issuePermission, setCommitment, type IssueRecord, type Role } from "../src/core/conversation.vibe"
 import { IssueHost, issueFlows, issueRegistration, authorizeIssue, issueExecutionId, issueRecoveryId } from "../src/core/issueFlows.vibe"
 import { IssueFailure, IssueRequest, vipDocument, vipIssueBody } from "../src/core/issueSchemas.vibe"
-import type { Storage } from "./Objects.vibe"
+import { EXECUTION_RETENTION, type Storage } from "./Objects.vibe"
+import { type Serial, unordered } from "./ObjectOrder.vibe"
+import { spillIssues, wholeIssues } from "./IssueText.vibe"
 import { GitHubDelegate, asPerson, refusalOf, type Connection } from "./GitHubDelegate.vibe"
 import { agentRefused } from "../src/core/flowPolicyDecision.vibe"
 import { agentFirst, connectFailure, grantsParticipation, issuePagesExhausted, parentChanges, splitLinkNeeded, writeKeyMissing, joinsReceipt, needsConnection, objectPath, parentInRepository, readRetriesSignedOut, retriesSettledFailure, sameActor, selectsIssue } from "../src/core/issueHostDecision.vibe"
@@ -289,22 +291,30 @@ export effect function githubHost(repo: Repository = repository, observe?: (item
   return host
 }
 
-/** Runs the exact browser/agent flow with the object's persistent engine, then answers the HTTP request. */
-export effect function serveIssues(hostId: string, storage: Storage, repo: Repository = repository, accepted?: (person: Principal) => void!!) {
+/** How an object orders its issues: `writes` runs one write at a time, `gates` one update of the stored gate state. */
+export interface IssueOrder { readonly writes: Serial; readonly gates: Serial }
+const alone: IssueOrder = { writes: unordered, gates: unordered }
+
+/**
+ * Runs the exact browser/agent flow with the object's persistent engine, then answers the HTTP request. The body is read
+ * before the request takes a turn, and a page load takes none, so neither a slow body nor a slow write delays a reader.
+ */
+export effect function serveIssues(hostId: string, storage: Storage, repo: Repository = repository, accepted?: (person: Principal) => void!!, order: IssueOrder = alone) {
   const request = try HttpServerRequest.HttpServerRequest
   if (!objectPath(new URL(request.url, "https://issues.invalid").pathname, "/api/issues")) return HttpServerResponse.empty({ status: 404 })
   const authority = try IssueAuthority
   const actor = try authority.current()
   if (!objectMethod(request.method)) return HttpServerResponse.empty({ status: 405 })
   if (!withinBodyLimit(Number(request.headers["content-length"]), bodyLimit("issues"))) return HttpServerResponse.jsonUnsafe({ reason: "invalid" }, { status: 413 })
-  const body = request.method === "GET" ? { op: "read", number: 0, parent: 0, title: "", text: "", assignee: "", example: "", prior: "", key: `read-${try Clock.currentTimeMillis}` } : ((request.json
+  const body = request.method === "GET" ? { op: "read", number: 0, parent: 0, title: "", text: "", assignee: "", example: "", prior: "", key: `read-${try (effect { return try (try SecureRandom.SecureRandom).uuidV4() } |> Effect.provide(%, SecureRandom.layerWebCrypto))}` } : ((request.json
     |> Effect.provideService(%, HttpServerRequest.MaxBodySize, ByteSize.bytes(bodyLimit("issues")))
     |> Effect.timeout(%, "3 seconds")) catch () => undefined)
   const input = Schema.decodeUnknownOption(IssueRequest)(body)
   if (Option.isNone(input) || !requestKey(input.value.key)) return HttpServerResponse.jsonUnsafe({ reason: "invalid" }, { status: 400 })
   const payload = input.value
-  
-  const result = try Effect.result(executeIssues(hostId, storage, payload, repo))
+  const work = executeIssues(hostId, storage, payload, repo, order.gates)
+  // Only this request holds a page load's new key, so nothing can run beside it.
+  const result = try Effect.result(request.method === "GET" ? work : order.writes(work))
   if (result._tag === "Failure") {
     const reason = result.failure._tag === "IssueFailure" ? result.failure.reason : "unavailable"
     const status = refusalStatus(reason)
@@ -322,7 +332,7 @@ function kindOf(actor: Principal | undefined): "person" | "agent" { return actor
 function keyOf(actor: Principal | undefined): string { return executionActor(actor !== undefined, actor?.id ?? "") }
 
 /** The same durable execution for HTTP, CLI/MCP and a delegated chat tool. */
-export effect function executeIssues(hostId: string, storage: Storage, payload: IssueRequest, repo: Repository = repository) {
+export effect function executeIssues(hostId: string, storage: Storage, payload: IssueRequest, repo: Repository = repository, gates: Serial = unordered) {
   if (!requestKey(payload.key)) throw new IssueFailure({ reason: "invalid" })
   const authority = try IssueAuthority
   const actor = try authority.current()
@@ -350,41 +360,54 @@ export effect function executeIssues(hostId: string, storage: Storage, payload: 
     return next
   }, () => fresh, admitted, storage)
   // The project object owns gate receipts; public GitHub labels cannot invent a person's approval.
-  const host: IssueHost.Shape = { perform: effect (request) => {
-    const current = try authority.current()
-    if (agentRefused(request.op, kindOf(current))) throw new IssueFailure({ reason: "forbidden" })
+  const gateState = effect {
     const raw = try promise(() => storage.get("gates/state"))
     const saved: typeof IssuesState.Type = raw === undefined ? { seq: 0, items: [], specification: emptySpecification } : try (Schema.decodeUnknownEffect(IssuesState)(raw) |> Effect.mapError(%, () => new IssueFailure({ reason: "protocol" })))
     if (!Number.isSafeInteger(saved.seq) || !revisionRoom(saved.seq)) throw new IssueFailure({ reason: "protocol" })
+    return saved
+  }
+  /** Stores what `next` makes of the gate state as it is now: GitHub and a reviewer answered while others wrote it. */
+  const gated = (next: (saved: typeof IssuesState.Type) => typeof IssuesState.Type!!) => gates(effect {
+    const result = try spillIssues(storage, try next(try gateState))
+    try promise(() => storage.put("gates/state", result))
+    return result
+  })
+  const host: IssueHost.Shape = { perform: effect (request) => {
+    const current = try authority.current()
+    if (agentRefused(request.op, kindOf(current))) throw new IssueFailure({ reason: "forbidden" })
+    // An unreadable gate state refuses the request before GitHub is asked for anything.
+    const before = try gateState
     if (request.op === "spec-revise" || request.op === "spec-review") {
       if (!issuePermission(roleOf(current), request.op)) throw new IssueFailure({ reason: "forbidden" })
-      const result = try performSpecification(saved, request, false)
-      try promise(() => storage.put("gates/state", result))
-      return result
+      const written = try performSpecification(before, request, false)
+      // Unchanged text revises nothing.
+      if (written === before) return before
+      const { specification = emptySpecification, specificationHistory = [] } = written
+      return try gated((saved) => succeed({ ...saved, seq: nextRevision(saved.seq, written.seq), specification, specificationHistory }))
     }
     const observed = try issueHost.perform(request)
     if (!Number.isSafeInteger(observed.seq) || !validRevision(observed.seq)) throw new IssueFailure({ reason: "protocol" })
-    let items = observed.items.map(item => {
-      // Approval fields from an external projection are not receipts. Do not persist them even while downgrading
-      // an accepted label: otherwise the next read would trust those same fields as a local approval.
-      const { approvedBy: _approvedBy, approvedAt: _approvedAt, ...projection } = item
-      // approveVip writes approvedBy and approvedAt together, but a stored item may hold approvedBy alone (another
-      // writer, or a hand edit): keep the time only when it was stored, so the state still decodes on the next read.
-      const receipt = saved.items.find((old): old is typeof old & { approvedBy: string } => old.number === item.number && old.approvedBy !== undefined)
-      const vip = projectedVip(item.vip, receipt !== undefined)
-      return vip !== "Accepted" || receipt === undefined ? { ...projection, vip } : { ...projection, approvedBy: receipt.approvedBy, ...(receipt.approvedAt === undefined ? {} : { approvedAt: receipt.approvedAt }) }
+    return try gated(effect (saved) => {
+      let items = observed.items.map(item => {
+        // Approval fields from an external projection are not receipts. Do not persist them even while downgrading
+        // an accepted label: otherwise the next read would trust those same fields as a local approval.
+        const { approvedBy: _approvedBy, approvedAt: _approvedAt, ...projection } = item
+        // approveVip writes approvedBy and approvedAt together, but a stored item may hold approvedBy alone (another
+        // writer, or a hand edit): keep the time only when it was stored, so the state still decodes on the next read.
+        const receipt = saved.items.find((old): old is typeof old & { approvedBy: string } => old.number === item.number && old.approvedBy !== undefined)
+        const vip = projectedVip(item.vip, receipt !== undefined)
+        return vip !== "Accepted" || receipt === undefined ? { ...projection, vip } : { ...projection, approvedBy: receipt.approvedBy, ...(receipt.approvedAt === undefined ? {} : { approvedAt: receipt.approvedAt }) }
+      })
+      if (request.op === "accept" && current !== undefined) {
+        const at = new Date(try Clock.currentTimeMillis).toISOString()
+        items = items.map(item => item.number === request.number ? approveVip(item, current.role, kindOf(current), current.login, at) : item)
+      }
+      return { ...observed, items, specification: saved.specification ?? emptySpecification, specificationHistory: saved.specificationHistory ?? [], seq: nextRevision(saved.seq, observed.seq) }
     })
-    if (request.op === "accept" && current !== undefined) {
-      const at = new Date(try Clock.currentTimeMillis).toISOString()
-      items = items.map(item => item.number === request.number ? approveVip(item, current.role, kindOf(current), current.login, at) : item)
-    }
-    const result = { ...observed, items, specification: saved.specification ?? emptySpecification, specificationHistory: saved.specificationHistory ?? [], seq: nextRevision(saved.seq, observed.seq) }
-    try promise(() => storage.put("gates/state", result))
-    return result
   } }
   if (payload.recovery !== undefined && !requestKey(payload.recovery)) throw new IssueFailure({ reason: "invalid" })
   const { recovery, ...original } = payload
-  const runtime = (id: string) => Layer.merge(CloudflareRuntime.layer({ hostId, executionId: id, flow: flow._tag }, issueRegistration), RunInspection.layerWith({ flows: issueFlows }))
+  const runtime = (id: string) => Layer.merge(CloudflareRuntime.layer({ hostId, executionId: id, flow: flow._tag, retention: EXECUTION_RETENTION }, issueRegistration), RunInspection.layerWith({ flows: issueFlows }))
     |> Layer.provide(%, ObjectDatabase.layer(storage))
     |> Layer.provide(%, Layer.succeed(IssueHost, host))
   // Only an explicit retry of a settled failure starts another execution. A lost success joins its receipt.
@@ -448,7 +471,7 @@ export effect function executeIssues(hostId: string, storage: Storage, payload: 
         |> Effect.andThen(%, Metric.update(Metric.withAttributes(Metric.counter("vibelang_issue_deadline", { incremental: true }), { op: payload.op }), 1))
         |> Effect.andThen(%, Effect.fail(new IssueFailure({ reason: "unavailable", code: "unavailable" }))))
       : Effect.die(defect)))
-  return { ...result, role: roleOf(actor), connected: actor?.connection !== undefined }
+  return { ...(try wholeIssues(storage, result)), role: roleOf(actor), connected: actor?.connection !== undefined }
 }
 
 /** Unconfigured sign-in still leaves GitHub's public issues readable. */

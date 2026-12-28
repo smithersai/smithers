@@ -28,6 +28,7 @@ const sources = [
   Smithers.glob("//apps/vibelang/e2e/**/*"),
   Smithers.glob("//apps/vibelang/skills/**/*"),
   Smithers.glob("//apps/vibelang/scripts/**/*"),
+  Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json,tsv}"),
   Smithers.glob("//apps/vibelang/wiki/**/*"),
   Smithers.file("//apps/vibelang/package.json"),
   Smithers.file("//patches/@vitest__coverage-v8@5.0.0.patch"),
@@ -37,17 +38,20 @@ const sources = [
   Smithers.file("//apps/vibelang/tsconfig.script-tests.json"),
   Smithers.file("//apps/vibelang/playwright.config.ts"),
   Smithers.file("//apps/vibelang/vite.config.ts"),
+  Smithers.file("//apps/vibelang/quickjs.vite.ts"),
   Smithers.file("//apps/vibelang/alchemy.run.ts"),
   Smithers.file("//apps/vibelang/index.html")
 ]
 
 /** The proof harness and the state machine it proves. */
 const proofs = [
-  Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json}"),
+  Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json,tsv}"),
   Smithers.glob("//apps/vibelang/src/**/*.vibe"),
   Smithers.glob("//apps/vibelang/worker/**/*.vibe"),
   Smithers.glob("//apps/vibelang/scripts/**/*.vibe"),
   Smithers.file("//apps/vibelang/tsconfig.json"),
+  // What verify/fuzz_affected.cjs, which the landing check loads, merges coverage with.
+  Smithers.file("//apps/vibelang/test/support/coverageUnion.ts"),
   // A type-only import reads VibeLang's emitted declaration of its module and everything that imports, including the
   // wiki asset `pnpm wiki:build` generates from the wiki before each proof run (verify/declarations.py).
   Smithers.glob("//apps/vibelang/wiki/**/*"),

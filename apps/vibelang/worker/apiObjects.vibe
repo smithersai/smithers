@@ -4,6 +4,7 @@ import * as ObjectStartup from "./ObjectStartup.vibe"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { WikiDrafting } from "../src/core/WikiWriter.vibe"
+import { heardPosts, TurnAuthors } from "./TurnAuthors.vibe"
 import { WikiFailure } from "../src/core/wikiSchemas.vibe"
 import { liveSpecificationReviewers } from "./SpecificationReviewers.vibe"
 import { accountRoute } from "../src/core/protocolDecision.vibe"
@@ -15,7 +16,8 @@ import { ChatModel, Spend as IssueSpend, type Spend } from "./Reply.vibe"
 import type { Run, Role } from "../src/actions/Actions.vibe"
 import type { RunRequest } from "../src/actions/wire.vibe"
 import type { ActionsApi } from "./ActionsHttp.vibe"
-import { ActionIdentity, fromAccounts, trustedOf } from "./ActionIdentity.vibe"
+import { ActionIdentity, fromAccounts, type Reader, trustedOf } from "./ActionIdentity.vibe"
+import { eventsAs, readerOf, runEventsRequest } from "./runEvents.vibe"
 import * as ActionRuns from "./ActionRuns.vibe"
 import * as ActionDirectory from "./ActionDirectory.vibe"
 import * as Accounts from "./Accounts.vibe"
@@ -29,7 +31,7 @@ import type { Principal } from "../src/history/roles.vibe"
 import * as HistoryObject from "./HistoryObject.vibe"
 import { type Exporter, off } from "./HistoryExport.vibe"
 import { chargeKeyOf } from "./budgetDecision.vibe"
-import { alarmAgent, bootstrapsHistory, alarmName, alarmOwner, crossOriginRefused, draftForbidden, pendingPost, readsPostOwner, recordsParticipation, sandboxRole, signedOutRoute, writeActor } from "./apiObjectDecision.vibe"
+import { alarmAgent, bootstrapsHistory, alarmName, alarmOwner, crossOriginRefused, draftForbidden, recordsParticipation, sandboxRole, signedOutRoute, writeActor } from "./apiObjectDecision.vibe"
 import { afterOf, eventStream, handle, RATE_LIMITED, type Conversations, type Histories } from "./Http.vibe"
 import { githubMain } from "./MainLog.vibe"
 import { publicReads, readSetup, type ReadSetup } from "./PublicReads.vibe"
@@ -40,6 +42,7 @@ import { validConversationLength } from "../src/core/clientProtocolDecision.vibe
 import { SandboxIdentity } from "./accountObject.vibe"
 import type { Gateway } from "./SandboxHttp.vibe"
 import { Unreachable } from "./Unreachable.vibe"
+import { postOwnerKey } from "./ObjectStorage.vibe"
 import { Actions } from "../src/actions/Actions.vibe"
 import { LiveActions } from "../src/actions/LiveActions.vibe"
 import { ActionDevice } from "../src/actions/execution.vibe"
@@ -58,7 +61,8 @@ export const REPOSITORY = "vibelang"
 export interface ConversationShape extends ObjectStartup.Health {
   readonly startAction: (request: RunRequest, role: Role) => (string | null)!!RuntimeContext
   readonly actionRequest: () => (RunRequest | undefined)!!RuntimeContext
-  readonly actionRuns: () => ReadonlyArray<Run>!!RuntimeContext
+  /** The object's runs as `reader` may see them. */
+  readonly actionRuns: (reader: Reader) => ReadonlyArray<Run>!!RuntimeContext
   readonly cancelAction: (id: string, role: Role, owner: string) => (string | null)!!RuntimeContext
   readonly post: (clientId: string, name: string, text: string, owner?: string) => (string | null)!!RuntimeContext
   readonly read: (after: number) => ReadSnapshot!!RuntimeContext
@@ -93,7 +97,7 @@ export interface AccountsShape extends ObjectStartup.Health {
 }
 export interface ActionDirectoryShape extends ObjectStartup.Health {
   readonly root: (id: string) => string!!RuntimeContext
-  readonly list: (flow: string) => ReadonlyArray<Run>!!RuntimeContext
+  readonly list: (flow: string, reader: Reader, after: string) => ActionDirectory.RunPage!!RuntimeContext
   readonly start: (request: RunRequest, role: Role) => (string | null)!!RuntimeContext
   readonly rerun: (id: string, next: string, role: Role, owner: string, caller?: { readonly name: string; readonly actor: "person" | "agent" }) => (string | null)!!RuntimeContext
   readonly cancel: (id: string, role: Role, owner: string) => (string | null)!!RuntimeContext
@@ -225,7 +229,7 @@ function conversationBody(state: ObjectState, budgets: Namespace<BudgetShape>, h
     return {
       startAction: (request: RunRequest, role: Role) => Effect.orDie(actionRuns.start(request, role)),
       actionRequest: () => promise(() => state.raw.storage.get<RunRequest>("action/request")),
-      actionRuns: () => ActionRuns.read(sequencer),
+      actionRuns: (reader: Reader) => ActionRuns.readAs(state.raw.storage, sequencer, reader),
       cancelAction: (id: string, role: Role, owner: string) => Effect.orDie(actionRuns.cancel(id, role, owner)),
       post: (clientId: string, name: string, text: string, owner?: string) =>
         Objects.post(hostId, state.raw.storage, sequencer, clientId, name, text, owner),
@@ -234,23 +238,27 @@ function conversationBody(state: ObjectState, budgets: Namespace<BudgetShape>, h
       controlTour: (action: "pause" | "resume" | "seek", step: number) => Objects.controlTour(hostId, state.raw.storage, sequencer, action, step),
       tour: () => Objects.tour(hostId, state.raw.storage, sequencer),
       endTour: () => Objects.endTour(hostId, state.raw.storage, sequencer),
-      // The event stream of the request the API Worker forwarded, from its `after` cursor.
+      // The event stream from the request's `after` cursor: a client's own request the API Worker forwarded, or the one it
+      // builds to follow a run, which names its reader. A run's result reaches only a reader who may see it.
       fetch: effect {
         const request = try HttpServerRequest.HttpServerRequest
+        const url = new URL(request.url, "http://conversation.invalid")
         try sequencer.ensureDispatched()
-        return eventStream(sequencer.follow(afterOf(new URL(request.url, "http://conversation.invalid")) ?? 0))
+        return eventStream(try eventsAs(state.raw.storage, sequencer, afterOf(url) ?? 0, readerOf(url)))
       },
       alarm: () => scoped(effect {
         const runtime = try RuntimeContext
         const spend = spendOf(runtime, budgets, hostId)
         const request = try promise(() => state.raw.storage.get<RunRequest>("action/request"))
-        const snapshot = try sequencer.read(0)
-        const pending = pendingPost(snapshot.entries)
-        const post = pending >= 0 ? snapshot.entries[pending] : undefined
-        const postOwner = readsPostOwner(request?.owner, pending) && post !== undefined ? try promise(() => state.raw.storage.get<string>(`post-owner/${post.id}`)) : undefined
-        const owner = alarmOwner(request?.owner, postOwner)
-        const name = alarmName(request?.name, post?.name)
-        const principal: Principal = { role: try Effect.orDie(identity.role(owner)), name, agent: alarmAgent(request !== undefined, request?.actor ?? "agent") }
+        // The held reply names the post it answers, so the agent acts for that post's author, never for whoever asked for
+        // the run: anyone's words in a conversation carry their own author's authority.
+        const answers = try Objects.heldPost(state.raw.storage)
+        const answering = answers !== undefined
+        const postOwner = answering ? try promise(() => state.raw.storage.get<string>(postOwnerKey(answers))) : undefined
+        const post = answering ? (try sequencer.read(0)).entries.find((entry) => entry.id === answers) : undefined
+        const owner = alarmOwner(answering, postOwner, request?.owner)
+        const name = alarmName(answering, post?.name, request?.name)
+        const principal: Principal = { role: try Effect.orDie(identity.role(owner)), name, agent: alarmAgent(answering, request !== undefined, request?.actor ?? "agent") }
         const entrypoint = state.exports.default
         if (entrypoint === undefined) return try Effect.die(new Error("The action host has no default entrypoint"))
         const self = try Effect.orDie(entrypoint({ props: { actionOwner: owner, actionName: name } }))
@@ -279,7 +287,8 @@ function conversationBody(state: ObjectState, budgets: Namespace<BudgetShape>, h
           const refusal = try (reached(runtime, "accounts", account.draftWiki(owner, page, ask, key)) |> Effect.mapError(%, () => new WikiFailure({ reason: "unavailable" })))
           if (refusal !== null) throw new WikiFailure({ reason: refusal })
         } }
-        try (Effect.provideService(Effect.provideService(actionRuns.alarm(spend, model, history), WikiDrafting, wikiDrafting), AgentActions, tools) |> Effect.provideService(%, ActionDevice, Context.get(actionContext, importFactory)))
+        const turns: TurnAuthors.Shape = { heard: (posts) => heardPosts(state.raw.storage, identity.role, principal.role, answers ?? "", posts) }
+        try (actionRuns.alarm(spend, model, history) |> Effect.provideService(%, WikiDrafting, wikiDrafting) |> Effect.provideService(%, TurnAuthors, turns) |> Effect.provideService(%, AgentActions, tools) |> Effect.provideService(%, ActionDevice, Context.get(actionContext, importFactory)))
       }),
     }
   }
@@ -299,9 +308,9 @@ function actionIndexBody(state: ObjectState, accounts: Namespace<AccountsShape>,
         const object = try objectOf(conversations, `action-${request.id}`, "action")
         return try Effect.orDie(reached(runtime, "action", object.startAction(request, role)))
       },
-      read: effect (id) => {
+      read: effect (id, reader) => {
         const object = try objectOf(conversations, `action-${try directory.root(id)}`, "action")
-        return try Effect.orDie(reached(runtime, "action", object.actionRuns()))
+        return try reached(runtime, "action", object.actionRuns(reader))
       },
       cancel: effect (id, role, owner) => {
         const object = try objectOf(conversations, `action-${try directory.root(id)}`, "action")
@@ -513,9 +522,9 @@ export function apiFetch(namespaces: { readonly conversations: Namespace<Convers
         const object = try objectOf(actions, "vibelang", "actions")
         return try reached(runtime, "actions", object.rerun(id, next, role, owner, caller))
       },
-      list: effect (flow) => {
+      list: effect (flow, reader, after) => {
         const object = try objectOf(actions, "vibelang", "actions")
-        return try reached(runtime, "actions", object.list(flow))
+        return try reached(runtime, "actions", object.list(flow, { owner: reader.owner, role: reader.role }, after))
       },
       start: effect (request, role) => {
         const object = try objectOf(actions, "vibelang", "actions")
@@ -525,14 +534,15 @@ export function apiFetch(namespaces: { readonly conversations: Namespace<Convers
         const object = try objectOf(actions, "vibelang", "actions")
         return try reached(runtime, "actions", object.cancel(id, role, owner))
       },
-      read: effect (id) => {
+      read: effect (id, reader) => {
         const object = try objectOf(conversations, `action-${try actionRoot(id)}`, "action")
-        return try reached(runtime, "action", object.actionRuns())
+        return try reached(runtime, "action", object.actionRuns({ owner: reader.owner, role: reader.role }))
       },
-      events: effect (id) => {
+      events: effect (id, reader) => {
         const request = try HttpServerRequest.HttpServerRequest
         const object = try objectOf(conversations, `action-${try actionRoot(id)}`, "action")
-        return try reached(runtime, "action", object.fetch(request))
+        const follow = try runEventsRequest(afterOf(new URL(request.url, "http://api.invalid")) ?? 0, reader)
+        return try reached(runtime, "action", object.fetch(follow))
       },
     }
     return try (handle(api, history, gateway, actionApi, commit) |> Effect.provideService(%, ActionIdentity, actionIdentity(accounts, runtime, trustedOf(try executionProps))))

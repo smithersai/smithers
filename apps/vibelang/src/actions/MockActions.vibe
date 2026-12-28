@@ -5,6 +5,7 @@ import { Action, FlowRuntime, Interpreter, RunMetrics } from "@smthrs/flow"
 import { apply, empty, type Conversation } from "../core/conversation.vibe"
 import { decide, type Intent } from "../core/decide.vibe"
 import type { Identity } from "../core/roles.vibe"
+import { runAccess } from "../core/actionRunDecision.vibe"
 import { ConversationRead, Factory } from "../core/Factory.vibe"
 import { BeginTour, DispatchPost, endsTour, GuideTour, Post, RecordPost, Tour } from "../core/flows.vibe"
 import { Mythical } from "../history/MythicalHistory.vibe"
@@ -56,6 +57,11 @@ export function MockActions(principal: Principal) {
       const run = (try Ref.get(state)).runs?.find((run) => sameRun(run.id, id))
       if (run === undefined) throw new ActionFailure({ code: "not-found" })
       return try Effect.orDie(decodeRun(run))
+    }
+    /** `run` as this world's person now may see it: its result is "" unless they own it or maintain VibeLang. */
+    effect function seen(run: Run) {
+      const person = try current()
+      return runAccess(person.role, person.id, invocations.get(run.id)!.owner) ? run : { ...run, result: "" }
     }
     effect function record(intent: Intent) {
       return try Semaphore.withPermits(gate, 1)(Effect.uninterruptible(effect {
@@ -170,9 +176,10 @@ export function MockActions(principal: Principal) {
       },
       runs: effect (flow: string) => {
         const runs = (try Ref.get(state)).runs ?? []
-        return try Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(Run))([...runs].reverse().filter((run) => matchingFlow(flow, run.flow))))
+        const found = try Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(Run))([...runs].reverse().filter((run) => matchingFlow(flow, run.flow))))
+        return try all(found.map(seen))
       },
-      read,
+      read: effect (id: string) => try seen(try read(id)),
       start,
       rerun: effect (id: string) => {
         const previous = invocations.get(id)
@@ -192,14 +199,15 @@ export function MockActions(principal: Principal) {
       follow: (id: string) => Stream.unwrap(effect {
         const live = try PubSub.subscribe(published)
         const current = try read(id)
-        return Stream.concat(Stream.make(current), Stream.fromSubscription(live) |> Stream.filter(%, (run) => sameRun(run.id, id)))
+        return Stream.concat(Stream.make(current), Stream.fromSubscription(live) |> Stream.filter(%, (run) => sameRun(run.id, id))) |> Stream.mapEffect(%, seen)
       }),
       cancel: effect (id: string) => {
         const current = try read(id)
-        try authorize(current.flow)
-        if (!cancellable(current.state)) return
+        const person = try authorize(current.flow)
         // start stores each invocation and fiber before it records the request, so a run read here has both.
         const invocation = invocations.get(id)!
+        if (!runAccess(person.role, person.id, invocation.owner)) throw new ActionFailure({ code: "forbidden" })
+        if (!cancellable(current.state)) return
         const flow = try orDie(catalog.get(invocation.flow))
         // The run's fiber first, so a flow not started yet never starts; then the engine's execution, if it started.
         try Fiber.interrupt(fibers.get(id)!)

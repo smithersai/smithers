@@ -1,0 +1,217 @@
+// @vitest-environment node
+// Who may cancel a run and read its result, and how a run list stays bounded (wiki/decisions/0023-actions.md), over
+// real directory and per-run objects and the public actions protocol.
+import { describe, expect, it } from "@effect/vitest"
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
+import { HttpClient, HttpServer, HttpServerRequest } from "effect/http"
+import { Actions, type Run } from "../src/actions/Actions.vibe"
+import { MockActions } from "../src/actions/MockActions.vibe"
+import type { RunRequest } from "../src/actions/wire.vibe"
+import { Factory } from "../src/core/Factory.vibe"
+import { MockFactory } from "../src/core/MockFactory.vibe"
+import { Mythical } from "../src/history/MythicalHistory.vibe"
+import * as Directory from "../worker/ActionDirectory.vibe"
+import { ActionIdentity, GUEST, type Reader } from "../worker/ActionIdentity.vibe"
+import { handle } from "../worker/ActionsHttp.vibe"
+import { afterOf } from "../worker/Http.vibe"
+import { readerOf, RUN_EVENTS, runEventsRequest } from "../worker/runEvents.vibe"
+import { Unreachable } from "../worker/Unreachable.vibe"
+import { objectStorage } from "./support/objectStorage.ts"
+import { apiOf, history, request, world } from "./support/actionObjects.vibe"
+
+type World = Effect.Success<ReturnType<typeof world>>
+const ASK = "vibelang/history/show"
+
+/** A settled run with a result, started by the contributor "4". */
+effect function contributorsRun(w: World, id: string) {
+  expect(try w.directory.start(request(id, ASK, {}, "4"), "contributor")).toBeNull()
+  provide history {
+    try (try w.object(id)).host.alarm(w.spend, w.model, try Mythical)
+  }
+}
+
+/** Every result `reader` gets for run `id`: read alone, listed, and in its event stream. */
+effect function resultsFor(w: World, id: string, reader: Reader) {
+  const api = apiOf(w)
+  const read = (try api.read(id, reader)).map((run) => run.result)
+  const listed = (try api.list("", reader, "")).runs.map((run) => run.result)
+  provide NodeHttpServer.layerTest {
+    try HttpServer.serveEffect(effect {
+      const asked = try HttpServerRequest.HttpServerRequest
+      const identity = { ...w.authority, request: () => succeed(reader) }
+      return try Effect.provideService(handle(api, new URL(asked.originalUrl, "http://local")), ActionIdentity, identity)
+    })
+    const client = try HttpClient.HttpClient
+    const response = try client.get(`/api/actions/runs/${id}/events`)
+    const lines = response.stream |> Stream.decodeText()(%) |> Stream.splitLines(%)
+    const settled = try Stream.runHead(Stream.filter(lines, (line) => line.includes("ActionSettled")))
+    const streamed = (try Effect.try(() => JSON.parse(Option.getOrThrow(settled).replace("data: ", "")))) as { readonly result: string }
+    return { read, listed, streamed: streamed.result }
+  }
+}
+
+describe("a run's result and its cancel button", () => {
+  it.live("belong to the person it runs for and to maintainers: anyone else sees that it settled, not what it answered", () => scoped(effect {
+    const w = try world()
+    try contributorsRun(w, "aowned")
+    const owner = try resultsFor(w, "aowned", { owner: "4", role: "contributor" })
+    const maintainer = try resultsFor(w, "aowned", w.reader)
+    const other = try resultsFor(w, "aowned", { owner: "3", role: "community" })
+    const guest = try resultsFor(w, "aowned", GUEST)
+    const answer = owner.streamed
+    expect(answer).not.toBe("")
+    expect(owner).toEqual({ read: [answer], listed: [answer], streamed: answer })
+    expect(maintainer).toEqual(owner)
+    expect(other).toEqual({ read: [""], listed: [""], streamed: "" })
+    expect(guest).toEqual(other)
+  }), 60_000)
+
+  it.live("another contributor's cancel is refused at the directory and at the run's own object; its owner's is not", () => scoped(effect {
+    const w = try world()
+    const visitor = try w.accounts.choose("new")
+    try w.accounts.choose("maintainer")
+    try w.accounts.grant(visitor.id, "contributor")
+    expect(try w.authority.role(visitor.id)).toBe("contributor")
+    const body = request("aqueued", ASK, {}, "4")
+    expect(try w.directory.start(body, "contributor")).toBeNull()
+    expect(try w.directory.cancel("aqueued", "contributor", visitor.id)).toBe("forbidden")
+    expect(try (try w.object("aqueued")).host.cancel("aqueued", "contributor", visitor.id)).toBe("forbidden")
+    expect((try w.directory.list("", w.reader, "")).runs[0]?.state).toBe("queued")
+    expect(try w.directory.cancel("aqueued", "contributor", "4")).toBeNull()
+    expect((try w.directory.list("", w.reader, "")).runs[0]?.state).toBe("cancelled")
+  }), 60_000)
+
+  it.live("a maintainer cancels anyone's run", () => scoped(effect {
+    const w = try world()
+    expect(try w.directory.start(request("aqueued", ASK, {}, "4"), "contributor")).toBeNull()
+    expect(try w.directory.cancel("aqueued", "maintainer", w.person.id)).toBeNull()
+  }), 60_000)
+
+  it.live("mock mode hides and refuses the same", () => scoped(effect {
+    provide (MockActions({ role: "maintainer", actor: "person" }) |> Layer.provideMerge(%, MockFactory)) {
+      const actions = try Actions
+      const accounts = (try Factory).accounts!
+      const id = try actions.start(ASK, {}, "button")
+      const settled = try Stream.runLast(actions.follow(id) |> Stream.takeUntil(%, (run: Run) => run.state === "passed"))
+      const tour = try actions.start("vibelang/Tour", {}, "button")
+      const results = effect () => [(try actions.read(id)).result, (try actions.runs(ASK))[0]!.result, Option.getOrThrow(try Stream.runHead(actions.follow(id))).result]
+      const own = try results()
+      try accounts.choose("community")
+      const others = try results()
+      const refused = actions.cancel(tour) catch (error) => error.code
+      try accounts.choose("maintainer")
+      try actions.cancel(tour)
+      expect(own).toEqual([Option.getOrThrow(settled).result, own[0], own[0]])
+      expect(own[0]).not.toBe("")
+      expect(others).toEqual(["", "", ""])
+      expect(refused).toBe("forbidden")
+      expect((try actions.read(tour)).state).toBe("cancelled")
+    }
+  }), 60_000)
+})
+
+describe("the request that follows a run", () => {
+  it.effect("names its reader, and no request a client sends does", () => effect {
+    const reader: Reader = { owner: "4", role: "contributor" }
+    const follow = new URL((try runEventsRequest(7, reader)).originalUrl)
+    expect([follow.pathname, afterOf(follow), readerOf(follow)]).toEqual([RUN_EVENTS, 7, reader])
+    expect(readerOf(new URL("https://vibelang.sh/api/conversations/action-a1/events?owner=1&role=maintainer"))).toEqual(GUEST)
+    expect(readerOf(new URL(`https://conversation.internal${RUN_EVENTS}?owner=1&role=owner`))).toEqual(GUEST)
+  })
+})
+
+/** A directory whose runs are recorded in memory: `reads` counts the objects asked, and ids in `lost` do not answer. */
+effect function counted(lost: ReadonlySet<string> = new Set()) {
+  const storage = (try Effect.orDie(Effect.try(() => objectStorage()))) as unknown as Parameters<typeof Directory.directory>[1]
+  const started = new Map<string, RunRequest>()
+  const reads: Array<string> = []
+  const directory = Directory.directory("index", storage, {
+    request: (id) => succeed(started.get(id)),
+    read: effect (id) => {
+      reads.push(id)
+      if (lost.has(id)) throw new Unreachable({ what: "action" })
+      const run = started.get(id)!
+      const row: Run = { id, flow: run.flow, door: "button", actor: "person", state: "passed", started: 1, at: 1, result: "", steps: [] }
+      return run.flow === "vibelang/Post" ? [row, { ...row, id: `${id}-reply`, flow: "vibelang/Reply" }] : [row]
+    },
+    start: effect (body) => { started.set(body.id, body); return null },
+    cancel: () => succeed(null),
+  }, { role: () => succeed("maintainer") })
+  const start = effect (id: string, flow = "vibelang/Tour") => { expect(try directory.start(request(id, flow, flow === "vibelang/Post" ? { text: "hi" } : {}, "1"), "maintainer")).toBeNull() }
+  return { directory, storage, reads, start, started }
+}
+
+/** Follows the list's cursors to its end: each page's run ids. */
+effect function pages(directory: Effect.Success<ReturnType<typeof counted>>["directory"], flow: string) {
+  const found: Array<ReadonlyArray<string>> = []
+  let after: string | undefined = ""
+  while (after !== undefined) {
+    const page = try directory.list(flow, GUEST, after)
+    found.push(page.runs.map((run) => run.id))
+    after = page.next
+  }
+  return found
+}
+
+describe("the run list", () => {
+  it.live("asks one page of objects however many runs there are, and its cursors reach every run once", () => effect {
+    const { directory, reads, start } = try counted()
+    const ids = Array.from({ length: 2 * Directory.PAGE_RUNS + 3 }, (_, at) => `a${String(at).padStart(3, "0")}`)
+    for (const id of ids) try start(id)
+    try directory.list("", GUEST, "")
+    expect(reads.length).toBe(Directory.PAGE_RUNS)
+    const found = try pages(directory, "")
+    expect(found.map((page) => page.length)).toEqual([Directory.PAGE_RUNS, Directory.PAGE_RUNS, 3])
+    expect([...found.flat()].sort()).toEqual(ids)
+  }, 60_000)
+
+  it.live("filters by flow from the index, so only that flow's runs are asked for", () => effect {
+    const { directory, reads, start } = try counted()
+    for (let at = 0; at < 5; at++) try start(`atour${at}`)
+    try start("apost", "vibelang/Post")
+    expect((try directory.list("vibelang/Post", GUEST, "")).runs.map((run) => run.id)).toEqual(["apost"])
+    expect((try directory.list("vibelang/Reply", GUEST, "")).runs.map((run) => run.id)).toEqual(["apost-reply"])
+    expect(reads).toEqual(["apost", "apost"])
+  }, 60_000)
+
+  it.live("a page of index rows of other flows still names the next page", () => effect {
+    const { directory, storage } = try counted()
+    const rows = Array.from({ length: Directory.PAGE_ROWS + 1 }, (_, at) => [`action-recent/9000000000000-a${String(at).padStart(4, "0")}`, { id: `a${at}`, flow: "vibelang/Tour" }] as const)
+    for (let at = 0; at < rows.length; at += 100) try promise(() => storage.put(Object.fromEntries(rows.slice(at, at + 100))))
+    expect(try directory.list("vibelang/Post", GUEST, "")).toEqual({ runs: [], next: `9000000000000-a0${Directory.PAGE_ROWS}` })
+  }, 60_000)
+
+  it.live("runs indexed before the newest-first index are listed after it, once", () => effect {
+    const { directory, storage, start, started } = try counted()
+    for (let at = 0; at < 101; at++) {
+      const id = `aold${String(at).padStart(3, "0")}`
+      started.set(id, request(id, "vibelang/Tour", {}, "1"))
+      try promise(() => storage.put(`action-index/${id}`, id))
+    }
+    try start("anew")
+    const found = (try pages(directory, "vibelang/Tour")).flat()
+    expect(found[0]).toBe("anew")
+    expect([found.length, new Set(found).size]).toEqual([102, 102])
+  }, 60_000)
+
+  it.live("leaves out and counts a run whose object does not answer, and fails when none does", () => effect {
+    const metric = Metric.counter("vibelang_action_list_unread", { incremental: true })
+    const before = (try Metric.value(metric)).count
+    const some = try counted(new Set(["alost"]))
+    try some.start("alost")
+    try some.start("afound")
+    expect((try some.directory.list("", GUEST, "")).runs.map((run) => run.id)).toEqual(["afound"])
+    expect((try Metric.value(metric)).count - before).toBe(1)
+    const none = try counted(new Set(["alost"]))
+    try none.start("alost")
+    expect(Exit.isFailure(try exit(none.directory.list("", GUEST, "")))).toBe(true)
+  }, 60_000)
+
+  it.live("a start the engine runs again keeps the place its first run took", () => effect {
+    const { directory, start, storage } = try counted()
+    try start("aonce")
+    try start("aonce")
+    expect((try promise(() => storage.list({ prefix: "action-recent/" }))).size).toBe(1)
+    expect((try directory.list("", GUEST, "")).runs.length).toBe(1)
+  }, 60_000)
+})

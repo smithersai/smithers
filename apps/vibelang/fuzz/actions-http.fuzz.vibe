@@ -40,7 +40,7 @@ it.live("actions/http-surface", () => run("actions/http-surface", Input, (input)
   const refusal = input.refusal === "none" ? null : input.refusal
   const stored = { id: "arun1" } as unknown as Run
   const api: ActionsHttp.ActionsApi = {
-    list: (flow) => effect { calls.push(`list:${flow}`); return [] },
+    list: (flow) => effect { calls.push(`list:${flow}`); return { runs: [], next: undefined } },
     start: (request) => effect { calls.push(`start:${request.actor}:${request.name}`); return refusal },
     rerun: (_id, _next, _role, _owner, caller) => effect { calls.push(`rerun:${caller?.name}`); return refusal },
     cancel: () => effect { calls.push("cancel"); return refusal },

@@ -41,7 +41,7 @@ src/actions/LiveActions.vibe	LiveActions/callback/request	method === "POST"	Vari
 src/actions/MockActions.vibe	MockActions/callback	value principal.actor === "agent"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/actions/MockActions.vibe	MockActions/callback/authorize	entry.least === "viewer"	Mock mode (VL-13): the fixture actions; their role gate is the proved catalogDecision
 src/actions/MockActions.vibe	MockActions/callback/callback	&& Option.isSome(last) && last.value.type === "ReplyFailed"	Mock mode (VL-13): the forced mock backend, not a product decision
-src/actions/MockActions.vibe	MockActions/callback/callback/callback	filter event.type === "TourStarted"	Mock mode (VL-13): the forced mock backend, not a product decision
+src/actions/MockActions.vibe	MockActions/callback/callback/callback	value event.type === "TourStarted"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/actions/MockActions.vibe	MockActions/callback/cancel	catch () => undefined	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/actions/MockActions.vibe	MockActions/callback/command	catch () => undefined	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/actions/MockActions.vibe	MockActions/callback/command	default door: Door = "slash"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
@@ -95,10 +95,12 @@ src/core/IssuesFactory.vibe	makeIssueFactory	default engine: Layer.Layer<FlowRun
 src/core/IssuesFactory.vibe	makeIssueFactory	default identity: FixtureIdentity = "maintainer"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/IssuesFactory.vibe	makeIssueFactory/act	!Schema.is(IssueRequest)(request)	Host boundary: Schema validation of the request
 src/core/IssuesFactory.vibe	makeIssueFactory/act	|| person.id || "public"	Mock mode (VL-13): the forced mock backend, not a product decision
-src/core/IssuesFactory.vibe	makeIssueFactory/act	catch (cause): Effect.Effect<never, IssueFailure | FlowRuntime.ExecutionIdentityConflict | FlowRuntime.FlowCycleDetected | ...	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
+src/core/IssuesFactory.vibe	makeIssueFactory/act	catch (cause): never!(IssueFailure | FlowRuntime.ExecutionIdentityConflict | FlowRuntime.FlowCycleDetected | FlowRuntime.St...	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/IssuesFactory.vibe	makeIssueFactory/act/callback	cause.reasons.length === 1	Variant test: the engine's identity conflict answers conflict
 src/core/IssuesFactory.vibe	makeIssueFactory/act/callback	reason?.defect instanceof FlowRuntime.ExecutionIdentityConflict	Variant test: the engine's identity conflict answers conflict
 src/core/IssuesFactory.vibe	noteOf	switch request.op	Mock mode (VL-13): the forced mock backend, not a product decision
+src/core/LiveAccounts.vibe	make/members	!/^[1-9][0-9]{0,19}$/.test(next) || cursors.has(next)	Host boundary: the next page's cursor must be a GitHub id not followed yet; anything else is unavailable, so a repeating server can't loop the client
+src/core/LiveAccounts.vibe	make/members	for page < 1000	Limit: at most 1,000 pages of members are followed
 src/core/LiveFactory.vibe	health	response.status !== 200	Host boundary: the API's HTTP status, refused or passed through
 src/core/LiveFactory.vibe	LiveFactory/callback/events/callback	response.status !== 200	Host boundary: the API's HTTP status, refused or passed through
 src/core/LiveFactory.vibe	LiveFactory/callback/sandbox	response.status !== 200	Host boundary: the API's HTTP status, refused or passed through
@@ -117,7 +119,7 @@ src/core/MockAccounts.vibe	make/current/callback	find p.id === id	Mock mode (VL-
 src/core/MockAccounts.vibe	make/events/callback	?? events.at(-1)?.seq	Mock mode (VL-13): the forced mock backend, not a product decision
 src/core/MockAccounts.vibe	make/participated	?? personId	Mock mode (VL-13): the forced mock backend, not a product decision
 src/core/MockFactory.vibe	mockFactoryFor	default device: () => Machines = memoryMachines	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
-src/core/MockFactory.vibe	mockFactoryFor	default repository: Effect.Effect<WikiFixtureStore> = makeWikiStore()	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
+src/core/MockFactory.vibe	mockFactoryFor	default repository: WikiFixtureStore!! = makeWikiStore()	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/answer	index === posts.length	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/answer	tour !== "" && !dispatched.has(`tour/${tour}`)	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/controlTour	!Schema.is(TourControlBody)({ action, step }) || !validTourStep(step, 11)	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
@@ -136,7 +138,7 @@ src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/control	?? (
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/control	?? current.walkthrough?.revision	Mock mode (VL-13): the forced mock backend, not a product decision
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/control	action === "pause"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/control	action === "seek"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
-src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/ended/callback/callback	filter item.conversation === conversation	Mock mode (VL-13): the forced mock backend, not a product decision
+src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/ended/callback/callback	value item.conversation === conversation	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/record	default owner = ""	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/say	entry?.text	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/MockFactory.vibe	mockFactoryFor/callback/openRoom/callback/say/callback	find entry.id === tour	Mock mode (VL-13): the forced mock backend, not a product decision
@@ -247,7 +249,7 @@ src/core/WikiFactory.vibe	makeWikiFactory	default engine: Layer.Layer<FlowRuntim
 src/core/WikiFactory.vibe	makeWikiFactory	default identity: FixtureIdentity = "maintainer"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/WikiFactory.vibe	makeWikiFactory/act	?? person.kind	Mock mode (VL-13): the forced mock backend, not a product decision
 src/core/WikiFactory.vibe	makeWikiFactory/act	|| person.id || "public"	Mock mode (VL-13): the forced mock backend, not a product decision
-src/core/WikiFactory.vibe	makeWikiFactory/act	catch (cause): Effect.Effect<never, WikiFailure | FlowRuntime.ExecutionIdentityConflict | FlowRuntime.FlowCycleDetected | F...	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
+src/core/WikiFactory.vibe	makeWikiFactory/act	catch (cause): never!(WikiFailure | FlowRuntime.ExecutionIdentityConflict | FlowRuntime.FlowCycleDetected | FlowRuntime.Sto...	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/core/WikiFactory.vibe	makeWikiFactory/act/callback	cause.reasons.length === 1	Variant test: the engine's identity conflict answers conflict
 src/core/WikiFactory.vibe	makeWikiFactory/act/callback	error._tag.endsWith("ExecutionIdentityConflict")	Variant test: the engine's identity conflict answers conflict
 src/core/WikiFactory.vibe	makeWikiFactory/act/callback	reason?.defect instanceof FlowRuntime.ExecutionIdentityConflict	Variant test: the engine's identity conflict answers conflict
@@ -415,6 +417,8 @@ src/surfaces/signin.vibe	output	?? stored?.login	Default: an absent optional val
 src/surfaces/signin.vibe	output	default mock = false	Mode flag: the production path by default (probe the stored session, live output, a command through the slash door, an unrecorded tour end, the scroll's own follow intent, the repository's branch and root); the mock path and tests pass the other (batch 72)
 src/surfaces/signin.vibe	output	mock	Forwards: mock mode reads the fixture session file and has no pending flow
 src/surfaces/signin.vibe	output	mock	Forwards: mock mode reads the fixture session file and has no pending flow
+src/surfaces/signin.vibe	poll	catch effect () => { if (flow.authorized !== true) throw new SignInFailed({ message: "GitHub refused the device sign-in." }...	Variant: GitHub refused a grant it had authorized before, so the pending sign-in is removed; any other failure keeps it for a retry (0028)
+src/surfaces/signin.vibe	poll/callback	flow.authorized !== true	Variant: GitHub refused a grant it had authorized before, so the pending sign-in is removed; any other failure keeps it for a retry (0028)
 src/surfaces/signin.vibe	safeSettings	catch effect (error) => { if (error instanceof SignInFailed) throw error throw new SignInFailed({ message: "The sign-in set...	Error mapping: the failure is rethrown, as the surface's own error or after its emergency record or count; never swallowed (batch 73)
 src/surfaces/signin.vibe	safeSettings/callback	error instanceof SignInFailed	Variant test: a SignInFailed passes through; any other settings failure becomes one sentence
 src/surfaces/signin.vibe	settle	?? answer.intervalSeconds	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -427,6 +431,8 @@ src/surfaces/signin.vibe	signIn	!input.wait	Variant dispatch on the session oper
 src/surfaces/signin.vibe	signIn	!input.wait || result === "signed-in"	Variant dispatch on the session operation's Status, which the proved startLogin and poll decisions produce; `wait` is the caller's option (the CLI waits, MCP answers at once)
 src/surfaces/signin.vibe	signIn	factory.mode === "mock"	Variant dispatch on the Factory's mode: mock mode signs in and out as the fixture person (VL-13)
 src/surfaces/signin.vibe	signIn	result === "signed-in" || result === "started"	Variant dispatch on the session operation's Status, which the proved startLogin and poll decisions produce; `wait` is the caller's option (the CLI waits, MCP answers at once)
+src/surfaces/signin.vibe	signIn	status !== "signed-in"	Forwards the proved pollStatus: "signed-in" is recorded on the pending grant before the site is asked for a session
+src/surfaces/signin.vibe	signIn	status === "signed-in"	Forwards the proved pollStatus: "signed-in" is recorded on the pending grant before the site is asked for a session
 src/surfaces/signin.vibe	signOutSurface	factory.mode === "mock"	Variant dispatch on the Factory's mode: mock mode signs in and out as the fixture person (VL-13)
 src/surfaces/signin.vibe	signOutSurface/callback	factory.mode === "mock"	Variant dispatch on the Factory's mode: mock mode signs in and out as the fixture person (VL-13)
 src/surfaces/signin.vibe	signOutSurface/callback/callback	factory.mode === "mock"	Variant dispatch on the Factory's mode: mock mode signs in and out as the fixture person (VL-13)
@@ -746,7 +752,6 @@ src/web/main.vibe	subscriptions/callback/dependenciesToStream/callback	catch () 
 src/web/main.vibe	subscriptions/callback/dependenciesToStream/callback	catch (error) => Stream.fromEffect(message(() => Message.FailedEvents({ reason: error.reason })))	Result: an effect's outcome becomes its success or failure message; the failure is the host's
 src/web/main.vibe	subscriptions/callback/dependenciesToStream/callback	catch effect (e) => { return try message(() => Message.FailedSandbox({ conversation, request, reason: e._tag === "Refused" ...	Result: an effect's outcome becomes its success or failure message; the failure is the host's
 src/web/main.vibe	subscriptions/callback/dependenciesToStream/callback/callback	catch () => Stream.fromEffect(message(() => Message.FailedActionFollow({ id, epoch, generation, ids })))	Result: an effect's outcome becomes its success or failure message; the failure is the host's
-src/web/main.vibe	subscriptions/callback/dependenciesToStream/callback/follow	catch () => Stream.concat( Stream.fromEffect(Effect.andThen(Effect.logWarning("tour events lost; following again"), Effect....	Reconnect: a lost event stream is logged and followed again; no event is invented (batch 75)
 src/web/main.vibe	subscriptions/callback/filterMapEvent	keyboard.defaultPrevented	Host boundary: DOM, window, URL, storage, keyboard, pointer, speech or media APIs (screenDecision and theatreDecision own the decisions)
 src/web/main.vibe	subscriptions/callback/filterMapEvent	mouse.button !== 0 || mouse.metaKey || mouse.ctrlKey || mouse.shiftKey || mouse.altKey	Host boundary: DOM, window, URL, storage, keyboard, pointer, speech or media APIs (screenDecision and theatreDecision own the decisions)
 src/web/main.vibe	subscriptions/callback/filterMapEvent	mouse.button !== 0 || mouse.metaKey || mouse.ctrlKey || mouse.shiftKey || mouse.altKey	Host boundary: DOM, window, URL, storage, keyboard, pointer, speech or media APIs (screenDecision and theatreDecision own the decisions)
@@ -1015,12 +1020,11 @@ worker/Accounts.vibe	cookieOf	value origin.startsWith("https:")	Observation: a m
 worker/Accounts.vibe	make	?? setup.delegate	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Accounts.vibe	make	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	make	value setup.origin.startsWith("https:")	Observation: a membership, prefix or pattern test of a field, passed whole to a proved function, which decides on it (batch 74)
+worker/Accounts.vibe	make/accountBody	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	make/allowed	catch () => succeed(false)	Fail closed: a refused or failed authorization, or an unparsable cookie origin, reads as not permitted (batch 73)
 worker/Accounts.vibe	make/authorize	!(try sequencer.allows(actor, action))	Host boundary: the sequencer's role answer, decided by the proved decide on its host
 worker/Accounts.vibe	make/callback	?? body	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Accounts.vibe	make/callback	(url.pathname === "/api/auth/device" || url.pathname === CALLBACK) && request.method === "POST"	Variant dispatch on the account route, which the proved accountRoute admits
-worker/Accounts.vibe	make/callback	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
-worker/Accounts.vibe	make/callback	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	make/callback	default () => ""	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Accounts.vibe	make/callback	url.pathname === "/api/issues"	Variant dispatch on the account route, which the proved accountRoute admits
 worker/Accounts.vibe	make/callback	url.pathname === "/api/roles" && request.method === "POST"	Variant dispatch on the account route, which the proved accountRoute admits
@@ -1029,19 +1033,18 @@ worker/Accounts.vibe	make/cookie	value setup.origin.startsWith("https:")	Observa
 worker/Accounts.vibe	make/current	live.value.agent === true	Variant test: an agent session
 worker/Accounts.vibe	make/current	live.value.agent === true	Variant test: an agent session
 worker/Accounts.vibe	make/current	value live.value.agent === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
+worker/Accounts.vibe	make/handle	!(try setup.issuedHere(token))	Host boundary: GitHub's answer (appTokenCheck) decides whether this App issued the token (review R1 D4, Fable-D4-001)
+worker/Accounts.vibe	make/handle	!deviceAdmitted(visitorOf(request), try Clock.currentTimeMillis)	Forwards visitorLimit's proved visitorAdmitted: over ten starts a minute answers 429
 worker/Accounts.vibe	make/handle	"refusal" in claimed	Sequencing: the broker is asked only for a claimed pending start; the claim under the lock decided by the proved brokerStateAccepted and brokerPendingAccepted (review R1 D4, Fable-D4-017)
-worker/Accounts.vibe	make/handle	&& token !== undefined && (try setup.issuedHere(token))	Host boundary: only a decoded token is checked, and GitHub's answer (appTokenCheck) decides whether this App issued it (review R1 D4, Fable-D4-001)
 worker/Accounts.vibe	make/handle	after !== null && !/^[1-9][0-9]{0,19}$/.test(after)	Observation: a pattern test of the members cursor (a GitHub id, as the proved personId admits); a malformed cursor is a bad request and lists nothing (review R1 D4, Fable-D4-036)
 worker/Accounts.vibe	make/handle	catch () => false	Fail closed: a refused or failed authorization, or an unparsable cookie origin, reads as not permitted (batch 73)
 worker/Accounts.vibe	make/handle	catch () => false	Fail closed: a refused or failed authorization, or an unparsable cookie origin, reads as not permitted (batch 73)
 worker/Accounts.vibe	make/handle	catch () => null	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	make/handle	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	make/handle	people.length > MEMBERS_PAGE && last !== undefined	Paging: names the next cursor only while more members remain; no admission (review R1 D4, Fable-D4-036)
-worker/Accounts.vibe	make/handle	token !== undefined && issued	Sequencing: GitHub is asked who the person is, and the token revoked, only for a token this App issued; the session step decides on the result (review R1 D4, Fable-D4-001)
-worker/Accounts.vibe	make/handle	token !== undefined && issued	Sequencing: GitHub is asked who the person is, and the token revoked, only for a token this App issued; the session step decides on the result (review R1 D4, Fable-D4-001)
+worker/Accounts.vibe	make/handle	route === "sign-in" && !startAdmitted(visitorOf(request), try Clock.currentTimeMillis)	Forwards visitorLimit's proved visitorAdmitted: over ten starts a minute answers 429
 worker/Accounts.vibe	make/handle	value url.searchParams.has("code")	Observation: a membership, prefix or pattern test of a field, passed whole to a proved function, which decides on it (batch 74)
 worker/Accounts.vibe	make/handle	value url.searchParams.has("state")	Observation: a membership, prefix or pattern test of a field, passed whole to a proved function, which decides on it (batch 74)
-worker/Accounts.vibe	make/handle/callback	!issued	Observation: names the log outcome of a device sign-in already decided; nothing is admitted here
 worker/Accounts.vibe	make/handle/callback	?? live?.key	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Accounts.vibe	make/handle/callback	?? live?.value.id	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Accounts.vibe	make/handle/callback	?? url.searchParams.get("resume-key")	Default: an absent query parameter, header or optional input reads as empty; the proved reader decides what empty means
@@ -1062,16 +1065,22 @@ worker/Accounts.vibe	make/handle/callback	value live.value.agent === true	Observ
 worker/Accounts.vibe	make/json	default status = 200	Host boundary: a JSON response helper answers 200 unless its caller names the status the proved route decision chose (batch 72)
 worker/Accounts.vibe	make/mutation/callback/callback	result !== null && typeof result === "object" && "status" in result	Variant test: a mutation that answered an HTTP status
 worker/Accounts.vibe	make/presented	value setup.origin.startsWith("https:")	Observation: a membership, prefix or pattern test of a field, passed whole to a proved function, which decides on it (batch 74)
-worker/Accounts.vibe	make/readResponse	catch () => effect { try Metric.update(Metric.counter("vibelang_read_queue_deadline", { incremental: true }), 1) try Effect...	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
-worker/Accounts.vibe	make/readResponse	default budget: Duration.Input = "6 seconds"	Limit: the module's named bound (MAX_SEED_NOTE, MAX_CALLS, a read's 6-second budget, the export pace) unless a test passes another (batch 72)
-worker/Accounts.vibe	make/readResponse	method !== "GET"	Variant dispatch: a GET answers the read, any other method the write's receipt
 worker/Accounts.vibe	make/session	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
+worker/Accounts.vibe	make/visitorOf	?? request.headers["cf-connecting-ip"]	Host boundary: the address Cloudflare saw; without it, every request shares one count, so the limit is never skipped
 worker/Accounts.vibe	readSetup	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Accounts.vibe	readSetup	default () => GitHub.Auth.GITHUB_API	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionDirectory.vibe	directory	default authority: Pick<ActionIdentity.Shape, "role"> = signedOut	Least privilege: an absent authority, gateway, principal or role is the signed-out viewer, and an absent kind a person (the proved actorKind); a caller grants more only by passing it (batch 72)
+worker/ActionDirectory.vibe	directory/cancel	?? request?.owner	Least privilege: a run with no stored owner is a guest's; the proved runAccess decides on it
 worker/ActionDirectory.vibe	directory/cancel	default owner = ""	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionDirectory.vibe	directory/cancel	value request.flow === "vibelang/Post"	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
-worker/ActionDirectory.vibe	directory/list/callback/callback	value indexed.has(run.id)	Observation: a membership, prefix or pattern test of a field, passed whole to a proved function, which decides on it (batch 74)
+worker/ActionDirectory.vibe	directory/list	?? listed[PAGE_RUNS]	Paging: the first row left out is the next cursor, a listed one first, else the row after the last one read
+worker/ActionDirectory.vibe	directory/list	&& run.id !== id && (try promise(() => storage.get(indexKey(run.id)))) !== undefined	Observation: a run the index lists itself, passed whole to the proved indexedRun, which decides on it
+worker/ActionDirectory.vibe	directory/list	default after = ""	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/ActionDirectory.vibe	directory/list	default reader: Reader = GUEST	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
+worker/ActionDirectory.vibe	directory/list	failures.length === reads.length	Observation: runs whose objects did not answer are counted; the list fails only when none answered
+worker/ActionDirectory.vibe	directory/list	failures.length > 0	Observation: runs whose objects did not answer are counted; the list fails only when none answered
+worker/ActionDirectory.vibe	directory/rank	for at < older.length	Host boundary: a Durable Object stores at most 128 keys in one put
+worker/ActionDirectory.vibe	directory/rank/callback	filter !known.has(id)	Migration: a run already in the newest-first index keeps its row
 worker/ActionDirectory.vibe	directory/rerun	default owner = ""	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionDirectory.vibe	directory/root	?? request?.flow	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionDirectory.vibe	directory/root	parent === id || (try runs.request(id, true)) !== undefined	Variant: a root id or a stored run is its own root; the proved actionRoot gives the parent
@@ -1079,6 +1088,7 @@ worker/ActionDirectory.vibe	directory/submit	?? request.owner	Default: an absent
 worker/ActionDirectory.vibe	directory/submit/callback	catch (cause) => { const reason = cause.reasons.length === 1 ? cause.reasons.find(Cause.isDieReason) : undefined return rea...	Variant test: the engine's identity conflict answers conflict
 worker/ActionDirectory.vibe	directory/submit/callback/callback	cause.reasons.length === 1	Host boundary: Effect’s Cause shape; the engine’s identity conflict dies as the only reason
 worker/ActionDirectory.vibe	directory/submit/callback/callback	reason?.defect instanceof FlowRuntime.ExecutionIdentityConflict	Variant test: the engine's identity conflict answers conflict
+worker/ActionDirectory.vibe	directory/submit/callback/callback/callback	placed	Replay: a step the engine runs again keeps the place its first run took
 worker/ActionIdentity.vibe	fromAccounts/request	?? trusted.name	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionIdentity.vibe	fromAccounts/request	&& signedIn(person.id) && (try accounts.allowed(person.id, "action"))	Forwards: signed in (the proved signedIn), then the account policy's own answer (a host service), short-circuited inside Effect
 worker/ActionIdentity.vibe	fromAccounts/request	person.agent === true	Variant test: an agent session acts as the agent
@@ -1096,6 +1106,7 @@ worker/ActionRuns.vibe	callerOf	?? request.owner	Default: an absent optional val
 worker/ActionRuns.vibe	callerOf	value request.actor === "agent"	Variant test: the request's actor kind, agent or person; the proved actorKind and role rules decide what each may do (batch 70)
 worker/ActionRuns.vibe	callerOf/current	?? request.name	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionRuns.vibe	callerOf/current	value request.actor === "agent"	Variant test: the request's actor kind, agent or person; the proved actorKind and role rules decide what each may do (batch 70)
+worker/ActionRuns.vibe	cancel	?? request?.owner	Least privilege: a run with no stored owner is a guest's; the proved runAccess decides on it
 worker/ActionRuns.vibe	cancel	catch () => "cancel-failed"	Refusal code: a failed step answers its fixed code (input, busy, cancel-failed, defect, failed); its caller reports that code (batch 73)
 worker/ActionRuns.vibe	cancel	default authority: Pick<ActionIdentity.Shape, "role"> = signedOut	Least privilege: an absent authority, gateway, principal or role is the signed-out viewer, and an absent kind a person (the proved actorKind); a caller grants more only by passing it (batch 72)
 worker/ActionRuns.vibe	cancel	default historyHost = HistoryActions.make(hostId, storage)	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
@@ -1108,6 +1119,8 @@ worker/ActionRuns.vibe	cancel/callback	find run.id === id	Lookup: finds the reco
 worker/ActionRuns.vibe	make	default authority: Pick<ActionIdentity.Shape, "role"> = signedOut	Least privilege: an absent authority, gateway, principal or role is the signed-out viewer, and an absent kind a person (the proved actorKind); a caller grants more only by passing it (batch 72)
 worker/ActionRuns.vibe	make/admit	?? request.owner	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionRuns.vibe	make/cancel	default owner = ""	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/ActionRuns.vibe	readAs/callback	shown	Forwards the proved runAccess: a reader it refuses gets a settled run's result as ""
+worker/ActionRuns.vibe	showsResult	?? request?.owner	Least privilege: a run with no stored owner is a guest's; the proved runAccess decides on it
 worker/ActionRuns.vibe	start	?? existing?.state	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionRuns.vibe	start	?? request.name	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionRuns.vibe	start	?? request.owner	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -1127,7 +1140,9 @@ worker/ActionsHttp.vibe	boundedBody	catch () => undefined	Absence: a failed read
 worker/ActionsHttp.vibe	handle	?? parts[1]	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionsHttp.vibe	handle	?? principal.name	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionsHttp.vibe	handle	?? principal.name	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/ActionsHttp.vibe	handle	?? url.searchParams.get("after")	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionsHttp.vibe	handle	?? url.searchParams.get("flow")	Default: an absent query parameter, header or optional input reads as empty; the proved reader decides what empty means
+worker/ActionsHttp.vibe	handle	after !== "" && !runCursorValid(after)	Forwards the proved runCursorValid: a cursor it refuses answers 400; no cursor starts at the newest run
 worker/ActionsHttp.vibe	handle	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/ActionsHttp.vibe	handle	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/ActionsHttp.vibe	handle	raw.status !== 200	Host boundary: the actions object's HTTP status, passed through
@@ -1135,6 +1150,7 @@ worker/ActionsHttp.vibe	handle	raw.status !== 200	Host boundary: the actions obj
 worker/ActionsHttp.vibe	handle	value principal.agent === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/ActionsHttp.vibe	handle	value principal.agent === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/ActionsHttp.vibe	handle/callback	find run.id === id	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
+worker/ActionsHttp.vibe	json	default headers: Record<string, string> = {}	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/ActionsHttp.vibe	json	default status = 200	Host boundary: a JSON response helper answers 200 unless its caller names the status the proved route decision chose (batch 72)
 worker/AgentModel.vibe	chatModel	match { onFailure: (error): ChatModel.Shape => ({ model: undefined, unusable: error.reason }), onSuccess: (model): ChatMode...	Result: a chat model that fails to build is unusable with its reason; no reply runs on it (batch 75)
 worker/apiObjects.vibe	actionIndexBody/callback/request	exact === true	Forwards the caller's exact-match flag to the index read
@@ -1145,18 +1161,22 @@ worker/apiObjects.vibe	apiFetch/callback	named !== null && named !== HEALTH_CONV
 worker/apiObjects.vibe	apiFetch/callback	operator === undefined || operator.role !== "maintainer" || operator.agent === true	Fail closed: only a maintainer's own browser session names a conversation to probe; the role is the proved roleOf's answer from the accounts object (review R1 D4, Astra-D4-033, Fable-D4-037)
 worker/apiObjects.vibe	apiFetch/callback/answered	?? commit	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	apiFetch/callback/callback/callback	health.probing === mine	Bookkeeping: a finished probe clears the in-flight marker only if it is still its own; no admission
+worker/apiObjects.vibe	apiFetch/callback/events	?? afterOf(new URL(request.url, "http://api.invalid"))	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	apiFetch/callback/post/callback	!(try reached(runtime, "budget", day.visit(try visitorOf(request))))	Forwards the day's Budget object's answer (Budget.visit); a refused visit answers rate-limited before any conversation is reached (review R1 D4, Fable-D4-012)
 worker/apiObjects.vibe	apiFetch/callback/post/callback	identity.id === ""	Observation: the signed-out viewer has the empty id (proved signedIn); only its posts are counted against a visitor allowance (review R1 D4, Fable-D4-012)
 worker/apiObjects.vibe	conversationBody/callback/alarm/callback	?? request?.actor	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
-worker/apiObjects.vibe	conversationBody/callback/callback	?? afterOf(new URL(request.url, "http://conversation.invalid"))	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/apiObjects.vibe	conversationBody/callback/alarm/callback	answering	Forwards: whether the held reply names a post, passed whole to the proved alarmOwner, alarmName and alarmAgent
+worker/apiObjects.vibe	conversationBody/callback/alarm/callback	answering	Forwards: whether the held reply names a post, passed whole to the proved alarmOwner, alarmName and alarmAgent
+worker/apiObjects.vibe	conversationBody/callback/alarm/callback/callback	find entry.id === answers	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
+worker/apiObjects.vibe	conversationBody/callback/alarm/callback/heard	?? answers	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/apiObjects.vibe	conversationBody/callback/callback	?? afterOf(url)	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	historyBody	default exporter: Exporter = off	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/apiObjects.vibe	historyBody/callback/callback	?? afterOf(new URL(request.url, "http://history.invalid"))	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	historyBody/callback/callback	exporter !== off	Variant: the history export runs only when configured on
 worker/apiObjects.vibe	sandboxIdentityOf/request	admitted	Forwards the account host's admission, decided by the proved role policy on its host
 worker/apiObjects.vibe	sandboxIdentityOf/role	allowed	Forwards the account host's admission, decided by the proved role policy on its host
 worker/apiObjects.vibe	visitorOf	?? request.headers["cf-connecting-ip"]	Default: a request with no Cloudflare address header (local development, a service binding) is counted as one shared visitor
-worker/BoundedBody.vibe	boundedText/callback	catch (error) => error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge" ? undefined : ""	Host boundary: Effect's bounded body read; over the limit is undefined (413 at the route), any other read failure an empty body the route's decoder refuses
-worker/BoundedBody.vibe	boundedText/callback/callback	error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge"	Host boundary: Effect's bounded body read; over the limit is undefined (413 at the route), any other read failure an empty body the route's decoder refuses
+worker/BoundedBody.vibe	boundedText/callback	error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge"	Host boundary: Effect's bounded body read; over the limit is refused 413, any other failed read 400
 worker/Budget.vibe	make/admit/callback	?? try ledger.read(holdKey(reply))	Default: an absent stored or ledger value is its initial one (empty, zero); nothing chosen
 worker/Budget.vibe	make/spend/callback	?? try ledger.read(holdKey(reply))	Default: an absent stored or ledger value is its initial one (empty, zero); nothing chosen
 worker/Budget.vibe	make/spend/callback	recorded	Forwards: for a recorded reply the proved settle leaves charges, overshoot and receipt unchanged (added 0), so only the reservation and hold are written
@@ -1170,7 +1190,7 @@ worker/Budget.vibe	make/visit/callback	all >= everyone	Open: the visitor allowan
 worker/Budget.vibe	make/visit/callback	outcome === "admitted"	Forwards the allowance outcome decided on the line above: only an admitted post is counted and answered true
 worker/Budget.vibe	make/visit/callback	own >= each	Open: the visitor allowance comparison (a visitor's, then the day's, count of signed-out posts against its limit); tested in budget.coverage, to extract into budgetDecision and prove (review R1 D4, Fable-D4-012)
 worker/Budget.vibe	make/visit/callback	value outcome === "admitted"	Forwards the allowance outcome decided on the line above: only an admitted post is counted and answered true
-worker/CallBudget.vibe	callBudget/reserveCall/callback	!admitted	Forwards: Budget.admit returns the proved reserve’s admission
+worker/CallBudget.vibe	callBudget/reserveCall	!admitted	Forwards: Budget.admit returns the proved reserve’s admission
 worker/GitHubDelegate.vibe	asPerson	default reads: Option.Option<PublicReads["Service"]> = Option.none()	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/HistoryActions.vibe	intentOf	switch invocation.kind	Translation: dispatches a proved step or command variant to its Foldkit message or command (test/translation.property.test.vibe)
 worker/HistoryActions.vibe	make/start	catch () => "busy"	Refusal code: a failed step answers its fixed code (input, busy, cancel-failed, defect, failed); its caller reports that code (batch 73)
@@ -1214,12 +1234,13 @@ worker/Http.vibe	handle	url.pathname === "/api/actions" || url.pathname.startsWi
 worker/Http.vibe	handle	url.pathname === HEALTH_PATH	Variant dispatch on the path prefix: health, sandboxes and actions go to their own handlers, each admitting its routes
 worker/Http.vibe	handle	url.pathname.startsWith("/api/sandboxes/")	Variant dispatch on the path prefix: health, sandboxes and actions go to their own handlers, each admitting its routes
 worker/Http.vibe	handle/callback	catch () => json({ code: "unavailable" }, 503)	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
-worker/Http.vibe	handle/callback	catch (error) => json({ error: error.what }, 503)	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
+worker/Http.vibe	handle/callback	catch (error) => unanswered(error)	Host boundary: an unreachable service answers 503 and a refused body its own status, never a partial result
 worker/Http.vibe	handleConversations	url.pathname === HEALTH_PATH	Variant dispatch on the path prefix: health, sandboxes and actions go to their own handlers, each admitting its routes
-worker/Http.vibe	handleConversations/callback	catch (error) => json({ error: error.what }, 503)	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
+worker/Http.vibe	handleConversations/callback	catch (error) => unanswered(error)	Host boundary: an unreachable service answers 503 and a refused body its own status, never a partial result
 worker/Http.vibe	json	default status = 200	Host boundary: a JSON response helper answers 200 unless its caller names the status the proved route decision chose (batch 72)
 worker/index.vibe	fetch	?? wikiPath(url.pathname)	Default: a path the wiki cannot spell reads as empty, which no site path equals (the proved wikiOwnedPath refuses it)
 worker/index.vibe	fetch	value response.headers.get("Content-Type")?.includes("text/html") === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
+worker/Issues.vibe	executeIssues	default gates: Serial = unordered	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	executeIssues	default repo: Repository = repository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	executeIssues/callback	!known	Host boundary: whether the engine knows the recovery execution
 worker/Issues.vibe	executeIssues/callback	?? completed.value.selected	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -1234,13 +1255,16 @@ worker/Issues.vibe	executeIssues/callback/callback	find f._tag === `vibelang/iss
 worker/Issues.vibe	executeIssues/callback/callback	find item.action === `${flow._tag}/perform`	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
 worker/Issues.vibe	executeIssues/callback/callback	some decoded.value[name as keyof IssueRequest] !== value	Host boundary: structural equality by the request's own keys (Object.entries with dynamic indexing, outside LemmaScript's subset); tested by issuesBoundary 'a reused key joins only the exact request it first named' and wikiEdit.http 'a write key cannot adopt a changed payload'
 worker/Issues.vibe	executeIssues/callback/callback	some decoded.value[name as keyof IssueRequest] !== value	Host boundary: structural equality by the request's own keys (Object.entries with dynamic indexing, outside LemmaScript's subset); tested by issuesBoundary 'a reused key joins only the exact request it first named' and wikiEdit.http 'a write key cannot adopt a changed payload'
-worker/Issues.vibe	executeIssues/perform	?? saved.specification	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
-worker/Issues.vibe	executeIssues/perform	?? saved.specificationHistory	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
-worker/Issues.vibe	executeIssues/perform	request.op === "accept" && current !== undefined	Variant dispatch: an accept records the person's approval through the proved approveVip
+worker/Issues.vibe	executeIssues/perform	default specification = emptySpecification	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/Issues.vibe	executeIssues/perform	default specificationHistory = []	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Issues.vibe	executeIssues/perform	request.op === "spec-revise" || request.op === "spec-review"	Variant dispatch on the specification operations, which the proved issuePermission admits
-worker/Issues.vibe	executeIssues/perform/callback	item.number === request.number	Selects the requested issue
-worker/Issues.vibe	executeIssues/perform/callback/callback	&& old.number === item.number && old.approvedBy !== undefined	Lookup: the stored record of the same issue that holds an approval; whether the issue keeps it is the proved projectedVip
-worker/Issues.vibe	executeIssues/perform/callback/callback	find old.number === item.number && old.approvedBy !== undefined	Lookup: the stored record of the same issue that holds an approval; whether the issue keeps it is the proved projectedVip
+worker/Issues.vibe	executeIssues/perform	written === before	Observation: unchanged specification text is the state itself, so nothing is stored
+worker/Issues.vibe	executeIssues/perform/callback	?? saved.specification	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/Issues.vibe	executeIssues/perform/callback	?? saved.specificationHistory	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+worker/Issues.vibe	executeIssues/perform/callback	request.op === "accept" && current !== undefined	Variant dispatch: an accept records the person's approval through the proved approveVip
+worker/Issues.vibe	executeIssues/perform/callback/callback	item.number === request.number	Selects the requested issue
+worker/Issues.vibe	executeIssues/perform/callback/callback/callback	&& old.number === item.number && old.approvedBy !== undefined	Lookup: the stored record of the same issue that holds an approval; whether the issue keeps it is the proved projectedVip
+worker/Issues.vibe	executeIssues/perform/callback/callback/callback	find old.number === item.number && old.approvedBy !== undefined	Lookup: the stored record of the same issue that holds an approval; whether the issue keeps it is the proved projectedVip
 worker/Issues.vibe	githubHost	default admitted: () => string!IssueFailure = () => admittedNow	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	githubHost	default fresh: () => boolean = () => false	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	githubHost	default repo: Repository = repository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
@@ -1307,9 +1331,13 @@ worker/Issues.vibe	keyOf	?? actor?.id	Default: filler read only when absent; the
 worker/Issues.vibe	kindOf	?? actor?.kind	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Issues.vibe	roleOf	?? actor?.role	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Issues.vibe	serveIssues	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
+worker/Issues.vibe	serveIssues	default order: IssueOrder = alone	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	serveIssues	default repo: Repository = repository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Issues.vibe	serveIssues	request.method === "GET"	Variant dispatch on the method the proved objectMethod admitted: a GET is a read
+worker/Issues.vibe	serveIssues	request.method === "GET"	Variant dispatch: a GET is a page load, which takes no write turn; any other method waits for its turn
 worker/Issues.vibe	serveIssues	result.failure._tag === "IssueFailure" && result.failure.unwritten === true	Forwards the unwritten mark the proved unwritten decided
+worker/IssueText.vibe	spillIssues	value state.spilled === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
+worker/IssueText.vibe	wholeIssues	state.spilled !== true	Forwards: the state's own mark says its texts are stored apart
 worker/machineObject.vibe	machineObject/callback/apply	!(try box.running)	Host boundary: whether the container runs after wake
 worker/machineObject.vibe	machineObject/callback/apply	!currentRunning(generation, previous.generation, previous.phase) || !(try box.running)	Host boundary: whether the container runs, beside the proved currentRunning and checkpointPhase
 worker/machineObject.vibe	machineObject/callback/apply	?? previous.checkpointFailed	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -1334,6 +1362,8 @@ worker/Objects.vibe	controlTour/callback	action === "pause"	Variant dispatch on 
 worker/Objects.vibe	controlTour/callback	action === "resume"	Variant dispatch on the tour control action, which the proved validTourStep and tour decisions admit
 worker/Objects.vibe	dispatcher/start	match { onFailure: () => false, onSuccess: () => true, }	Result flag: whether the effect succeeded, as the boolean the caller's counted branch reads (batch 73)
 worker/Objects.vibe	dispatcher/tour	match { onFailure: () => false, onSuccess: () => true, }	Result flag: whether the effect succeeded, as the boolean the caller's counted branch reads (batch 73)
+worker/Objects.vibe	dispatcher/tour	started	Forwards: whether the tour's dispatch started, as the log's outcome
+worker/Objects.vibe	dispatcher/tour	started	Forwards: whether the tour's dispatch started, as the log's outcome
 worker/Objects.vibe	executionResult/callback	intent.flow === Reply._tag	Variant dispatch on the intent's flow
 worker/Objects.vibe	existingReceipt/callback	catch effect (error) => { const cancelled = try promise(() => storage.get<number>(ExecutionObject.cancelledKey)) if (cancel...	Cancelled before admission: a missing execution whose cancel marker is stored reads as no receipt; any other failure is rethrown (batch 73)
 worker/Objects.vibe	openWiki	opened	Forwards whether the wiki run opened (the run object's answer)
@@ -1379,6 +1409,9 @@ worker/Reply.vibe	tagOf	catch { return "defect" }	Refusal code: a failed step an
 worker/Reply.vibe	tagOf	typeof error !== "object" || error === null || !("_tag" in error)	Host boundary: reading _tag off an unknown error
 worker/ReplyAccounting.vibe	alarm	receipts.length > 0	Emptiness: an alarm with no receipts has nothing to settle
 worker/ReplyAccounting.vibe	tracked/admit	admitted	Forwards the budget meter's admission (the proved reserve)
+worker/runEvents.vibe	eventsAs/callback	shown || event.type !== "ActionSettled"	Forwards the proved runAccess: a reader it refuses gets a settled run's result as ""
+worker/runEvents.vibe	readerOf	default () => GUEST	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
+worker/runEvents.vibe	readerOf	url.pathname !== RUN_EVENTS	Host boundary: only the API Worker builds a request with this path; a client's own request keeps its path, so it can't name its reader
 worker/SandboxAccounts.vibe	accountWithMachines	default bind: (object: AccountShape) => AccountShape = unchanged	Default: production binds the object unchanged; only the probe supplies its counter export (review R1 D4, Fable-D4-038)
 worker/SandboxAccounts.vibe	gatewayWithAccounts	default machines: typeof machineLive = machineLive	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Sandboxes.vibe	execute	kind === "command"	Variant dispatch on the sandbox operation; admission is the proved sandboxHostDecision
@@ -1422,31 +1455,69 @@ worker/Sequencer.vibe	make/controlTour/callback	action === "pause"	Variant dispa
 worker/Sequencer.vibe	make/controlTour/callback	action === "seek"	Variant dispatch on the tour control action
 worker/Sequencer.vibe	make/ensureDispatched	posts.length > 0	Emptiness: no undispatched post
 worker/Sequencer.vibe	make/fail/callback	value entry.error !== ""	Empty text: a reply holding a reason is failed, one with empty text is not; the settle step only waits for it (batch 70)
+worker/Sequencer.vibe	make/history/callback	entry.author === "person"	Selection: a post and its answer are heard together, by the posts the proved turnHeard keeps
+worker/Sequencer.vibe	make/history/callback	filter entry.author === "person"	Selection: a post and its answer are heard together, by the posts the proved turnHeard keeps
+worker/Sequencer.vibe	make/history/callback	filter kept.has(entry.author === "person" ? entry.id : entry.inReplyTo)	Selection: a post and its answer are heard together, by the posts the proved turnHeard keeps
 worker/Sequencer.vibe	make/read/callback	filter event.seq > after	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
 worker/Sequencer.vibe	make/read/callback	filter touched.has(entry.id)	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
 worker/Sequencer.vibe	make/record	!decision.ok	Forwards the proved decide's refusal
 worker/Sequencer.vibe	make/say/callback	?? entry?.text	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Sequencer.vibe	make/start/callback	value entryOf((try state()).conversation, reply)?.inReplyTo === post	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
 worker/SpecificationReviewers.vibe	callback/review	!admission.admitted	Forwards the budget meter's admission (the proved reserve)
-worker/SpecificationReviewers.vibe	callback/review	catch effect () => { try Effect.logWarning("vibelang.budget.usage").pipe(Effect.annotateLogs({ outcome: "unavailable" })) r...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
+worker/SpecificationReviewers.vibe	callback/review	catch effect () => { try (Effect.logWarning("vibelang.budget.usage") |> Effect.annotateLogs(%, { outcome: "unavailable" }))...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
 worker/SpecificationReviewers.vibe	callback/review	meter.ledgerUnavailable()	Host boundary: the budget ledger's availability
 worker/SpecificationReviewers.vibe	specificationModels	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
+worker/TurnAuthors.vibe	heardPosts/callback	value post === answered	Observation: the post the reply answers, passed whole to the proved turnHeard
+worker/TurnAuthors.vibe	heardPosts/callback/callback	catch () => "viewer" as const	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
+worker/TurnAuthors.vibe	heardPosts/callback/callback	owner === ""	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
+worker/TurnAuthors.vibe	heardPosts/ownerOf	?? owners.get(postOwnerKey(post))	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
 worker/VipDraft.vibe	callback/draft	!admission.admitted	Forwards the budget meter's admission (the proved reserve)
 worker/VipDraft.vibe	callback/draft	!agent.available	Host boundary: whether the drafting agent is configured
-worker/VipDraft.vibe	callback/draft	catch effect () => { try Effect.logWarning("vibelang.budget.usage").pipe(Effect.annotateLogs({ outcome: "unavailable" })) r...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
+worker/VipDraft.vibe	callback/draft	catch effect () => { try (Effect.logWarning("vibelang.budget.usage") |> Effect.annotateLogs(%, { outcome: "unavailable" }))...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
 worker/VipDraft.vibe	callback/draft	meter.ledgerUnavailable()	Host boundary: the budget ledger's availability
+worker/VisitorLimit.vibe	visitorLimit/callback	?? attempts.get(visitor)	Default: a visitor not counted in this window has made no attempt
+worker/Wiki.vibe	decodeWikiText	!value.startsWith("\u0000")	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	decodeWikiText	!value.startsWith(WIKI_BLOB_PREFIX)	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	decodeWikiText	for index < count	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	decodeWikiText	typeof count !== "number" || !Number.isInteger(count) || count < 0	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	decodeWikiText	value.startsWith(WIKI_LIT_PREFIX)	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiRequest	|| base.encoded || text.encoded	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiState	jsonBytes(compacted.value) <= WIKI_STATE_TOTAL_LIMIT	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiState	jsonBytes(first.value) <= WIKI_STATE_TOTAL_LIMIT	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiState	jsonBytes(minimal.value) > WIKI_STATE_TOTAL_LIMIT	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiState/spillWith	result.encoded	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	dehydrateWikiState/spillWith	result.encoded	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	code >= 0xd800 && code <= 0xdbff	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	default threshold = WIKI_BLOB_THRESHOLD	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	end < value.length	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	for at < entries.length	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	jsonBytes(value) <= threshold	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	persist	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	value.startsWith("\u0000")	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	encodeWikiText	while start < value.length	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
+worker/Wiki.vibe	executeWiki	default once = false	Variant: only a page load holds its new key, so its encoding is remembered in memory instead of stored
 worker/Wiki.vibe	executeWiki	default repo: WikiRepository = wikiRepository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
+worker/Wiki.vibe	executeWiki	dehydrated.encoded	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
+worker/Wiki.vibe	executeWiki	hydrateReq	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
+worker/Wiki.vibe	executeWiki	observed.fresh	Replay: a known execution is compared with its recorded payload; a fresh one has none
+worker/Wiki.vibe	executeWiki	once	Variant: only a page load holds its new key, so its encoding is remembered in memory instead of stored
+worker/Wiki.vibe	executeWiki	payload.op === "read" && (payload.base !== "" || payload.text !== "")	Host boundary: a read carries no text, so one that does is refused as invalid before any storage
+worker/Wiki.vibe	executeWiki	resEncoded	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
+worker/Wiki.vibe	executeWiki	value (try storageCall(() => storage.get(reqMarkerKey))) === 1	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
 worker/Wiki.vibe	executeWiki/callback	!known	Host boundary: whether the engine knows the recovery execution
+worker/Wiki.vibe	executeWiki/callback	!observed.fresh	Replay: a known execution is compared with its recorded payload; a fresh one has none
 worker/Wiki.vibe	executeWiki/callback	catch () => false	Result flag: whether the effect succeeded, as the boolean the caller's counted branch reads (batch 73)
 worker/Wiki.vibe	executeWiki/callback	find f._tag === `vibelang/wiki/${payload.op}`	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
-worker/Wiki.vibe	executeWiki/callback	Option.isNone(decoded) || Object.entries(original).some(([name, value]) => decoded.value[name as keyof WikiRequest] !== value)	Host boundary: the recorded payload's decode and field-by-field equality; a changed payload under a reused key is refused
-worker/Wiki.vibe	executeWiki/callback	Option.isNone(decoded) || Object.entries(original).some(([name, value]) => decoded.value[name as keyof WikiRequest] !== value)	Host boundary: the recorded payload's decode and field-by-field equality; a changed payload under a reused key is refused
+worker/Wiki.vibe	executeWiki/callback	Option.isNone(decoded) || Object.entries(journaled).some(([name, value]) => decoded.value[name as keyof WikiRequest] !== value)	Host boundary: the recorded payload's decode and field-by-field equality; a changed payload under a reused key is refused
 worker/Wiki.vibe	executeWiki/callback	RetryPolicy.errorTag(defect) === "@smthrs/flow/DeadlineExceeded"	Variant test: an engine deadline answers unavailable
 worker/Wiki.vibe	executeWiki/callback/callback	find item.action === `${flow._tag}/perform`	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
 worker/Wiki.vibe	executeWiki/callback/callback	some decoded.value[name as keyof WikiRequest] !== value	Host boundary: structural equality by the request's own keys (Object.entries with dynamic indexing, outside LemmaScript's subset); tested by issuesBoundary 'a reused key joins only the exact request it first named' and wikiEdit.http 'a write key cannot adopt a changed payload'
-worker/Wiki.vibe	executeWiki/callback/callback	some decoded.value[name as keyof WikiRequest] !== value	Host boundary: structural equality by the request's own keys (Object.entries with dynamic indexing, outside LemmaScript's subset); tested by issuesBoundary 'a reused key joins only the exact request it first named' and wikiEdit.http 'a write key cannot adopt a changed payload'
+worker/Wiki.vibe	executeWiki/perform	dehydrated.encoded	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
+worker/Wiki.vibe	executeWiki/perform	dehydrated.encoded && once	Variant: only a page load holds its new key, so its encoding is remembered in memory instead of stored
+worker/Wiki.vibe	executeWiki/perform	hydrateReq	Forwards: whether this execution's texts were stored encoded, as its own marker or flag recorded; decoding follows it
 worker/Wiki.vibe	githubWikiHost	default fresh: () => boolean = () => false	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/Wiki.vibe	githubWikiHost	default repo: WikiRepository = wikiRepository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
+worker/Wiki.vibe	githubWikiHost/loadDraft	decoded.blob === 1	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
 worker/Wiki.vibe	githubWikiHost/loadDraft	storage === undefined || person === ""	Absence: no storage or no person has no retained draft
 worker/Wiki.vibe	githubWikiHost/perform/callback	?? actor?.id	Default: a draft of no principal is read under the empty id, which holds none
 worker/Wiki.vibe	githubWikiHost/perform/callback	?? retained?.text	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -1456,27 +1527,31 @@ worker/Wiki.vibe	githubWikiHost/perform/callback	value request.base === current.
 worker/Wiki.vibe	githubWikiHost/perform/callback	value request.text === current.text	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Wiki.vibe	githubWikiHost/perform/callback	value request.text.trim() === ""	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Wiki.vibe	githubWikiHost/perform/callback	value request.text.trim() === ""	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
+worker/Wiki.vibe	githubWikiHost/perform/callback/callback	!touched	Forwards: a first execution that wrote nothing yet keeps the draft
 worker/Wiki.vibe	githubWikiHost/perform/callback/callback	?? repo.branch	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/Wiki.vibe	githubWikiHost/perform/callback/callback	?? review.files[0]?.filename	Default: filler for a review with no files; the proved reviewChangesPage refuses any count but 1
 worker/Wiki.vibe	githubWikiHost/perform/callback/callback	?? review.files[0]?.status	Default: filler for a review with no files; the proved reviewChangesPage refuses any count but 1
 worker/Wiki.vibe	githubWikiHost/perform/callback/callback	filter entry.id !== page.id	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
-worker/Wiki.vibe	githubWikiHost/perform/callback/callback	storage !== undefined && !touched	Forwards: a first execution that wrote nothing yet keeps the draft
 worker/Wiki.vibe	githubWikiHost/readSource	default ref = repo.branch	Mode flag: the production path by default (probe the stored session, live output, a command through the slash door, an unrecorded tour end, the scroll's own follow intent, the repository's branch and root); the mock path and tests pass the other (batch 72)
+worker/Wiki.vibe	githubWikiHost/saveDraft	jsonBytes(text) <= WIKI_DRAFT_INLINE_LIMIT	Host boundary: long text split into and rebuilt from the chunks one stored value can hold; wikiBoundary.coverage and WikiChunkSpillAndFactory.fuzz test the round trip and every limit
 worker/Wiki.vibe	keyOf	?? actor?.id	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Wiki.vibe	kindOf	?? actor?.kind	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Wiki.vibe	roleOf	?? actor?.role	Default: filler read only when absent; the proved actorRole, actorKind or execution-actor rule decides the absent case
 worker/Wiki.vibe	serveWiki	?? url.searchParams.get("page")	Default: an absent query parameter, header or optional input reads as empty; the proved reader decides what empty means
 worker/Wiki.vibe	serveWiki	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
 worker/Wiki.vibe	serveWiki	default repo: WikiRepository = wikiRepository	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
+worker/Wiki.vibe	serveWiki	default writes: Serial = unordered	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
+worker/Wiki.vibe	serveWiki	load	Variant dispatch: a GET is a page load, which takes no write turn; any other method waits for its turn
 worker/Wiki.vibe	serveWiki	request.method === "GET"	Variant dispatch on the method the proved objectMethod admitted: a GET is a read
 worker/Wiki.vibe	serveWiki	result.failure._tag === "WikiFailure" && result.failure.unwritten === true	Forwards the unwritten mark the proved wikiUnwritten decided
+worker/Wiki.vibe	serveWiki	value request.method === "GET"	Variant dispatch: a GET is a page load, which takes no write turn; any other method waits for its turn
 worker/Wiki.vibe	wikiFailureOf	value details?.incomplete === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Wiki.vibe	wikiFailureOf	value details?.outcomeUnknown === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Wiki.vibe	wikiFailureOf	value details?.rateLimited === true	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/Wiki.vibe	wikiFilePath	default root = wikiRepository.root	Mode flag: the production path by default (probe the stored session, live output, a command through the slash door, an unrecorded tour end, the scroll's own follow intent, the repository's branch and root); the mock path and tests pass the other (batch 72)
 worker/WikiDraft.vibe	callback/draft	!admission.admitted	Forwards the budget meter's admission (the proved reserve)
 worker/WikiDraft.vibe	callback/draft	!agent.available	Host boundary: whether the drafting agent is configured
-worker/WikiDraft.vibe	callback/draft	catch effect () => { try Effect.logWarning("vibelang.budget.usage").pipe(Effect.annotateLogs({ outcome: "unavailable" })) r...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
+worker/WikiDraft.vibe	callback/draft	catch effect () => { try (Effect.logWarning("vibelang.budget.usage") |> Effect.annotateLogs(%, { outcome: "unavailable" }))...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
 worker/WikiDraft.vibe	callback/draft	meter.ledgerUnavailable()	Host boundary: the budget ledger's availability
 worker/WikiDraft.vibe	callback/run	value decoded.text.trim() === ""	Observation: one comparison of a field with a literal, empty text or another field, passed whole to a proved function, which decides on it (batch 70)
 worker/WikiTools.vibe	wikiTools/handler/callback	some page.id === input.page	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere

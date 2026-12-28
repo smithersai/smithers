@@ -3,10 +3,13 @@
 // longer than it declared, is never buffered whole.
 import { HttpIncomingMessage, HttpServerRequest } from "effect/http"
 
-/** `request`'s body as text: `undefined` once it passes `limit` bytes, and "" when the read fails any other way. */
-export function boundedText(request: HttpServerRequest.HttpServerRequest, limit: number): (string | undefined)!! {
-  return effect {
-    return Effect.provideService(request.text, HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limit)) catch (error) =>
-      error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge" ? undefined : ""
-  }
+/** A body its route refuses: 413 past its limit, or 400 when the read fails, so a broken upload never runs a write. */
+export schema error BodyRefused { readonly error: string; readonly status: number }
+
+/** `request`'s body as text; "" only when the whole body was read and is empty. */
+export function boundedText(request: HttpServerRequest.HttpServerRequest, limit: number): string!BodyRefused {
+  return Effect.provideService(request.text, HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limit)) |> Effect.mapError(%, (error) =>
+    error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge"
+      ? new BodyRefused({ error: "body size", status: 413 })
+      : new BodyRefused({ error: "body", status: 400 }))
 }

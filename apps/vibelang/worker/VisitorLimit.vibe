@@ -1,0 +1,21 @@
+// A per-visitor limit on work an unauthenticated request starts: one-minute windows kept in memory, bounded even when
+// every address is new.
+import { visitorAdmitted, windowOver } from "./workerDecision.vibe"
+const WINDOW = 60_000
+const MOST_VISITORS = 10_000
+
+/** Admits each visitor `perMinute` times a window: `admit(visitor, now)`. */
+export function visitorLimit(perMinute: number) {
+  let ends = 0
+  const attempts = new Map<string, number>()
+  return (visitor: string, now: number): boolean => {
+    if (windowOver(now, ends)) {
+      attempts.clear()
+      ends = now + WINDOW
+    }
+    const made = attempts.get(visitor) ?? 0
+    if (!visitorAdmitted(made, perMinute, attempts.size, MOST_VISITORS)) return false
+    attempts.set(visitor, made + 1)
+    return true
+  }
+}

@@ -3,20 +3,22 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http"
 import { type Registered, type Run, type Role } from "../src/actions/Actions.vibe"
 import { bundled, allowed, registration } from "../src/actions/catalog.vibe"
 import { ACTIONS_PATH, type RunRequest, RerunBody, StartBody } from "../src/actions/wire.vibe"
-import { ActionIdentity } from "./ActionIdentity.vibe"
+import { ActionIdentity, type Reader } from "./ActionIdentity.vibe"
+import type { RunPage } from "./ActionDirectory.vibe"
 import { listedCommand } from "./actorDecision.vibe"
 import type { Unreachable } from "./Unreachable.vibe"
-import { actionsRoute, callerActor, crossOriginWrite, declaredTooLarge, MAX_BODY, runIdValid, runRoute, startActor, writeStatus } from "./actionsDecision.vibe"
+import { actionsRoute, callerActor, crossOriginWrite, declaredTooLarge, MAX_BODY, runCursorValid, runIdValid, runRoute, startActor, writeStatus } from "./actionsDecision.vibe"
 
 export interface ActionsApi {
-  list(flow: string): ReadonlyArray<Run>!Unreachable
+  /** One page of runs from cursor `after`, "" for the newest, as `reader` may see them. */
+  list(flow: string, reader: Reader, after: string): RunPage!Unreachable
   start(request: RunRequest, role: Role): (string | null)!Unreachable
   rerun(id: string, next: string, role: Role, owner: string, caller?: { readonly name: string; readonly actor: "person" | "agent" }): (string | null)!Unreachable
   cancel(id: string, role: Role, owner: string): (string | null)!Unreachable
-  read(id: string): ReadonlyArray<Run>!Unreachable
-  events(id: string): HttpServerResponse.HttpServerResponse!Unreachable!HttpServerRequest.HttpServerRequest
+  read(id: string, reader: Reader): ReadonlyArray<Run>!Unreachable
+  events(id: string, reader: Reader): HttpServerResponse.HttpServerResponse!Unreachable!HttpServerRequest.HttpServerRequest
 }
-const json = (body: unknown, status = 200) => HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store" } })
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store", ...headers } })
 const decodeStart = Schema.decodeUnknownEffect(Schema.fromJsonString(StartBody))
 const MAX_BYTES = MAX_BODY
 export effect function boundedBody() {
@@ -35,7 +37,12 @@ export effect function handle(api: ActionsApi, url: URL) {
   const route = actionsRoute(url.pathname, request.method)
   if (route === "flows") return json((try (try Effect.orDie(bundled)).list()).map((flow) => registration(flow._tag)))
   if (route === "commands") return json((try (try Effect.orDie(bundled)).list()).map((flow) => registration(flow._tag)).filter((entry) => listedCommand(entry.command, allowed(principal.role, entry))))
-  if (route === "runs") return json(try api.list(url.searchParams.get("flow") ?? ""))
+  if (route === "runs") {
+    const after = url.searchParams.get("after") ?? ""
+    if (after !== "" && !runCursorValid(after)) return json({ code: "input" }, 400)
+    const page = try api.list(url.searchParams.get("flow") ?? "", principal, after)
+    return json(page.runs, 200, page.next === undefined ? {} : { "x-vibelang-next": page.next })
+  }
   if (route === "start") {
     const raw = try boundedBody()
     if (raw.status !== 200) return json({ code: "input" }, raw.status)
@@ -58,9 +65,9 @@ export effect function handle(api: ActionsApi, url: URL) {
     const refusal = try api.rerun(id, body.id, principal.role, principal.owner, { name: principal.name ?? "Guest", actor: callerActor(principal.agent === true) })
     return json(refusal === null ? { id: body.id } : { code: refusal }, writeStatus(refusal, 202, 404))
   }
-  if (step === "events") return try api.events(id)
+  if (step === "events") return try api.events(id, principal)
   if (step === "read") {
-    const found = (try api.read(id)).find((run) => run.id === id)
+    const found = (try api.read(id, principal)).find((run) => run.id === id)
     return found === undefined ? json({ code: "not-found" }, 404) : json(found)
   }
   if (step === "cancel") {

@@ -49,9 +49,16 @@ effect function clientIdOf(origin: string) {
   return decoded.value.clientId
 }
 
-/** One poll of the pending flow, its refusal mapped to one safe sentence. */
+/**
+ * One poll of the pending flow, its refusal mapped to one safe sentence. A grant the factory never turned into a session
+ * is polled again, in case GitHub still answers it; once GitHub refuses it, it is spent, and the next login starts over.
+ */
 effect function poll(auth: GitHub.Auth.GitHubAuth["Service"], flow: PendingDevice) {
-  return try Effect.mapError(auth.deviceToken(Redacted.make(flow.deviceCode)), () => new SignInFailed({ message: "GitHub refused the device sign-in." }))
+  return auth.deviceToken(Redacted.make(flow.deviceCode)) catch effect () => {
+    if (flow.authorized !== true) throw new SignInFailed({ message: "GitHub refused the device sign-in." })
+    try removePending()
+    throw new SignInFailed({ message: "GitHub refused the device sign-in. Run login again for a new code." })
+  }
 }
 
 /** The person's answer as one sentence; "Sign-in failed." only for a failure that is neither. */
@@ -80,6 +87,7 @@ effect function settle(flow: PendingDevice, origin: string, answer: GitHub.Auth.
     try writePending({ ...flow, intervalSeconds: interval, nextPollAt: (try Clock.currentTimeMillis) + interval * 1000 })
     return "pending" as const
   }
+  try writePending({ ...flow, authorized: true })
   const client = try HttpClient.HttpClient
   const response = try Effect.mapError(client.execute(HttpClientRequest.post(origin + "/api/auth/device")
     |> HttpClientRequest.setHeader(%, "origin", origin)

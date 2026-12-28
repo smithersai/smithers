@@ -108,9 +108,9 @@ describe("durable action objects", () => {
     provide history {
       try obj.host.alarm(w.spend, w.model, try Mythical)
     }
-    const runs = try w.directory.list("")
-    const filtered = try w.directory.list("vibelang/Reply")
-    const missing = try w.directory.list("absent")
+    const runs = (try w.directory.list("", w.reader, "")).runs
+    const filtered = (try w.directory.list("vibelang/Reply", w.reader, "")).runs
+    const missing = (try w.directory.list("absent", w.reader, "")).runs
     const final = try obj.sequencer.read(0)
     try Effect.try(() => {
       expect([first, replay, conflict]).toEqual([null, null, "conflict"])
@@ -140,7 +140,7 @@ describe("durable action objects", () => {
     const replay = try w.directory.start(body, "maintainer")
     const rerun = try w.directory.rerun(body.id, "arerun", "maintainer", w.person.id)
     try w.directory.cancel("arerun", "maintainer", w.person.id)
-    const runs = try w.directory.list("vibelang/Tour")
+    const runs = (try w.directory.list("vibelang/Tour", w.reader, "")).runs
     const unknownCancel = try w.directory.cancel("amissing", "maintainer", w.person.id)
     const unknownRerun = try w.directory.rerun("amissing", "anext", "maintainer", w.person.id)
     try Effect.try(() => {

@@ -14,7 +14,7 @@ const product = MockActions({ role: "viewer", actor: "person" }) |> Layer.provid
 effect function serve() {
   const actions = try Actions
   const api: ActionsApi = {
-    list: (flow) => orDie(actions.runs(flow)),
+    list: effect (flow) => ({ runs: try orDie(actions.runs(flow)), next: undefined }),
     read: effect (id) => { const run = actions.read(id) catch () => undefined; return run === undefined ? [] : [run] },
     start: effect (request) => { try orDie(actions.start(request.flow, request.input, request.door)); return null },
     cancel: effect (id) => { try orDie(actions.cancel(id)); return null },

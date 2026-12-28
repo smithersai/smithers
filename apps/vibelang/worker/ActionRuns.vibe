@@ -10,8 +10,8 @@ import { prepare, refused } from "../src/actions/execution.vibe"
 import { isHistory, prepareHistory } from "./historyInvocation.vibe"
 import { cancellable } from "../src/actions/actionHostDecision.vibe"
 import { agentRun, agentRunsSettle, conversationalFlow, openAgentReply, openRootReply, replyChildEvent, replyDone, replyFailed } from "./actionsDecision.vibe"
-import { historyPassed, isReplyChild, replyChildId, settledResult, settledState, startRuns, startSettles, tourSettles } from "../src/core/actionRunDecision.vibe"
-import { signedOut, type ActionIdentity } from "./ActionIdentity.vibe"
+import { historyPassed, runAccess, isReplyChild, replyChildId, settledResult, settledState, startRuns, startSettles, tourSettles } from "../src/core/actionRunDecision.vibe"
+import { signedOut, type ActionIdentity, type Reader } from "./ActionIdentity.vibe"
 import * as HistoryActions from "./HistoryActions.vibe"
 import { Post, Tour, Reply } from "../src/core/flows.vibe"
 import type { Caller } from "../src/history/roles.vibe"
@@ -21,6 +21,18 @@ import type { Sequencer } from "./Sequencer.vibe"
 
 export effect function read(sequencer: Sequencer) {
   return try Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(Run))(try sequencer.actions()))
+}
+
+/** Whether `reader` may see the results of the run this object holds: its owner and maintainers may. */
+export effect function showsResult(storage: Objects.Storage, reader: Reader) {
+  const request = try promise(() => storage.get<RunRequest>("action/request"))
+  return runAccess(reader.role, reader.owner, request?.owner ?? "")
+}
+
+/** This object's runs as `reader` may see them: each run's state and steps, and its result or "". */
+export effect function readAs(storage: Objects.Storage, sequencer: Sequencer, reader: Reader) {
+  const shown = try showsResult(storage, reader)
+  return (try read(sequencer)).map((run) => shown ? run : { ...run, result: "" })
 }
 
 /** Queue telemetry so its consumer never re-enters an engine transaction. */
@@ -146,13 +158,14 @@ export effect function alarm(hostId: string, storage: Objects.Storage, sequencer
   return result.value
 }
 
-export effect function cancel(hostId: string, storage: Objects.Storage, sequencer: Sequencer, id: string, role: Role, historyHost = HistoryActions.make(hostId, storage), authority: Pick<ActionIdentity.Shape, "role"> = signedOut, owner = "", replyHost = Objects.executionHost(hostId, storage, sequencer)) {
+export effect function cancel(hostId: string, storage: Objects.Storage, sequencer: Sequencer, id: string, _role: Role, historyHost = HistoryActions.make(hostId, storage), authority: Pick<ActionIdentity.Shape, "role"> = signedOut, owner = "", replyHost = Objects.executionHost(hostId, storage, sequencer)) {
   const run = (try read(sequencer)).find((run) => run.id === id)
   if (run === undefined) return "not-found"
   const request = try promise(() => storage.get<RunRequest>("action/request"))
   // With no stored request there is no post, so the run is no reply child (isReplyChild's contract); no stand-in id.
   const child = request !== undefined && isReplyChild(run.flow === Reply._tag, request.flow === Post._tag, id, request.id)
-  if (!allowed(try authority.role(owner), registration(child ? Post._tag : run.flow))) return "forbidden"
+  const role = try authority.role(owner)
+  if (!allowed(role, registration(child ? Post._tag : run.flow)) || !runAccess(role, owner, request?.owner ?? "")) return "forbidden"
   if (!cancellable(run.state)) return null
   if (child) {
     try replyHost.cancel()

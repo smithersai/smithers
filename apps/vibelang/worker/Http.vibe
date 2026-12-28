@@ -9,7 +9,7 @@ import * as ActionsHttp from "./ActionsHttp.vibe"
 // by route and status, never a body: posts are people's words.
 import * as Sse from "effect/encoding/Sse"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { boundedText } from "./BoundedBody.vibe"
+import { type BodyRefused, boundedText } from "./BoundedBody.vibe"
 import type { Event } from "../src/core/conversation.vibe"
 import type { ReadSnapshot } from "../src/core/schemas.vibe"
 import { HEALTH_PATH, MAX_NAME, MAX_POST_BYTES, PostBody, WikiBody, TourControlBody } from "../src/core/wire.vibe"
@@ -87,13 +87,17 @@ function json(body: unknown, status = 200) {
   return HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store" } })
 }
 
+/** Why a route answered nothing: the body it refused, or the object it could not reach. */
+function unanswered(error: BodyRefused | Unreachable) {
+  return error._tag === "BodyRefused" ? json({ error: error.error }, error.status) : json({ error: error.what }, 503)
+}
+
 effect function answer(route: Route, url: URL, conversations: Conversations) {
   const request = try HttpServerRequest.HttpServerRequest
   if (route.kind === "wiki") {
     const length = Number(request.headers["content-length"] ?? "0")
     if (!validBodyLength(length, 1024)) return json({ error: "body size" }, 413)
     const text = try boundedText(request, 1024)
-    if (text === undefined) return json({ error: "body size" }, 413)
     const body = Schema.decodeUnknownEffect(Schema.fromJsonString(WikiBody))(text) catch () => undefined
     if (body === undefined) return json({ error: "body" }, 400)
     const refusal = try conversations.openWiki(route.conversation, body.page)
@@ -104,7 +108,6 @@ effect function answer(route: Route, url: URL, conversations: Conversations) {
     if (!validBodyLength(length, MAX_POST_BYTES)) return json({ error: "body size" }, 413)
     // The declared length admits the read; the read itself stops at the same limit (review R1 D4).
     const text = try boundedText(request, MAX_POST_BYTES)
-    if (text === undefined) return json({ error: "body size" }, 413)
     const body = decodePost(text) catch () => undefined
     if (body === undefined || !withinBodyLimit(body.name.length, MAX_NAME)) return json({ error: "body" }, 400)
     const refusal = try conversations.post(route.conversation, body)
@@ -116,7 +119,6 @@ effect function answer(route: Route, url: URL, conversations: Conversations) {
     const length = Number(request.headers["content-length"] ?? "0")
     if (!validBodyLength(length, bodyLimit("tour-control"))) return json({ error: "body size" }, 413)
     const text = try boundedText(request, bodyLimit("tour-control"))
-    if (text === undefined) return json({ error: "body size" }, 413)
     const body = Schema.decodeUnknownEffect(Schema.fromJsonString(TourControlBody))(text) catch () => undefined
     if (body === undefined || !validTourStep(body.step, 11)) return json({ error: "body" }, 400)
     const refusal = conversations.controlTour === undefined ? "not-replying" : try conversations.controlTour(route.conversation, body.action, body.step)
@@ -156,7 +158,6 @@ effect function answerHistory(route: HistoryRoute, url: URL, histories: Historie
   if (!validWriteLength(length, MAX_WRITE_BYTES)) return json({ error: "body size" }, 413)
   // A chunked body has no Content-Length: Effect counts its bytes and stops reading at the limit.
   const text = try boundedText(request, MAX_WRITE_BYTES)
-  if (text === undefined) return json({ error: "body size" }, 413)
   const body = decodeWrite(route.write, text === "" ? "{}" : text) catch () => undefined
   if (body === undefined) return json({ error: "body" }, 400)
   const written = try histories.write(route.write, body)
@@ -179,7 +180,7 @@ export effect function handle<R = never>(conversations: Conversations, histories
   const history = historyRouteOf(request.method, url.pathname, url.searchParams)
   if (history !== undefined) {
     const answered = try withSpan(effect {
-      return answerHistory(history, url, histories) catch (error) => json({ error: error.what }, 503)
+      return answerHistory(history, url, histories) catch (error) => unanswered(error)
     }, `vibelang.api.${history.kind}`)
     try Metric.update(Metric.withAttributes(requests, { route: history.kind, status: String(answered.status) }), 1)
     try (Effect.logInfo("vibelang.api") |> Effect.annotateLogs(%, { route: history.kind, status: answered.status }))
@@ -196,7 +197,7 @@ export effect function handleConversations(conversations: Conversations) {
   const route = routeOf(request.method, url.pathname)
   if (route === undefined) return json({ error: "not found" }, 404)
   const answered = try withSpan(effect {
-    return answer(route, url, conversations) catch (error) => json({ error: error.what }, 503)
+    return answer(route, url, conversations) catch (error) => unanswered(error)
   }, `vibelang.api.${route.kind}`)
   try Metric.update(Metric.withAttributes(requests, { route: route.kind, status: String(answered.status) }), 1)
   try (Effect.logInfo("vibelang.api") |> Effect.annotateLogs(%, { route: route.kind, status: answered.status }))

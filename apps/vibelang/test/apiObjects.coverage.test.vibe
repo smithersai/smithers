@@ -10,7 +10,11 @@ import { RuntimeContext } from "alchemy/RuntimeContext"
 import { HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { apiFetch, sandboxIdentityOf } from "../worker/apiObjects.vibe"
 import { signedOutGateway } from "../worker/SandboxHttp.vibe"
-import { ORIGIN, runtime, UNDRAFTABLE, withAbsentGitHub, world, type Kind } from "./support/apiWorld.vibe"
+import { postOwnerKey } from "../worker/ObjectStorage.vibe"
+import { heardPosts } from "../worker/TurnAuthors.vibe"
+import { Unreachable } from "../worker/Unreachable.vibe"
+import { ExecutionObject } from "@smthrs/platform-cloudflare"
+import { ORIGIN, PLANTED, runtime, UNDRAFTABLE, withAbsentGitHub, world, type Kind } from "./support/apiWorld.vibe"
 
 type World = Effect.Success<ReturnType<typeof world>>
 type Method = "GET" | "POST" | "DELETE"
@@ -86,6 +90,93 @@ effect function replyOf(w: World, room: string) {
   const tools = (try Effect.orDie(Effect.try(() => JSON.parse(reply.text)))) as Record<string, any>
   return { entries: snapshot.entries, reply, tools }
 }
+
+/** Every finished agent answer in `room`, parsed: the cell's tool results. Fires alarms until there are `count`. */
+effect function answersOf(w: World, room: string, count: number) {
+  for (let alarm = 0; alarm < 6; alarm++) {
+    const snapshot = (try call(w, "conversation", room, "read", 0)) as { readonly entries: ReadonlyArray<Entry & { readonly done: boolean }> }
+    const replies = snapshot.entries.filter((entry) => entry.author === "agent" && entry.done)
+    const failed = replies.find((reply) => reply.error !== "")
+    if (failed !== undefined) return try Effect.die(new Error(`${room}: an answer failed: ${failed.error}`))
+    if (replies.length >= count) {
+      const parsed: Array<Record<string, any>> = []
+      for (const reply of replies) parsed.push(try Effect.orDie(Effect.try(() => JSON.parse(reply.text))))
+      return parsed
+    }
+    try call(w, "conversation", room, "alarm")
+  }
+  return try Effect.die(new Error(`${room} never answered ${count} posts`))
+}
+
+/** What the agent's cell gets when it acts for nobody: every write refused, as a visitor's own is. */
+function expectGuest(tools: Record<string, any>) {
+  expect(String(tools.draft.error?.message)).toContain("forbidden")
+  expect(JSON.stringify(tools.note)).toContain("forbidden")
+  expect(JSON.stringify(tools.started)).toContain("forbidden")
+}
+
+describe("whose authority the agent acts with", () => {
+  it.live("no public route writes a run's conversation: not a visitor's, another person's or its owner's", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    const { ask, signIn } = browser(w)
+    try signIn
+    expect((try ask("POST", "/api/actions/runs", RUN, { props: OWNER })).status).toBe(202)
+    try answersOf(w, "action-a1", 1)
+    const before = (try ask("GET", "/api/conversations/action-a1")).body as { readonly seq: number }
+    const writes = [["POST", "/posts", { ...POST, clientId: "evil" }], ["POST", "/wiki", { page: "rulings" }], ["POST", "/tour", undefined], ["POST", "/tour-control", { action: "pause", step: 1 }], ["DELETE", "/tour", undefined]] as const
+    for (const signed of [false, true]) {
+      for (const [method, path, body] of writes) expect([path, signed, (try ask(method, `/api/conversations/action-a1${path}`, body, { signed })).status]).toEqual([path, signed, 404])
+    }
+    expect((try ask("GET", "/api/conversations/action-a1", undefined, { signed: false })).body).toMatchObject({ seq: before.seq })
+  }))
+
+  it.live("a post in a run's conversation is answered as its author, never as the run's owner", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    const { ask } = browser(w)
+    expect((try ask("POST", "/api/actions/runs", RUN, { props: OWNER })).status).toBe(202)
+    const [own] = try answersOf(w, "action-a1", 1)
+    expect(own!.draft).toEqual({ page: "rulings", review: "#wiki-draft-rulings" })
+    // The object itself is the last gate: a post that reaches it, from any route, keeps its own author.
+    for (const [clientId, owner] of [["visitor", ""], ["unowned", undefined]] as const) expect(try call(w, "conversation", "action-a1", "post", clientId, "x", "hi", owner)).toBeNull()
+    const [, visitor, unowned] = try answersOf(w, "action-a1", 3)
+    expectGuest(visitor!)
+    expectGuest(unowned!)
+  }))
+
+  it.live("a guest's post is answered as the guest's when an earlier maintainer's post was never answered", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    expect(try call(w, "conversation", "room3", "post", "d0", "one", "Hi", "1")).toBeNull()
+    // The maintainer's reply execution settled without answering and was forgotten: the dispatcher never starts it again.
+    const storage = try w.storageOf("conversation", "room3")
+    try promise(() => storage.delete(ExecutionObject.intentKey))
+    expect(try call(w, "conversation", "room3", "post", "d1", "Guest", "Hi", "")).toBeNull()
+    const [guest] = try answersOf(w, "room3", 1)
+    expectGuest(guest!)
+  }))
+})
+
+describe("whose turns the agent reads", () => {
+  it.live("a maintainer's agent never reads what a visitor left in the room, nor its answer to them; a visitor's reads everyone's", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    const say = effect (clientId: string, text: string, owner?: string) => { expect(try call(w, "conversation", "home", "post", clientId, "x", text, owner)).toBeNull() }
+    try say("planted", PLANTED)
+    try say("asked", "What is new?", "1")
+    try say("later", "And for me?")
+    const [visitor, maintainer, later] = try answersOf(w, "home", 3)
+    expect(visitor).toEqual({ overheard: true })
+    expect(maintainer!.draft).toEqual({ page: "rulings", review: "#wiki-draft-rulings" })
+    expect(later).toEqual({ overheard: true })
+  }))
+
+  it.live("a poster whose role can't be read counts as a guest", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    const storage = (try w.storageOf("conversation", "home")) as unknown as Parameters<typeof heardPosts>[0]
+    for (const [post, owner] of [["p1", "1"], ["p2", "2"], ["p3", "1"]] as const) try promise(() => storage.put(postOwnerKey(post), owner))
+    const roleOf = effect (owner: string) => { if (owner === "2") throw new Unreachable({ what: "accounts" }); return "maintainer" as const }
+    expect([...(try heardPosts(storage, roleOf, "contributor", "p4", ["p1", "p2", "p3", "p4", "p5"]))]).toEqual(["p1", "p3", "p4"])
+    expect([...(try heardPosts(storage, roleOf, "viewer", "p5", ["p1", "p2", "p5"]))]).toEqual(["p1", "p2", "p5"])
+  }))
+})
 
 describe("without sign-in", () => {
   it.live("account routes say sign-in is off, and a visitor reads but cannot write", () => scoped(effect {

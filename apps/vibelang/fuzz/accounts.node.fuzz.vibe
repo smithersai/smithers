@@ -45,8 +45,12 @@ type AccountsApi = Effect.Success<ReturnType<typeof Accounts.make>>
 
 interface Jar { readonly cookies: ReadonlyMap<string, string> }
 
+let asked = 0
+
 effect function ask(accounts: AccountsApi, jar: Jar, method: "GET" | "POST", path: string, body?: string, stream?: boolean, origin?: string, absolute?: string) {
   let input = HttpClientRequest.make(method)(absolute ?? `https://fuzz.invalid${path}`)
+  // Each request comes from its own visitor, so a long walk's sign-ins never meet the per-visitor limit.
+  input = HttpClientRequest.setHeader(input, "cf-connecting-ip", `visitor-${++asked}`)
   input = HttpClientRequest.setHeader(input, "origin", origin ?? "https://fuzz.invalid")
   if (jar.cookies.size > 0) input = HttpClientRequest.setHeader(input, "cookie", [...jar.cookies].map(([name, value]) => `${name}=${value}`).join("; "))
   if (body !== undefined) input = HttpClientRequest.bodyText(input, body)

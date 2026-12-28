@@ -472,3 +472,9 @@ The app keeps Foldkit's update, command and subscription abstractions, Effect st
 `sui-*` components (the library catalog's UI policy); this introduces no runtime dependency.
 The native-DOM tests inject a faulty Effect service and use the real history service for recovery. Browser fault
 tests cover the read Retry and event Reconnect controls.
+
+## Package review, 2026-12-28: one flow, one write
+
+A flow that records several events (a fold plans its commit, starts it and lands it) decides them all first, then
+stores them in one write (`Store.append` takes a list). An object that stops midway keeps all of them or none, so a
+retried fold can't leave a planned commit behind and plan another.

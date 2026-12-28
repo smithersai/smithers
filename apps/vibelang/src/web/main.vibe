@@ -23,7 +23,7 @@ import { ExperimentalBrowserWindow, ExperimentalBrowserDocument } from "vibelang
 import { Command, Dom, Render, Subscription, type Runtime, type Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import * as Machine from "../core/conversation.vibe"
-import { SandboxSnapshot, EventSchema, Factory } from "../core/Factory.vibe"
+import { SandboxSnapshot, EventSchema, Factory, Unavailable } from "../core/Factory.vibe"
 import { Client } from "../core/schemas.vibe"
 import { escapeAction, hasContent, scrollFollow, follows, paletteChange, completedEvent, answerAnnouncement, screenKey, showSplash, setScreenPalette, failScreenTour, failedScreenEnd, completeScreenTour, latestScreen, toggleScreenDocs } from "./screenDecision.vibe"
 import { MediaSources, observeMedia } from "./media.vibe"
@@ -1088,6 +1088,9 @@ export function keyMessage(key: string, meta: boolean, control: boolean): Option
   return Option.none()
 }
 
+/** How long a lost stream waits to be followed again: 2 seconds, doubling to 30; one that delivered an event starts over. */
+const FOLLOW_AGAIN = Schedule.min([Schedule.exponential("2 seconds"), Schedule.spaced("30 seconds")])
+
 /** The app's subscriptions: the keyboard on `keys` (the document, in a browser) and the conversation's events. */
 export function subscriptions(keys: EventTarget, page?: Document) {
   const viewport = transcriptViewport(page)
@@ -1265,12 +1268,13 @@ export function subscriptions(keys: EventTarget, page?: Document) {
       modelToDependencies: (model: Model) => ({ active: model.tourClient !== undefined, session: walkthroughSession(model), epoch: model.epoch }),
       dependenciesToStream: ({ active, session }) => !active ? Stream.empty : Stream.unwrap(effect {
         const factory = try Factory
-        // A lost stream follows again 2 seconds later from the start; events the tour already has change nothing.
-        const follow = (): Stream.Stream<Machine.Event> => factory.events(tourConversation(session), 0) |> Stream.catch(%, () => Stream.concat(
-          Stream.fromEffect(Effect.andThen(Effect.logWarning("tour events lost; following again"), Effect.sleep("2 seconds"))) |> Stream.drain(%),
-          Stream.suspend(follow),
-        ))
-        return follow() |> Stream.map(%, event => Message.ReceivedTourEvent({ event }))
+        // A stream that fails or ends is followed again from the start; events the tour already has change nothing.
+        return Stream.suspend(() => factory.events(tourConversation(session), 0))
+          |> Stream.concat(%, Stream.fail(new Unavailable({ reason: "ended" })))
+          |> Stream.tapError(%, (error) => Effect.logWarning("tour events lost; following again", { reason: error.reason }))
+          |> Stream.retry(%, FOLLOW_AGAIN)
+          |> Stream.orDie(%)
+          |> Stream.map(%, event => Message.ReceivedTourEvent({ event }))
       }),
     }),
     theatreKeys: entry({ active: Schema.Boolean }, {

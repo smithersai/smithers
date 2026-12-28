@@ -189,3 +189,27 @@ export function withinBodyLimit(length: number, maximum: number): boolean {
 export function objectMethod(method: string): boolean {
   return method === "GET" || method === "POST"
 }
+
+/** A visitor's attempts are counted in windows: the one that ends at `ends` is over from that moment. */
+//@ verify
+//@ ensures \result == (now >= ends)
+export function windowOver(now: number, ends: number): boolean {
+  return now >= ends
+}
+
+/**
+ * Whether a visitor who made `made` attempts in this window may make another: under `limit`, and a visitor not yet
+ * counted only while fewer than `most` are, so new addresses can't grow the count without bound.
+ */
+//@ verify
+//@ ensures \result == (made < limit && (made > 0 || visitors < most))
+export function visitorAdmitted(made: number, limit: number, visitors: number, most: number): boolean {
+  return made < limit && (made > 0 || visitors < most)
+}
+
+/** Whether a state of `bytes` keeps its long texts in values of their own: over `most`, unless they already are. */
+//@ verify
+//@ ensures \result == (!spilled && bytes > most)
+export function spillsTexts(spilled: boolean, bytes: number, most: number): boolean {
+  return !spilled && bytes > most
+}

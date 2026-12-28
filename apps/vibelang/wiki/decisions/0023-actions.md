@@ -170,3 +170,13 @@ recorded route. Older requests resolve by exact stored root request, then a stor
 A different `Tour` request in the prefix object's journal cannot reject or redirect a suffix root.
 The regression exercises `Post` and `Tour` roots, duplicate submission, both collision orders and concurrent admission
 through the API Worker's production namespace adapters.
+
+## Package review, 2026-12-28: who sees and stops a run
+
+- A run's state, steps and owner stay public. Its result, and stopping it, belong to the person it runs for and to
+  maintainers (`runAccess`). Anyone else reads the run with no result and gets 403 `forbidden` from cancel. Guests
+  share one empty id, so any guest can stop a guest's tour.
+- `GET /api/actions/runs` answers one page of at most 50 runs, newest first. `?after=<cursor>` continues it,
+  `x-vibelang-next` holds the next cursor while more remain, and a malformed cursor answers 400. The directory keeps
+  an index by time and flow, built once from the runs it already holds, and reads at most 500 rows a page. A run
+  whose object can't be read is left out, logged and counted in `vibelang_action_list_unread`.

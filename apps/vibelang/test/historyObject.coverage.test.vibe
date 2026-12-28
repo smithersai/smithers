@@ -11,6 +11,7 @@ import { Refused, Unavailable } from "../src/history/MythicalHistory.vibe"
 import { Unreachable } from "../worker/Unreachable.vibe"
 import type { Storage } from "../worker/Objects.vibe"
 import { objectStorage } from "./support/objectStorage.ts"
+import { make, type Sequencer } from "../src/history/Sequencer.vibe"
 
 /** A small history: The compiler (m1 "one", m3 "three"), then Docs (m2 "two"), all landed. */
 function small(): History {
@@ -42,7 +43,7 @@ describe("the history store", () => {
     try store.seed(history)
     const loaded = try store.load()
     const event: Event = { type: "EpicOpened", seq: history.seq + 1, id: "e9", title: "Later" }
-    try store.append(event)
+    try store.append([event])
     const since = try store.since(history.seq)
     const everything = try store.load()
     try Effect.try(() => {
@@ -54,6 +55,31 @@ describe("the history store", () => {
       expect([...storage.kv.keys()].filter((key) => key.startsWith("base/")).length).toBeGreaterThan(0)
     })
   })
+
+  for (const [what, write, expected] of [
+    ["a fold", (stack: Sequencer) => stack.fold({ sha: "abc", change: "I1", title: "fix(compiler): one", message: "fix(compiler): one" }), { epics: 1, commits: 1, real: 1 }],
+    ["a plan into a new epic", (stack: Sequencer) => stack.plan({ how: "append", epic: "", newEpic: "Later", target: "", title: "One", task: "Do it" }), { epics: 1, commits: 1, real: 0 }],
+  ] as const) {
+    it.effect(`${what} whose host stops between its storage writes is written once by the retry`, () => effect {
+      for (let stop = 1; stop <= 3; stop++) {
+        const storage = try Effect.try(() => objectStorage())
+        let writes = 0
+        // The storage of an object that stops at its `stop`th write.
+        const stopping = { ...storage, get: (key: string) => storage.get(key), list: (options: Parameters<typeof storage.list>[0]) => storage.list(options), put: (entries: Record<string, unknown>) => ++writes >= stop ? Promise.reject(new Error("host stopped")) : storage.put(entries) }
+        try exit(write(try make(HistoryObject.storeOver(stopping as unknown as Parameters<typeof HistoryObject.storeOver>[0]))))
+        const restarted = try make(HistoryObject.storeOver(storage))
+        const between = try restarted.read()
+        // Whole or absent: a restarted host never finds half a write.
+        expect([0, 1]).toContain(between.commits.length)
+        if (between.commits.length === 0) {
+          expect(between.epics).toEqual([])
+          try write(restarted)
+        }
+        const history = try restarted.read()
+        expect({ epics: history.epics.length, commits: history.commits.length, real: history.real.length }).toEqual(expected)
+      }
+    })
+  }
 
   it.effect("decodes the shipped bootstrapped history", () => effect {
     const history = try HistoryObject.seeded()

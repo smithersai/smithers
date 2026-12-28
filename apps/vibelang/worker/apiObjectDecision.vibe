@@ -9,71 +9,36 @@ export function actionRoot(id: string): string {
   return id.endsWith("-reply") ? id.slice(0, id.length - 6) : id
 }
 
-/** The fields of a conversation entry the alarm reads. */
-export interface PostEntry {
-  readonly id: string
-  readonly inReplyTo: string
-  readonly author: "person" | "agent"
-  readonly done: boolean
+/**
+ * Whose authority the alarm acts with. While its held reply answers a post (`answering`), that post's author, whoever
+ * asked for the run: a post with no stored owner is a guest's (""). Otherwise the run request's owner, else nobody ("").
+ */
+//@ verify
+//@ ensures answering && postOwner != undefined ==> \result == postOwner
+//@ ensures answering && postOwner == undefined ==> \result == ""
+//@ ensures !answering && requestOwner != undefined ==> \result == requestOwner
+//@ ensures !answering && requestOwner == undefined ==> \result == ""
+export function alarmOwner(answering: boolean, postOwner: string | undefined, requestOwner: string | undefined): string {
+  if (answering) return postOwner !== undefined ? postOwner : ""
+  return requestOwner !== undefined ? requestOwner : ""
 }
 
-/** Whether `entries` hold a finished reply to `id`. */
+/** The name the alarm acts under: the answered post's while it answers one, else the request's; "Guest" when unnamed. */
 //@ verify
-//@ ensures \result == exists(j, 0 <= j && j < entries.length && entries[j].inReplyTo == id && entries[j].done)
-export function answered(entries: ReadonlyArray<PostEntry>, id: string): boolean {
-  return entries.some((reply) => reply.inReplyTo === id && reply.done)
+//@ ensures answering && postName != undefined ==> \result == postName
+//@ ensures answering && postName == undefined ==> \result == "Guest"
+//@ ensures !answering && requestName != undefined ==> \result == requestName
+//@ ensures !answering && requestName == undefined ==> \result == "Guest"
+export function alarmName(answering: boolean, postName: string | undefined, requestName: string | undefined): string {
+  if (answering) return postName !== undefined ? postName : "Guest"
+  return requestName !== undefined ? requestName : "Guest"
 }
 
-/** The first person's post with no finished reply, else -1: the post an alarm answers. */
+/** The alarm acts as an agent whenever it answers a post, and otherwise unless a person's action request started it. */
 //@ verify
-//@ ensures -1 <= \result && \result < entries.length
-//@ ensures \result >= 0 ==> entries[\result].author == "person" && !answered(entries, entries[\result].id)
-//@ ensures \result >= 0 ==> forall(i, 0 <= i && i < \result ==> entries[i].author != "person" || answered(entries, entries[i].id))
-//@ ensures \result < 0 ==> forall(i, 0 <= i && i < entries.length ==> entries[i].author != "person" || answered(entries, entries[i].id))
-export function pendingPost(entries: ReadonlyArray<PostEntry>): number {
-  let i = 0
-  while (i < entries.length) {
-    //@ invariant 0 <= i && i <= entries.length
-    //@ invariant forall(k, 0 <= k && k < i ==> entries[k].author != "person" || answered(entries, entries[k].id))
-    //@ decreases entries.length - i
-    if (entries[i]!.author === "person" && !answered(entries, entries[i]!.id)) return i
-    i += 1
-  }
-  return -1
-}
-
-/** Whether the alarm reads the post's stored owner: only when no action request names one and a post is pending. */
-//@ verify
-//@ ensures \result == (requestOwner == undefined && pending >= 0)
-export function readsPostOwner(requestOwner: string | undefined, pending: number): boolean {
-  return requestOwner === undefined && pending >= 0
-}
-
-/** Who the alarm acts for: the request's owner, else the pending post's stored owner, else nobody (""). */
-//@ verify
-//@ ensures requestOwner != undefined ==> \result == requestOwner
-//@ ensures requestOwner == undefined && postOwner != undefined ==> \result == postOwner
-//@ ensures requestOwner == undefined && postOwner == undefined ==> \result == ""
-export function alarmOwner(requestOwner: string | undefined, postOwner: string | undefined): string {
-  if (requestOwner !== undefined) return requestOwner
-  return postOwner !== undefined ? postOwner : ""
-}
-
-/** The name the alarm acts under: the request's, else the pending post's, else "Guest". */
-//@ verify
-//@ ensures requestName != undefined ==> \result == requestName
-//@ ensures requestName == undefined && postName != undefined ==> \result == postName
-//@ ensures requestName == undefined && postName == undefined ==> \result == "Guest"
-export function alarmName(requestName: string | undefined, postName: string | undefined): string {
-  if (requestName !== undefined) return requestName
-  return postName !== undefined ? postName : "Guest"
-}
-
-/** The alarm acts as an agent unless a person's action request started it. */
-//@ verify
-//@ ensures \result == (!requested || actor == "agent")
-export function alarmAgent(requested: boolean, actor: "person" | "agent"): boolean {
-  return !requested || actor === "agent"
+//@ ensures \result == (answering || !requested || actor == "agent")
+export function alarmAgent(answering: boolean, requested: boolean, actor: "person" | "agent"): boolean {
+  return answering || !requested || actor === "agent"
 }
 
 /** A signed-in write or post from another origin is refused; a visitor's never is (it acts as a viewer). */

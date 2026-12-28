@@ -128,3 +128,24 @@ binding until an originating post owner is persisted and verified through the li
 - The next sign-in start deletes expired `session/` rows with the expired pending starts.
 - `GET /api/roles` answers one page of at most 100 members. `?after=<id>` starts after that id, and
   `x-vibelang-next` names the page's last id while more remain.
+
+## Package review, 2026-12-28: whose authority a reply uses
+
+- An alarm answers the pending post as that post's own author. The owner, name and agent label come from the post
+  being answered (`alarmOwner`, `alarmName`, `alarmAgent`), never from the run that woke the object. Before this, a
+  person who posted into a maintainer's run got a reply that acted as the maintainer.
+- A run's conversation (`action-<id>`) takes no public write: every path under it except its read and its events
+  answers 404 (`runWriteRefused`).
+- The model reads turns only by people who may do at least as much as the person it answers (`turnHeard`,
+  `worker/TurnAuthors.vibe`). Everyone still sees every turn on the page. A turn is an instruction to a model that
+  holds the acting person's tools, so a guest can't leave one for a maintainer's agent. An author whose role can't be
+  read counts as a guest.
+- Not covered: text the agent reads through its tools (issues, the wiki, history) can still be written by anyone who
+  may write there.
+
+## Package review, 2026-12-28: sign-in starts are limited
+
+Each start of a browser or device sign-in is limited to 10 a minute per visitor address
+(`worker/VisitorLimit.vibe`); over that, it answers 429 with `retry-after: 60`. The limit is kept in memory, so it
+starts again with the object. A start looks at 100 stored rows of each expiring kind and remembers where it stopped,
+so its cost no longer grows with the number of sessions.

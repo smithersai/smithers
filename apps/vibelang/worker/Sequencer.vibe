@@ -174,10 +174,15 @@ export effect function make(log: Log, dispatch?: Dispatch) {
 
     follow,
 
-    /** The turns the model reads to answer `post`: every post and finished answer up to it. */
-    history: effect (post: string) => {
-      const current = try locked(state())
-      return selectModelTurns(current.conversation.entries, post).turns
+    /**
+     * The turns the model reads to answer `post`: every post and finished answer up to it, or only those of the posts
+     * `heard` keeps, each with its answer: an answer repeats what its post asked for.
+     */
+    history: effect (post: string, heard?: (posts: ReadonlyArray<string>) => ReadonlySet<string>!!) => {
+      const entries = (try locked(state())).conversation.entries
+      if (heard === undefined) return selectModelTurns(entries, post).turns
+      const kept = try heard(entries.filter((entry) => entry.author === "person").map((entry) => entry.id))
+      return selectModelTurns(entries.filter((entry) => kept.has(entry.author === "person" ? entry.id : entry.inReplyTo)), post).turns
     },
 
     /** Starts the reply to `post`. Done again when that reply already exists. */

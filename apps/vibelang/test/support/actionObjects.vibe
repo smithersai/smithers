@@ -7,6 +7,9 @@ import * as Directory from "../../worker/ActionDirectory.vibe"
 import * as Runs from "../../worker/ActionRuns.vibe"
 import * as Identity from "../../worker/ActionIdentity.vibe"
 import * as Objects from "../../worker/Objects.vibe"
+import type { ActionsApi } from "../../worker/ActionsHttp.vibe"
+import { eventStream } from "../../worker/Http.vibe"
+import { eventsAs } from "../../worker/runEvents.vibe"
 import { chargeKeyOf } from "../../worker/budgetDecision.vibe"
 import { Unreachable } from "../../worker/Unreachable.vibe"
 import { objectStorage } from "./objectStorage.ts"
@@ -39,7 +42,7 @@ export effect function world() {
   const storage = (try Effect.orDie(Effect.try(() => objectStorage()))) as unknown as Objects.Storage
   const adapters: Directory.Runs = {
     request: effect (id, exact) => { const obj = try object(exact === true ? id : try directory.root(id)); return try promise(() => obj.storage.get<RunRequest>("action/request")) },
-    read: effect (id) => try Runs.read((try object(try directory.root(id))).sequencer),
+    read: effect (id, reader) => { const obj = try object(try directory.root(id)); return try Runs.readAs(obj.storage, obj.sequencer, reader) },
     start: effect (request, role) => try (try object(request.id)).host.start(request, role),
     cancel: effect (id, role, owner) => try Effect.mapError((try object(try directory.root(id))).host.cancel(id, role, owner), () => new Unreachable({ what: "action" })),
   }
@@ -52,7 +55,20 @@ export effect function world() {
   })
   const spend = spendFor("world")
   const model = { model: undefined, unusable: "no-model" }
-  return { accounts, person, object, directory, spend, spendFor, model, authority, budgetStorage: storage }
+  /** The person this world starts as, reading runs. */
+  const reader: Identity.Reader = { owner: person.id, role: "maintainer" }
+  return { accounts, person, reader, object, directory, spend, spendFor, model, authority, budgetStorage: storage }
+}
+/** The actions protocol's api over `w`'s real directory and run objects. */
+export function apiOf(w: Effect.Success<ReturnType<typeof world>>): ActionsApi {
+  return {
+    list: w.directory.list,
+    start: w.directory.start,
+    rerun: w.directory.rerun,
+    cancel: w.directory.cancel,
+    read: effect (id, reader) => { const obj = try w.object(id); return try Runs.readAs(obj.storage, obj.sequencer, reader) },
+    events: effect (id, reader) => { const obj = try w.object(id); return eventStream(try eventsAs(obj.storage, obj.sequencer, 0, reader)) },
+  }
 }
 export function request(id: string, flow: string, input: Schema.Json, owner: string): RunRequest {
   return { id, flow, input, door: "button", actor: "person", owner, name: "will" }

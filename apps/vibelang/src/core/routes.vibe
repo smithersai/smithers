@@ -1,6 +1,6 @@
 // The API Worker's routing of the conversation API (wiki/decisions/0010-live-agent.md): the route a request's method
 // and path name. Only the Worker routes requests, so no browser code imports this file; the paths are in `wire.vibe`.
-import { routeKind } from "./protocolDecision.vibe"
+import { routeKind, runWriteRefused } from "./protocolDecision.vibe"
 import { validConversationLength } from "./clientProtocolDecision.vibe"
 import { CONVERSATIONS, MAX_CONVERSATION } from "./wire.vibe"
 
@@ -14,7 +14,7 @@ export type Route =
   | { readonly kind: "tour"; readonly conversation: string }
   | { readonly kind: "end-tour"; readonly conversation: string }
 
-/** The route a path names, or `undefined`. A conversation id is 1 to `MAX_CONVERSATION` characters. */
+/** The route a path names, or `undefined`: a conversation id is 1 to `MAX_CONVERSATION` characters, and no route writes a run's. */
 export function routeOf(method: string, pathname: string): Route | undefined {
   if (!pathname.startsWith(CONVERSATIONS)) return undefined
   const parts = pathname.slice(CONVERSATIONS.length).split("/")
@@ -22,7 +22,7 @@ export function routeOf(method: string, pathname: string): Route | undefined {
   const decoded = decodeSegment(parts[0]!)
   if (decoded === undefined || !validConversationLength(decoded.length, MAX_CONVERSATION)) return undefined
   const kind = routeKind(method, parts[1])
-  return kind === "" ? undefined : { kind, conversation: decoded }
+  return kind === "" || runWriteRefused(kind, decoded) ? undefined : { kind, conversation: decoded }
 }
 
 function decodeSegment(segment: string): string | undefined {

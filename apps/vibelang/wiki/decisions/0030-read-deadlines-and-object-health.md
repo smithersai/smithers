@@ -144,3 +144,11 @@ charge) and one model request distinguish the engine settlement policy from the 
   (a SHA-256 of the address Cloudflare saw; the ledger holds no address) and 500 a day for all visitors. Over either,
   the post answers 429 `rate limit`. Signed-in posts are not counted. The limit is a count of posts, not of tokens:
   500 signed-out posts can still spend the day's token budget if each runs to its ceiling.
+
+## Package review, 2026-12-28: reads don't queue behind writes
+
+An issue or wiki read takes no write turn, so it no longer needs the queue deadline above: the wait and its counter
+`vibelang_read_queue_deadline` are gone. A read is bounded by its own engine deadline, 12 seconds for
+issues and 5 for the wiki, and can answer while a write waits on GitHub. A body that can't be read to its end is refused, 413 when it is too long and 400 otherwise,
+and never runs as an empty one. The tour's event stream follows again when it fails or ends, after 2 seconds,
+doubling to 30.

@@ -1,6 +1,6 @@
 // @vitest-environment node
-// A signed-in person's issue list waits behind their own issue write that GitHub has not answered: after six seconds the
-// read answers "unavailable" instead of hanging, and the write still lands. The Accounts object's real HTTP boundary
+// A signed-in person's issue list is read while an issue write waits on GitHub: the read answers at once instead of
+// waiting its turn, and the write still lands. The Accounts object's real HTTP boundary
 // (worker/Accounts.vibe) with the product's injectable IssueHost, held on a latch for the write.
 import { it, expect } from "@effect/vitest"
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer"
@@ -42,24 +42,24 @@ effect function journey() {
       const { cookie } = try signIn(http, origin, "7")
       const writing = fork.scoped timed(http, post(origin, "/api/issues", issue, cookie))
       try Deferred.await(entered)
-      const queued = try timed(http, get(origin, "/api/issues", cookie))
+      const during = try timed(http, get(origin, "/api/issues", cookie))
       try Deferred.succeed(release, undefined)
       const written = join writing
       const after = try timed(http, get(origin, "/api/issues", cookie))
       try Effect.try(() => {
-        expect([queued.status, written.status, after.status]).toEqual([503, 200, 200])
-        expect(queued.body).toEqual({ reason: "unavailable" })
-        expect(queued.ms).toBeGreaterThanOrEqual(5_900)
+        expect([during.status, written.status, after.status]).toEqual([200, 200, 200])
+        expect(during.body).toMatchObject({ items: [] })
+        expect(during.ms).toBeLessThan(2_000)
         expect(written.body).toMatchObject({ selected: 7, items: [{ number: 7, title: "Held task" }] })
         expect(after.body).toMatchObject({ role: "maintainer", items: [] })
       })
-      return { queuedReadMs: queued.ms, writeMs: written.ms, readAfterMs: after.ms }
+      return { readDuringMs: during.ms, writeMs: written.ms, readAfterMs: after.ms }
     }
   }
 }
 
-it("a read queued behind an unanswered write answers unavailable at its deadline", async ({ bench }) => {
+it("a read answers while a write waits on GitHub", async ({ bench }) => {
   const samples: Array<unknown> = []
   const result = await workload(bench, "accounts-read-deadline", "async", async () => { samples.push(await runPromise(scoped(effect { provide NodeHttpServer.layerTest { return try journey() } }))) }).run(slow)
-  await runPromise(artifact("accounts-read-deadline", "Vitest built-in bench; the Accounts object on a real loopback server over in-memory object storage, a fresh object per sample. Web sign-in, then a new issue whose IssueHost write waits on a latch, as one GitHub has not answered does; while it holds the issue lock, the issue list is read. Checks the read answers 503 unavailable after at least 5.9 s (the 6 s queue deadline), the write then lands with its issue, and a later read answers 200. Per-request milliseconds per sample.", ["IssueHost is the product's injectable service; the held write is a latch, not GitHub.", "In-memory storage, not Durable Object SQLite.", "The deadline dominates the time: this measures that the bound holds, not throughput."], { result, samples }))
+  await runPromise(artifact("accounts-read-deadline", "Vitest built-in bench; the Accounts object on a real loopback server over in-memory object storage, a fresh object per sample. Web sign-in, then a new issue whose IssueHost write waits on a latch, as one GitHub has not answered does; while it holds the issue lock, the issue list is read. Checks the read answers 200 within 2 s with the write still held, the write then lands with its issue, and a later read answers 200. Per-request milliseconds per sample.", ["IssueHost is the product's injectable service; the held write is a latch, not GitHub.", "In-memory storage, not Durable Object SQLite.", "Measures that a read never waits for a write, not throughput."], { result, samples }))
 }, 120_000)

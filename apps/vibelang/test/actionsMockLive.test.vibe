@@ -8,11 +8,9 @@ import { Actions, ActionFailure } from "../src/actions/Actions.vibe"
 import { LiveActions } from "../src/actions/LiveActions.vibe"
 import { MockActions } from "../src/actions/MockActions.vibe"
 import { MockFactory } from "../src/core/MockFactory.vibe"
-import { handle, type ActionsApi } from "../worker/ActionsHttp.vibe"
+import { handle } from "../worker/ActionsHttp.vibe"
 import { ActionIdentity } from "../worker/ActionIdentity.vibe"
-import { eventStream } from "../worker/Http.vibe"
-import * as Runs from "../worker/ActionRuns.vibe"
-import { world, history } from "./support/actionObjects.vibe"
+import { apiOf, world, history } from "./support/actionObjects.vibe"
 
 const ROLES = ["viewer", "new", "community", "contributor", "maintainer"] as const
 
@@ -24,14 +22,7 @@ effect function live(role: (typeof ROLES)[number], flow: string) {
     const w = try world()
     try Effect.orDie(w.accounts.choose(role))
     provide NodeHttpServer.layerTest, history {
-      const api: ActionsApi = {
-        list: w.directory.list,
-        start: w.directory.start,
-        rerun: w.directory.rerun,
-        cancel: w.directory.cancel,
-        read: effect id => try Runs.read((try w.object(id)).sequencer),
-        events: effect id => eventStream((try w.object(id)).sequencer.follow(0)),
-      }
+      const api = apiOf(w)
       try HttpServer.serveEffect(effect {
         const request = try HttpServerRequest.HttpServerRequest
         return try Effect.provideService(handle(api, new URL(request.originalUrl, `http://${request.headers.host ?? "local"}`)), ActionIdentity, w.authority)

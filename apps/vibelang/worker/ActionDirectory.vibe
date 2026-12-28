@@ -1,7 +1,7 @@
 import { actionRoot } from "./apiObjectDecision.vibe"
 import { matchingFlow, sameRun } from "../src/actions/actionHostDecision.vibe"
-import { isReplyChild, replyChildId } from "../src/core/actionRunDecision.vibe"
-import { cancelFlow, indexedRun, postFlow, reservedByOther, startConflict } from "./actionsDecision.vibe"
+import { isReplyChild, replyChildId, runAccess } from "../src/core/actionRunDecision.vibe"
+import { cancelFlow, indexedRun, listsFlow, postFlow, recencyOf, reservedByOther, startConflict } from "./actionsDecision.vibe"
 // Public run index: requests are durable steps; each registered workflow runs in its own Conversation object.
 import { Action, Flow, FlowRuntime, Interpreter } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
@@ -9,16 +9,27 @@ import { CloudflareRuntime, ObjectDatabase } from "@smthrs/platform-cloudflare"
 import { type Role, type Run } from "../src/actions/Actions.vibe"
 import { allowed, registration } from "../src/actions/catalog.vibe"
 import { RunRequest } from "../src/actions/wire.vibe"
-import { signedOut, type ActionIdentity } from "./ActionIdentity.vibe"
+import { GUEST, signedOut, type ActionIdentity, type Reader } from "./ActionIdentity.vibe"
 import { Unreachable } from "./Unreachable.vibe"
 import type { Storage } from "./Objects.vibe"
 
 export interface Runs {
   start(request: RunRequest, role: Role): (string | null)!Unreachable
   request(id: string, exact?: boolean): (RunRequest | undefined)!Unreachable
-  read(id: string): ReadonlyArray<Run>!Unreachable
+  /** The runs of `id`'s conversation as `reader` may see them. */
+  read(id: string, reader: Reader): ReadonlyArray<Run>!Unreachable
   cancel(id: string, role: Role, owner: string): (string | null)!Unreachable
 }
+
+/** One page of runs, newest first, and the cursor of the next page while more remain. */
+export interface RunPage {
+  readonly runs: ReadonlyArray<Run>
+  readonly next: string | undefined
+}
+
+/** The most runs one page reads, each in its own object, and the most index rows it scans for a flow's. */
+export const PAGE_RUNS = 50
+export const PAGE_ROWS = 500
 
 /** Indexes the request's run id, so the directory lists it. */
 export const IndexRequest = Action.make("vibelang/actions/index", { payload: { request: RunRequest }, success: Schema.Null })
@@ -47,6 +58,19 @@ function identityConflict() {
 }
 
 const routeKey = (id: string) => `action-root/${id}`
+const indexKey = (id: string) => `action-index/${id}`
+/** The index newest first: `<place>-<run id>`, the place falling as time passes. Its row is the run's id and flow. */
+const RECENT = "action-recent/"
+const recentKey = (at: number, id: string) => `${RECENT}${String(recencyOf(at)).padStart(13, "0")}-${id}`
+const RANKED = "action-ranked"
+interface Row { readonly id: string; readonly flow?: string }
+
+/** Logs and counts the runs a page left out because their objects did not answer. */
+function unreadRuns(count: number) {
+  return Effect.logWarning("vibelang.actions.list")
+    |> Effect.annotateLogs(%, { outcome: "partial", unread: count })
+    |> Effect.andThen(%, Metric.update(Metric.counter("vibelang_action_list_unread", { incremental: true }), count))
+}
 
 export function directory(hostId: string, storage: Storage, runs: Runs, authority: Pick<ActionIdentity.Shape, "role"> = signedOut) {
   const starts = Semaphore.makeUnsafe(1)
@@ -59,14 +83,45 @@ export function directory(hostId: string, storage: Storage, runs: Runs, authorit
     const request = try runs.request(parent, true)
     return postFlow(request?.flow ?? "") ? parent : id
   }
-  effect function list(flow: string) {
-    const stored = try promise(() => storage.list({ prefix: "action-index/" }))
-    const ids = [...stored.values()] as ReadonlyArray<string>
-    const indexed = new Set(ids)
-    const rows = try Effect.orDie(all(ids.map((id) => runs.read(id)), { concurrency: 4 }))
-    // A run the agent starts inside another run is announced in that run's conversation too: each indexed run is listed
-    // once, from its own conversation.
-    return rows.flatMap((read, at) => read.filter((run) => indexedRun(run.id, ids[at], indexed.has(run.id)))).filter((run) => matchingFlow(flow, run.flow)).sort((a, b) => b.started - a.started)
+  /** Runs indexed before the newest-first index existed get their rows once, as the oldest: their times are unknown. */
+  effect function rank() {
+    if ((try promise(() => storage.get(RANKED))) !== undefined) return
+    const indexed = [...(try promise(() => storage.list({ prefix: indexKey("") }))).values()] as ReadonlyArray<string>
+    const known = new Set([...(try promise(() => storage.list({ prefix: RECENT }))).values()].map((row) => (row as Row).id))
+    const older = indexed.filter((id) => !known.has(id))
+    for (let at = 0; at < older.length; at += 100) {
+      try promise(() => storage.put(Object.fromEntries(older.slice(at, at + 100).map((id) => [recentKey(0, id), { id }]))))
+    }
+    try promise(() => storage.put(RANKED, true))
+  }
+  /**
+   * One page of the runs of `flow`, or of every flow for "": at most PAGE_RUNS objects are asked, however long the index
+   * is. A run whose object does not answer is left out and counted; the list fails only when none answers.
+   */
+  effect function list(flow: string, reader: Reader = GUEST, after = ""): RunPage!! {
+    try rank()
+    const rows = [...(try promise(() => storage.list({ prefix: RECENT, start: RECENT + after, limit: PAGE_ROWS + 1 }))).entries()] as ReadonlyArray<readonly [string, Row]>
+    const listed = rows.slice(0, PAGE_ROWS).filter(([, row]) => listsFlow(flow, row.flow))
+    const ids = listed.slice(0, PAGE_RUNS).map(([, row]) => row.id)
+    const unread = (listed[PAGE_RUNS] ?? rows[PAGE_ROWS])?.[0]
+    const reads = try all(ids.map((id) => exit(runs.read(id, reader))), { concurrency: 4 })
+    const failures = reads.filter(Exit.isFailure)
+    if (failures.length > 0) {
+      try unreadRuns(failures.length)
+      if (failures.length === reads.length) return try Effect.orDie(Effect.failCause(failures[0]!.cause))
+    }
+    const found: Array<Run> = []
+    for (const [at, id] of ids.entries()) {
+      const read = reads[at]!
+      if (Exit.isFailure(read)) continue
+      for (const run of [...read.value].sort((a, b) => b.started - a.started)) {
+        // A run the agent starts inside another run is announced in that run's conversation too: each indexed run is
+        // listed once, from its own conversation.
+        const elsewhere = run.id !== id && (try promise(() => storage.get(indexKey(run.id)))) !== undefined
+        if (indexedRun(run.id, id, elsewhere) && matchingFlow(flow, run.flow)) found.push(run)
+      }
+    }
+    return { runs: found, next: unread?.slice(RECENT.length) }
   }
   effect function submit(request: RunRequest, role: Role) {
     const currentRole = try authority.role(request.owner ?? "")
@@ -84,11 +139,18 @@ export function directory(hostId: string, storage: Storage, runs: Runs, authorit
     // decoded, whose keys follow the schema's order; storing the admitted object keeps a replay's conflict check (a
     // JSON comparison with the caller's request) byte-identical.
     const runtime = CloudflareRuntime.layer({ hostId, executionId: `request/${request.id}`, flow: RequestAction._tag }, Interpreter.layerWithImplementations(RequestAction, Layer.mergeAll(
-      IndexRequest.toLayer(() => Effect.as(promise(() => storage.put({
-        [`action-index/${request.id}`]: request.id,
-        [routeKey(request.id)]: request.id,
-        ...(postFlow(request.flow) ? { [routeKey(replyChildId(request.id))]: request.id } : {}),
-      })), null)),
+      IndexRequest.toLayer(() => effect {
+        // A step the engine runs again keeps the place its first run took.
+        const placed = (try promise(() => storage.get(indexKey(request.id)))) !== undefined
+        const at = try Clock.currentTimeMillis
+        try promise(() => storage.put({
+          [indexKey(request.id)]: request.id,
+          [routeKey(request.id)]: request.id,
+          ...(postFlow(request.flow) ? { [routeKey(replyChildId(request.id))]: request.id } : {}),
+          ...(placed ? {} : { [recentKey(at, request.id)]: { id: request.id, flow: request.flow } }),
+        }))
+        return null
+      }),
       StartRequest.toLayer(() => runs.start(request, currentRole)),
     ))) |> Layer.provide(%, ObjectDatabase.layer(storage))
     return try Effect.orDie(Effect.provide(effect {
@@ -104,11 +166,11 @@ export function directory(hostId: string, storage: Storage, runs: Runs, authorit
   const start = (request: RunRequest, role: Role) => Semaphore.withPermits(starts, 1)(submit(request, role))
   effect function cancel(id: string, role: Role, owner = "") {
     const currentRole = try authority.role(owner)
-    const run = (try runs.read(id)).find(run => sameRun(run.id, id))
+    const run = (try runs.read(id, { owner, role: currentRole })).find(run => sameRun(run.id, id))
     if (run === undefined) return "not-found"
     const request = try runs.request(id)
     const parent = request === undefined ? run.flow : cancelFlow(isReplyChild(run.flow === "vibelang/Reply", request.flow === "vibelang/Post", id, request.id), request.flow, run.flow)
-    if (!allowed(currentRole, registration(parent))) return "forbidden"
+    if (!allowed(currentRole, registration(parent)) || !runAccess(currentRole, owner, request?.owner ?? "")) return "forbidden"
     const runtime = CloudflareRuntime.layer({ hostId, executionId: `cancel/${id}`, flow: CancelAction._tag }, Interpreter.layerWithImplementations(CancelAction,
       CancelRun.toLayer((p) => runs.cancel(p.id, currentRole, owner)),
     )) |> Layer.provide(%, ObjectDatabase.layer(storage))

@@ -6,11 +6,9 @@ import { HttpClient, HttpClientError, HttpClientResponse, HttpServer, HttpServer
 import { Actions, ActionFailure } from "../src/actions/Actions.vibe"
 import { LiveActions } from "../src/actions/LiveActions.vibe"
 import { Mythical } from "../src/history/MythicalHistory.vibe"
-import { handle, type ActionsApi } from "../worker/ActionsHttp.vibe"
+import { handle } from "../worker/ActionsHttp.vibe"
 import { ActionIdentity } from "../worker/ActionIdentity.vibe"
-import { eventStream } from "../worker/Http.vibe"
-import * as Runs from "../worker/ActionRuns.vibe"
-import { world, history } from "../test/support/actionObjects.vibe"
+import { apiOf, world, history } from "../test/support/actionObjects.vibe"
 import { run, Int, Text } from "./run.vibe"
 
 const Role = Schema.Literals(["viewer", "new", "community", "contributor", "maintainer"])
@@ -34,14 +32,7 @@ const Live = Schema.Struct({ role: Role, ops: Schema.Array(Op).check(Schema.isMa
 const CODES = new Set(["unavailable", "input", "not-found", "forbidden", "busy", "unknown-command", "closed", "invalid"])
 
 effect function serving(w: Effect.Success<ReturnType<typeof world>>) {
-  const api: ActionsApi = {
-    list: w.directory.list,
-    start: w.directory.start,
-    rerun: w.directory.rerun,
-    cancel: w.directory.cancel,
-    read: effect id => try Runs.read((try w.object(id)).sequencer),
-    events: effect id => eventStream((try w.object(id)).sequencer.follow(0)),
-  }
+  const api = apiOf(w)
   try HttpServer.serveEffect(effect {
     const request = try HttpServerRequest.HttpServerRequest
     return try Effect.provideService(handle(api, new URL(request.originalUrl, `http://${request.headers.host ?? "local"}`)), ActionIdentity, w.authority)

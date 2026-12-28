@@ -21,6 +21,8 @@ export schema PendingDevice {
   readonly verificationUri: string
   readonly intervalSeconds: number
   readonly expiresAt: number
+  /** GitHub authorized this grant; the factory has not made it a session yet. */
+  readonly authorized?: boolean
 }
 
 /** The settings couldn't be read or written. */

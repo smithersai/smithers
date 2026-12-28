@@ -21,6 +21,7 @@ afterAll(async () => { await Promise.all([api?.dispose(), deployed?.dispose()]) 
 const ApiRequest = Schema.Struct({ kind: Int, text: TextOrBoundary, id: Int })
 
 /** One generated request to the API Worker at `origin`; true when its status and refusal are the protocol's. */
+let asked = 0
 effect function answersRequest(origin: string, { kind, text, id }: typeof ApiRequest.Type) {
   provide FetchHttpClient.layer {
     const client = try HttpClient.HttpClient
@@ -40,7 +41,8 @@ effect function answersRequest(origin: string, { kind, text, id }: typeof ApiReq
       case 7: path = room + "/tour"; method = kind % 2 ? "POST" : "DELETE"; expected = [200, 409]; break
       default: path = room + "/posts"; method = "POST"; body = "x".repeat(MAX_POST_BYTES + 1); expected = [413]
     }
-    const request = HttpClientRequest.make(method)(origin + path)
+    // Each request is its own visitor's: one address posts 20 times a day (0030).
+    const request = HttpClientRequest.make(method)(origin + path) |> HttpClientRequest.setHeader(%, "cf-connecting-ip", `visitor-${++asked}`)
     const response = try client.execute(body === undefined ? request : HttpClientRequest.bodyText(request, body))
     const output = try response.text
     if (!expected.includes(response.status)) return false

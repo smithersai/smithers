@@ -60,6 +60,17 @@ export function windowStart(length: number, max: number): number {
   return length > max ? length - max : 0
 }
 
+/**
+ * Whether an agent acting for someone of rank `acting` reads the turns of a post by someone of rank `author`: it reads
+ * the post it answers, and posts by people who may do at least as much. A turn is an instruction to a model that holds
+ * the acting person's tools, so someone who may do less can't leave one for it.
+ */
+//@ verify
+//@ ensures \result == (answered || author >= acting)
+export function turnHeard(answered: boolean, author: number, acting: number): boolean {
+  return answered || author >= acting
+}
+
 export interface PromptSelection { readonly end: number; readonly indexes: ReadonlyArray<number>; readonly turns: ReadonlyArray<PromptTurn> }
 //@ verify
 //@ ensures 0 <= \result.end && \result.end <= entries.length

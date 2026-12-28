@@ -18,6 +18,17 @@ function notFound() {
   return HttpServerResponse.toWeb(HttpServerResponse.text("Not found", { status: 404 }))
 }
 
+/**
+ * What the browser may not make of a page or asset: a type it doesn't name, a plugin, another base for its links, or a
+ * frame in someone else's site.
+ */
+const GUARDS = { "x-content-type-options": "nosniff", "content-security-policy": "object-src 'none'; base-uri 'none'; frame-ancestors 'self'" }
+
+/** `response`, its status, headers and body kept, with the guards added. */
+function guarded(response: Response) {
+  return HttpServerResponse.toWeb(HttpServerResponse.raw(response, { headers: GUARDS }))
+}
+
 export default {
   fetch: async (request, env) => {
     const url = new URL(request.url)
@@ -28,6 +39,6 @@ export default {
     if (route !== "fetch") return notFound()
     const response = await env.ASSETS.fetch(request)
     if (assetFallback(assetPath(url.pathname), response.headers.get("Content-Type")?.includes("text/html") === true)) return notFound()
-    return response
+    return guarded(response)
   },
 } satisfies ExportedHandler<Env>

@@ -60,9 +60,9 @@ function fakeApi(refusals: Record<string, string | null> = {}) {
   const calls: Array<string> = []
   const callers: Array<unknown> = []
   const api: ActionsHttp.ActionsApi = {
-    list: (flow) => {
-      calls.push(`list:${flow}`)
-      return succeed([run])
+    list: (flow, reader, after) => {
+      calls.push(`list:${flow}:${reader.role}:${reader.owner}:${after}`)
+      return succeed({ runs: [run], next: after === "" ? "9999999999998-a-0" : undefined })
     },
     start: (request, role) => {
       calls.push(`start:${request.id}:${request.flow}:${request.owner ?? ""}:${request.actor}:${role}`)
@@ -77,12 +77,12 @@ function fakeApi(refusals: Record<string, string | null> = {}) {
       calls.push(`cancel:${id}:${role}:${owner}`)
       return succeed(refusals["cancel"] ?? null)
     },
-    read: (id) => {
-      calls.push(`read:${id}`)
+    read: (id, reader) => {
+      calls.push(`read:${id}:${reader.role}:${reader.owner}`)
       return succeed([run])
     },
-    events: (id) => {
-      calls.push(`events:${id}`)
+    events: (id, reader) => {
+      calls.push(`events:${id}:${reader.role}:${reader.owner}`)
       return succeed(HttpServerResponse.text(`data: {}\n\n`))
     },
   }
@@ -144,10 +144,28 @@ describe("the actions protocol", () => {
         expect(cancelled.status).toBe(200)
         expect(nowhere.status).toBe(404)
         expect(calls).toEqual([
-          "list:vibelang/Post",
+          "list:vibelang/Post:maintainer:1:",
           "start:a-1:vibelang/Post:1:person:maintainer",
-          "read:a-1", "read:a-9", "rerun:a-1:a-5:maintainer:1", "events:a-1", "cancel:a-1:maintainer:1",
+          "read:a-1:maintainer:1", "read:a-9:maintainer:1", "rerun:a-1:a-5:maintainer:1", "events:a-1:maintainer:1", "cancel:a-1:maintainer:1",
         ])
+      })
+    })
+  }), 30_000)
+
+  it.live("lists one page of runs, names the next, and refuses a cursor it never gave", () => scoped(effect {
+    const { calls, api } = fakeApi()
+    try serving(api, "viewer", (http, origin) => effect {
+      const first = try http.execute(HttpClientRequest.get(`${origin}/api/actions/runs`))
+      const next = first.headers["x-vibelang-next"]
+      const last = try http.execute(HttpClientRequest.get(`${origin}/api/actions/runs?after=${next}`))
+      const refused: Array<number> = []
+      for (const after of ["1", "9999999999998-", "999999999999-a1", "9999999999998-b1", "9999999999998-a1/x", `9999999999998-a${"1".repeat(65)}`]) {
+        refused.push((try answerOf(http, HttpClientRequest.get(`${origin}/api/actions/runs?after=${encodeURIComponent(after)}`))).status)
+      }
+      try Effect.try(() => {
+        expect([first.status, next, last.status, last.headers["x-vibelang-next"]]).toEqual([200, "9999999999998-a-0", 200, undefined])
+        expect(refused).toEqual([400, 400, 400, 400, 400, 400])
+        expect(calls).toEqual(["list::viewer::", "list::viewer::9999999999998-a-0"])
       })
     })
   }), 30_000)

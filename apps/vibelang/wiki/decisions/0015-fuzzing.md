@@ -1528,7 +1528,8 @@ Two gaps were the draw's, not the code's:
 
 `CallBudget.vibe` is at 100% from its target alone; the Accounts targets alone leave 13 lines of `Accounts.vibe`: the
 issue and wiki reads (each waits out its flow's deadline against an unreachable GitHub, 6 to 13 s, so the walk sends
-only writes), the read-queue deadline, the `github/` migration, and the broker's local-development option.
+only writes), the read-queue deadline (removed 2026-12-28, 0030), the `github/` migration, and the broker's
+local-development option.
 
 `history/arbitrary-update` failed every run on `main` after `9380a9e6` (the mythical history export) added the required
 `exported` key to `HistoryModel`: its saved value no longer decoded ("the json codec cannot decode a saved value:
@@ -1658,8 +1659,8 @@ ends with an export: with the exporter off nothing is published (an agent `forbi
 commit written, no tip). Mutants caught: the export's refusal dropped; a non-protocol page reported as unreachable.
 
 `worker/Http.vibe` 127 (the history `export` write's body) was never routed: `http-routes` drew every write but
-`export`. It is now a route like `fold`: an empty or unread body is the empty object and accepted, any other body
-must match `ExportBody`, and its answer maps as every write's does.
+`export`. It is now a route like `fold`: an empty body is the empty object and accepted, an unread one
+is refused since 2026-12-28, any other body must match `ExportBody`, and its answer maps as every write's does.
 
 The sixth full measurement (`efd13057`, `playwright` box) failed 7 targets in 3 files before its report:
 `history/codecs`, `history/view-models` and five `protocol/history-*-roundtrip` targets. `6e6b721d` (0016, session 23)
@@ -1704,7 +1705,8 @@ connected write that waits on an unreachable GitHub (`queued`); a read queued be
 virtual seconds, never left waiting. Signed in without a connection (`reads`), issue and wiki reads answer 503, an
 issue write is asked to connect (401), and a merge (`spec-revise`) a community member cannot make is refused by the
 role policy (403) before any flow runs. A connected write has no read deadline: it keeps retrying for over a minute of
-virtual time, by design (writes resume by key). Mutants caught: the queue deadline at an hour; the policy's refusal
+virtual time, by design (writes resume by key). Since 2026-12-28 a read takes no turn (0030), so the read sent beside
+the held write answers 503 from its own flow's deadline, within 12.5 virtual seconds. Mutants caught: the queue deadline at an hour; the policy's refusal
 reported unavailable. Still unreached: the participation grant after a write GitHub accepts (437) and the
 local-development broker (123).
 

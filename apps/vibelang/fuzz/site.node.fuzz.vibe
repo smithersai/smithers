@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, it } from "@effect/vitest"
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { HttpClientRequest } from "effect/http"
+import { HttpClientRequest, HttpServerResponse } from "effect/http"
 import { build } from "esbuild"
 import vibelang from "vibelang-unplugin/esbuild"
 import { Miniflare } from "miniflare"
@@ -39,14 +39,18 @@ afterAll(async () => {
   if (directory) await runPromise(Effect.provide(effect { try (try FileSystem.FileSystem).remove(directory, { recursive: true }) }, NodeServices.layer))
 })
 
-/** Actual static assets and actual API workerd bindings: no stand-in Fetcher or response interception. */
+/**
+ * Actual static assets and actual API workerd bindings: no stand-in Fetcher or response interception. Miniflare answers a
+ * binding call from Node with its own `Response` class; a Worker gets the platform's, so the direct call converts it.
+ */
 it.live("site/routes-assets-and-binding", () => run("site/routes-assets-and-binding", Schema.Struct({ op: Int, text: Text, bound: Schema.Boolean }), ({ op, text, bound }) => effect {
   const segment = try Effect.try(() => "fuzz-" + new URLSearchParams({ q: text }).toString().slice(2))
   const paths = ["/", "/index.html", "/history", "/history/" + segment, "/media/logo.svg", "/assets/missing.js", "/missing/" + segment, "/api/health", "/api/missing"]
   const selected = op % paths.length
   const path = paths[selected]!
   const request = try HttpClientRequest.toWeb(HttpClientRequest.get(origin + path))
-  const env = bound ? { ...bindings, API: { fetch: api.fetch } } as unknown as Bindings : bindings
+  const ASSETS = { fetch: async (asset: Request) => HttpServerResponse.toWeb(HttpServerResponse.fromWeb(await bindings.ASSETS.fetch(asset as never) as unknown as Response)) }
+  const env = { ...bindings, ASSETS, ...(bound ? { API: { fetch: api.fetch } } : {}) } as unknown as Bindings
   const direct = try tryPromise(() => worker.fetch(request as Incoming, env))
   const body = try tryPromise(() => direct.text())
   if (path.startsWith("/api/")) {
@@ -59,5 +63,6 @@ it.live("site/routes-assets-and-binding", () => run("site/routes-assets-and-bind
   const native = try tryPromise(() => host.dispatchFetch(origin + path))
   const nativeBody = try tryPromise(() => native.text())
   const expected = selected <= 4 ? 200 : 404
-  return direct.status === expected && native.status === expected && body === nativeBody
+  const guards = (headers: { get(name: string): string | null }) => headers.get("x-content-type-options") === "nosniff" && headers.get("content-security-policy")?.includes("frame-ancestors 'self'") === true
+  return direct.status === expected && native.status === expected && body === nativeBody && (expected !== 200 || (guards(direct.headers) && guards(native.headers)))
 }))

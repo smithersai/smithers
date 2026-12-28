@@ -196,7 +196,7 @@ describe("the API's HTTP routes", () => {
     }
   })
 
-  for (const path of ["/api/conversations/reset/wiki", "/api/conversations/reset/posts", "/api/conversations/reset/tour-control", "/api/history/plan"]) {
+  for (const path of ["/api/conversations/reset/wiki", "/api/conversations/reset/posts", "/api/conversations/reset/tour-control", "/api/history/plan", "/api/history/fold", "/api/history/export"]) {
     it.effect(`answers a body that fails mid-read as a bad body, reaching nothing: ${path}`, () => effect {
       provide MockFactory {
         const response = try Effect.provideService(handle(try conversations(true), unavailableHistory), HttpServerRequest.HttpServerRequest, try resetRequest(path, "20"))

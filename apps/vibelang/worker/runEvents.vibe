@@ -1,0 +1,34 @@
+// A run's event stream as one reader may see it (wiki/decisions/0023-actions.md): the request the API Worker builds to
+// follow a run names who reads, and the run's object takes a settled run's result out of the events of anyone else.
+import { HttpClientRequest, HttpServerRequest } from "effect/http"
+import type { Event } from "../src/core/conversation.vibe"
+import { GUEST, type Reader } from "./ActionIdentity.vibe"
+import { showsResult } from "./ActionRuns.vibe"
+import type { Storage } from "./Objects.vibe"
+import type { Sequencer } from "./Sequencer.vibe"
+
+/** The path only the API Worker's own request has: a request it forwards keeps its client's `/api/conversations/...`. */
+export const RUN_EVENTS = "/run-events"
+
+const ReaderParams = Schema.Struct({ owner: Schema.String, role: Schema.Literals(["viewer", "new", "community", "contributor", "maintainer"]) })
+
+/**
+ * A new request, never the client's with another URL: Effect hands the platform a forwarded request's original
+ * `Request`, so a changed URL would be lost and the client's own would name the reader.
+ */
+export effect function runEventsRequest(after: number, reader: Reader) {
+  const query = new URLSearchParams({ after: String(after), owner: reader.owner, role: reader.role })
+  return HttpServerRequest.fromWeb(try Effect.orDie(HttpClientRequest.toWeb(HttpClientRequest.get(`https://conversation.internal${RUN_EVENTS}?${query}`))))
+}
+
+/** Who the request to a conversation's object reads as: whom the API Worker named, else a guest. */
+export function readerOf(url: URL): Reader {
+  if (url.pathname !== RUN_EVENTS) return GUEST
+  return Option.getOrElse(Schema.decodeUnknownOption(ReaderParams)(Object.fromEntries(url.searchParams)), () => GUEST)
+}
+
+/** The object's events after `after` as `reader` sees them: a settled run's result is "" unless they may see it. */
+export effect function eventsAs(storage: Storage, sequencer: Sequencer, after: number, reader: Reader) {
+  const shown = try showsResult(storage, reader)
+  return Stream.map(sequencer.follow(after), (event): Event => shown || event.type !== "ActionSettled" ? event : { ...event, result: "" })
+}

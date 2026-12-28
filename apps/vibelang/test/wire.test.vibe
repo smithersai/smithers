@@ -32,6 +32,16 @@ describe("the API's routes", () => {
     expect(routeOf("GET", "/api/other/home")).toBeUndefined()
   })
 
+  it("names no route that writes a run's own conversation, however its id is spelled", () => {
+    for (const path of ["/api/conversations/action-a1", "/api/conversations/%61ction-a1", "/api/conversations/action%2Da1"]) {
+      for (const [method, rest] of [["POST", "posts"], ["POST", "wiki"], ["POST", "tour"], ["DELETE", "tour"], ["POST", "tour-control"]] as const) expect(routeOf(method, `${path}/${rest}`), `${method} ${path}/${rest}`).toBeUndefined()
+      expect(routeOf("GET", path)).toEqual({ kind: "read", conversation: "action-a1" })
+      expect(routeOf("GET", `${path}/events`)).toEqual({ kind: "events", conversation: "action-a1" })
+    }
+    expect(routeOf("POST", "/api/conversations/action/posts")).toEqual({ kind: "post", conversation: "action" })
+    expect(routeOf("POST", "/api/conversations/my-action-a1/tour")).toEqual({ kind: "tour", conversation: "my-action-a1" })
+  })
+
   it("reads a cursor only as a safe nonnegative integer, zero when absent", () => {
     const after = (query: string) => afterOf(new URL(`https://x.test/p${query}`))
     expect(after("")).toBe(0)
