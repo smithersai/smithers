@@ -15053,6 +15053,10 @@
       {
         "kind": "file",
         "path": ".github/workflows/uphill.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/patterns-browser.yml"
       }
     ],
     "outputs": [
