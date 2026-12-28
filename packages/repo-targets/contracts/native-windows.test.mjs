@@ -56,6 +56,16 @@ test('Windows kernel suite runs independently of native and Node host failures',
   assert.ok(steps.some((step) => step.run === 'pnpm --dir packages/smithers/flows/kernel exec vitest run'))
 })
 
+for (const event of ['push', 'pull_request']) {
+  test(`sandbox-only changes trigger paired native Node suites on ${event}`, async () => {
+    const workflow = YAML.parse(await readFile(new URL('../../../.github/workflows/native-windows.yml', import.meta.url), 'utf8'))
+    assert.ok(workflow.on[event].paths.includes('packages/smithers/flows/sandbox/**'))
+    assert.equal(workflow.jobs.filesystem.if, undefined)
+    assert.equal(workflow.jobs.macos.if, undefined)
+    assert.equal(workflow.on.workflow_dispatch.inputs.portablePackages.default, false)
+  })
+}
+
 test('opt-in portable Windows suites collect results after the Node host suite fails', async () => {
   const steps = await filesystemSteps()
   const nodeHostIndex = steps.findIndex((step) => step.name === 'Test the complete Node host suite')

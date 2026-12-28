@@ -9,6 +9,7 @@ on:
       - "packages/smithers-ffi/src/**/*.rs"
       - "packages/smithers-ffi/tests/**/*.rs"
       - "packages/smithers/flows/platform-node/**"
+      - "packages/smithers/flows/sandbox/**"
       - "packages/smithers/flows/kernel/**"
       - pnpm-lock.yaml
       - packages/smithers-ffi/Cargo.toml
@@ -21,6 +22,7 @@ on:
       - "packages/smithers-ffi/src/**/*.rs"
       - "packages/smithers-ffi/tests/**/*.rs"
       - "packages/smithers/flows/platform-node/**"
+      - "packages/smithers/flows/sandbox/**"
       - "packages/smithers/flows/kernel/**"
       - pnpm-lock.yaml
       - packages/smithers-ffi/Cargo.toml
