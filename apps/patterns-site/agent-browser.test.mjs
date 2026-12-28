@@ -38,6 +38,42 @@ async function pair(t, { template = "review", ...options } = {}) {
 const camera = page => page.locator("#world").evaluate(el => el.style.transform)
 const card = page => page.locator("#agent-card")
 
+for (const [mode, activity] of Object.entries({
+  debug: "Viewing run details",
+  compare: "Comparing versions",
+  cache: "Viewing cache",
+  build: "Viewing the canvas",
+})) {
+  test(`agent activity describes the ${mode} workspace in the bar and in studio state`, async t => {
+    const { page, ok, read } = await pair(t)
+    const { workspace } = await ok("inspect_workflow", { action: "set_mode", mode })
+    assert.equal(workspace.mode, mode)
+    const status = page.locator("#agent-activity [role=status]")
+    assert.equal(await status.textContent(), `Agent · ${activity}`)
+    assert.equal((await read()).ui.agent.activity, activity)
+    await ok("inspect_workflow", { action: "state" })
+    assert.equal(await status.textContent(), `Agent · ${activity}`)
+  })
+}
+
+test("an unavailable dialog leaves the agent's highlight and explanation visible", async t => {
+  const { page, control, agent, read } = await pair(t)
+  const { ui } = await control({ action: "point_at", nodeIndex: 2, message: "This decides the path" })
+  const status = page.locator("#agent-activity [role=status]")
+  const explanation = await status.textContent()
+  assert.equal(ui.agent.pointingAt, 2)
+  const result = await agent("ui_control", { action: "open_dialog", dialog: "connect" })
+  assert.equal(result.isError, true)
+  assert.equal(await status.textContent(), explanation)
+  assert.equal(await page.locator(".agent-pointer").count(), 1)
+  assert.equal((await read()).ui.agent.pointingAt, 2)
+  const opened = await control({ action: "open_dialog", dialog: "guide" })
+  assert.equal(opened.ui.agent.activity, "Opening dialog")
+  assert.equal(await page.locator(".agent-pointer").count(), 0)
+  const closed = await control({ action: "open_dialog", dialog: "none" })
+  assert.equal(closed.ui.agent.activity, "Closing dialogs")
+})
+
 test("the agent points at one block, several blocks or a route without taking the camera or selection", async t => {
   const { page, control, agent, read } = await pair(t)
   await page.locator('[data-node="1"]').click()

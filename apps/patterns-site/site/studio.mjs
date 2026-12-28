@@ -1457,7 +1457,10 @@ async function executeStudioCommand(command, args = {}) {
       throw new Error("The person is editing a field. Wait for them to finish.")
     }
     // Moving the view or posting a notice keeps what the agent is showing.
-    if (!["notify", "zoom", "pan"].includes(action)) agent.action(String(action).replaceAll("_", " "))
+    // Inspection and dialog commands report activity once they can show it.
+    if (!["notify", "zoom", "pan", "inspect_workflow", "open_dialog"].includes(action)) {
+      agent.action(String(action).replaceAll("_", " "))
+    }
   }
 
   if (components.scoped() && !["notify", "zoom", "pan"].includes(action)) throw new Error("The person is editing a component. Wait for them to finish.")
@@ -1496,6 +1499,12 @@ async function executeStudioCommand(command, args = {}) {
   if (command === "inspect_workflow") {
     if (!sourcePanel.hidden || $("dialog:modal")) throw new Error("Return to the canvas first.")
     await modes.command(args)
+    agent.action({
+      debug: "Viewing run details",
+      compare: "Comparing versions",
+      cache: "Viewing cache",
+      build: "Viewing the canvas",
+    }[modes.mode])
     if (args.action === "rerun") await waitForPlayback()
     return { workspace: modes.summary() }
   }
@@ -1610,6 +1619,7 @@ async function executeStudioCommand(command, args = {}) {
       }
       case "open_dialog": {
         if (args.dialog === "connect") throw new Error("The person opens private connection settings from the toolbar.")
+        agent.action(args.dialog === "none" ? "Closing dialogs" : "Opening dialog")
         document.querySelectorAll("dialog[open]").forEach(d => d.close())
         const dialog = args.dialog
         if (dialog === "none") return getStudioState()
