@@ -81,7 +81,8 @@ function runAsk(
     const result = spawnSync("bun", ["-e", script], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ...(config.record ? { SMITHERS_TUI_RECORD: record } : {}) },
-      timeout: 3_000
+      // A cold child compiles the agent first: 2.7 seconds on an idle four-core machine, far more on a busy one.
+      timeout: 20_000
     })
     if (result.error) throw Error(`ask child failed: ${result.error.message}\n${result.stderr}`)
     const lines = result.stdout.trimEnd().split("\n").filter(Boolean)
@@ -122,7 +123,7 @@ it.each([399, 400, 401])("prints the entire %i-character JSON event line", (leng
   expect(result.output).toEqual([event, { _tag: "done", answer: "ok" }])
   expect(result.recorded.map(({ event: value }) => value)).toEqual([event])
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
-})
+}, 45_000)
 
 it("preserves long Unicode and newlines while recording suppressed model deltas", () => {
   const event = resolved("🔎 line one\n第二行\n" + "🌊".repeat(401))
@@ -133,7 +134,7 @@ it("preserves long Unicode and newlines while recording suppressed model deltas"
   expect(result.recorded.map(({ event: value }) => value)).toEqual([event, delta])
   expect(result.recorded.every(({ at }) => Number.isFinite(at))).toBe(true)
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
-})
+}, 45_000)
 
 it("prints a failed outcome, exits unsuccessfully, and disposes the host", () => {
   const outcome = { _tag: "failed", reason: "model refused" }
@@ -141,7 +142,7 @@ it("prints a failed outcome, exits unsuccessfully, and disposes the host", () =>
   expect(result.status, result.stderr).toBe(1)
   expect(result.output).toEqual([outcome])
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
-})
+}, 45_000)
 
 it("prints asynchronously arriving events in order without recording when unset", () => {
   const first = resolved("first")
@@ -153,7 +154,7 @@ it("prints asynchronously arriving events in order without recording when unset"
   expect(result.recording).toBeUndefined()
   expect(result.recorded).toEqual([])
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
-}, 7_000)
+}, 45_000)
 
 it("requires a prompt before detecting models or creating a host", () => {
   const result = runAsk([], undefined, { prompt: "", record: false })
@@ -161,7 +162,7 @@ it("requires a prompt before detecting models or creating a host", () => {
   expect(result.stdout).toBe("")
   expect(result.stderr).toBe("usage: bun src/ask.ts \"<prompt>\" [seat]\n")
   expect(result.recording).toBeUndefined()
-}, 7_000)
+}, 45_000)
 
 it.each([
   { name: "explicit", options: { seat: "test:explicit", defaultSeat: "test:detected" } },
@@ -171,7 +172,7 @@ it.each([
   const result = runAsk([], undefined, options)
   expect(result.status, result.stderr).toBe(0)
   expect(result.output).toEqual([{ _tag: "done", answer: "ok" }])
-}, 7_000)
+}, 45_000)
 
 it.each([
   { name: "approval", options: { approval: { error: "approval rejected" } }, error: "approval rejected" },
@@ -184,4 +185,4 @@ it.each([
     expect(result.stderr).toBe(`${error}\n`)
     expect(result.recording).toBe(existingRecord)
   }
-}, 7_000)
+}, 45_000)
