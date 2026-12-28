@@ -12,6 +12,11 @@ browser, a Worker, Node and Bun. The host provides three things: the
 `HttpClient` requests leave through, an `Egress.Vault` that reveals a value by
 name, and an `Egress.Audit` that records decisions.
 
+The egress assumes the client decodes a single `gzip`, `deflate` or `br`
+coding, as Fetch does. Provide `Egress.layerRawContent` alongside a client that
+returns encoded bytes unchanged, or your own `Egress.DecodesContent` for one
+that decodes other codings.
+
 **Documentation:** [`docs/`](docs/README.md)
 
 ## Install

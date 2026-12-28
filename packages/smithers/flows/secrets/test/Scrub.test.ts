@@ -76,6 +76,11 @@ describe("Scrub", () => {
     expect(scrubber.text(`${VALUE}${VALUE}`)).toBe(`${PLACEHOLDER}${PLACEHOLDER}`)
   })
 
+  test("text keeps a leading byte order mark", () => {
+    expect(scrubber.text("\uFEFFhello")).toBe("\uFEFFhello")
+    expect(scrubber.text(`\uFEFF${VALUE}`)).toBe(`\uFEFF${PLACEHOLDER}`)
+  })
+
   test("a scrubber with no targets changes nothing and passes a stream through as is", async () => {
     const none = Scrub.make([])
     expect(none.active).toBe(false)

@@ -62,6 +62,8 @@ cannot be sent by Fetch; `surrounding_space` rejects spaces Fetch would strip.
 | `Policy`                                    | `{ secrets: ReadonlyArray<Secret>, allow: ReadonlyArray<string> }`                                                                         |
 | `Secret`                                    | `{ name, placeholder, hosts, methods? }`                                                                                                   |
 | `decide`                                    | `({ method, url, headers }, policy) => Allowed \| Denied`: pure, case-insensitive header names                                             |
+| `Allowed`                                   | `{ _tag: "Allowed", host, used: ReadonlyArray<Secret> }`                                                                                   |
+| `Denied`                                    | `{ _tag: "Denied", host, code: Refusal, secrets: ReadonlyArray<string> }`                                                                  |
 | `execute`                                   | `(request: HttpClientRequest, policy) => Effect<Answer, Refused \| Unavailable, HttpClient \| Vault \| Audit>`                             |
 | `forward`                                   | `(request: HttpServerRequest, policy) => Effect<HttpServerResponse, never, HttpClient \| Vault \| Audit>`                                  |
 | `Answer`                                    | `{ status, headers, body: Stream<Uint8Array, Broken> }`                                                                                    |
@@ -69,7 +71,9 @@ cannot be sent by Fetch; `surrounding_space` rejects spaces Fetch would strip.
 | `layerFetchDecodesContent`                  | Layer declaring automatic decoding for a single gzip, deflate or Brotli coding on Fetch.                                                   |
 | `layerRawContent`                           | Layer for clients that return raw encoded bytes.                                                                                           |
 | `Vault`                                     | service: `{ reveal: (name) => Effect<Redacted<string>, SecretUnavailable> }`                                                               |
+| `SecretUnavailable`                         | `{ name: string }`: the vault has no value to reveal                                                                                       |
 | `Audit`                                     | service: `{ record: (entry: Entry) => Effect<void, AuditUnavailable> }`                                                                    |
+| `AuditUnavailable`                          | `{}`: the audit could not record the decision                                                                                              |
 | `Entry`                                     | `{ host, method, outcome: "forwarded" \| Refusal, secrets: ReadonlyArray<string> }`                                                        |
 | `refusals`, `Refusal`                       | each refusal code and its status                                                                                                           |
 | `Refused`                                   | `{ code: Refusal }`                                                                                                                        |

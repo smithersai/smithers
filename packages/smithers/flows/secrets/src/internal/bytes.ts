@@ -15,12 +15,12 @@ const encoder = new TextEncoder()
 export const utf8 = (text: string): Uint8Array<ArrayBuffer> => encoder.encode(text)
 
 /**
- * `bytes` as text, replacing malformed UTF-8 with U+FFFD.
+ * `bytes` as text, keeping a leading U+FEFF and replacing malformed UTF-8 with U+FFFD.
  *
  * @private
  * @since 0.1.0
  */
-export const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
+export const text = (bytes: Uint8Array): string => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)
 
 /**
  * `bytes` as base64 in `alphabet`, with `=` padding only when `padded`.
