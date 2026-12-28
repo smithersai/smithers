@@ -4,19 +4,22 @@ import { homedir } from "node:os"
 const MAX_FILE = 64 * 1024 * 1024
 const FORBIDDEN_SEGMENTS = new Set([".jj", ".git", "node_modules", ".ssh", ".gnupg", ".aws", ".docker", ".kube"])
 const SECRET_FILE =
-  /^(\.env.*|\.dev\.vars.*|\.npmrc|\.yarnrc.*|\.netrc|\.pypirc|\.htpasswd|\.pgpass|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\.[\w-]+)?|.*\.(pem|key|p12|pfx|jks|keystore|tfstate|tfstate\.backup|tfvars|kdbx|gpg|asc|age)|service[-_]?account.*\.json|.*private[-_]?key.*)$/i
+  /^(\.env.*|.*\.env|\.git-credentials|\.dev\.vars.*|\.npmrc|\.yarnrc.*|\.netrc|\.pypirc|\.htpasswd|\.pgpass|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|credentials(\.[\w-]+)?|.*\.(pem|key|p12|pfx|jks|keystore|tfstate|tfstate\.backup|tfvars|kdbx|gpg|asc|age)|service[-_]?account.*\.json)$/i
 const CODE_EXT = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".md", ".mdx", ".css", ".html", ".swift", ".zig", ".py", ".sql"])
 // Recordings and their chapter lists are named after tests ("auth-token-expires.mp4"), never secret stores.
 const MEDIA_EXT = new Set([".gif", ".png", ".jpg", ".jpeg", ".webp", ".avif", ".svg", ".mp4", ".webm", ".mov", ".m4v"])
-// "secret", "token" or "password" in a file name marks a secret store unless the file is source code, docs or media
-// (packages/secrets/src/Secret.ts is code; secrets.json is not).
-const isSecretFileName = (name) =>
-  /secret|token|passw(or)?d/i.test(name) && !CODE_EXT.has(extname(name).toLowerCase()) && !MEDIA_EXT.has(extname(name).toLowerCase()) && !/\.chapters\.json$/i.test(name)
+// "secret", "token", "password" or "private key" in a name marks a secret store unless the file is source code, docs or
+// media (packages/secrets/src/Secret.ts is code; secrets.json is not). A folder counts only for private keys.
+const isReadable = (name) => CODE_EXT.has(extname(name)) || MEDIA_EXT.has(extname(name)) || name.endsWith(".chapters.json")
+// APFS ignores case and compatibility forms, so `.GIT` and `\u017Fecrets.json` (a long s) name the plain files.
+const fold = (name) => name.normalize("NFKC").toLowerCase()
 
 export function refusalFor(segments) {
   for (const [index, segment] of segments.entries()) {
-    if (FORBIDDEN_SEGMENTS.has(segment)) return `refused: ${segment}`
-    if (SECRET_FILE.test(segment) || (index === segments.length - 1 && isSecretFileName(segment))) return "refused: secret name"
+    const name = fold(segment)
+    if (FORBIDDEN_SEGMENTS.has(name)) return `refused: ${name}`
+    const marked = index === segments.length - 1 ? /secret|token|passw(or)?d|private[-_]?key/ : /private[-_]?key/
+    if (SECRET_FILE.test(name) || (marked.test(name) && !isReadable(name))) return "refused: secret name"
   }
   return null
 }
@@ -39,7 +42,8 @@ export function resolveFile(requested, roots) {
   if (askedRefusal) return { status: 403, error: askedRefusal }
   let real
   try {
-    real = realpathSync(target)
+    // The native call returns the name on disk; the JavaScript one keeps the case the caller typed.
+    real = realpathSync.native(target)
   } catch {
     return { status: 404, error: "not found" }
   }

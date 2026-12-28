@@ -21,7 +21,10 @@ const sources = [
   Smithers.file("//apps/maintainer-site/markdown.test.mjs"),
   Smithers.file("//apps/maintainer-site/test/build.test.mjs"),
   Smithers.file("//apps/maintainer-site/test/serve.test.mjs"),
+  Smithers.file("//apps/maintainer-site/test/queue-integrity.test.mjs"),
   Smithers.file("//apps/maintainer-site/test/outline.test.mjs"),
+  // The outline suite parses this real module.
+  Smithers.file("//packages/smithers/agent/src/internal/ModelStep.ts"),
   Smithers.file("//apps/maintainer-site/test/revision.test.mjs"),
   Smithers.file("//apps/maintainer-site/test/work-metadata.test.mjs")
 ]
@@ -38,6 +41,7 @@ const test = Smithers.NodeTest({
     "markdown.test.mjs",
     "test/build.test.mjs",
     "test/serve.test.mjs",
+    "test/queue-integrity.test.mjs",
     "test/outline.test.mjs",
     "test/revision.test.mjs",
     "test/work-metadata.test.mjs"

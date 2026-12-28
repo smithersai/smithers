@@ -12,8 +12,10 @@ const workDir = "apps/mvp/docs/work/"
 function build(repo, args = []) {
   return spawnSync(process.execPath, ["apps/maintainer-site/build.mjs", ...args], {
     cwd: repo,
-    env: { ...process.env, MAINTAINER_SITE_OUT: join(repo, "output") },
-    encoding: "utf8"
+    // Never the real ~/Desktop: macOS privacy controls can hold that read forever.
+    env: { ...process.env, MAINTAINER_SITE_OUT: join(repo, "output"), MAINTAINER_SITE_GIFS: join(repo, "gifs") },
+    encoding: "utf8",
+    timeout: 30_000
   })
 }
 

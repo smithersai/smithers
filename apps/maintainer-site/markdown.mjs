@@ -22,7 +22,8 @@ export const decodeEntities = (value) =>
   value.replace(/&(#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/g, (match, name) => {
     if (name[0] === "#") {
       const code = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "�"
+      // A lone surrogate is not a character: encodeURIComponent throws on one.
+      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : "�"
     }
     return NAMED[name] ?? match
   })
@@ -58,9 +59,11 @@ const ALLOWED_TAGS = new Set(
     " ",
   ),
 )
-const ALLOWED_ATTRS = new Set(["align", "title", "alt", "width", "height", "colspan", "rowspan", "start", "open", "name"])
+// No `name`: on an image it replaces a property of `document`, such as `document.createElement`.
+const ALLOWED_ATTRS = new Set(["align", "title", "alt", "width", "height", "colspan", "rowspan", "start", "open"])
 const URL_ATTRS = new Set(["href", "src", "srcset"])
-const TAG = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y
+// An attribute name never holds `<`, so a failed match stops at the next tag instead of scanning the whole text.
+const TAG = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 
 const sanitizeTag = (match, ctx) => {
@@ -397,9 +400,10 @@ const codeSpanEnd = (source, start, length) => {
   return -1
 }
 
-// The index of the `]` that closes the `[` at `start`, skipping code spans, escapes and nested brackets.
-const closingBracket = (source, start) => {
-  let depth = 0
+// Every `[` from `start` on with the index of the `]` that closes it, or -1, skipping code spans and escapes.
+const closingBrackets = (source, start) => {
+  const closes = new Map()
+  const open = []
   for (let index = start; index < source.length; index++) {
     const char = source[index]
     if (char === "\\") index++
@@ -408,10 +412,12 @@ const closingBracket = (source, start) => {
       const end = codeSpanEnd(source, index + run, run)
       if (end >= 0) index = end + run - 1
       else index += run - 1
-    } else if (char === "[") depth++
-    else if (char === "]" && --depth === 0) return index
+    } else if (char === "[") {
+      closes.set(index, -1)
+      open.push(index)
+    } else if (char === "]" && open.length > 0) closes.set(open.pop(), index)
   }
-  return -1
+  return closes
 }
 
 // `(destination "title")` after a link's `]`, or null.
@@ -488,6 +494,8 @@ export function renderInline(source, ctx, state = { inLink: false }) {
   }
 
   let index = 0
+  let brackets = null
+  let unclosedComment = false
   while (index < source.length) {
     const char = source[index]
     const rest = source.slice(index)
@@ -528,7 +536,7 @@ export function renderInline(source, ctx, state = { inLink: false }) {
         const resolved = ctx.wikilink ? ctx.wikilink(target) : null
         const label = wiki[2]?.trim() || resolved?.label || target
         record(resolved, label)
-        html(linkHtml(resolved ?? { cls: "broken", title: `No note named ${target}` }, escapeText(label), null).replace("<a ", `<a data-wikilink="${escapeHtml(target)}" `))
+        html(linkHtml(resolved ?? { cls: "broken", title: `No note named ${target}` }, escapeText(label), null).replace("<a ", () => `<a data-wikilink="${escapeHtml(target)}" `))
         index += wiki[0].length
         continue
       }
@@ -537,7 +545,9 @@ export function renderInline(source, ctx, state = { inLink: false }) {
     const image = char === "!" && source[index + 1] === "["
     if ((char === "[" && !state.inLink) || image) {
       const open = image ? index + 1 : index
-      const close = closingBracket(source, open)
+      // One pass serves every bracket it reached; one it skipped, inside a code span, starts another.
+      if (!brackets?.has(open)) brackets = closingBrackets(source, open)
+      const close = brackets.get(open)
       if (close > 0) {
         const label = source.slice(open + 1, close)
         let target = inlineDestination(source, close + 1)
@@ -587,10 +597,13 @@ export function renderInline(source, ctx, state = { inLink: false }) {
         index += auto[0].length
         continue
       }
-      const comment = rest.match(/^<!--[\s\S]*?-->/)
-      if (comment) {
-        index += comment[0].length
-        continue
+      if (!unclosedComment && rest.startsWith("<!--")) {
+        const end = source.indexOf("-->", index + 4)
+        if (end >= 0) {
+          index = end + 3
+          continue
+        }
+        unclosedComment = true
       }
       TAG.lastIndex = 0
       const tag = TAG.exec(rest)

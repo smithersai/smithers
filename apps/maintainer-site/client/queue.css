@@ -234,6 +234,13 @@ button {
     transform: scale(1);
   }
 }
+.q-bad {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--sm-danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .q-pos,
 .q-done {
   display: inline-block;

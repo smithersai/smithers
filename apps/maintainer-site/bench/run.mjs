@@ -76,7 +76,8 @@ measure("maintainer-site", "splitFrontmatter + parseBlocks", () => {
 })
 
 measure("maintainer-site", "sanitizeHtml + safeUrl + slugify", () => {
-  sanitizeHtml(sampleHtml, { link: safeUrl, image: safeUrl })
+  const resolve = (url) => ({ href: safeUrl(url) })
+  sanitizeHtml(sampleHtml, { link: resolve, image: resolve })
   safeUrl("https://smithers.sh/docs/bench")
   safeUrl("javascript:alert(1)")
   slugify("Incremental Benchmarks & Cache Contracts (v1.0)")

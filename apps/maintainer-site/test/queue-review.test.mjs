@@ -16,7 +16,7 @@ let browser
 before(async () => { browser = await playwright.chromium.launch() })
 after(async () => { await browser?.close() })
 
-async function openItem(t, item) {
+async function openItem(t, item, others = []) {
   const dir = mkdtempSync(join(tmpdir(), "queue-review-"))
   const repo = join(dir, "repo")
   const queueDir = join(dir, "queue")
@@ -26,7 +26,7 @@ async function openItem(t, item) {
   writeFileSync(join(repo, "README.md"), "# Readme\n")
   writeFileSync(join(queueDir, "queue.json"), JSON.stringify({
     version: 1,
-    items: [{ id: "review", title: "Review", priority: 1, ...item }],
+    items: [{ id: "review", title: "Review", priority: 1, ...item }, ...others],
   }))
   writeFileSync(join(queueDir, "answers.jsonl"), "")
   const server = startServer({ port: 0, repo, queueDir, site: repo })
@@ -274,4 +274,94 @@ test("undo in a stale tab keeps the newer approval, including after a reload", a
   assert.equal(undo.request().postDataJSON().answerId, second.id)
   assert.equal(undo.status(), 200)
   await second.page.locator('.q-card[data-id="decision"]').waitFor()
+})
+
+// Answers the page tries to send, taken as saved.
+async function captured(page) {
+  const answers = []
+  await page.route("**/api/answer", (route) => {
+    answers.push(route.request().postDataJSON())
+    return route.fulfill({ json: { answer: { answerId: "fixture" } } })
+  })
+  return answers
+}
+
+test("a code slice whose files are written as text shows those lines", async (t) => {
+  const page = await openItem(t, { kind: "code", files: ["src/shape-stream.ts:2-4"] })
+  await expect(page.locator(".q-line")).toHaveCount(3)
+  await expect(page.locator(".q-ln").first()).toHaveText("2")
+})
+
+test("a key for an action the card does not offer records nothing; every offered option shows", async (t) => {
+  const options = Array.from({ length: 5 }, (_, index) => ({ label: `Option ${index + 1}` }))
+  const page = await openItem(t, { kind: "decision", options })
+  const answers = await captured(page)
+  await expect(page.locator(".q-option")).toHaveCount(5)
+  await page.keyboard.press("a")
+  await page.keyboard.press("6")
+  await expect(page.locator('.q-card[data-id="review"]:not(.leaving)')).toBeVisible()
+  assert.deepEqual(answers, [])
+  await page.keyboard.press("5")
+  await expect(page.locator(".q-empty")).toBeVisible()
+  assert.deepEqual(answers.map(({ action, option }) => ({ action, option })), [{ action: "option", option: "5" }])
+})
+
+test("a link that is not valid percent-encoding still opens the queue", async (t) => {
+  const page = await openItem(t, { kind: "design" })
+  await page.goto(page.url() + "#100%")
+  await page.reload()
+  await expect(page.locator('.q-card[data-id="review"]')).toBeVisible()
+})
+
+test("raw HTML in an item cannot replace document.createElement", async (t) => {
+  const page = await openItem(t, { kind: "design", context: '<img name="createElement" alt="x">' })
+  await captured(page)
+  await page.keyboard.press("a")
+  await expect(page.locator(".q-empty")).toBeVisible()
+})
+
+test("a file that failed to load is asked for again when its tab reopens", async (t) => {
+  const page = await openItem(t, { kind: "design", files: [{ path: "source.txt" }, { path: "README.md" }] })
+  await expect(page.locator(".q-line").first()).toContainText("# Source")
+  await page.route("**/api/file?path=README.md**", (route) => route.abort(), { times: 1 })
+  await page.keyboard.press("J")
+  await expect(page.locator(".q-error")).toBeVisible()
+  await page.keyboard.press("K")
+  await expect(page.locator(".q-line").first()).toContainText("# Source")
+  await page.keyboard.press("J")
+  await expect(page.locator(".q-line").first()).toContainText("# Readme")
+})
+
+test("the header names a malformed item the queue left out", async (t) => {
+  const page = await openItem(t, { kind: "design" }, [{ id: "broken", kind: "code", files: [null] }])
+  await expect(page.locator("#q-bad")).toHaveText("broken: malformed files")
+  await expect(page.locator("#q-total")).toHaveText("1")
+})
+
+test("the served site opens local files and the queue, and runs no inline script", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "maintainer-served-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = join(root, "apps/maintainer-site")
+  for (const name of ["checked-file.mjs", "build.mjs", "markdown.mjs", "client"]) cpSync(join(here, "..", name), join(source, name), { recursive: true })
+  mkdirSync(join(root, "packages"))
+  writeFileSync(join(root, "packages/a&b.ts"), "export const local = 1\n")
+  writeFileSync(join(root, "README.md"), "# Home\n\n[local](packages/a&b.ts)\n")
+  const site = join(root, "site")
+  const built = spawnSync(process.execPath, [join(source, "build.mjs")], { encoding: "utf8", env: { ...process.env, MAINTAINER_SITE_OUT: site, MAINTAINER_SITE_GIFS: join(root, "gifs") } })
+  assert.equal(built.status, 0, built.stderr)
+  const queueDir = join(root, "queue")
+  const server = startServer({ port: 0, repo: root, queueDir, site })
+  t.after(() => server.close())
+  const base = await server.ready
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  page.setDefaultTimeout(5000)
+  await page.goto(`${base}/#/README.md`)
+  assert.equal(await page.locator("#ms-queue").getAttribute("href"), "/queue")
+  await page.locator(".md").evaluate((note) => note.insertAdjacentHTML("beforeend", '<b id="planted" onclick="window.PWNED = true">planted</b>'))
+  await page.locator("#planted").click()
+  assert.equal(await page.evaluate(() => window.PWNED), undefined)
+  await page.locator(".md a.file").click()
+  await expect(page.locator("body")).toContainText("export const local = 1")
+  assert.equal(new URL(page.url()).pathname, "/api/file/packages/a&b.ts")
 })

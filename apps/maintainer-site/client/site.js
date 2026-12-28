@@ -8,6 +8,13 @@
 "use strict"
 ;(() => {
   const S = window.SITE
+  // A browser refuses file: links from a served page; the server that serves it reads the same files.
+  if (location.protocol !== "file:") {
+    const served = (url) => (url.startsWith(`${S.repoUrl}/`) ? `/api/file${url.slice(S.repoUrl.length)}` : url)
+    for (const entry of [...S.notes, ...S.specs]) entry.file = served(entry.file)
+    for (const note of S.notes) note.html = note.html.replace(/(<a href=")(file:[^"]*)/g, (_, open, url) => open + served(url))
+    document.getElementById("ms-queue").href = "/queue"
+  }
   const $ = (selector, root = document) => root.querySelector(selector)
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)]
   const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }

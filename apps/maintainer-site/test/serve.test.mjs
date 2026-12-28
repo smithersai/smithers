@@ -3,6 +3,7 @@
 //   node --test apps/maintainer-site/test/serve.test.mjs
 import assert from "node:assert/strict"
 import { closeSync, copyFileSync, fstatSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { once } from "node:events"
 import { Worker } from "node:worker_threads"
@@ -128,6 +129,15 @@ before(async () => {
   mkdirSync(join(repo, "config"))
   writeFileSync(join(repo, "config/credentials.json"), "{}")
   writeFileSync(join(repo, "src/Secret.ts"), "export const Secret = 1\n")
+  writeFileSync(join(repo, "src/PrivateKey.ts"), "export const PrivateKey = 1\n")
+  writeFileSync(join(repo, "docs/private-key-rotation.md"), "# Rotation\n")
+  writeFileSync(join(repo, "prod.env"), "KEY=1")
+  writeFileSync(join(repo, ".git-credentials"), "KEY=1")
+  // Other spellings: the same files on macOS, files of their own on Linux.
+  for (const path of [".GIT/config", ".Ssh/known_hosts", "Node_Modules/pkg/index.js", "id_r\u017Fa", "server2.\u212Aey", "\u017Fecrets.json"]) {
+    mkdirSync(dirname(join(repo, path)), { recursive: true })
+    writeFileSync(join(repo, path), "KEY=1")
+  }
   symlinkSync(join(outside, "secret.txt"), join(repo, "link-out.txt"))
   symlinkSync(outside, join(repo, "dir-out"))
   symlinkSync(join(repo, "src/shape-stream.ts"), join(repo, "link-in.ts"))
@@ -176,13 +186,12 @@ describe("GET /api/queue", () => {
     t.after(async () => { await app.close(); rmSync(snapshot, { recursive: true, force: true }) })
     await app.ready
     for (let snapshot = 0; snapshot < 2; snapshot++) {
-      const before = reads
       const { queue } = app.state()
-      assert.equal(reads - before, 1)
+      assert.equal(reads, 1, "an unchanged index is not read again")
       for (const raw of inherited) {
         const item = queue.items.find((entry) => entry.id === raw.id)
         const commit = coverage.slices[raw.id].commit
-        const reviewed = { ...raw, contextHtml: "", commit }
+        const reviewed = { ...raw, files: [{ path: "code.ts" }], commit }
         assert.equal(item.commit, commit)
         assert.equal(item.digest, createHash("sha256").update(JSON.stringify([reviewed, {}])).digest("hex"))
       }
@@ -764,7 +773,14 @@ describe("GET /api/file", () => {
   })
 
   test("serves source code whose name mentions a secret", async () => {
-    assert.equal((await file("src/Secret.ts")).status, 200)
+    for (const path of ["src/Secret.ts", "src/PrivateKey.ts", "docs/private-key-rotation.md"]) assert.equal((await file(path)).status, 200, path)
+  })
+
+  test("a repository path typed in another case still serves its files", { skip: process.platform !== "darwin" }, () => {
+    const typed = repo.toUpperCase()
+    const found = resolveFile("src/Secret.ts", [{ path: typed, real: realpathSync.native(typed) }])
+    assert.equal(found.error, undefined)
+    closeSync(found.fd)
   })
 
   for (const [path, why] of [
@@ -784,6 +800,14 @@ describe("GET /api/file", () => {
     ["id_rsa", "an SSH key"],
     ["server.pem", "a PEM file"],
     ["config/credentials.json", "credentials"],
+    ["prod.env", "an environment file with a name"],
+    [".git-credentials", "stored Git credentials"],
+    [".GIT/config", ".git in capitals"],
+    [".Ssh/known_hosts", ".ssh in another case"],
+    ["Node_Modules/pkg/index.js", "node_modules in another case"],
+    ["id_r\u017Fa", "an SSH key spelled with a long s"],
+    ["server2.\u212Aey", "a key file spelled with a Kelvin sign"],
+    ["\u017Fecrets.json", "a secret name spelled with a long s"],
   ])
     test(`refuses ${why}: ${path}`, async () => {
       const response = await file(path)
@@ -983,33 +1007,26 @@ test("GET /queue/ redirects to /queue before Basic Auth and unauthenticated POST
   assert.match(String(unauth.headers.get("www-authenticate")), /Basic realm=/)
 })
 
-test("/api/markdown renders committed Markdown files listed in a pinned slice", async () => {
-  const queue = join(queueDir, "queue.json")
-  const original = readFileSync(queue)
-  const commit = "a".repeat(40)
-  const pinnedPath = "docs/committed-note.md"
-  const committedBody = "# Committed Snapshot\n\nExact committed text.\n"
-  const origExec = globalThis.__test_commit_note
-  // Test via a real server using readCommit hook or existing git commit if available; here use a dedicated server with fileAtCommit if supported, else verify via working repo commit
-  try {
-    const { execFileSync } = await import("node:child_process")
-    const rev = execFileSync("jj", ["--no-pager", "log", "-r", "@-", "--no-graph", "-T", "commit_id"], { cwd: join(import.meta.dirname, "../../.."), encoding: "utf8" }).trim()
-    const realRoot = join(import.meta.dirname, "../../..")
-    const realServer = startServer({ port: 0, site: join(dir, "site"), repo: realRoot, queueDir, writeToken: "fixture", log: false })
-    try {
-      const realBase = await realServer.ready
-      writeFileSync(queue, JSON.stringify({ items: [{ id: "md-pin", title: "Pinned MD", commit: rev, files: [{ path: "apps/maintainer-site/README.md" }] }] }))
-      const q = await (await fetch(realBase + "/api/queue")).json()
-      const opened = q.items.find((entry) => entry.id === "md-pin")
-      assert.ok(opened, "pinned markdown item should be visible")
-      const res = await fetch(realBase + "/api/markdown?slice=md-pin&path=" + encodeURIComponent("apps/maintainer-site/README.md") + "&digest=" + encodeURIComponent(opened.digest))
-      assert.equal(res.status, 200)
-      const body = await res.json()
-      assert.ok(typeof body.html === "string" && body.html.length > 0)
-    } finally {
-      await realServer.close()
-    }
-  } finally {
-    writeFileSync(queue, original)
-  }
+test("/api/markdown renders the committed Markdown of a pinned slice, not the working copy", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "queue-markdown-"))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const pinned = join(root, "repo")
+  const queue = join(root, "queue")
+  mkdirSync(pinned)
+  mkdirSync(queue)
+  const jj = (...args) => execFileSync("jj", args, { cwd: pinned, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
+  jj("git", "init")
+  writeFileSync(join(pinned, "note.md"), "# Committed\n")
+  jj("describe", "-m", "committed")
+  const commit = jj("log", "-r", "@", "--no-graph", "-T", "commit_id")
+  jj("new")
+  writeFileSync(join(pinned, "note.md"), "# Working copy\n")
+  writeFileSync(join(queue, "queue.json"), JSON.stringify({ items: [{ id: "md-pin", kind: "code", commit, files: [{ path: "note.md" }] }] }))
+  const app = startServer({ port: 0, repo: pinned, queueDir: queue })
+  t.after(() => app.close())
+  const url = await app.ready
+  const { digest } = (await (await fetch(url + "/api/queue")).json()).items[0]
+  const response = await fetch(`${url}/api/markdown?slice=md-pin&path=note.md&digest=${digest}`)
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).html, '<h1 id="committed">Committed</h1>')
 })

@@ -5,7 +5,7 @@
 //
 // Writes ~/Desktop/smithers-maintainer/ (MAINTAINER_SITE_OUT) from the GIFs in ~/Desktop/smithers-mvp/gifs
 // (MAINTAINER_SITE_GIFS) and prints the path to index.html. No dependencies.
-import { closeSync, realpathSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, realpathSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { extname, basename, dirname, join, posix, resolve, sep } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -13,6 +13,10 @@ import { resolveFile } from "./checked-file.mjs"
 import { escapeHtml, renderMarkdown, safeUrl, slugify, splitFrontmatter } from "./markdown.mjs"
 
 const check = process.argv[2] === "--check"
+if (process.argv.length > 2 && !check) {
+  console.error(`Unknown argument: ${process.argv[2]}\nUsage: node build.mjs [--check [note.md...]]`)
+  process.exit(2)
+}
 const requested = new Set(check ? process.argv.slice(3) : [])
 const started = performance.now()
 const here = dirname(fileURLToPath(import.meta.url))
@@ -22,7 +26,7 @@ const gifSource = resolve(process.env.MAINTAINER_SITE_GIFS ?? join(homedir(), "D
 const specDir = join(repo, "apps/mvp/e2e")
 
 function checkedBytes(root, path) {
-  const found = resolveFile(path, [{ path: root, real: realpathSync(root) }])
+  const found = resolveFile(path, [{ path: root, real: realpathSync.native(root) }])
   if (found.error) throw new Error(`Rejected build input ${path}: ${found.error}`)
   try {
     if (extname(found.real).toLowerCase() !== extname(path).toLowerCase()) throw new Error(`Rejected file type: ${path}`)
@@ -194,7 +198,7 @@ const notes = selected.map((path) => {
     const props = properties(data, resolver)
     // A note whose body has no H1 takes its title from the front matter.
     rendered.html = rendered.title
-      ? rendered.html.replace("</h1>", `</h1>\n${props.html}`)
+      ? rendered.html.replace("</h1>", () => `</h1>\n${props.html}`)
       : `<h1 id="${escapeHtml(slugify(titles.get(path)) || "title")}">${escapeHtml(titles.get(path))}</h1>\n${props.html}\n${rendered.html}`
     rendered.links.push(...props.links)
   }
@@ -335,12 +339,19 @@ const readable = (slug) => {
   const words = slug.replace(/-/g, " ").trim()
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
-const flows = gifs.map((file) => {
+const flows = gifs.flatMap((file) => {
+  // A recording still being written, or one that is not a GIF, costs its own card, not the site.
+  let gif
+  try {
+    gif = imageBytes(gifSource, file)
+  } catch (error) {
+    warnings.push(error.message)
+    return []
+  }
   const name = file.replace(/\.gif$/i, "")
   const test = testsByFlow.get(name)
   const spec = test?.spec ?? specNames.find((spec) => name.startsWith(`${spec}-`)) ?? "other"
   if (!test) warnings.push(`no test matches ${file}`)
-  const gif = imageBytes(gifSource, file)
   const width = gif.readUInt16LE(6), height = gif.readUInt16LE(8)
   const bytes = gif.length
   return {
@@ -349,6 +360,7 @@ const flows = gifs.map((file) => {
     title: readable(spec === "other" ? name : name.slice(spec.length + 1)),
     test: test?.title ?? null,
     line: test?.line ?? null,
+    file,
     gif: `gifs/${encodeURIComponent(file)}`,
     width,
     height,
@@ -388,6 +400,7 @@ const decisions = notes
 const site = {
   builtAt: new Date().toISOString(),
   repo,
+  repoUrl: pathToFileURL(repo).href,
   notes: notes.map((note) => ({
     path: note.path,
     title: note.title,
@@ -408,22 +421,23 @@ const site = {
   workAreas,
 }
 
-for (const owned of ["index.html", "assets", "gifs", "files"]) rmSync(join(out, owned), { recursive: true, force: true })
-mkdirSync(join(out, "assets"), { recursive: true })
-mkdirSync(join(out, "gifs"), { recursive: true })
-for (const file of gifs) writeFileSync(join(out, "gifs", file), imageBytes(gifSource, file))
+// Written beside the published site, then renamed over it: a build that fails here leaves the old one whole.
+const staged = join(out, ".building")
+rmSync(staged, { recursive: true, force: true })
+for (const folder of ["assets", "gifs", "files"]) mkdirSync(join(staged, folder), { recursive: true })
+for (const { file } of flows) writeFileSync(join(staged, "gifs", file), imageBytes(gifSource, file))
 for (const [target, file] of copiedFiles) {
-  mkdirSync(dirname(join(out, "files", target)), { recursive: true })
-  writeFileSync(join(out, "files", target), file)
+  mkdirSync(dirname(join(staged, "files", target)), { recursive: true })
+  writeFileSync(join(staged, "files", target), file)
 }
-for (const asset of ["site.css", "site.js"]) writeFileSync(join(out, "assets", asset), checkedBytes(repo, join(here, "client", asset)))
-writeFileSync(join(out, "assets", "data.js"), `window.SITE = ${JSON.stringify(site)};\n`)
+for (const asset of ["site.css", "site.js"]) writeFileSync(join(staged, "assets", asset), checkedBytes(repo, join(here, "client", asset)))
+writeFileSync(join(staged, "assets", "data.js"), `window.SITE = ${JSON.stringify(site)};\n`)
 
 const icon =
   "data:image/svg+xml," +
   encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f5d50"/><path d="M9 21c2 2 4.5 3 7 3 3.5 0 6-1.8 6-4.6 0-5.6-12-3.4-12-8.8C10 8.5 12.3 7 15.4 7c2.2 0 4.2.8 5.6 2.1" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>')
 writeFileSync(
-  join(out, "index.html"),
+  join(staged, "index.html"),
   `<!doctype html>
 <html lang="en">
 <head>
@@ -451,7 +465,7 @@ writeFileSync(
         <a href="#/flows" data-view="flows">Flows <span class="count">${flows.length}</span></a>
         <a href="#/graph" data-view="graph">Graph</a>
         <a href="#/apps/mvp/docs/todo.md" data-view="todo">TODO <span class="count">${openTodos}</span></a>
-        <a href="http://localhost:4747/queue" title="Will's decision queue: node apps/maintainer-site/serve.mjs">Queue</a>
+        <a id="ms-queue" href="http://localhost:4747/queue" title="Will's decision queue: node apps/maintainer-site/serve.mjs">Queue</a>
       </nav>
       <nav class="tree" id="ms-tree" aria-label="Notes"></nav>
     </div>
@@ -465,6 +479,12 @@ writeFileSync(
 </html>
 `,
 )
+
+for (const owned of ["assets", "gifs", "files", "index.html"]) {
+  rmSync(join(out, owned), { recursive: true, force: true })
+  renameSync(join(staged, owned), join(out, owned))
+}
+rmSync(staged, { recursive: true })
 
 for (const warning of warnings) console.warn(`warning: ${warning}`)
 const ms = Math.round(performance.now() - started)

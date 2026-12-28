@@ -151,3 +151,39 @@ test("front matter: none without a leading fence or a closing one, and bad lines
   assert.deepEqual(data, { key: "value" })
   assert.deepEqual(errors, ["line 3: just words", "line 4: - stray item"])
 })
+
+test("raw HTML keeps no name, which on an image would replace a property of document", () => {
+  assert.equal(html('<img name="createElement" alt="x">'), '<img alt="x">')
+  assert.equal(html('<a name="body">x</a>'), "<p><a>x</a></p>")
+})
+
+test("a dollar sign in a wikilink is text, not a replacement pattern", () => {
+  const out = renderMarkdown("[[a$`b]] and [[c$&d]]").html
+  assert.match(out, /data-wikilink="a\$`b"/)
+  assert.match(out, /data-wikilink="c\$&amp;d"/)
+})
+
+test("a lone surrogate reference renders as the replacement character", () => {
+  assert.equal(renderMarkdown("[x](&#xD800;)", { link: (href) => ({ href: encodeURIComponent(href) }) }).html, '<p><a href="%EF%BF%BD">x</a></p>')
+})
+
+test("brackets pair the same past code spans, escapes, tags and unclosed openers", () => {
+  for (const [source, expected] of [
+    ["[a [b](c)", '<p>[a <a href="c">b</a></p>'],
+    ["[a [b] c](d)", '<p><a href="d">a [b] c</a></p>'],
+    ["[a `]` b](c)", '<p><a href="c">a <code>]</code> b</a></p>'],
+    ["[a \\] b](c)", '<p><a href="c">a ] b</a></p>'],
+    ["] [a](b)", '<p>] <a href="b">a</a></p>'],
+    // The tag's backtick opens no code span, though a scan from the first bracket reads it as one.
+    ['[ <i title="`">[x](y)</i> `', '<p>[ <i title="`"><a href="y">x</a></i> `</p>'],
+  ]) assert.equal(html(source), expected, source)
+})
+
+test("unclosed tags, comments and brackets render in linear time", () => {
+  for (const unit of ["<a ", "x <!-- ", "[", "![", "[a] ["]) {
+    const started = performance.now()
+    renderMarkdown(unit.repeat(64_000))
+    const ms = performance.now() - started
+    assert.ok(ms < 3000, `${JSON.stringify(unit)} took ${Math.round(ms)} ms`)
+  }
+})

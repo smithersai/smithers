@@ -28,6 +28,15 @@
       } catch {}
     },
   }
+  // The item a link names (`#<item id>`), as written when it is not valid percent-encoding.
+  const wantedId = () => {
+    const id = location.hash.slice(1)
+    try {
+      return decodeURIComponent(id)
+    } catch {
+      return id
+    }
+  }
   const draftKey = (id) => `queue:draft:${id}`
   const scopeKey = (id) => `queue:scope:${id}`
   const COMMENTS_KEY = "queue:hide-comments"
@@ -72,7 +81,7 @@
     return body
   }
 
-  const pin = (path, item) => item?.digest && (Object.hasOwn(item.assets, path) || item.files?.some((entry) => (entry.path ?? entry.replace?.(/:\d+(?:-\d+)?$/, "")) === path))
+  const pin = (path, item) => item?.digest && (Object.hasOwn(item.assets, path) || item.files?.some((entry) => entry.path === path))
     ? `&slice=${encodeURIComponent(item.id)}&digest=${encodeURIComponent(item.digest)}` : ""
   const fileUrl = (path, item = current) => `/api/file?path=${encodeURIComponent(path)}${pin(path, item)}`
   const frameUrl = (path, item = current) => "/api/file/" + path.split("/").map(encodeURIComponent).join("/") + pin(path, item).replace(/^&/, "?")
@@ -80,8 +89,13 @@
   const IMAGE = new Set(["gif", "png", "jpg", "jpeg", "webp", "avif", "svg"])
   const VIDEO = new Set(["mp4", "webm"])
 
+  // A failure is not kept, so the next view of the file asks again.
   const loadFile = (path, item = current) => {
     const key = JSON.stringify([pin(path, item), path])
+    const failed = (text) => {
+      files.delete(key)
+      return { ok: false, text }
+    }
     if (!files.has(key))
       files.set(
         key,
@@ -93,11 +107,11 @@
               try {
                 error = JSON.parse(text).error
               } catch {}
-              return { ok: false, text: error || `${response.status}` }
+              return failed(error || `${response.status}`)
             }
             return { ok: true, text }
           })
-          .catch((error) => ({ ok: false, text: String(error.message || error) })),
+          .catch((error) => failed(String(error.message || error))),
       )
     return files.get(key)
   }
@@ -134,6 +148,10 @@
       return
     }
     missing = queue.missing
+    const problems = [queue.error, ...queue.invalid.map(({ id, error }) => `${id ?? "item"}: ${error}`)].filter(Boolean).join(" · ")
+    $("q-bad").textContent = problems
+    $("q-bad").title = problems
+    $("q-bad").hidden = !problems
     serverLast = queue.last
     const ids = new Set(queue.items.map((item) => item.id))
     for (const id of [...inFlight]) if (!ids.has(id)) inFlight.delete(id)
@@ -145,7 +163,7 @@
       else card?.classList.toggle("gone", !fresh)
     } else if (items.length) {
       // `#<item id>` opens that item first.
-      const wanted = decodeURIComponent(location.hash.slice(1))
+      const wanted = wantedId()
       show(items.find((item) => item.id === wanted) ?? items[0], "up")
     } else if (!card || card.dataset.missing !== String(missing)) show(null)
     header()
@@ -238,7 +256,7 @@
     element.dataset.id = item.id
     const wide = ["code", "design", "gif", "verify"].includes(item.kind) || (item.media?.length ?? 0) > 0 || Boolean(afterOf(item))
     if (wide) element.classList.add("wide")
-    const options = (item.options ?? []).slice(0, 4)
+    const options = item.options ?? []
     const optionsHtml = options.length
       ? `<ol class="q-options">${options
           .map(
@@ -1274,7 +1292,7 @@
   // An action key or click: empty box sends at once; with text, a key picks and ⌘Enter sends.
   function act(action, option, { click = false } = {}) {
     if (!current) return
-    if (action === "option" && !(current.options ?? []).some((entry, index) => (entry.key ?? String(index + 1)) === option)) return
+    if (action === "option" ? !(current.options ?? []).some((entry, index) => String(entry.key ?? index + 1) === option) : !actionsFor(current).some((entry) => entry.action === action)) return
     const text = bare(box()?.value)
     if (action === "changes" && !text && !click) {
       pick(action, option)
@@ -1347,7 +1365,7 @@
   // Key sheet, toast, scrolling, full screen.
 
   const SHEET = [
-    ["1–4", "Choose an option"],
+    ["1–9", "Choose an option"],
     ["a", "Approve, looks good"],
     ["r", "Request changes (types in the box)"],
     ["l", "Later: snooze 24 hours"],
@@ -1653,7 +1671,7 @@
 
   // `#<item id>` jumps to that item, for links from elsewhere.
   addEventListener("hashchange", () => {
-    const wanted = decodeURIComponent(location.hash.slice(1))
+    const wanted = wantedId()
     const item = items.find((entry) => entry.id === wanted)
     if (item && item.id !== current?.id) show(item, "up")
   })

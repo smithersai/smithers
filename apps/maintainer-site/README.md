@@ -7,8 +7,12 @@ It is the tool we dogfood, not the product. Its review queue is becoming a produ
 ## Decision queue
 
 ```sh
-node apps/maintainer-site/serve.mjs   # http://localhost:4747/queue
+export MAINTAINER_WRITE_TOKEN=$(openssl rand -hex 24)
+echo "$MAINTAINER_WRITE_TOKEN"             # the password; the user is `maintainer`
+node apps/maintainer-site/serve.mjs        # http://localhost:4747/queue
 ```
+
+Without a token the queue is read-only.
 
 One item fills the screen, highest priority first: a decision, a question, a code slice, a design, a flow GIF, or a fix to verify. Every action has a key; `?` lists them. With an empty box an action key sends at once; with text in the box it picks, and `⌘Enter` sends. Click a line number to start a note about that line (`L42: `). Drafts stay in the browser until they are sent.
 
@@ -27,17 +31,23 @@ A verify item with `before: { media, note, stamp }` and `after: { media }` shows
 | File | Owner | Role |
 | --- | --- | --- |
 | `queue/queue.json` | the curator | `{ version, generatedAt, items }`, rewritten whole by an atomic rename |
-| `queue/coverage.json` | the curator | The code slices and whether Will has reviewed them; the header shows the share of lines reviewed |
+| `queue/coverage.json` | the curator | The code slices and whether Will has reviewed them, rewritten whole by an atomic rename; the header shows the share of lines reviewed |
 | `queue/answers.jsonl` | `serve.mjs` | Will's answers, one fsynced line each, append-only; `undo` is an appended record |
 
-The server runs on macOS or Linux (with procfs available); file reads fail closed on other hosts. It has no dependencies and binds to 127.0.0.1. Set `MAINTAINER_WRITE_TOKEN` to a private random token in the service environment. Sign in at `/queue` as `maintainer` with that token as the password. Without a token the queue is read-only. API writers send `Authorization: Bearer <token>` and `X-Maintainer-Write: 1`. Restrict filesystem write access to the journal to the service account. It refuses another host name and another site's `Origin`.
+When either curator file does not parse, the server keeps the last good copy, and the page header names the file. A queue answer is refused until `queue.json` parses; a code slice without a commit is refused until `coverage.json` does. One malformed item is left out and named in the header; the rest of the queue works. A `files` entry is `{ path, from?, to?, note? }` or `"path:from-to"`. An item has at most nine `options`, with keys `1` to `9`.
+
+Changing an answered item's `priority`, `confidence` or `area` keeps it answered. Any other change shows it again.
+
+The server runs on macOS or Linux (with procfs available); file reads fail closed on other hosts. It depends only on `typescript`, for `/api/outline`, and binds to 127.0.0.1. Set `MAINTAINER_WRITE_TOKEN` to a private random token in the service environment. Sign in at `/queue` as `maintainer` with that token as the password. API writers send `Authorization: Bearer <token>` and `X-Maintainer-Write: 1`. Restrict filesystem write access to the journal to the service account. It refuses another host name and another site's `Origin`. The queue and the site send a Content-Security-Policy that runs only their own scripts.
+
+It writes one JSON line to stderr for each saved answer (the item ID and action, never the note), failed request, unreadable curator file and watcher error.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/queue` | The items, minus those answered (until their review digest changes; historical receipts use their generation or timestamp) or snoozed with `later` in the last 24 hours |
+| `GET /api/queue` | `{ items, invalid, error, last, … }`: `invalid` lists each malformed item as `{ id, error }`, and `items` holds the rest, minus those answered (until their review digest changes; historical receipts use their generation or timestamp) or snoozed with `later` in the last 24 hours |
 | `GET /api/events` | A server-sent `queue` event when `queue.json`, `coverage.json` or `answers.jsonl` changes, or a snooze ends |
 | `POST /api/answer` | Appends an answer: `{ itemId, action, option?, scope?, text, revision, commit, addedAt, digest }`, the last four naming the version Will opened; the server returns a stable `answerId` and stamps `at`, `revision`, `title`, and with `scope: "all"` the item's `kind`. If the curator replaced the item since, it refuses with 409 and the queued version, and the page shows that version |
-| `GET /api/file?path=…` | A file under the repository, `~/Desktop/smithers-mvp/gifs`, `~/Desktop/smithers-mvp/videos` or `queue/before`, read-only, with byte ranges so a video can seek. Refuses paths and symlinks that leave those roots, `.git`, `.jj`, `node_modules`, `.env*` and secret names. Reads, byte ranges, Markdown and outlines use the checked file descriptor, so replacing the file path cannot redirect a response. `/api/file/<path>` serves the same file so a design's relative styles load |
+| `GET /api/file?path=…` | A file under the repository, `~/Desktop/smithers-mvp/gifs`, `~/Desktop/smithers-mvp/videos` or `queue/before`, read-only, with byte ranges so a video can seek. Refuses paths and symlinks that leave those roots, `.git`, `.jj`, `node_modules`, `.env*`, `*.env` and secret names, in any letter case. Reads, byte ranges, Markdown and outlines use the checked file descriptor, so replacing the file path cannot redirect a response. `/api/file/<path>` serves the same file so a design's relative styles load |
 | `GET /api/outline?path=…` | A TypeScript or JavaScript file's `{ supported, comments: { lines, inline }, folds, symbols }`, with the file endpoint's roots and refusals; lines 1-based, columns 0-based; `{ supported: false }` for other files. TypeScript loads from the workspace on the first request, and each outline is cached until the file changes |
 | `GET /api/markdown?path=…` | A Markdown file rendered to HTML, `{ html, title }`, with the file endpoint's roots and refusals |
 | `GET /api/stats` | Answers today, remaining by kind, and coverage |
@@ -67,7 +77,7 @@ pnpm --filter @smthrs/maintainer-site build   # or: node apps/maintainer-site/bu
 open ~/Desktop/smithers-maintainer/index.html
 ```
 
-The build has no dependencies and takes well under a second. It prints the path to `index.html`, and warns about broken links, flows without a GIF, and GIFs without a test.
+The build has no dependencies and takes a few seconds. It prints the path to `index.html`, and warns about broken links, flows without a GIF, GIFs without a test, and files in the GIF folder that are not GIFs. It replaces the published site only after everything is written.
 
 Validate notes without writing the site with `pnpm --filter @smthrs/maintainer-site check`.
 To check selected notes, run `node apps/maintainer-site/build.mjs --check <note.md>...` with repository-relative paths.
@@ -90,7 +100,7 @@ Set `MAINTAINER_SITE_GIFS` or `MAINTAINER_SITE_OUT` to read GIFs from or write t
 
 `~/Desktop/smithers-maintainer/`: `index.html`, `assets/` (the client, its styles, and `data.js` with every note rendered), and `gifs/`. A rebuild replaces those and keeps `screenshots/`.
 
-- Relative links between notes open in the site; links to other repository files open the local file; a link to a missing file is red.
+- Relative links between notes open in the site; links to other repository files open the local file, through `/api/file` when `serve.mjs` serves the site; a link to a missing file is red.
 - `[[name]]` links a note by path, title or file name.
 - Heading links use the first available anchor in document order. The headings `Foo`, `Foo` and `Foo 1` get `#foo`, `#foo-1` and `#foo-1-1`.
 - Backlinks show the text of the block containing the link. A broken link in that block counts once per occurrence in `--check`.
@@ -110,6 +120,7 @@ Set `MAINTAINER_SITE_GIFS` or `MAINTAINER_SITE_OUT` to read GIFs from or write t
 | `outline.mjs` | A code file's comment ranges, folds and symbols from TypeScript's parser, for the queue's code tools |
 | `client/queue.html`, `client/queue.js`, `client/queue.css` | The queue page: keys, the code view with hand-written syntax colour and its tools (comments, folds, outline), the review player for recordings, media and designs in a sandboxed frame |
 | `test/serve.test.mjs` | Server tests: the API, append and undo, snoozes, events, byte ranges, and every file refusal |
+| `test/queue-integrity.test.mjs` | What an answer is bound to: changed, malformed and half-written curator files, offered actions, undo records, page policy and logs |
 | `test/queue.e2e.mjs`, `test/fixtures/` | The keyboard-only check over one item of each kind; writes `screenshots/queue-<kind>-<theme>.png` |
 | `test/outline.test.mjs` | Outline tests on real repository files: comment ranges (not `//` in strings or regular expressions), folds and symbols |
 | `test/code-tools.e2e.mjs` | The code tools in Chromium, by key and click: hide comments, fold and unfold, the outline, guide line references |

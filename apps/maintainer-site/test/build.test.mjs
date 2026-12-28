@@ -25,11 +25,14 @@ function fixture(t) {
   for (const status of statuses) writeFileSync(join(work, `${status}.md`), note(status))
   mkdirSync(join(work, "evidence"), { recursive: true })
   writeFileSync(join(work, "evidence/historical.md"), note("completed"))
+  mkdirSync(join(root, "gifs"))
   return {
+    root,
     work,
     read: (path) => readFileSync(join(out, path), "utf8"),
-    build: () => spawnSync(process.execPath, [join(site, "build.mjs")], {
+    build: (...args) => spawnSync(process.execPath, [join(site, "build.mjs"), ...args], {
       encoding: "utf8",
+      timeout: 60_000,
       env: { ...process.env, MAINTAINER_SITE_OUT: out, MAINTAINER_SITE_GIFS: join(root, "gifs") },
     }),
   }
@@ -143,4 +146,41 @@ test("build rejects an image with a mismatched signature without replacing the p
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /Rejected image: .*diagram\.png/)
   assert.equal(f.read("assets/data.js"), published)
+})
+
+test("front matter cannot paste the note's HTML into an attribute", (t) => {
+  const f = fixture(t)
+  const body = "\n[a](<https://example.com/ onmouseover=window.PWNED=1 x=1>)\n\n# X\n"
+  writeFileSync(join(f.work, "note.md"), "---\ntitle: X\nstatus: todo\narea: app\nbudget: costs $$5 and $&\nlinks:\n  - no$`file\n---\n" + body)
+  const result = f.build()
+  assert.equal(result.status, 0, result.stderr)
+  const { html } = data(f).notes.find((item) => item.path.endsWith("/note.md"))
+  assert.match(html, /<dd>costs \$\$5 and \$&amp;<\/dd>/)
+  assert.match(html, /title="Missing: apps\/mvp\/docs\/work\/no\$`file"/)
+  // Every tag, its quoted values removed: no attribute may be an event handler.
+  for (const [tag] of html.matchAll(/<[a-z](?:"[^"]*"|[^">])*>/g)) assert.doesNotMatch(tag.replace(/"[^"]*"/g, '""'), /\son\w+=/, tag)
+})
+
+test("a file in the GIF folder that is not a GIF is skipped with a warning", (t) => {
+  const f = fixture(t)
+  cpSync(join(siteSource, "test/fixtures/repo/gifs/flow.gif"), join(f.root, "gifs/whole.gif"))
+  writeFileSync(join(f.root, "gifs/partial.gif"), "GIF8")
+  const result = f.build()
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /warning: Rejected image: partial\.gif/)
+  assert.deepEqual(data(f).flows.map((flow) => flow.name), ["whole"])
+  assert.deepEqual(readdirSync(join(f.root, "site/gifs")), ["whole.gif"])
+})
+
+test("a doc about private keys builds, and an unknown flag builds nothing", (t) => {
+  const f = fixture(t)
+  writeFileSync(join(f.work, "private-key-rotation.md"), note("todo"))
+  const mistyped = f.build("--chek")
+  assert.equal(mistyped.status, 2)
+  assert.match(mistyped.stderr, /Unknown argument: --chek/)
+  assert.deepEqual(readdirSync(f.root).includes("site"), false)
+  const result = f.build()
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(data(f).notes.some((item) => item.path.endsWith("/private-key-rotation.md")))
+  assert.deepEqual(readdirSync(join(f.root, "site")).sort(), ["assets", "files", "gifs", "index.html"])
 })
