@@ -1,22 +1,48 @@
+import { NodeServices } from "@effect/platform-node"
+import * as Effect from "effect/Effect"
+import * as FileSystem from "effect/FileSystem"
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { effectivePath } from "../review/src/git/effectivePath.ts"
+import { loadDiffs } from "../review/src/git/loadDiffs.ts"
+import { withIo } from "../review/src/io.ts"
+import { normalizeOpenCodeReviewInput } from "../review/src/workflow/normalizeOpenCodeReviewInput.ts"
 
-test("review body instructs jj diff that yields output in a jj repo", async (t) => {
-  const body = await readFile(new URL("../review/flow.ts", import.meta.url), "utf8")
-  assert.match(body, /Flow\.make\("review"/)
-  const reader = await readFile(new URL("../review/src/git/loadDiffs.ts", import.meta.url), "utf8")
-  assert.match(reader, /"jj", \["diff", "--git"/)
+/** Reads the change set a review of `repo` with no revision named would see. */
+const uncommittedChange = (repo: string) =>
+  Effect.runPromise(
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      return yield* Effect.tryPromise((signal) =>
+        withIo({ fs, spawner, signal }, () => loadDiffs(repo, normalizeOpenCodeReviewInput({ repo })))
+      )
+    }).pipe(Effect.provide(NodeServices.layer))
+  )
 
-  const parent = await mkdtemp(join(tmpdir(), "smithers-1884-"))
-  const repo = join(parent, "repo")
-  t.after(() => rm(parent, { recursive: true, force: true }))
+// A secondary jj workspace holds no `.git`, so a Git read there finds nothing to review.
+for (const layout of ["--colocate", "--no-colocate"]) {
+  test(`a review reads an uncommitted change in a jj repository (${layout})`, async (t) => {
+    const repo = await mkdtemp(join(tmpdir(), "smithers-1884-"))
+    t.after(() => rm(repo, { recursive: true, force: true }))
+    const jj = (...args: Array<string>) => execFileSync("jj", args, { cwd: repo, stdio: "pipe" })
+    jj("git", "init", layout, ".")
+    await writeFile(join(repo, "edited.txt"), "before\n")
+    jj("commit", "-m", "base")
+    await writeFile(join(repo, "edited.txt"), "after\n")
+    await writeFile(join(repo, "added.txt"), "review this change\n")
 
-  execFileSync("jj", ["git", "init", "--colocate", repo], { stdio: "pipe" })
-  await writeFile(join(repo, "changed.txt"), "review this change\n")
-  const diff = execFileSync("jj", ["diff", "--git"], { cwd: repo, encoding: "utf8" })
-  assert.match(diff, /diff --git/)
-})
+    const diffs = await uncommittedChange(repo)
+
+    assert.deepEqual(diffs.map(effectivePath).sort(), ["added.txt", "edited.txt"])
+    const text = JSON.stringify(diffs)
+    assert.match(text, /\+review this change/)
+    assert.match(text, /-before/)
+    assert.match(text, /\+after/)
+  })
+}
