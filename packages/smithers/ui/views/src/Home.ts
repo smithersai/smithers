@@ -187,7 +187,8 @@ export const Url = Schema.NonEmptyString.check(
  * @since 0.1.0
  */
 export const DocsUrl = Url.check(
-  Schema.isPattern(/^https:\/\/[^\s<>"'@]+$/i)
+  // `@` marks a user or password only in the authority, before the first `/`, `?` or `#`.
+  Schema.isPattern(/^https:\/\/[^\s<>"'@/?#]+(?:[/?#][^\s<>"']*)?$/i)
 )
 
 /**

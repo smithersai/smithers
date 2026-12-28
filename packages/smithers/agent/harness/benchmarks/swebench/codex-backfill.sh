@@ -323,7 +323,11 @@ run_one() {
     "$S/lib/lock.sh" release "$S/.grade-lock" --owner $$ --quiet || true
     "$S/lib/lock.sh" release "$FB/.grade-lock" --owner $$ --quiet || true
   }
-  trap 'cleanup_one' EXIT INT TERM
+  # A signal has to exit, which runs the EXIT trap once. A handler that only
+  # cleaned up would return here with the claim gone and start the next instance.
+  trap 'cleanup_one' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   # `run-paths.sh` prints `KEY=value` lines that are `eval`ed into this shell, and
   # one of them is `RUN_ID` — the *run's* id, `<instance>-r90c`. The evaluator run

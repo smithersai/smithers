@@ -6,7 +6,7 @@ import { effectivePath } from "./effectivePath.ts"
 import { parseGitDiff } from "./parseGitDiff.ts"
 import { revisionsFor } from "./revisions.ts"
 import { runCommand } from "./runCommand.ts"
-import { runGit } from "./runGit.ts"
+import { gitDiffFormat, runGit } from "./runGit.ts"
 
 const DIFF_CONTEXT_LINES = 3
 
@@ -79,27 +79,29 @@ function quoteGitPath(path: string) {
   return `"${body}"`
 }
 
-async function workspaceDiffText(repoDir: string) {
+async function workspaceDiffText(repoDir: string, prefix: string) {
   const revisions = await revisionsFor(repoDir)
   const recorded = await revisions.workingCopy()
   if (recorded !== null) return revisions.commitDiff(recorded)
   let tracked = ""
   const trackedResult = await runCommand(
     "git",
-    ["-c", "core.quotepath=false", "diff", "HEAD", "--no-color", `-U${DIFF_CONTEXT_LINES}`, "--"],
+    ["-c", "core.quotepath=false", "diff", "HEAD", ...gitDiffFormat, `-U${DIFF_CONTEXT_LINES}`, "--"],
     repoDir
   )
   if (trackedResult.exitCode === 0 && trackedResult.stdout !== "") {
     tracked = trackedResult.stdout
   } else {
-    tracked = await runGit(repoDir, ["diff", "--staged", "--no-color", `-U${DIFF_CONTEXT_LINES}`, "--"])
+    tracked = await runGit(repoDir, ["diff", "--staged", ...gitDiffFormat, `-U${DIFF_CONTEXT_LINES}`, "--"])
   }
 
   // NUL-delimited: a name may start or end with spaces or hold a newline.
-  const untracked = await runGit(repoDir, ["ls-files", "-z", "--others", "--exclude-standard"])
+  // `:/` and `--full-name` list the whole repository by root path, as `git diff` does, from any subdirectory.
+  const untracked = await runGit(repoDir, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"])
+  const root = prefix === "" ? repoDir : (await runGit(repoDir, ["rev-parse", "--show-toplevel"])).replace(/\n$/, "")
   const pieces = [tracked]
   for (const relPath of untracked.split("\0").filter((path) => path !== "")) {
-    const body = await readUntrackedBody(join(repoDir, relPath))
+    const body = await readUntrackedBody(join(root, relPath))
     if (body === null) continue
     const newName = quoteGitPath(`b/${relPath}`)
     const diffLines = [`diff --git ${quoteGitPath(`a/${relPath}`)} ${newName}`]
@@ -163,6 +165,10 @@ export async function loadDiffs(
   recorded: string | null = null
 ) {
   const mode = reviewMode(input)
+  // Git prints root-relative paths even from a subdirectory; `repoDir` and `own` may sit below that root.
+  const prefix = await runIo(io().fs.exists(join(repoDir, ".jj")))
+    ? ""
+    : (await runGit(repoDir, ["rev-parse", "--show-prefix"])).replace(/\n$/, "")
   let diffText = ""
   if (mode === "range") {
     const revisions = await revisionsFor(repoDir)
@@ -171,9 +177,10 @@ export async function loadDiffs(
     diffText = await (await revisionsFor(repoDir)).commitDiff(input.commit.trim())
   } else {
     diffText = recorded === null
-      ? await workspaceDiffText(repoDir)
+      ? await workspaceDiffText(repoDir, prefix)
       : await (await revisionsFor(repoDir)).commitDiff(recorded)
   }
 
-  return parseGitDiff(diffText).filter((diff) => !isOwnPath(effectivePath(diff), own))
+  const ownPaths = prefix === "" ? own : [STATE_DIR, ...own].map((path) => `${prefix}${path}`)
+  return parseGitDiff(diffText).filter((diff) => !isOwnPath(effectivePath(diff), ownPaths))
 }

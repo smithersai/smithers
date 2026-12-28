@@ -28,7 +28,7 @@ reports recall, precision, F1, anchor accuracy, and severity calibration.
 ## What the gate measures
 
 ```bash
-node .smithers/flows/review/seeded-bugs/run.ts
+bun .smithers/flows/review/seeded-bugs/run.ts
 ```
 
 This is the default run, and it is offline. Every fixture is materialized as a
@@ -49,13 +49,13 @@ drops from critical to info, leaves the counts alone and still fails the gate.
 Re-record deliberately, and only when you can name what changed:
 
 ```bash
-node .smithers/flows/review/seeded-bugs/run.ts --update
+bun .smithers/flows/review/seeded-bugs/run.ts --update
 ```
 
 ## What the live run measures
 
 ```bash
-node .smithers/flows/review/seeded-bugs/run.ts --live
+bun .smithers/flows/review/seeded-bugs/run.ts --live
 ```
 
 The same suite against real seats, credentialed the way the CLI is
@@ -63,6 +63,9 @@ The same suite against real seats, credentialed the way the CLI is
 inference budget, writes a timestamped report under `.report/`, and never
 touches `baseline.json`: a model's score is not reproducible and must not gate a
 build. Its numbers belong in `SCORECARD.md`.
+
+A review that ended `failed` or `skipped` has no findings to score. The run
+still writes its report, names each such fixture, and exits `2`.
 
 `.report/` is gitignored; do not commit live run outputs.
 
@@ -79,4 +82,6 @@ signals, and the structural guarantee that it reads nothing but its prompt.
 (`review-seeded-bugs.eval.ts`) through the evals runner over one clean
 control: a review that ended `failed` or `skipped` fails its case with an
 `executor` error instead of scoring its missing findings as a perfect clean
-review. All three are free and touch no network.
+review. `run.test.ts` covers the suite's exit codes and its live report, using
+scripted seats and a `PATH` without Git. All four are free and touch no
+network.

@@ -81,6 +81,18 @@ export interface Baseline {
 export const BASELINE_VERSION = 2;
 
 /**
+ * Parses a committed baseline, refusing a document with no `records` array.
+ *
+ * @since 1.0.0
+ * @category constructors
+ */
+export function parseBaseline(text: string): Baseline {
+  const parsed = JSON.parse(text) as Partial<Baseline> | null;
+  if (!Array.isArray(parsed?.records)) throw new Error("baseline has no `records` array");
+  return parsed as Baseline;
+}
+
+/**
  * Reduces a run to the record the gate compares.
  *
  * @since 1.0.0

@@ -2,7 +2,7 @@ import { join } from "node:path"
 import { githubRepository } from "../github/githubRepository.ts"
 import { io, runIo } from "../io.ts"
 import { runCommand } from "./runCommand.ts"
-import { runGit } from "./runGit.ts"
+import { gitDiffFormat, runGit } from "./runGit.ts"
 
 const DIFF_CONTEXT_LINES = 3
 
@@ -101,13 +101,13 @@ const git = (repoDir: string): Revisions => ({
       "show",
       "-m",
       "--first-parent",
-      "--no-color",
+      ...gitDiffFormat,
       `-U${DIFF_CONTEXT_LINES}`,
       "--end-of-options",
       commit
     ]),
   rangeDiff: (base, to) =>
-    runGit(repoDir, ["diff", "--no-color", `-U${DIFF_CONTEXT_LINES}`, "--end-of-options", base, to, "--"])
+    runGit(repoDir, ["diff", ...gitDiffFormat, `-U${DIFF_CONTEXT_LINES}`, "--end-of-options", base, to, "--"])
 })
 
 /**

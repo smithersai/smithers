@@ -46,6 +46,13 @@ Node 22.19 or later and Bun. The realm compiles the QuickJS build the host names
 
 ## Quickstart
 
+The quickstart also imports the presentation bundle, the harness and a QuickJS
+build, so install those too:
+
+```sh
+npm install @smthrs/ui@next @smthrs/harness@next @jitl/quickjs-singlefile-browser-release-sync@0.32.0
+```
+
 ```ts
 import singlefile from "@jitl/quickjs-singlefile-browser-release-sync"
 import { QuickJSVariant } from "@smthrs/harness"

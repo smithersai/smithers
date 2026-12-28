@@ -30,6 +30,7 @@ const sources = [
   Smithers.glob("//apps/vibelang/scripts/**/*"),
   Smithers.glob("//apps/vibelang/wiki/**/*"),
   Smithers.file("//apps/vibelang/package.json"),
+  Smithers.file("//apps/vibelang/PACKAGE.ts"),
   Smithers.file("//patches/@vitest__coverage-v8@5.0.0.patch"),
   Smithers.file("//apps/vibelang/tsconfig.json"),
   Smithers.file("//apps/vibelang/tsconfig.surfaces.json"),
@@ -37,6 +38,7 @@ const sources = [
   Smithers.file("//apps/vibelang/tsconfig.script-tests.json"),
   Smithers.file("//apps/vibelang/playwright.config.ts"),
   Smithers.file("//apps/vibelang/vite.config.ts"),
+  Smithers.file("//apps/vibelang/quickjs.vite.ts"),
   Smithers.file("//apps/vibelang/alchemy.run.ts"),
   Smithers.file("//apps/vibelang/index.html")
 ]
@@ -92,7 +94,8 @@ const landing = Smithers.Shell.Test({
 const test = Smithers.Shell.Test({
   summary: "Run the property, integration, scene, runtime and surface suites on the mock backend.",
   shell: "cd apps/vibelang && pnpm test:unit",
-  data: sources,
+  // `pnpm test` also runs `test:proofs`, the proof harness's own tests.
+  data: [...sources, Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json}")],
   timeout: "40m"
 })
 

@@ -274,6 +274,8 @@ jobs:
         job.replace("pull_request", "pull_request_target"),
         job.replace("1.3.14", "latest"),
         job.replace("actions/checkout", "other/checkout"),
+        job.replace("checkout@v4", "checkout@v4\n        with:\n          path: source"),
+        job.replace("checkout@v4", "checkout@v4\n        with:\n          path: $PATH"),
         job.replace("1.3.14", "1.3.14\n          no-cache: true"),
         job.replace("oven-sh/setup-bun", "other/action"),
         job.replace("@v2", "@v2 # keep")

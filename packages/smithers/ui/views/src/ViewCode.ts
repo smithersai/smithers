@@ -470,6 +470,8 @@ const isReference = (parent: Node, key: string): boolean => {
     case "ClassPrivateProperty":
     case "ClassAccessorProperty":
       return key !== "key" || parent.computed === true
+    case "TSEnumMember":
+      return key !== "id"
     case "LabeledStatement":
     case "BreakStatement":
     case "ContinueStatement":
@@ -534,6 +536,8 @@ const walk = (program: Node, components: ReadonlySet<string>, findings: Findings
         findings.problems.push(at(node, "debugger is refused in a view"))
         break
       case "Identifier": {
+        // `#top` names neither a global nor a property that `.top` reaches.
+        if (parent.type === "PrivateName") break
         const name = node.name as string
         if (
           name === "Math" && isReference(parent, key) &&

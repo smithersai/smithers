@@ -88,6 +88,7 @@ export function finalizeNativeReview(
   const comments: Array<ReviewComment> = []
   let failedFiles = 0
   const truncatedFiles = prepared.files.filter((file) => file.diff.length > reviewDiffLimit)
+  const notFullyReviewed = new Set(truncatedFiles.map((file) => file.id))
   for (const file of truncatedFiles) {
     warnings.push({
       file: file.path,
@@ -102,6 +103,7 @@ export function finalizeNativeReview(
   for (const result of orderedResults) {
     if (!result.output) {
       failedFiles += 1
+      notFullyReviewed.add(result.file.id)
       warnings.push({
         file: result.file.path,
         type: "subtask_error",
@@ -115,6 +117,7 @@ export function finalizeNativeReview(
         break
       case "failed":
         failedFiles += 1
+        notFullyReviewed.add(result.file.id)
         warnings.push({
           file: result.file.path,
           type: "subtask_error",
@@ -166,11 +169,12 @@ export function finalizeNativeReview(
     })
   }
   const finalComments = sortComments(deduped.comments)
+  const filesReviewed = prepared.reviewableFiles - notFullyReviewed.size
 
   // Agents fabricate token counts in their structured output; leave usage unknown rather
   // than presenting fiction as telemetry in a metered product.
   const summary = decodeSummary({
-    filesReviewed: prepared.reviewableFiles - truncatedFiles.length,
+    filesReviewed,
     comments: finalComments.length,
     totalTokens: null,
     inputTokens: null,
@@ -192,7 +196,7 @@ export function finalizeNativeReview(
       : truncatedFiles.length > 0
       ? `Review incomplete: ${truncatedFiles.length} file diff(s) truncated; ${finalComments.length} comment(s). See diagnostics.`
       : finalComments.length > 0
-      ? `Reviewed ${prepared.reviewableFiles} file(s) and produced ${finalComments.length} comment(s).`
+      ? `Reviewed ${filesReviewed} file(s) and produced ${finalComments.length} comment(s).`
       : status === "completed_with_warnings"
       ? "No comments generated. Review completed with warnings; see diagnostics."
       : "No comments generated. Looks good to me.",

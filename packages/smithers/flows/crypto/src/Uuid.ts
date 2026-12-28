@@ -67,7 +67,8 @@ export const v5 = (
     if (!(digest instanceof Uint8Array) || digest.length !== 20) {
       return yield* Effect.die(new TypeError("Uuid.v5: host digest must be a 20-byte Uint8Array"))
     }
-    const bytes = digest.slice(0, 16)
+    // Copy first: Buffer.prototype.slice returns a view over the host's bytes.
+    const bytes = new Uint8Array(digest).slice(0, 16)
     bytes[6] = (bytes[6]! & 0x0f) | 0x50
     bytes[8] = (bytes[8]! & 0x3f) | 0x80
     return format(bytes)

@@ -16,9 +16,17 @@ import { describe, expect, it } from "vitest"
 
 const root = join(import.meta.dirname, "..")
 
-const raw = /new Error\(|Effect\.(?:fail|die)\(\s*["'`]|throw\s+["'`]/
+// `throw` stays on one line: JavaScript allows no line break before the thrown value.
+const raw = /new Error\(|Effect\.(?:fail|die)\(\s*["'`]|throw[^\S\r\n]+["'`]/
+
+/**
+ * Counts raw sites, not lines, over the whole text: a formatter breaks a long
+ * call after its opening parenthesis, which puts the message on the next line.
+ */
+const countRawSites = (source: string): number => [...source.matchAll(new RegExp(raw, "g"))].length
 
 const wrappedCause = "the Error is the `cause` of a tagged failure; only the tag and its own fields reach a caller"
+const missingDispatch = "Effect.die when the runtime supplies no dispatch identity: a host wiring defect"
 const invariantDefect = "Effect.die on a broken internal invariant: a defect (a bug), never a typed failure"
 const testSupport = "published test support: its failure fails the caller's test"
 
@@ -40,6 +48,7 @@ const reviewed: ReadonlyArray<readonly [file: string, count: number, why: string
     "a conflicting Fault registration while modules load; a programming error, never at run time"
   ],
   ["flow/src/Flow/internal.ts", 1, "a comment naming the throw payloadSchema.make performs"],
+  ["flow/src/Sleep.ts", 1, missingDispatch],
   ["flow/src/internal/DeclarationSite.ts", 1, "captures a stack to locate a declaration; never thrown"],
   ["journal/src/RedactedLogger.ts", 1, "an empty Error clone that receives redacted fields; never thrown"],
   ["kernel/src/test/HostContract.ts", 1, testSupport],
@@ -66,6 +75,7 @@ const reviewed: ReadonlyArray<readonly [file: string, count: number, why: string
     "pure renderers reject a mismatched mechanism or an unrenderable loopback plan, programmer errors; " +
     "hiddenEntries refuses an unlistable directory, which ProcessConfinement wraps in a typed PermissionDenied"
   ],
+  ["platform-node/src/SandboxedFlow.ts", 1, missingDispatch],
   ["platform-node/src/ScopedProcess.ts", 1, wrappedCause],
   ["platform-node/src/TestNodeRuntime.ts", 1, testSupport],
   ["platform-node/src/internal/DestinationBrokerRoot.ts", 1, wrappedCause],
@@ -105,7 +115,7 @@ const scanned = [join(root, "src"), ...packages.map((name) => join(root, name, "
 
 const counts = new Map<string, number>()
 for (const path of scanned) {
-  const sites = readFileSync(path, "utf8").split("\n").filter((line) => raw.test(line)).length
+  const sites = countRawSites(readFileSync(path, "utf8"))
   if (sites > 0) counts.set(relative(root, path).split(sep).join("/"), sites)
 }
 
@@ -141,5 +151,12 @@ describe("raw failure sites in the flow engine's packages", () => {
     expect(raw.test(`throw "x"`)).toBe(true)
     expect(raw.test(`throw new UnsupportedDatabase({ code: "postgres_url_invalid", message: "x" })`)).toBe(false)
     expect(raw.test(`throw PlatformError.badArgument({ module: "m", method: "f" })`)).toBe(false)
+  })
+
+  it("counts each site, including a call broken across lines", () => {
+    expect(countRawSites(`Effect.fail(\n  "x"\n)`)).toBe(1)
+    expect(countRawSites("Effect.die(\n  `x`\n)")).toBe(1)
+    expect(countRawSites(`const a = Effect.fail("x"), b = Effect.die("y")`)).toBe(2)
+    expect(countRawSites(`Effect.fail(\n  new Tagged({ message: "x" })\n)`)).toBe(0)
   })
 })

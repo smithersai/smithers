@@ -45,6 +45,53 @@ interface ReplacedLine {
   after: string;
 }
 
+/** One line of a unified diff. A `boundary` is any line outside a hunk's body. */
+interface DiffLine {
+  kind: "added" | "removed" | "context" | "boundary";
+  line: number;
+  text: string;
+}
+
+/**
+ * Classifies every line of a unified diff and numbers it on the new side.
+ *
+ * A `---` or `+++` line is a file header only once the hunk's declared line
+ * counts are used up; inside a hunk it is a changed line whose text starts with
+ * `--` or `++`. The `\ No newline at end of file` marker is not a line at all.
+ */
+function diffLines(diff: string): DiffLine[] {
+  const out: DiffLine[] = [];
+  let cursor = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const raw of diff.split("\n")) {
+    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+    if (hunk) {
+      oldLeft = Number(hunk[1] ?? 1);
+      cursor = Number(hunk[2]);
+      newLeft = Number(hunk[3] ?? 1);
+      out.push({ kind: "boundary", line: cursor, text: raw });
+    } else if ((raw.startsWith("---") && oldLeft <= 0) || (raw.startsWith("+++") && newLeft <= 0)) {
+      out.push({ kind: "boundary", line: cursor, text: raw });
+    } else if (raw.startsWith("+")) {
+      out.push({ kind: "added", line: cursor, text: raw.slice(1) });
+      cursor += 1;
+      newLeft -= 1;
+    } else if (raw.startsWith("-")) {
+      out.push({ kind: "removed", line: cursor, text: raw.slice(1) });
+      oldLeft -= 1;
+    } else if (raw.startsWith(" ") || raw === "") {
+      out.push({ kind: "context", line: cursor, text: raw.slice(1) });
+      cursor += 1;
+      oldLeft -= 1;
+      newLeft -= 1;
+    } else if (!raw.startsWith("\\")) {
+      out.push({ kind: "boundary", line: cursor, text: raw });
+    }
+  }
+  return out;
+}
+
 /**
  * Walks a unified diff and yields every added line with its new-side number.
  *
@@ -52,24 +99,7 @@ interface ReplacedLine {
  * @category constructors
  */
 export function addedLines(diff: string): AddedLine[] {
-  const out: AddedLine[] = [];
-  let cursor = 0;
-  for (const raw of diff.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      cursor = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+++") || raw.startsWith("---")) continue;
-    if (raw.startsWith("+")) {
-      out.push({ line: cursor, text: raw.slice(1) });
-      cursor += 1;
-      continue;
-    }
-    if (raw.startsWith("-")) continue;
-    if (raw.startsWith(" ") || raw === "") cursor += 1;
-  }
-  return out;
+  return diffLines(diff).filter((entry) => entry.kind === "added").map(({ line, text }) => ({ line, text }));
 }
 
 /**
@@ -85,7 +115,6 @@ export function addedLines(diff: string): AddedLine[] {
  */
 export function replacedLines(diff: string): ReplacedLine[] {
   const out: ReplacedLine[] = [];
-  let cursor = 0;
   let removed: string[] = [];
   let added: Array<{ line: number; text: string }> = [];
   const flush = () => {
@@ -95,25 +124,10 @@ export function replacedLines(diff: string): ReplacedLine[] {
     removed = [];
     added = [];
   };
-  for (const raw of diff.split("\n")) {
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-    if (hunk) {
-      flush();
-      cursor = Number(hunk[1]);
-      continue;
-    }
-    if (raw.startsWith("+++") || raw.startsWith("---")) continue;
-    if (raw.startsWith("-")) {
-      removed.push(raw.slice(1));
-      continue;
-    }
-    if (raw.startsWith("+")) {
-      added.push({ line: cursor, text: raw.slice(1) });
-      cursor += 1;
-      continue;
-    }
-    flush();
-    if (raw.startsWith(" ") || raw === "") cursor += 1;
+  for (const { kind, line, text } of diffLines(diff)) {
+    if (kind === "removed") removed.push(text);
+    else if (kind === "added") added.push({ line, text });
+    else flush();
   }
   flush();
   return out;

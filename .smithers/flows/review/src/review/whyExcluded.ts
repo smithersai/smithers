@@ -86,12 +86,13 @@ const defaultExcludePatterns = [
   "**/*_test.py",
   "**/*_spec.rb",
   "**/spec/**/*_spec.rb",
-  "**/*Test.java",
-  "**/*Tests.java",
   "**/*_test.rs",
   "**/oh_modules/**",
   "**/*.test.ets"
 ]
+
+// Matched against the path as written: lower-cased, `*Test.java` would also match `Latest.java`.
+const caseSensitiveExcludePatterns = ["**/*Test.java", "**/*Tests.java"]
 
 // Tool state and vendored or packaged third-party code. Reported as
 // `provider_dir`, never hidden, and a rule `include` brings a path back.
@@ -131,7 +132,8 @@ function extFromPath(path: string) {
 
 function isDefaultExcluded(path: string) {
   const lower = path.toLowerCase()
-  return defaultExcludePatterns.some((pattern) => globMatch(pattern, lower))
+  return defaultExcludePatterns.some((pattern) => globMatch(pattern, lower)) ||
+    caseSensitiveExcludePatterns.some((pattern) => globMatch(pattern, path))
 }
 
 function isUserExcluded(filter: FileFilter | null, path: string) {

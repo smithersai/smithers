@@ -136,7 +136,8 @@ export const compareArms = ({ manifestPath, codexManifestPath }) => {
     // The standing goal: flows resolves everything codex does, and possibly more.
     superset: {
       met: agreement.codexOnly.length === 0,
-      provisional: ungraded.codex.length > 0 || ungraded.flows.length > 0
+      // An excluded instance is in no scored cell, so its missing grading moves none.
+      provisional: [...ungraded.flows, ...ungraded.codex].some((row) => !isExcluded(row.id))
     },
     ungraded,
     rows

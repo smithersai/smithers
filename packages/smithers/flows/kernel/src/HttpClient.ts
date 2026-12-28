@@ -26,6 +26,9 @@
  *     zero and an authorized origin cannot lend its grant to another.
  *     A caller that sets `FetchHttpClient.RequestInit.redirect` to `manual`
  *     receives one guarded hop and owns any further redirect requests itself.
+ *     A caller that sets it to `error` also gets one guarded hop, and a
+ *     redirect response fails with a `TransportError` instead of being
+ *     followed.
  *
  * Governing design:
  * `docs/specs/Concepts/Permission Kernel.md`,
@@ -50,6 +53,7 @@ import * as HttpBody from "effect/http/HttpBody"
 import * as EffectHttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
+import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as UrlParams from "effect/http/UrlParams"
 import { GrantStore, type Service as GrantService } from "./GrantStore.ts"
 import { makeCapability } from "./internal/makeCapability.ts"
@@ -516,6 +520,27 @@ const manualRedirects = (context: Context.Context<never>): Context.Context<never
     redirect: "manual"
   })
 
+/** Statuses the Fetch standard treats as redirects; 304 is not one. */
+const redirectStatuses: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
+
+/**
+ * Fails a redirect response the way Fetch does under `redirect: "error"`,
+ * which the guard's forced manual transport would otherwise hand back.
+ */
+const refuseRedirect = (
+  response: HttpClientResponse.HttpClientResponse
+): Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError> =>
+  redirectStatuses.has(response.status)
+    ? Effect.fail(
+      new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({
+          request: response.request,
+          description: "the response is a redirect and the caller's redirect policy is \"error\""
+        })
+      })
+    )
+    : Effect.succeed(response)
+
 /**
  * Decorates the HTTP client in place with a `net:get`/`net:post`/`model:call`
  * capability check, then follows redirects *through* that check.
@@ -581,12 +606,13 @@ export const layerWith = (options: { readonly modelIdentity: ModelIdentity }): L
         const followed = EffectHttpClient.followRedirects(guarded)
         const result = EffectHttpClient.makeWith(
           (request) =>
-            Effect.withFiber((fiber) =>
+            Effect.withFiber((fiber) => {
               // Read caller policy before the guard forces manual transport.
-              Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect === "manual"
-                ? guarded.postprocess(request)
-                : followed.postprocess(request)
-            ),
+              const redirect = Context.getOrUndefined(fiber.context, FetchHttpClient.RequestInit)?.redirect
+              if (redirect === "manual") return guarded.postprocess(request)
+              if (redirect === "error") return Effect.flatMap(guarded.postprocess(request), refuseRedirect)
+              return followed.postprocess(request)
+            }),
           guarded.preprocess
         )
         return supportsDestinationPinning(client) ? withDestinationPinning(result) : result
