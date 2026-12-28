@@ -16,6 +16,7 @@ import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import { executeEffect, ExecutionServices, executionServicesLive } from "../src/internal/PackageRunner.ts"
 import { plan } from "../src/PackageExec.ts"
 import { PackageIndex } from "../src/PackageIndex.ts"
+import { withFsSync } from "./helpers/BuiltinFs.ts"
 import { fixture, host as observer, posixIt, temporary, tracedIt, withPath } from "./helpers/ObservedFixture.ts"
 
 const host = observer
@@ -271,6 +272,16 @@ describe("a job of observed steps", () => {
     Object.assign(environment, { SMITHERS_CI_ARCHIVE_PROBE: "1" })
     expect(await run()).toEqual(all("hit"))
     await write("tests/t.txt", "changed\n")
+    // An archive the index does not list is not asked for: the step that left it would run.
+    const holdsBuilt = await Promise.all(
+      archives.map(async (name) => (await Fs.readFile(Path.join(dir, "download", name))).includes("built.txt"))
+    )
+    const unlisted = names[holdsBuilt.indexOf(true)]!
+    await Fs.rm(Path.join(dir, "archive-index", unlisted))
+    await expect(run()).rejects.toThrow("waiting for cached producer outputs")
+    expect(JSON.parse(read(".flows/archive-request"))).toEqual(names.filter((name) => name !== unlisted))
+    await Fs.rm(Path.join(dir, "archive-request"))
+    await write(".flows/archive-index/" + unlisted, "a".repeat(64))
     await expect(run()).rejects.toThrow("waiting for cached producer outputs")
     expect(await ran()).toEqual([])
     expect(JSON.parse(read(".flows/archive-request")).sort()).toEqual(names)
@@ -508,6 +519,114 @@ describe("a job of observed steps", () => {
     expect(logs).toContain("//:install  what it left could not be put back; it runs for //:test")
     expect(await ran()).toEqual(["install", "test"])
     expect(read("deps/built.txt")).toBe("locked 1\nsource 1\n")
+  })
+
+  tracedIt("runs the step when the times of its files cannot be put back", async () => {
+    const { checkout, logs, ran, run, write } = await job()
+    expect(await run()).toEqual(all("ran"))
+    await ran()
+    await checkout()
+    await write("tests/t.txt", "test 2\n")
+    const refuse = () => {
+      throw new Error("no times here")
+    }
+    expect(await withFsSync("lutimesSync", () => refuse, () => run())).toEqual({
+      install: "hit",
+      build: "hit",
+      lint: "hit",
+      test: "ran"
+    })
+    expect(logs).toContain("//:install  what it left could not be put back; it runs for //:test")
+    expect(await ran()).toEqual(["install", "build", "test"])
+  })
+
+  for (
+    const [what, more, left] of [
+      ["beside a pipe nothing can put back", "/usr/bin/mkfifo deps/pipe", "deps/installed.txt"],
+      ["under a name outside ASCII", ": > deps/caf\u00e9.txt", "deps/caf\u00e9.txt"],
+      [
+        "under more names than one command names",
+        `for i in $(/usr/bin/seq 1 60); do : > deps/${"long-name-".repeat(9)}$i; done`,
+        `deps/${"long-name-".repeat(9)}60`
+      ]
+    ] as const
+  ) {
+    tracedIt(`puts back what a step left ${what}`, async () => {
+      const { checkout, exists, ran, run, write } = await job({
+        install: `/bin/mkdir -p deps\n/bin/cat lock.txt > deps/installed.txt\n${more}`
+      })
+      expect(await run()).toEqual(all("ran"))
+      await ran()
+      await checkout()
+      await write("tests/t.txt", "test 2\n")
+      expect(await run()).toEqual({ install: "hit", build: "hit", lint: "hit", test: "ran" })
+      expect(await ran()).toEqual(["test"])
+      expect(exists(left)).toBe(true)
+    })
+  }
+
+  tracedIt("runs a step that is found to hold once an earlier one ran, when its files cannot be unpacked", async () => {
+    const { checkout, kept, ran, read, reasons, root, run, write } = await job()
+    expect(await run()).toEqual(all("ran"))
+    await ran()
+    await checkout()
+    for (const name of await kept()) {
+      const file = Path.join(root, ".flows", "kept", name)
+      if ((await Fs.readFile(file)).includes("built.txt")) await Fs.writeFile(file, "not an archive")
+    }
+    // The install runs again and leaves what it left before, so the build's record holds; the test is to run.
+    await write("registry.cfg", "registry 2\n")
+    await write("tests/t.txt", "test 2\n")
+    expect(await run()).toMatchObject({ install: "ran", build: "ran", test: "ran" })
+    expect(reasons["build"]).toBe(
+      "a step after it runs, and what this one left cannot be put back: " +
+        "the files kept for it could not be unpacked"
+    )
+    expect(read("deps/built.txt")).toBe("locked 1\nsource 1\n")
+  })
+
+  tracedIt("answers no step from what a step it reaches only through a group of files would leave", async () => {
+    const base = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smithers-observed-group-")))
+    temporary.push(base)
+    const root = Path.join(base, "ws")
+    await Fs.mkdir(root)
+    await Fs.writeFile(Path.join(root, "a.txt"), "one\n")
+    await Fs.writeFile(Path.join(root, "b.txt"), "b\n")
+    const observed = (shell: string, data: ReadonlyArray<unknown>) =>
+      S.Shell.Test({ sandbox: "none", shell, observe: true, data: data as never })
+    const make = observed("/bin/cat a.txt > made.txt", [S.glob("**")])
+    const group = S.Filegroup({ srcs: [S.file("b.txt"), make] })
+    const use = observed("/bin/cat made.txt b.txt > /dev/null", [group])
+    const options = {
+      index: PackageIndex.make({
+        root,
+        workspace: S.Workspace("observed-group", {
+          repository: "git+https://example.invalid/observed-group.git",
+          cache: S.Cache({ directory: ".flows" }),
+          host: S.Host({ bins: ["sh"] })
+        }),
+        factory: undefined,
+        packages: [{ file: "PACKAGE.ts", packagePath: "", value: S.Package({ targets: { make, group, use } }) }]
+      }),
+      cacheDirectory: ".flows",
+      verb: "auto" as const,
+      patterns: ["//:use"],
+      environment: {
+        PATH: [...("tracer" in host ? [Path.dirname(host.tracer)] : []), "/usr/bin", "/bin"].join(Path.delimiter)
+      },
+      log: () => undefined
+    }
+    const run = async () => {
+      const summary = await withPath(
+        options.environment.PATH,
+        async () => Effect.runPromise(executeEffect(await plan(options), options))
+      )
+      return Object.fromEntries(summary.results.map((result) => [result.label, result.status]))
+    }
+    expect(await run()).toMatchObject({ "//:make": "ran", "//:use": "ran" })
+    expect(await run()).toMatchObject({ "//:make": "hit", "//:use": "hit" })
+    await Fs.writeFile(Path.join(root, "a.txt"), "two\n")
+    expect(await run()).toMatchObject({ "//:make": "ran", "//:use": "ran" })
   })
 
   /** The live services with another `tar`, or none. */

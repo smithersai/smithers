@@ -420,9 +420,9 @@ const openJjGitContext = async (
   const context: JjGitContext = { gitDir, indexFile }
   await spawnGit(root, ["read-tree", commit], context)
   if (refresh) {
-    // `update-index --refresh` exits 1 when tracked files differ on disk;
-    // clean files still receive stat-cache entries so `diff-files` stays fast.
-    await spawnGit(root, ["update-index", "-q", "--refresh"], context).catch(() => {})
+    // Clean files receive stat-cache entries, so `diff-files` stays fast. It
+    // reads every file without them, so a refresh that fails costs only time.
+    await Promise.allSettled([spawnGit(root, ["update-index", "-q", "--refresh"], context)])
   }
   return context
 }

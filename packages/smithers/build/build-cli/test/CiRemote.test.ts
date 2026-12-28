@@ -14,8 +14,9 @@ import * as NodePath from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import * as Build from "../src/Build.ts"
-import { makeCli, normalizeArgv } from "../src/Cli.ts"
-import type * as Reporter from "../src/Reporter.ts"
+import { makeCli, normalizeArgv, runCi } from "../src/Cli.ts"
+import * as RemoteCi from "../src/internal/RemoteCi.ts"
+import * as Reporter from "../src/Reporter.ts"
 import { directoryMachines } from "./helpers/DirectoryMachines.ts"
 import { write } from "./helpers/WriteFile.ts"
 
@@ -541,6 +542,37 @@ export const Package = S.Package({ targets: { shared, a, b, ex } })
       })
       expect(await Fs.readdir(guest)).toEqual([])
     }, 120_000)
+
+    it("names one declared machine in the singular, and refuses a worker count an embedder gets wrong", async () => {
+      const { guest, root } = await fixture("solo: S.Remote.Command({ machines: [[]], workdir, cli })")
+      const served = await serve(root, ["ci", "//...", "--remote", "solo", "--workers", "2"])
+      expect(served.exitCode).toBe(1)
+      expect(served.stderr + served.stdout).toContain("--workers 2 exceeds --remote solo's 1 declared machine")
+      expect(served.stderr + served.stdout).not.toContain("declared machines")
+      const reporter = Reporter.plain(() => undefined)
+      // The command line's own schema refuses these before the run starts.
+      for (const workers of [0, 1.5, RemoteCi.maximumWorkers + 1]) {
+        await expect(
+          runCi(["//..."], { workspace: root, plan: false, cache: false, remote: "solo", workers }, {}, reporter)
+        ).rejects
+          .toThrow(`--workers must be a whole number from 1 to ${RemoteCi.maximumWorkers}, received ${workers}`)
+      }
+      // A machine runs on the tree it receives, which does not hold a declaration kept elsewhere.
+      const elsewhere = { workspace: root, plan: false, cache: false, remote: "solo", workspaceFile: "/elsewhere.ts" }
+      await expect(runCi(["//..."], elsewhere, {}, reporter)).rejects.toThrow("--remote does not take --workspace-file")
+      expect(await Fs.readdir(guest)).toEqual([])
+    }, 120_000)
+
+    it("plans nothing when an embedder names no pattern", async () => {
+      const { root } = await fixture(undefined)
+      const planned = await runCi(
+        [],
+        { workspace: root, cache: false, plan: true },
+        {},
+        Reporter.plain(() => undefined)
+      )
+      expect(planned).toMatchObject({ verb: "ci", roots: [], targets: [] })
+    })
 
     it.each([
       [["--workers", "2"], "--workers needs --remote"],

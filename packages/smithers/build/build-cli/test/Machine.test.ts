@@ -882,6 +882,13 @@ describe("a fresh checkout", () => {
     expect(held!.files.has("link")).toBe(true)
   })
 
+  posixIt("joins each name to the root as Windows spells a path", async () => {
+    const root = await checkout()
+    const held = await Machine.fresh(root, ".flows", async () => "src/a.txt\0gone.txt\0", "win32")
+    expect(sorted(held!.files)).toEqual(["src/a.txt"])
+    expect(sorted(held!.directories)).toEqual(["src"])
+  })
+
   posixIt("honors both repository-local and configured exclude files", async () => {
     const root = await checkout()
     const excludes = Path.join(await directory("excludes"), "ignore")

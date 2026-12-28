@@ -945,7 +945,14 @@ describe("TrustedReview credential receiver", () => {
   it("refuses a receiver that is not an absolute executable file before reviewing", async () => {
     const { root, trusted } = await fixture()
     await write(root, "notes.txt", "not executable\n")
-    for (const credentialReceiver of ["receiver.mjs", NodePath.join(root, "notes.txt"), NodePath.join(root, "src")]) {
+    for (
+      const credentialReceiver of [
+        "receiver.mjs",
+        NodePath.join(root, "notes.txt"),
+        NodePath.join(root, "src"),
+        NodePath.join(root, "missing.mjs")
+      ]
+    ) {
       await expect(run({ ...options(root, trusted), plan: false, credentialReceiver })).rejects.toThrow(
         "--credential-receiver must be an absolute path to an executable file"
       )

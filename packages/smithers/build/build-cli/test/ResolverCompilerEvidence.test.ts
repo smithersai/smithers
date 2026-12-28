@@ -751,4 +751,147 @@ describe("deep TypeScript compiler-backed analysis", () => {
     })
     expect(closedWithFaulty.result.unresolved.some((u) => u.specifier.includes("ts(5058)"))).toBe(true)
   })
+
+  it("reads the modules a malformed file still spells out, and no others", async () => {
+    await write("package.json", JSON.stringify({ name: "malformed", type: "module" }))
+    await write("src/types.ts", "export interface A { ok: boolean }\n")
+    await write("src/template.ts", "export const loaded = 1\n")
+    const outside = await Fs.realpath(await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smthrs-evidence-outside-")))
+    try {
+      await Fs.writeFile(NodePath.join(outside, "secret.ts"), "export const secret = 1\n")
+      await Fs.symlink(NodePath.join(outside, "secret.ts"), NodePath.join(root, "src/secret.ts"))
+      await write(
+        "src/entry.ts",
+        [
+          "import a from notAString",
+          "export * from alsoNot",
+          "import b = require(neither)",
+          "type C = import(nor)",
+          "type D = import(1)",
+          `/** @import { A } from "./types.js" */`,
+          "/** @import { A } from ./types.js */",
+          "const eval = 1",
+          "export const load = (name: string) => [import(name), import(`./template.js`), import(\"./secret.js\")]"
+        ].join("\n") + "\n"
+      )
+      const config = await Resolver.loadResolverConfig({ workspaceRoot: root })
+      const evidence = await Resolver.collectTypeScriptEvidence({
+        workspaceRoot: root,
+        entries: ["src/entry.ts"],
+        configDigest: config.configDigest
+      })
+      expect(evidence.sources).toHaveLength(1)
+      expect(evidence.sources[0]).not.toHaveProperty("tsconfig")
+      expect(evidence.edges.filter((edge) => edge.specifier !== undefined).map((edge) => [edge.to, edge.specifier]))
+        .toEqual(expect.arrayContaining([["src/template.ts", "./template.js"]]))
+      expect(evidence.edges.every((edge) => ["src/template.ts", "src/types.ts"].includes(edge.to))).toBe(true)
+      // The parser and the binder each report what they refused.
+      const codes = evidence.diagnostics.filter((diagnostic) => diagnostic.file === "src/entry.ts")
+        .map((diagnostic) => diagnostic.code)
+      expect(codes).toEqual(expect.arrayContaining([1141, 1215, 2307]))
+    } finally {
+      await Fs.rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  it("closes type references to packages that carry their own types, scoped names and themselves", async () => {
+    await write("package.json", JSON.stringify({ name: "references", type: "module" }))
+    await write(
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          module: "NodeNext",
+          noEmit: true,
+          typeRoots: ["./types", "./node_modules/@types"],
+          types: []
+        },
+        include: ["src/**/*"]
+      })
+    )
+    await write("types/itself/package.json", JSON.stringify({ name: "itself", types: "./index.d.ts" }))
+    await write("types/itself/index.d.ts", `/// <reference types="itself" />\ndeclare const ITSELF: string\n`)
+    await write("node_modules/plain/package.json", JSON.stringify({ name: "plain", types: "index.d.ts" }))
+    await write("node_modules/plain/index.d.ts", "declare const PLAIN: string\n")
+    await write("node_modules/@types/scope__tool/package.json", JSON.stringify({ name: "@types/scope__tool" }))
+    await write("node_modules/@types/scope__tool/index.d.ts", "declare const TOOL: string\n")
+    await write(
+      "src/entry.ts",
+      [
+        `/// <reference types="itself" />`,
+        `/// <reference types="plain" />`,
+        `/// <reference types="@scope/tool" />`,
+        "export const all = [ITSELF, PLAIN, TOOL]"
+      ].join("\n") + "\n"
+    )
+    const config = await Resolver.loadResolverConfig({ workspaceRoot: root, tsconfig: "tsconfig.json" })
+    const evidence = await Resolver.collectTypeScriptEvidence({
+      workspaceRoot: root,
+      entries: ["src/entry.ts"],
+      tsconfig: "tsconfig.json",
+      configDigest: config.configDigest
+    })
+    expect(evidence.diagnostics).toEqual([])
+    const references = evidence.resolvedSpecifiers.filter((fact) => fact.from === "src/entry.ts")
+      .map((fact) => [fact.specifier, fact.packageName ?? fact.targets])
+    expect(references).toEqual([
+      ["@scope/tool", "@types/scope__tool"],
+      ["itself", ["types/itself/index.d.ts"]],
+      ["plain", "plain"]
+    ])
+    expect(evidence.edges.some((edge) => edge.from === edge.to)).toBe(false)
+  })
+
+  it("keeps project errors and answers a compiler session only from inside the workspace", async () => {
+    await write("src/entry.ts", "export {}\n")
+    await write("src/absent.ts", "export {}\n")
+    const entry = NodePath.join(root, "src/entry.ts")
+    const at = (code: number, category: number, fileName?: string) => ({ code, category, fileName, text: `ts${code}` })
+    const answers: Array<unknown> = []
+    const evidence = await Resolver.collectTypeScriptEvidence({
+      workspaceRoot: root,
+      entries: ["src/absent.ts", "src/entry.ts"],
+      configDigest: "0".repeat(64),
+      openApi: ({ cwd, fs }) => {
+        const virtual = NodePath.join(cwd!, ".__smithers_compiler_analysis__.json")
+        const ask = () => answers.push(fs!.fileExists!(virtual), typeof fs!.readFile!(virtual))
+        ask()
+        answers.push(fs!.readFile!("/elsewhere/secret.ts"))
+        return {
+          updateSnapshot: () => {
+            ask()
+            return {
+              getProject: () => ({
+                checker: {},
+                program: {
+                  getSourceFileNames: () => [entry, "/elsewhere/other.ts"],
+                  getSourceFileMetadata: () => undefined,
+                  getConfigFileParsingDiagnostics: () => [at(5023, 1), at(6059, 0)],
+                  // A host that folds case may name the file in another.
+                  getProgramDiagnostics: () => [at(2688, 1, entry.toUpperCase())],
+                  getGlobalDiagnostics: () => [at(2318, 1, "/elsewhere/other.ts")],
+                  getSourceFile: () => undefined
+                }
+              })
+            }
+          },
+          close: () => {}
+        } as never
+      }
+    })
+    expect(answers).toEqual([false, "object", null, true, "string"])
+    expect(evidence.edges).toEqual([])
+    expect(evidence.diagnostics.map(({ code, file }) => [code, file])).toEqual(
+      expect.arrayContaining([[5023, null], [2688, "src/entry.ts"], [2318, null]])
+    )
+    expect(evidence.diagnostics).toHaveLength(3)
+
+    const unopened = await Resolver.collectTypeScriptEvidence({
+      workspaceRoot: root,
+      entries: ["src/entry.ts"],
+      configDigest: "0".repeat(64),
+      openApi: () => ({ updateSnapshot: () => ({ getProject: () => undefined }), close: () => {} }) as never
+    })
+    expect(unopened.sources[0]).not.toHaveProperty("tsconfig")
+    expect(unopened.diagnostics[0]!.message).toBe("TypeScript could not open project for workspace entries")
+  })
 })

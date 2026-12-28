@@ -31,6 +31,7 @@ import {
   openEconomicsStore
 } from "../src/internal/RemoteCacheEconomics.ts"
 import { createEndpointTransport, makeFastAdaptiveLimiter } from "../src/internal/RemoteCacheTransport.ts"
+import { withFsPromise } from "./helpers/BuiltinFs.ts"
 
 interface Exchange {
   readonly method: string
@@ -1960,5 +1961,398 @@ describe("bounded admission and economics bookkeeping", () => {
     const { cache } = await open(root)
     expect(await cache.get("partial-scaled", { expectedExecutionMs: 300 })).toEqual(entry)
     expect(count("GET", `/cas/${missingDigest}`)).toBe(1)
+  })
+})
+
+describe("refused options", () => {
+  const root = "/nowhere"
+  it.each([
+    [{ minWaitMs: 0 }, /minWaitMs must be an integer from 1/],
+    [{ minWaitMs: 100, maxWaitMs: 50 }, /maxWaitMs must be an integer from 100/],
+    [{ waitBudgetRatio: 11 }, /waitBudgetRatio must be a finite number/],
+    [{ skipRatio: 0 }, /skipRatio must be a finite number/],
+    [{ minExecutionSampleMs: -1 }, /minExecutionSampleMs must be a finite number from 0/],
+    [{ probeEverySkips: 0 }, /probeEverySkips must be an integer from 1/],
+    [{ persist: 1 as never }, /persist must be a boolean/]
+  ])("refuses adaptiveRestore %j", async (adaptiveRestore, message) => {
+    await expect(openCache({ workspaceRoot: root, adaptiveRestore })).rejects.toThrow(message)
+  })
+
+  it.each([
+    [{ enabled: 1 }, /telemetry\.enabled must be a boolean/],
+    [{ onEvent: 1 }, /telemetry\.onEvent must be a function/],
+    [{ log: 1 }, /telemetry\.log must be a function/]
+  ])("refuses telemetry %j", async (telemetry, message) => {
+    await expect(openCache({ workspaceRoot: root, telemetry: telemetry as never })).rejects.toThrow(message)
+  })
+
+  it("refuses a partition that is not a digest", async () => {
+    await expect(openCache({ workspaceRoot: root, localMetadataPartition: "main" })).rejects.toThrow(/SHA-256 digest/)
+  })
+
+  it("refuses a target or a label that names nothing, on every call", async () => {
+    const { cache } = await open(await workspace())
+    for (const field of ["target", "label"] as const) {
+      await expect(cache.get("k", { [field]: "" })).rejects.toThrow(`cache get ${field} must be bounded`)
+      expect(() => cache.recordExecutionCost?.({ key: "k", durationMs: 1, [field]: "" })).toThrow(
+        `cache execution observation ${field} must be bounded`
+      )
+    }
+    expect(() => cache.recordExecutionCost?.({ key: "", durationMs: 1 })).toThrow(/cache key must contain/)
+    await expect(cache.put("k", buildResult("k", []), { shared: "no" as never })).rejects.toThrow(/shared must be/)
+  })
+
+  it("turns telemetry on for the listener, the log or the summary alone, and off when told", async () => {
+    const root = await workspace()
+    const seen: Array<string> = []
+    const listener = (event: CacheTelemetryEvent) => void seen.push(event.kind)
+    const cases = [
+      [{ log: () => undefined }, true],
+      [{ json: true }, true],
+      [{ onEvent: listener }, true],
+      [{ enabled: false, onEvent: listener }, false],
+      [false, false]
+    ] as const
+    for (const [telemetry, enabled] of cases) {
+      const { cache } = await open(root, { telemetry })
+      await cache.get("absent")
+      expect(cache.telemetry?.().counts.misses).toBe(enabled ? 1 : 0)
+    }
+    expect(seen).toEqual(["miss"])
+  })
+})
+
+describe("restores that stop early", () => {
+  /** A local entry whose one output is not in the content store. */
+  const orphan = async (cache: CacheStore, key: string, executionDurationMs?: number) => {
+    const digest = digestOf(Buffer.from(key))
+    const entry = buildResult(key, [digest])
+    await cache.put(key, entry, {
+      shared: false,
+      ...(executionDurationMs === undefined ? {} : { executionDurationMs })
+    })
+    return { digest, entry }
+  }
+
+  it("cancels before the local read, after it, and before the first download", async () => {
+    const root = await workspace()
+    const { cache } = await open(root, { telemetry: true })
+    await orphan(cache, "kept")
+    expect(await cache.get("kept", { signal: AbortSignal.abort() })).toBeNull()
+    for (const key of ["kept", "absent"]) {
+      const controller = new AbortController()
+      const lookup = cache.get(key, { signal: controller.signal })
+      controller.abort()
+      expect(await lookup).toBeNull()
+    }
+    const controller = new AbortController()
+    const real = Fs.realpath
+    expect(
+      await withFsPromise(
+        "realpath",
+        () =>
+          (async (path: string) => {
+            if (path.endsWith(NodePath.join(".flows", "cas"))) controller.abort("caller left")
+            return real(path)
+          }) as never,
+        () => cache.get("kept", { signal: controller.signal })
+      )
+    ).toBeNull()
+    expect(cache.telemetry?.().counts.cancelledLookups).toBe(4)
+    expect(exchanges).toEqual([])
+  })
+
+  it("starts nothing more wherever its caller cancels", async () => {
+    const blob = Buffer.from("swept")
+    const entry = buildResult("swept", [digestOf(blob)])
+    remoteEntry(entry, [blob])
+    const { get } = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "aborted")!
+    // Abort at the first place the lookup looks at its signal, then at the second, until it finishes first.
+    for (let place = 1;; place += 1) {
+      expect(place).toBeLessThan(50)
+      const controller = new AbortController()
+      const aborted = (): boolean => get!.call(controller.signal) as boolean
+      let looks = 0
+      Object.defineProperty(controller.signal, "aborted", {
+        get: () => {
+          looks += 1
+          if (looks === place) controller.abort()
+          return aborted()
+        }
+      })
+      const { cache } = await open(await workspace(), {
+        io: {
+          writeContents: async (handle, text) => {
+            expect(aborted()).toBe(false)
+            await handle.writeFile(text)
+          }
+        }
+      })
+      const found = await cache.get("swept", {
+        signal: controller.signal,
+        outputsPresent: async () => {
+          expect(aborted()).toBe(false)
+          return false
+        }
+      })
+      if (looks < place) {
+        expect(found).toEqual(entry)
+        expect(place).toBeGreaterThan(4)
+        break
+      }
+      expect(found).toBeNull()
+    }
+  })
+
+  it("plans no restore for a caller that cancels while a chunk index is looked for", async () => {
+    const [digest, index] = ["whole", "index"].map((text) => digestOf(Buffer.from(text))) as [string, string]
+    const entry = buildResult("chunked", [])
+    remoteEntry({ ...entry, output: { kind: "build", manifests: [], files: [{ path: "out/0.bin", digest, index }] } })
+    const controller = new AbortController()
+    const { cache } = await open(await workspace(), { telemetry: true })
+    expect(
+      await withFsPromise(
+        "lstat",
+        (real) =>
+          ((...args: Parameters<typeof Fs.lstat>) => {
+            if (String(args[0]).endsWith(index)) controller.abort()
+            return real(...args)
+          }) as never,
+        () => cache.get("chunked", { signal: controller.signal })
+      )
+    ).toBeNull()
+    expect(cache.telemetry?.().counts.cancelledLookups).toBe(1)
+    expect(exchanges.map(({ path }) => path)).toEqual(["/ac/chunked"])
+  })
+
+  it("cancels while the restored entry is being written locally", async () => {
+    remoteEntry({ ...buildResult("late", []), output: { ok: true } })
+    const controller = new AbortController()
+    const { cache } = await open(await workspace(), {
+      telemetry: true,
+      io: {
+        writeContents: async (handle, text) => {
+          controller.abort()
+          await handle.writeFile(text)
+        }
+      }
+    })
+    expect(await cache.get("late", { signal: controller.signal })).toBeNull()
+    expect(cache.telemetry?.().counts).toMatchObject({ cancelledLookups: 1, remoteHits: 0 })
+  })
+
+  it("stops waiting out a busy blob when its caller cancels", async () => {
+    const blob = Buffer.from("busy-blob")
+    remoteEntry(buildResult("busy", [digestOf(blob)]), [blob])
+    intercept = ({ path }) => path.startsWith("/cas/") ? { status: 429, headers: { "retry-after": "5" } } : undefined
+    const { cache, warnings } = await open(await workspace(), { telemetry: true })
+    const controller = new AbortController()
+    const startedAt = performance.now()
+    const lookup = cache.get("busy", { signal: controller.signal })
+    await until(() => cache.telemetry?.().counts.retries429 === 1)
+    controller.abort()
+    expect(await lookup).toBeNull()
+    expect(performance.now() - startedAt).toBeLessThan(4_000)
+    expect(warnings).toEqual([])
+    await cache.close()
+    expect(exchanges.filter(({ path }) => path.startsWith("/cas/"))).toHaveLength(1)
+  })
+
+  it("reports a refused lookup and a refused blob as busy", async () => {
+    const blob = Buffer.from("refused-blob")
+    remoteEntry(buildResult("refused", [digestOf(blob)]), [blob])
+    intercept = ({ path }) =>
+      path.startsWith("/cas/") || path === "/ac/refused-entry"
+        ? { status: 429, headers: { "retry-after": "3600" } }
+        : undefined
+    const busy: Array<string | undefined> = []
+    const { cache } = await open(await workspace(), {
+      telemetry: { onEvent: (event) => void (event.kind === "busy" && busy.push(event.detail)) }
+    })
+    expect(await cache.get("refused")).toBeNull()
+    expect(await cache.get("refused-entry")).toBeNull()
+    expect(busy).toEqual(["cas_get", "ac_get"])
+  })
+
+  it("gives up when checking the workspace alone spends the waiting budget", async () => {
+    const { cache } = await open(await workspace(), { telemetry: true })
+    await orphan(cache, "spent")
+    expect(
+      await cache.get("spent", {
+        maxRestoreWaitMs: 5,
+        outputsPresent: async () => {
+          await sleep(30)
+          return false
+        }
+      })
+    ).toBeNull()
+    expect(cache.telemetry?.().counts.budgetExceeded).toBe(1)
+    expect(exchanges).toEqual([])
+  })
+
+  it.each([true, false])("names an action it cannot identify by its key, telemetry %s", async (telemetry) => {
+    const blob = Buffer.from("anonymous")
+    remoteEntry(buildResult("anonymous", [digestOf(blob)]), [blob])
+    const held = gate()
+    intercept = async ({ path }) => {
+      if (path === "/ac/anonymous") await held.opened
+      return undefined
+    }
+    const logs: Array<string> = []
+    const { cache } = await open(await workspace(), {
+      adaptiveRestore: { minWaitMs: 20, maxWaitMs: 20 },
+      telemetry: telemetry && { log: (line) => logs.push(line) }
+    })
+    cache.recordExecutionCost?.({ key: "anonymous", durationMs: 10 })
+    try {
+      expect(await cache.get("anonymous")).toBeNull()
+    } finally {
+      held.open()
+    }
+    if (telemetry) expect(logs).toEqual([expect.stringContaining("anonymous")])
+    expect(cache.telemetry?.().counts.budgetExceeded).toBe(telemetry ? 1 : 0)
+  })
+
+  it.each([true, false])("skips a lookup slower than the work itself, telemetry %s", async (telemetry) => {
+    intercept = async () => {
+      await sleep(40)
+      return undefined
+    }
+    const logs: Array<string> = []
+    const { cache } = await open(await workspace(), {
+      adaptiveRestore: { minWaitMs: 5_000, maxWaitMs: 5_000, skipRatio: 1 },
+      telemetry: telemetry && { log: (line) => logs.push(line) }
+    })
+    for (const key of ["warm-1", "warm-2"]) expect(await cache.get(key)).toBeNull()
+    cache.recordExecutionCost?.({ key: "quick", durationMs: 1 })
+    exchanges = []
+    expect(await cache.get("quick")).toBeNull()
+    expect(exchanges).toEqual([])
+    if (telemetry) expect(logs).toEqual([expect.stringContaining("quick")])
+    expect(cache.telemetry?.().counts.adaptiveSkips).toBe(telemetry ? 1 : 0)
+    // A local entry with a lost output asks for its blob, and then not for its metadata.
+    const { digest } = await orphan(cache, "quick-orphan", 1)
+    exchanges = []
+    expect(await cache.get("quick-orphan")).toBeNull()
+    expect(exchanges.map(({ path }) => path)).toEqual([`/cas/${digest}`])
+  })
+})
+
+describe("exchanges that fail together", () => {
+  it("disables the remote once for a wave of failures and of timeouts", async () => {
+    const held = gate()
+    intercept = async () => {
+      await held.opened
+      return { status: 500 }
+    }
+    const failing = await open(await workspace())
+    const lookups = ["a", "b"].map((key) => failing.cache.get(key))
+    await until(() => exchanges.length === 2)
+    held.open()
+    expect(await Promise.all(lookups)).toEqual([null, null])
+    expect(failing.warnings).toEqual([expect.stringContaining("HTTP 500")])
+
+    intercept = () => new Promise(() => undefined)
+    const hanging = await open(await workspace(), { timeouts: { get: 50, put: 50 } })
+    expect(await Promise.all(["a", "b", "c", "d"].map((key) => hanging.cache.get(key)))).toEqual(Array(4).fill(null))
+    expect(hanging.warnings.filter((line) => line.includes("disabled"))).toHaveLength(1)
+  })
+
+  it("shares one missing blob and one refused upload without counting saved bytes", async () => {
+    const blob = Buffer.from("gone")
+    const digest = digestOf(blob)
+    remoteEntry(buildResult("one", [digest]))
+    remoteEntry(buildResult("two", [digest]))
+    const held = gate()
+    intercept = async ({ method, path }) => {
+      if (path !== `/cas/${digest}`) return undefined
+      await held.opened
+      return { status: method === "GET" ? 404 : 500 }
+    }
+    const root = await workspace()
+    const { cache, warnings } = await open(root, { telemetry: true })
+    const restores = [cache.get("one"), cache.get("two")]
+    await until(() => count("GET", "/ac/two") === 1 && count("GET", `/cas/${digest}`) === 1)
+    await sleep(30)
+    await capture(root, blob)
+    const publications = ["three", "four"].map((key) => cache.put(key, buildResult(key, [digest])))
+    await until(() => count("POST", "/cas/findMissing") === 2 && count("PUT", `/cas/${digest}`) === 1)
+    await sleep(30)
+    held.open()
+    expect(await Promise.all(restores)).toEqual([null, null])
+    await Promise.all(publications)
+    expect(count("PUT", `/cas/${digest}`)).toBe(1)
+    expect(cache.telemetry?.()).toMatchObject({
+      counts: { coalescedDownloads: 1, coalescedUploads: 1 },
+      bytes: { savedByDedup: 0 }
+    })
+    expect(warnings).toEqual([expect.stringContaining("PUT returned HTTP 500")])
+  })
+
+  it("refuses a findMissing answer that is not text", async () => {
+    const root = await workspace()
+    const digest = await capture(root, Buffer.from("undecodable"))
+    intercept = ({ path }) => path === "/cas/findMissing" ? { status: 200, body: Buffer.from([0xff, 0xfe]) } : undefined
+    const { cache, warnings } = await open(root)
+    await cache.put("undecodable", buildResult("undecodable", [digest]))
+    expect(ac.size).toBe(0)
+    expect(warnings).toHaveLength(1)
+  })
+})
+
+describe("publications that stop early", () => {
+  it("publishes a build without files as its own metadata", async () => {
+    const entry = { ...buildResult("fileless", []), output: { kind: "build", manifests: [{ entries: [] }], files: [] } }
+    const { cache } = await open(await workspace())
+    await cache.put("fileless", entry)
+    expect(JSON.parse(ac.get("fileless")!.toString("utf8"))).toMatchObject({ result: entry })
+  })
+
+  it("asks for the lease again between batches of uploads", async () => {
+    const root = await workspace()
+    const digests = await Promise.all(
+      Array.from({ length: 129 }, (_, index) => capture(root, Buffer.from(`batched ${index}`)))
+    )
+    let current = true
+    intercept = ({ body, path }) => {
+      if (path !== "/cas/findMissing") return undefined
+      expect((JSON.parse(body.toString("utf8")) as { digests: Array<string> }).digests).toHaveLength(128)
+      current = false
+      return { status: 200, body: JSON.stringify({ missing: [] }) }
+    }
+    const { cache, warnings } = await open(root)
+    const published: Array<boolean> = []
+    await cache.put("batched", buildResult("batched", digests), {
+      cobuild: {
+        id: "c".repeat(64),
+        owner: "a".repeat(32),
+        isCurrent: () => current,
+        onPublish: (stored) => void published.push(stored)
+      }
+    })
+    expect(count("POST", "/cas/findMissing")).toBe(1)
+    expect(published).toEqual([false])
+    expect(warnings).toEqual([])
+  })
+
+  it("keeps a local result when the content store is a link loop or the warning itself fails", async () => {
+    const root = await workspace()
+    const { cache } = await open(root)
+    await Fs.mkdir(NodePath.join(root, ".flows"), { recursive: true })
+    await Fs.symlink("cas", NodePath.join(root, ".flows", "cas"))
+    const entry = buildResult("looped", [digestOf(Buffer.from("looped"))])
+    await cache.put("looped", entry)
+    expect(exchanges).toEqual([])
+    expect(await cache.get("looped", { localOnly: true })).toEqual(entry)
+
+    const { cache: loud } = await open(await workspace(), {
+      fetch: () => Promise.reject(new Error("no route to host")),
+      warn: () => {
+        throw new Error("the terminal is gone")
+      }
+    })
+    const plain = { ...buildResult("loud", []), output: { ok: true } }
+    await loud.put("loud", plain)
+    expect(await loud.get("loud", { localOnly: true })).toEqual(plain)
   })
 })

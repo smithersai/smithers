@@ -101,7 +101,7 @@ export type {
  * @category constants
  * @since 0.1.0
  */
-export const implementationFingerprint = "smthrs-resolver/7"
+export const implementationFingerprint = "smthrs-resolver/8"
 
 /**
  * Schema version of stored syntax-extraction rows. Included in every
@@ -555,18 +555,14 @@ const isImportMetaUrl = (node: ts.Expression): boolean =>
   ts.isPropertyAccessExpression(node) && node.name.text === "url" && isImportMeta(node.expression)
 
 /** Extracts an explicit `resolution-mode` value from import attributes when set to `"require"`. */
-const resolutionModeFromAttributes = (attributes: ts.ImportAttributes | undefined): "require" | undefined => {
-  if (attributes === undefined) return undefined
-  for (const attr of attributes.attributes) {
-    const key = ts.isStringLiteral(attr.name) ? attr.name.text : attr.name.text
-    if (key !== "resolution-mode") continue
-    const value = ts.isStringLiteral(attr.value) || ts.isNoSubstitutionTemplateLiteral(attr.value)
-      ? attr.value.text
-      : undefined
-    if (value === "require") return "require"
-  }
-  return undefined
-}
+const resolutionModeFromAttributes = (attributes: ts.ImportAttributes | undefined): "require" | undefined =>
+  attributes?.attributes.some((attribute) =>
+      attribute.name.text === "resolution-mode" &&
+      (ts.isStringLiteral(attribute.value) || ts.isNoSubstitutionTemplateLiteral(attribute.value)) &&
+      attribute.value.text === "require"
+    )
+    ? "require"
+    : undefined
 
 /** Whether a source file contains top-level module syntax (making `declare module "..."` an augmentation). */
 const isExternalModuleSource = (source: ts.SourceFile): boolean => {
@@ -618,7 +614,6 @@ const extractStaticGlobPatterns = (
   } else {
     return undefined
   }
-  if (patterns.length === 0) return undefined
   let hasPositive = false
   for (const pattern of patterns) {
     if (!isRelativeGlobPattern(pattern)) return undefined
@@ -951,6 +946,28 @@ const extensionOf = (path: string): string | null => {
   return dot <= 0 ? null : name.slice(dot)
 }
 
+/** Probes the files one path may name under one module suffix; `""` is no suffix. */
+const probeModuleFile = async (reader: TreeView, raw: string, suffix: string): Promise<string | null> => {
+  const extension = extensionOf(raw)
+  if (extension !== null && extension in jsExtensionSiblings) {
+    const stem = `${raw.slice(0, raw.length - extension.length)}${suffix}`
+    for (const sibling of jsExtensionSiblings[extension]!) {
+      const candidate = `${stem}${sibling}`
+      if (await reader.kind(candidate) === "file") return candidate
+    }
+    const literal = `${stem}${extension}`
+    return await reader.kind(literal) === "file" ? literal : null
+  }
+  const suffixed = `${raw}${suffix}`
+  const literalFirst = suffix === "" && extension !== null
+  if (literalFirst && await reader.kind(raw) === "file") return raw
+  for (const probe of probeExtensions) {
+    const candidate = `${suffixed}${probe}`
+    if (await reader.kind(candidate) === "file") return candidate
+  }
+  return !literalFirst && await reader.kind(suffixed) === "file" ? suffixed : null
+}
+
 /**
  * Probes one workspace-relative module path the way the compiler would.
  *
@@ -958,68 +975,38 @@ const extensionOf = (path: string): string | null => {
  * path with any other extension probes itself, then extension variants, then
  * a directory index. An extensionless path probes extension variants, then
  * the literal file, then a directory index. When `moduleSuffixes` is declared
- * in `tsconfig.json`, each suffix is probed in declaration order.
+ * in `tsconfig.json`, each suffix is probed in declaration order, for every
+ * file before any directory index.
  */
-const probeSingleModulePath = async (reader: TreeView, raw: string, suffix = ""): Promise<string | null> => {
-  // A trailing separator names a directory, and the workspace root's own file
-  // probes would lie outside it, so for both the compiler probes only an index.
-  const directory = raw === "./" ? "" : raw.endsWith("/") ? raw.slice(0, -1) : raw
-  if (directory === raw && raw !== "") {
-    const extension = extensionOf(raw)
-    if (extension !== null && extension in jsExtensionSiblings) {
-      const stem = `${raw.slice(0, raw.length - extension.length)}${suffix}`
-      for (const sibling of jsExtensionSiblings[extension]!) {
-        const candidate = `${stem}${sibling}`
-        if (await reader.kind(candidate) === "file") return candidate
-      }
-      const literal = `${stem}${extension}`
-      return await reader.kind(literal) === "file" ? literal : null
-    }
-    if (suffix !== "") {
-      const suffixed = `${raw}${suffix}`
-      for (const probe of probeExtensions) {
-        const candidate = `${suffixed}${probe}`
-        if (await reader.kind(candidate) === "file") return candidate
-      }
-      if (await reader.kind(suffixed) === "file") return suffixed
-      return null
-    }
-    if (extension !== null && await reader.kind(raw) === "file") return raw
-    for (const probe of probeExtensions) {
-      const candidate = `${raw}${probe}`
-      if (await reader.kind(candidate) === "file") return candidate
-    }
-    if (extension === null && await reader.kind(raw) === "file") return raw
-  }
-  if (await reader.kind(directory) === "dir") {
-    for (const index of indexNames) {
-      const base = suffix === ""
-        ? index
-        : (() => {
-          const dot = index.indexOf(".")
-          return `${index.slice(0, dot)}${suffix}${index.slice(dot)}`
-        })()
-      const candidate = directory === "" ? base : `${directory}/${base}`
-      if (await reader.kind(candidate) === "file") return candidate
-    }
-  }
-  return null
-}
-
 const probeModulePath = async (
   reader: TreeView,
   raw: string,
   config?: ResolverConfig | undefined
 ): Promise<string | null> => {
-  const suffixes = config?.moduleSuffixes
-  if (suffixes !== undefined && suffixes.length > 0) {
+  const declared = config?.moduleSuffixes ?? []
+  const suffixes = declared.length === 0 ? [""] : declared
+  // A trailing separator names a directory, and the workspace root's own file
+  // probes would lie outside it, so for both the compiler probes only an index.
+  const directory = raw === "./" ? "" : raw.endsWith("/") ? raw.slice(0, -1) : raw
+  if (directory === raw && raw !== "") {
     for (const suffix of suffixes) {
-      const resolved = await probeSingleModulePath(reader, raw, suffix)
-      if (resolved !== null) return resolved
+      const file = await probeModuleFile(reader, raw, suffix)
+      if (file !== null) return file
     }
-    return null
+    const extension = extensionOf(raw)
+    if (extension !== null && extension in jsExtensionSiblings) return null
   }
-  return probeSingleModulePath(reader, raw)
+  if (await reader.kind(directory) !== "dir") return null
+  for (const suffix of suffixes) {
+    for (const index of indexNames) {
+      const dot = index.indexOf(".")
+      const name = `${index.slice(0, dot)}${suffix}${index.slice(dot)}`
+      // A path alias can name a directory outside the workspace, so this join refuses nothing.
+      const candidate = directory === "" ? name : `${directory}/${name}`
+      if (await reader.kind(candidate) === "file") return candidate
+    }
+  }
+  return null
 }
 
 const parsePackageSpecifier = (specifier: string): { readonly name: string; readonly subpath: string } | null => {
@@ -1345,16 +1332,10 @@ const resolveTripleSlashTypes = async (
     for (const rootDir of config.typeRoots) {
       const pkgDir = containedJoin(rootDir, name)
       if (pkgDir !== null) {
-        const manifestPath = pkgDir === "" ? "package.json" : `${pkgDir}/package.json`
+        const manifestPath = containedJoin(pkgDir, "package.json")!
         if (await reader.kind(manifestPath) === "file") {
           const manifest = await readManifest(reader.root, manifestPath)
-          const typesField = manifest === null
-            ? undefined
-            : typeof manifest["types"] === "string"
-            ? manifest["types"]
-            : typeof manifest["typings"] === "string"
-            ? manifest["typings"]
-            : undefined
+          const typesField = [manifest?.["types"], manifest?.["typings"]].find((field) => typeof field === "string")
           if (typesField !== undefined) {
             const typesTarget = containedJoin(pkgDir, typesField)
             if (typesTarget !== null && await reader.kind(typesTarget) === "file") {
@@ -1362,7 +1343,7 @@ const resolveTripleSlashTypes = async (
             }
           }
         }
-        const indexDts = pkgDir === "" ? "index.d.ts" : `${pkgDir}/index.d.ts`
+        const indexDts = containedJoin(pkgDir, "index.d.ts")!
         if (await reader.kind(indexDts) === "file") {
           return { specifier: name, status: "resolved-file", resolved: indexDts }
         }
@@ -1549,7 +1530,7 @@ const normalizeRelativeGlob = (
   const tail = segments.slice(globStart)
   if (tail.some((segment) => segment === "..")) return null
   const pattern = tail.length === 0 ? baseDir : baseDir === "" ? tail.join("/") : `${baseDir}/${tail.join("/")}`
-  const hasDotSegment = tail.some((segment) => segment.startsWith(".") && segment !== "." && segment !== "..")
+  const hasDotSegment = tail.some((segment) => segment.startsWith(".") && segment !== ".")
   return { baseDir, pattern, hasDotSegment }
 }
 
@@ -1564,15 +1545,14 @@ const expandGlobSite = async (
   | { readonly status: "unresolved" }
   | { readonly status: "dynamic" }
 > => {
-  if (site.dynamic || site.globPatterns === undefined || site.globPatterns.length === 0) {
-    return { status: "dynamic" }
-  }
   const slash = fromFile.lastIndexOf("/")
   const fromDirectory = slash === -1 ? "" : fromFile.slice(0, slash)
   const positive: Array<{ readonly baseDir: string; readonly pattern: string; readonly matcher: Minimatch }> = []
   const negative: Array<{ readonly pattern: string; readonly matcher: Minimatch }> = []
 
-  for (const raw of site.globPatterns) {
+  // A stored row may name a glob without its patterns. It then has nothing to
+  // match, and the site is dynamic below.
+  for (const raw of site.globPatterns ?? []) {
     const isNeg = raw.startsWith("!")
     const body = isNeg ? raw.slice(1) : raw
     const normalized = normalizeRelativeGlob(fromDirectory, body)
@@ -2056,8 +2036,7 @@ export const computeClosure = async (options: {
             sha256(canonicalJson([compKey, focus, decoded.value.inputs, decoded.value.evidence.digest])) &&
           CompilerInputs.unchanged(root, decoded.value.inputs)
         ) {
-          const verified = ModuleEvidence.decodeModuleEvidence(decoded.value.evidence)
-          if (verified !== undefined) compilerEvidence = verified
+          compilerEvidence = ModuleEvidence.decodeModuleEvidence(decoded.value.evidence)
         }
       }
     }
@@ -2075,7 +2054,7 @@ export const computeClosure = async (options: {
         await cache.put(compKey, {
           key: compKey,
           target: compilerEvidenceCacheTarget,
-          label: config.tsconfigPath ?? options.entries[0] ?? "tsconfig.json",
+          label: config.tsconfigPath ?? "tsconfig.json",
           exitOk: true,
           output: {
             schemaVersion: ModuleEvidence.schemaVersion,
@@ -2186,7 +2165,6 @@ export const computeClosure = async (options: {
           unresolved.set(`${diag.file}\u0000${spec}`, { file: diag.file, specifier: spec })
         } else {
           for (const entry of options.entries) {
-            if (!files.has(entry)) continue
             const rowEdges = rowEdgesByFile.get(entry)!
             pushEdgeUnique(rowEdges, { specifier: spec, status: "unresolved" })
             unresolved.set(`${entry}\u0000${spec}`, { file: entry, specifier: spec })
@@ -2201,11 +2179,8 @@ export const computeClosure = async (options: {
     // Discharge syntax-unresolved specifiers ONLY when proven closed by verified
     // evidence with no unproven virtual invalidation on the same `(from, specifier)`.
     const dischargeUnresolved = (from: string, specifier: string, replacementEdges: ReadonlyArray<RowEdge>): void => {
-      const key = `${from}\u0000${specifier}`
-      if (!unresolved.has(key) || unprovenVirtualByFromSpec.has(key)) return
-      unresolved.delete(key)
-      const rowEdges = rowEdgesByFile.get(from)
-      if (rowEdges === undefined) return
+      unresolved.delete(`${from}\u0000${specifier}`)
+      const rowEdges = rowEdgesByFile.get(from)!
       for (let i = rowEdges.length - 1; i >= 0; i -= 1) {
         const existing = rowEdges[i]!
         if (existing.status === "unresolved" && existing.specifier === specifier) {
@@ -2246,7 +2221,6 @@ export const computeClosure = async (options: {
         const viteTargets = verifiedViteTargetsByFrom.get(issue.file)
         if (viteTargets === undefined || viteTargets.size === 0) continue
         const candidates = ModuleEvidence.viteAliasCandidates(merged.viteAliases, stripQuery(issue.specifier))
-        if (candidates.length === 0) continue
         const matched = [...viteTargets]
           .filter((target) =>
             candidates.some((candidate) => ModuleEvidence.targetMatchesCandidateStem(candidate, target))

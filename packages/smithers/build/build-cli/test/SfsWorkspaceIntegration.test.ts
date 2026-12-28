@@ -13,7 +13,7 @@ import { SfsWorkspace } from "@smthrs/sandbox"
 import { Smithers as S } from "@smthrs/targets"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
-import { type ChildProcess, spawn } from "node:child_process"
+import { type ChildProcess, execFileSync, spawn } from "node:child_process"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -524,6 +524,95 @@ describe("Live sfs binary doctor, NodeSfsWorkspace fallback, and local HTTP cont
   )
 })
 
+/** A service that leases every machine `fuseViewDir`, and counts what is released. */
+const mountedSfs = (
+  fuseViewDir: string,
+  released: { leases: number }
+): SfsWorkspace.SfsWorkspaceService => ({
+  doctor: () =>
+    Effect.succeed({
+      platform: "linux",
+      arch: "x64",
+      uid: 1000,
+      binarySha256: "a".repeat(64),
+      devFuseRw: true,
+      fusermount3: true,
+      noNewPrivs: false,
+      mountNfs: false,
+      macUsermount: -1,
+      fuseUsable: true,
+      nfsUsable: false,
+      recommendedBackend: "fuse",
+      shadowEvidenceOnly: true
+    }),
+  pinLocalSnapshot: () =>
+    Effect.succeed({
+      snapshotId: "snap-mock-1",
+      manifestDigest: "b".repeat(64),
+      entryCount: 2,
+      blobCount: 2,
+      bytesCaptured: 32
+    }),
+  acquireLease: (opts) =>
+    Effect.acquireRelease(
+      Effect.succeed({
+        leaseId: `lease:${opts.idempotencyKey}`,
+        idempotencyKey: opts.idempotencyKey,
+        viewId: SfsWorkspace.viewIdFromKey(opts.idempotencyKey),
+        root: fuseViewDir,
+        backend: "fuse" as const,
+        mountIdentity: "mountinfo:99",
+        instanceId: 42,
+        baseDigest: "b".repeat(64),
+        observed: opts.observed ?? false,
+        authoritative: false as const
+      }),
+      () =>
+        Effect.sync(() => {
+          released.leases += 1
+        })
+    ),
+  forkLease: () => Effect.fail(new SfsWorkspace.WorkspaceError({ code: "unavailable", message: "unused" })),
+  sealLease: (lease) =>
+    Effect.succeed({
+      viewId: lease.viewId,
+      sealed: true as const,
+      authoritative: false as const,
+      instanceId: 42,
+      baseDigest: lease.baseDigest
+    }),
+  readJournal: (lease) =>
+    Effect.succeed({
+      format: "sfs-shadow-journal/1" as const,
+      authoritative: false as const,
+      viewId: lease.viewId,
+      instanceId: 42,
+      baseDigest: lease.baseDigest,
+      sealed: true,
+      incomplete: false,
+      entryCount: 1,
+      chainSha256: "c".repeat(64),
+      receiptSha256: "d".repeat(64),
+      events: [
+        {
+          seq: 1,
+          kind: "open_read" as const,
+          path: "input.txt",
+          entryKind: "file" as const,
+          mode: 0o644,
+          size: 20,
+          sha256: "0".repeat(64),
+          detail: ""
+        }
+      ]
+    }),
+  exportDelta: (lease) => Effect.succeed({ viewId: lease.viewId, includeScratch: false, entries: [] }),
+  releaseLease: () =>
+    Effect.sync(() => {
+      released.leases += 1
+    })
+})
+
 describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
   const posixIt = it.skipIf(process.platform === "win32")
 
@@ -576,91 +665,8 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
         }]
       })
 
-      let releasedLeases = 0
-      const mockMountedSfs: SfsWorkspace.SfsWorkspaceService = {
-        doctor: () =>
-          Effect.succeed({
-            platform: "linux",
-            arch: "x64",
-            uid: 1000,
-            binarySha256: "a".repeat(64),
-            devFuseRw: true,
-            fusermount3: true,
-            noNewPrivs: false,
-            mountNfs: false,
-            macUsermount: -1,
-            fuseUsable: true,
-            nfsUsable: false,
-            recommendedBackend: "fuse",
-            shadowEvidenceOnly: true
-          }),
-        pinLocalSnapshot: () =>
-          Effect.succeed({
-            snapshotId: "snap-mock-1",
-            manifestDigest: "b".repeat(64),
-            entryCount: 2,
-            blobCount: 2,
-            bytesCaptured: 32
-          }),
-        acquireLease: (opts) =>
-          Effect.acquireRelease(
-            Effect.succeed({
-              leaseId: `lease:${opts.idempotencyKey}`,
-              idempotencyKey: opts.idempotencyKey,
-              viewId: SfsWorkspace.viewIdFromKey(opts.idempotencyKey),
-              root: fuseViewDir,
-              backend: "fuse" as const,
-              mountIdentity: "mountinfo:99",
-              instanceId: 42,
-              baseDigest: "b".repeat(64),
-              observed: opts.observed ?? false,
-              authoritative: false as const
-            }),
-            () =>
-              Effect.sync(() => {
-                releasedLeases += 1
-              })
-          ),
-        forkLease: () => Effect.fail(new SfsWorkspace.WorkspaceError({ code: "unavailable", message: "unused" })),
-        sealLease: (lease) =>
-          Effect.succeed({
-            viewId: lease.viewId,
-            sealed: true as const,
-            authoritative: false as const,
-            instanceId: 42,
-            baseDigest: lease.baseDigest
-          }),
-        readJournal: (lease) =>
-          Effect.succeed({
-            format: "sfs-shadow-journal/1" as const,
-            authoritative: false as const,
-            viewId: lease.viewId,
-            instanceId: 42,
-            baseDigest: lease.baseDigest,
-            sealed: true,
-            incomplete: false,
-            entryCount: 1,
-            chainSha256: "c".repeat(64),
-            receiptSha256: "d".repeat(64),
-            events: [
-              {
-                seq: 1,
-                kind: "open_read" as const,
-                path: "input.txt",
-                entryKind: "file" as const,
-                mode: 0o644,
-                size: 20,
-                sha256: "0".repeat(64),
-                detail: ""
-              }
-            ]
-          }),
-        exportDelta: (lease) => Effect.succeed({ viewId: lease.viewId, includeScratch: false, entries: [] }),
-        releaseLease: () =>
-          Effect.sync(() => {
-            releasedLeases += 1
-          })
-      }
+      const released = { leases: 0 }
+      const mockMountedSfs = mountedSfs(fuseViewDir, released)
 
       // 1. SMTHRS_SFS=auto runs directly inside the mounted FUSE view and logs [backend=fuse].
       const autoLogs: Array<string> = []
@@ -685,7 +691,7 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
       expect(autoSummary.ok).toBe(true)
       expect(autoSummary.results[0]?.status).toBe("ran")
       expect(autoLogs.some((line) => line.includes("[backend=fuse]"))).toBe(true)
-      expect(releasedLeases).toBeGreaterThanOrEqual(1)
+      expect(released.leases).toBeGreaterThanOrEqual(1)
 
       // 2. SMTHRS_SFS=shadow compares kernel recorder output against non-authoritative SFS shadow journal.
       const tracer = Path.join(base, "tools", "fake-strace")
@@ -724,6 +730,43 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
       expect(shadowLogs.some((line) => line.includes("sfs-shadow (non-authoritative):") && line.includes("missed=0")))
         .toBe(true)
 
+      // Held against the machine it is made for, whose directories may have other modes than the checkout's.
+      const again = await Effect.runPromise(
+        executeEffect(await plan(shadowOpts), shadowOpts).pipe(
+          Effect.provideService(ExecutionServices, {
+            ...executionServicesLive,
+            observer: () => ({ tracer, version: "6.0" }),
+            sfsWorkspace: mockMountedSfs
+          })
+        )
+      )
+      expect(again.ok).toBe(true)
+
+      // An unreadable journal is said, and changes nothing else.
+      const unreadLogs: Array<string> = []
+      const unreadOpts = {
+        ...shadowOpts,
+        readCache: false,
+        log: (line: string) => {
+          unreadLogs.push(line)
+        }
+      }
+      const unread = await Effect.runPromise(
+        executeEffect(await plan(unreadOpts), unreadOpts).pipe(
+          Effect.provideService(ExecutionServices, {
+            ...executionServicesLive,
+            observer: () => ({ tracer, version: "6.0" }),
+            sfsWorkspace: {
+              ...mockMountedSfs,
+              readJournal: () =>
+                Effect.fail(new SfsWorkspace.WorkspaceError({ code: "unavailable", message: "no journal" }))
+            }
+          })
+        )
+      )
+      expect(unread.ok).toBe(true)
+      expect(unreadLogs.join("\n")).toContain("sfs-shadow (non-authoritative): journal unavailable for view=")
+
       // 3. SMTHRS_SFS=required fails visibly when SFS lease acquisition fails (e.g. mount_nfs EACCES).
       const failingSfs: SfsWorkspace.SfsWorkspaceService = {
         ...mockMountedSfs,
@@ -760,4 +803,158 @@ describe("PackageRunner Local CI SMTHRS_SFS integration", () => {
       ).toBe(true)
     }
   )
+
+  /** One machine's check of `input.txt`, run with a service and a mode; answers its status and what the build said. */
+  const machineRun = async (setup: {
+    readonly mode: string
+    readonly service: (view: string) => SfsWorkspace.SfsWorkspaceService | undefined
+    readonly expects: string
+    readonly git?: boolean
+    readonly environment?: Record<string, string>
+  }) => {
+    const base = await mkTempDir("smthrs-sfs-fallback-")
+    const root = Path.join(base, "ws")
+    const view = Path.join(base, "view")
+    await Fs.mkdir(root)
+    await Fs.mkdir(view)
+    await Fs.writeFile(Path.join(root, "input.txt"), "host-copy\n")
+    await Fs.writeFile(Path.join(view, "input.txt"), "leased-view\n")
+    if (setup.git === true) {
+      const git = (...args: ReadonlyArray<string>) =>
+        execFileSync("git", ["-c", "user.name=Sfs", "-c", "user.email=sfs@example.invalid", "-C", root, ...args])
+      git("init", "--quiet")
+      git("add", "-A")
+      git("commit", "--quiet", "-m", "one")
+    }
+    const machines = await machineDirectory(temporary)
+    const logs: Array<string> = []
+    const options = {
+      index: PackageIndex.make({
+        root,
+        workspace: S.Workspace("sfs-fallback", {
+          repository: "git+https://example.invalid/sfs-fallback.git",
+          cache: S.Cache({ directory: ".flows" }),
+          host: S.Host({ bins: ["sh"] })
+        }),
+        factory: undefined,
+        packages: [{
+          file: "PACKAGE.ts",
+          packagePath: "",
+          value: S.Package({
+            targets: {
+              check: S.Shell.Test({
+                sandbox: "none",
+                data: [],
+                machine: "ci",
+                shell: `/usr/bin/grep -q ${setup.expects} input.txt`
+              })
+            }
+          })
+        }]
+      }),
+      cacheDirectory: ".flows",
+      verb: "auto" as const,
+      patterns: ["//:check"],
+      environment: {
+        PATH: "/usr/bin:/bin",
+        SMTHRS_MACHINES: machines,
+        SMTHRS_SFS: setup.mode,
+        ...setup.environment
+      },
+      log: (line: string) => {
+        logs.push(line)
+      }
+    }
+    const summary = await Effect.runPromise(
+      executeEffect(await plan(options), options).pipe(
+        Effect.provideService(ExecutionServices, { ...executionServicesLive, sfsWorkspace: setup.service(view) })
+      )
+    )
+    return { result: summary.results[0]!, said: logs.join("\n"), machines, root }
+  }
+  const refused = (message: string) => Effect.fail(new SfsWorkspace.WorkspaceError({ code: "unavailable", message }))
+  const mounted = (over: Partial<SfsWorkspace.SfsWorkspaceService>) => (view: string) => ({
+    ...mountedSfs(view, { leases: 0 }),
+    ...over
+  })
+
+  for (
+    const [what, over, said] of [
+      ["the doctor", { doctor: () => refused("no doctor") }, "smthrs: sfs doctor unavailable ("],
+      ["the snapshot", { pinLocalSnapshot: () => refused("no pin") }, "smthrs: sfs snapshot pin failed ("],
+      ["the lease", { acquireLease: () => refused("no lease") }, "smthrs: machine ci sfs lease failed ("]
+    ] as const satisfies ReadonlyArray<readonly [string, Partial<SfsWorkspace.SfsWorkspaceService>, string]>
+  ) {
+    posixIt(`gives a machine a native checkout when ${what} fails, unless the build requires SFS`, async () => {
+      const auto = await machineRun({ mode: "auto", service: mounted(over), expects: "host-copy" })
+      expect(auto.result.status, auto.said).toBe("ran")
+      expect(auto.said).toContain(said)
+      expect(auto.said).toContain("falling back to native machine checkout [backend=clone-fallback]")
+
+      const required = await machineRun({ mode: "required", service: mounted(over), expects: "host-copy" })
+      expect(required.result.status).toBe("failed")
+      expect(required.said).not.toContain("falling back")
+    })
+  }
+
+  for (const [reason, said] of [["fuse is absent", "fuse is absent"], [undefined, "mount unavailable"]] as const) {
+    posixIt(`gives a machine a native checkout on a host that cannot mount: ${said}`, async () => {
+      const service = (view: string): SfsWorkspace.SfsWorkspaceService => {
+        const base = mountedSfs(view, { leases: 0 })
+        return {
+          ...base,
+          doctor: () =>
+            base.doctor().pipe(Effect.map((report) => ({
+              ...report,
+              recommendedBackend: "clone-fallback" as const,
+              ...(reason === undefined ? {} : { reason })
+            })))
+        }
+      }
+      const { result, said: lines } = await machineRun({ mode: "auto", service, expects: "host-copy" })
+      expect(result.status, lines).toBe("ran")
+      expect(lines).toContain(`selected clone-fallback (${said}); using native machine checkout`)
+    })
+  }
+
+  posixIt("pins what git tracks of a checkout, staged beside the machines and gone once it is pinned", async () => {
+    const pinned: Array<{ readonly source: string; readonly input: string }> = []
+    const { machines, result, root, said } = await machineRun({
+      mode: "auto",
+      git: true,
+      expects: "leased-view",
+      service: (view) => {
+        const base = mountedSfs(view, { leases: 0 })
+        return {
+          ...base,
+          pinLocalSnapshot: (options) =>
+            Effect.suspend(() => {
+              pinned.push({
+                source: options.sourceDir,
+                input: NodeFs.readFileSync(Path.join(options.sourceDir, "input.txt"), "utf8")
+              })
+              return base.pinLocalSnapshot(options)
+            })
+        }
+      }
+    })
+    expect(result.status, said).toBe("ran")
+    expect(pinned).toHaveLength(1)
+    expect(pinned[0]!.input).toBe("host-copy\n")
+    expect(pinned[0]!.source).not.toBe(root)
+    expect(Path.basename(pinned[0]!.source)).toMatch(/^\.sfs-base-/)
+    expect(pinned[0]!.source.startsWith(NodeFs.realpathSync(machines))).toBe(true)
+    expect(NodeFs.existsSync(pinned[0]!.source)).toBe(false)
+  })
+
+  posixIt("asks the host's own service when none is given, and runs natively where it has no sfs", async () => {
+    const { result, said } = await machineRun({
+      mode: "auto",
+      service: () => undefined,
+      expects: "host-copy",
+      environment: { SMTHRS_SFS_BIN: "/nonexistent/sfs", SFS_BIN: "/nonexistent/sfs" }
+    })
+    expect(result.status, said).toBe("ran")
+    expect(said).toContain("[backend=clone-fallback]")
+  })
 })

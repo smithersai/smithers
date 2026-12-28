@@ -663,7 +663,8 @@ const under = (path: string, directory: string): boolean => path === directory |
 export const fresh = async (
   root: string,
   cacheDirectory: string,
-  git: Git = PackageTree.runGit
+  git: Git = PackageTree.runGit,
+  platform: NodeJS.Platform = process.platform
 ): Promise<Fresh | undefined> => {
   if (!NodeFs.existsSync(NodePath.join(root, ".git"))) return undefined
   const listed = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -675,7 +676,7 @@ export const fresh = async (
   for (const name of listed.split("\0")) {
     if (name === "" || under(name, cacheDirectory)) continue
     // A tracked file the working tree no longer holds is in no copy of it.
-    const path = process.platform === "win32" ? NodePath.join(root, name) : prefix + name
+    const path = platform === "win32" ? NodePath.join(root, name) : prefix + name
     const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
     if (stats === undefined) continue
     // A submodule is a directory git names as one entry: a fresh checkout holds it empty.
@@ -1118,9 +1119,10 @@ export const withoutCredentials = (config: string): string => {
  * (a commit, a tag, a changed configuration, a hook) stays in the copy.
  */
 const repository = async (root: string, tree: string, git: Git): Promise<void> => {
-  const dirs = (await git(root, ["rev-parse", "--absolute-git-dir", "--git-common-dir"])).trim().split(/\r?\n/)
-  const own = (dirs[0] ?? "").trim()
-  const common = NodePath.resolve(root, (dirs[1] ?? own).trim())
+  // Git answers each option on a line of its own.
+  const [own, shared] = (await git(root, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]))
+    .trim().split(/\r?\n/) as [string, string]
+  const common = NodePath.resolve(root, shared)
   const store = NodePath.join(tree, ".git")
   for (const directory of ["objects/info", "objects/pack", "refs/heads", "refs/tags", "info"]) {
     await Fs.mkdir(NodePath.join(store, directory), { recursive: true })

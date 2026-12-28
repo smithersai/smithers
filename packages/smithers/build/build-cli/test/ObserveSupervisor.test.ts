@@ -1612,7 +1612,9 @@ describe("smthrs-observe and paths that reach /proc past a link", () => {
     try {
       const { base, lines, run } = await record(
         "foreign",
-        () => ["sh", "-c", `cat /proc/${other.pid}/cwd/file && cat /proc/$$/cwd/file`],
+        // The shell opens and reads the file and looks at it no other way. A `cat` also asks its descriptor's status, on
+        // some hosts in a call the recorder writes with the file's own path.
+        () => ["sh", "-c", `read -r a < /proc/${other.pid}/cwd/file && echo "$a" && cat /proc/$$/cwd/file`],
         (at) => Fs.writeFile(Path.join(at, "file"), "mine\n")
       )
       expect(run.stdout).toBe("theirs\nmine\n")

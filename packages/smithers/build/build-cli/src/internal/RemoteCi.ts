@@ -789,8 +789,7 @@ const openSession = <R>(
     }).pipe(
       Scope.provide(sessionScope),
       Effect.mapError((error) => error instanceof MachineLost ? error : new MachineLost({ reason: error.message })),
-      Effect.onError(() => close),
-      Effect.onInterrupt(() => slot.session?.scope === sessionScope ? Effect.void : close)
+      Effect.onError(() => close)
     )
     if (opened._tag === "SetupFailed") {
       yield* close
@@ -837,7 +836,7 @@ type Claim =
     readonly roots: ReadonlyArray<string>
     readonly exclusive: boolean
   }
-  | { readonly _tag: "wait" }
+  | { readonly _tag: "wait"; readonly changed: Deferred.Deferred<void> }
   | { readonly _tag: "done" }
 
 /**
@@ -881,7 +880,6 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
         }
       >()
       const completed = new Map<number, DynamicBatchReport>()
-      const completedRoots = new Set<string>()
       const workerFailures = new Map<number, string>()
       const allSettled = yield* Deferred.make<void>()
       let waiters: Array<Deferred.Deferred<void>> = []
@@ -905,9 +903,16 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
           }
         })
 
+      /** Subscribes in the same step that found nothing to claim, so no completion falls between the two. */
+      const waitForChange = (): Claim => {
+        const changed = Deferred.makeUnsafe<void>()
+        waiters.push(changed)
+        return { _tag: "wait", changed }
+      }
+
       const claimNext = (machine: number): Claim => {
         if (stopped || (ordinary.length === 0 && exclusive.length === 0)) return { _tag: "done" }
-        if (exclusiveInFlight) return { _tag: "wait" }
+        if (exclusiveInFlight) return waitForChange()
         if (ordinary.length > 0) {
           const count = batchSize(ordinary.length, planned.workers, options.jobs)
           const roots = ordinary.splice(0, count)
@@ -915,23 +920,13 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
           inFlight.set(batch, { batch, machine, roots, exclusive: false })
           return { _tag: "batch", batch, roots, exclusive: false }
         }
-        if (inFlight.size > 0) return { _tag: "wait" }
+        if (inFlight.size > 0) return waitForChange()
         const roots = [exclusive.shift()!]
         const batch = nextBatchId++
         exclusiveInFlight = true
         inFlight.set(batch, { batch, machine, roots, exclusive: true })
         return { _tag: "batch", batch, roots, exclusive: true }
       }
-
-      const waitForChange = (): Effect.Effect<void> =>
-        Effect.gen(function*() {
-          const waiter = yield* Deferred.make<void>()
-          // No yield between rechecking the condition and subscribing. A
-          // completion may have released the exclusive queue since claimNext.
-          if (isDrained() || inFlight.size === 0) return
-          waiters.push(waiter)
-          yield* Deferred.await(waiter)
-        })
 
       const workerLoop = (machine: number): Effect.Effect<void, never, R> =>
         Effect.scoped(Effect.gen(function*() {
@@ -944,21 +939,13 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
           yield* Effect.addFinalizer(() => closeSlot)
 
           let sessionNumber = 0
-          let retired = false
           const retire = (reason?: string): Effect.Effect<void> =>
             Effect.gen(function*() {
-              if (retired) return
-              retired = true
               if (reason !== undefined && !workerFailures.has(machine)) workerFailures.set(machine, reason)
               aliveWorkers -= 1
               yield* closeSlot
               yield* notify()
             })
-
-          if (stopped || (ordinary.length === 0 && exclusive.length === 0)) {
-            yield* retire()
-            return
-          }
 
           // Prepare this worker's session once through the flow engine's retry policy.
           const prepareLayer = Layer.mergeAll(
@@ -1002,7 +989,7 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
               return
             }
             if (claim._tag === "wait") {
-              yield* waitForChange()
+              yield* Deferred.await(claim.changed)
               continue
             }
 
@@ -1069,7 +1056,6 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
               inFlight.delete(claim.batch)
               if (claim.exclusive) exclusiveInFlight = false
               completed.set(claim.batch, { batch: claim.batch, machine, roots: claim.roots, rows })
-              for (const root of claim.roots) completedRoots.add(root)
               if (options.failFast === true && blockingFailure) stopped = true
             })
             yield* notify()
@@ -1096,22 +1082,18 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
 
       const batches: Array<DynamicBatchReport> = [...completed.values()].sort((left, right) => left.batch - right.batch)
 
+      // A worker retires only between batches, so batches are still in flight only when a failure stopped the run.
       const interrupted = [...inFlight.values()]
-        .filter((entry) => entry.roots.some((root) => !completedRoots.has(root)))
-        .sort((left, right) => left.batch - right.batch)
-      const queued = [...ordinary, ...exclusive].filter((root) => !completedRoots.has(root))
+      const queued = [...ordinary, ...exclusive]
 
       if (stopped) {
         for (const entry of interrupted) {
-          const remaining = entry.roots.filter((root) => !completedRoots.has(root))
-          if (remaining.length === 0) continue
           batches.push({
             batch: entry.batch,
             machine: entry.machine,
-            roots: remaining,
-            rows: cancelledRoots(remaining)
+            roots: entry.roots,
+            rows: cancelledRoots(entry.roots)
           })
-          for (const root of remaining) completedRoots.add(root)
         }
         if (queued.length > 0) {
           batches.push({
@@ -1121,21 +1103,15 @@ export const runDynamic = <R>(options: DynamicRunOptions<R>): Effect.Effect<Dyna
             rows: cancelledRoots(queued)
           })
         }
-      } else {
-        const uncompleted = [
-          ...interrupted.flatMap((entry) => entry.roots.filter((root) => !completedRoots.has(root))),
-          ...queued
-        ]
-        if (uncompleted.length > 0) {
-          const reason = [...workerFailures.entries()].sort(([left], [right]) => left - right)[0]?.[1] ??
-            "no remote workers available"
-          batches.push({
-            batch: nextBatchId++,
-            machine: 0,
-            roots: uncompleted,
-            rows: failedRoots(uncompleted, reason)
-          })
-        }
+      } else if (queued.length > 0) {
+        // Work is left only when every worker retired before it, each with its reason.
+        const [, reason] = [...workerFailures.entries()].sort(([left], [right]) => left - right)[0]!
+        batches.push({
+          batch: nextBatchId++,
+          machine: 0,
+          roots: queued,
+          rows: failedRoots(queued, reason)
+        })
       }
 
       batches.sort((left, right) => left.batch - right.batch)

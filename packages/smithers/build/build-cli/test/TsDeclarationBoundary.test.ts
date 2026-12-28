@@ -1370,6 +1370,19 @@ describe("real planner/runner declaration-aware graph propagation", () => {
       expect(toctou.logs.join("\n")).toContain("a declaration boundary changed while it ran")
       const t2 = await toctou.runTargets(["//packages/app:check"])
       expect(t2.status["//packages/app:check"]).toBe("ran")
+
+      // 3. So does a boundary file that is no regular file any more, whatever it leads to.
+      const relinked = await createWorkspace()
+      const manifest = Path.join(relinked.root, "packages/mid/package.json")
+      const r1 = await relinked.runTargets(["//packages/app:check"], {
+        beforeTargetRun: (label) => {
+          if (label !== "//packages/app:check") return
+          NodeFs.renameSync(manifest, `${manifest}.kept`)
+          NodeFs.symlinkSync("package.json.kept", manifest)
+        }
+      })
+      expect(r1.summary.ok).toBe(true)
+      expect(relinked.logs.join("\n")).toContain("a declaration boundary changed while it ran")
     },
     45_000
   )

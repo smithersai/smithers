@@ -1658,3 +1658,237 @@ describe("relative SDK configuration", () => {
     expect(node.externalReads.every((path) => Path.isAbsolute(path))).toBe(true)
   })
 })
+
+describe("the store a plan reads resolve results from", () => {
+  it("is the declared remote, and never a peer's or one with no credential", async () => {
+    const { options, root } = await fixture(
+      `const rspack=S.Bundler.Rspack({config:S.file('//bundler.mjs')})
+const graph=rspack.resolve({entries:["main.ts"],universe:[]})
+const command=rspack.build({environment:'web',mode:'development',graph,outDirs:['one']})
+export const Package=S.Package({targets:{graph,command}})`,
+      { "bundler.mjs": "export default {}" }
+    )
+    const requests: Array<string> = []
+    const server = createServer((request, response) => {
+      requests.push(request.url!)
+      response.writeHead(404).end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    try {
+      const { port } = server.address() as { readonly port: number }
+      const asked = async (remote: { readonly enabled?: boolean; readonly peerScope?: string }) => {
+        requests.length = 0
+        await Fs.rm(Path.join(root, ".flows"), { recursive: true, force: true })
+        await Effect.runPromise(planEffect({
+          ...options,
+          remoteCache: {
+            endpoint: `http://127.0.0.1:${port}`,
+            credentials: { _tag: "split", readTokenEnv: "PLAN_READ", writeTokenEnv: "PLAN_WRITE" },
+            readToken: () => "reader",
+            writeToken: () => undefined,
+            publishNamespace: undefined,
+            enabled: true,
+            ...remote
+          }
+        }))
+        return requests.length
+      }
+      expect(await asked({})).toBeGreaterThan(0)
+      expect(await asked({ peerScope: `peer-${"a".repeat(48)}` })).toBe(0)
+      expect(await asked({ enabled: false })).toBe(0)
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+})
+
+describe("a shell build used as a tool", () => {
+  it.each([
+    ["outDirs: [\"out\"]", "declares 0 outFiles and 1 outDirs"],
+    ["outFiles: [\"one\", \"two\"]", "declares 2 outFiles and 0 outDirs"]
+  ])("is refused when it leaves %s", async (outputs, expected) => {
+    const { options } = await fixture(`const producer=S.Shell.Build({shell:"true",${outputs},sandbox:"none"})
+const command=S.Shell.Test({bin:producer})
+export const Package=S.Package({targets:{producer,command}})`)
+    expect((await PackageExec.plan(options)).nodes.get("//:command")?.refusal).toContain(expected)
+  })
+  it("is refused when it declares no output at all", async () => {
+    const { options } = await fixture(
+      declared("Shell.Build", "{shell:'true',sandbox:'none'}").replace(
+        "targets: { command }",
+        "targets: { producer: command, command: S.Shell.Test({ bin: command }) }"
+      )
+    )
+    expect((await PackageExec.plan(options)).nodes.get("//:command")?.refusal).toContain(
+      "declares no executable output"
+    )
+  })
+})
+
+describe("rustup-selected tools", () => {
+  it.each([
+    ["the workspace's channel", { channel: "\"nightly\"" }, undefined, "nightly"],
+    ["the environment's channel over the workspace's", { channel: "\"nightly\"" }, "beta", "beta"],
+    ["no channel, which leaves the choice to rustup", { toolchain: "S.file('//rust-toolchain.toml')" }, undefined, ""]
+  ])("are asked for by %s", async (_name, layer, selected, expected) => {
+    const { root, options } = await fixture(
+      "export const Package=S.Package({targets:{command:S.Shell.Test({bin:{_tag:'CargoBin'}})}})",
+      { "rust-toolchain.toml": "[toolchain]\nchannel=\"stable\"\n" },
+      `toolchains:[S.Rust.Toolchain({${Object.entries(layer).map(([name, value]) => `${name}:${value}`).join()}})],`
+    )
+    const bin = Path.join(root, "host-bin")
+    await write(root, "host-bin/cargo", "#!/bin/sh\necho cargo 1.0.0\n")
+    // The stand-in names the channel it is asked for as the version of a file it leaves beside itself.
+    await write(
+      root,
+      "host-bin/rustup",
+      `#!/bin/sh\nif [ "$2" = --toolchain ]; then printf '%s\\n' "$3"; else echo; fi >> ${bin}/asked\nexit 1\n`
+    )
+    for (const name of ["cargo", "rustup"]) await Fs.chmod(Path.join(bin, name), 0o755)
+    const plan = await PackageExec.plan({
+      ...options,
+      environment: { PATH: `${bin}:/usr/bin:/bin`, ...(selected === undefined ? {} : { RUSTUP_TOOLCHAIN: selected }) }
+    })
+    expect(plan.nodes.get("//:command")?.refusal).toBeUndefined()
+    const asked = (await Fs.readFile(Path.join(bin, "asked"), "utf8")).split("\n").slice(0, -1)
+    expect(new Set(asked)).toEqual(new Set([expected]))
+    expect(asked).toHaveLength(6)
+  })
+})
+
+describe("custom declarations that borrow a catalog name", () => {
+  it.each([
+    ["{outDir:'dist'}", ["dist"]],
+    ["{outDir:'dist',cwd:'packages/lib'}", ["packages/lib/dist"]]
+  ])("leave a compiler's output directory where %s says", async (attrs, expected) => {
+    const { options } = await fixture(declared("TsBuild", attrs))
+    expect((await PackageExec.plan(options)).nodes.get("//:command")!.outDirs).toEqual(expected)
+  })
+  it("plan a format check that names no configuration without inventing plugins", async () => {
+    const { options } = await fixture(declared("Dprint", "{sources:[]}"))
+    const node = (await PackageExec.plan(options)).nodes.get("//:command")!
+    expect(node.attrs).toEqual({ sources: [] })
+    expect(node.refusal).toBeUndefined()
+  })
+})
+
+describe("the plugins a format check loads", () => {
+  const sha256 = "a".repeat(64)
+  const pinned = `https://plugins.dprint.dev/json-0.21.1.wasm@${sha256}`
+  const source =
+    `export const Package=S.Package({targets:{command:S.Dprint({sources:[S.file("//dprint.json")],deps:[],` +
+    `config:S.file("//dprint.json"),fix:false})}})`
+  it("are read inside the workspace, or outside it where the cache is, once each", async () => {
+    const { options } = await fixture(source, { "dprint.json": JSON.stringify({ plugins: [pinned, pinned] }) })
+    const inside = (await PackageExec.plan(options)).nodes.get("//:command")!
+    const file = `dprint-plugins/${sha256}.wasm`
+    expect(inside.readSet.filter((path) => path.endsWith(".wasm"))).toEqual([`.flows/${file}`])
+    expect(inside.externalReads.filter((path) => path.endsWith(".wasm"))).toEqual([])
+    const elsewhere = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-planner-cache-")))
+    roots.push(elsewhere)
+    const outside = (await PackageExec.plan({ ...options, cacheDirectory: elsewhere })).nodes.get("//:command")!
+    expect(outside.readSet.filter((path) => path.endsWith(".wasm"))).toEqual([])
+    expect(outside.externalReads.filter((path) => path.endsWith(".wasm"))).toEqual([Path.join(elsewhere, file)])
+  })
+})
+
+describe("a format check whose plugins cannot be read", () => {
+  it("is planned, and says why its result is not reused", async () => {
+    const { options } = await fixture(
+      `export const Package=S.Package({targets:{command:S.Dprint({sources:[],deps:[],config:S.file("//dprint.json"),` +
+        `fix:false})}})`,
+      { "dprint.json": JSON.stringify({ extends: "base.json" }) }
+    )
+    const node = (await PackageExec.plan(options)).nodes.get("//:command")!
+    expect(node.cacheable).toBe(false)
+    expect(node.uncachedBecause).toContain("the dprint configuration extends another")
+  })
+})
+
+describe("an Anvil service on a host that has Anvil", () => {
+  it("is planned with the executable it starts", async () => {
+    const { root, options } = await fixture(
+      "export const Package=S.Package({targets:{command:S.Anvil.Fork({forkUrl:S.Secret('RPC'),forkBlockNumber:1,port:8545})}})"
+    )
+    await write(root, "host-bin/anvil", "#!/bin/sh\necho anvil 1.0.0\n")
+    await Fs.chmod(Path.join(root, "host-bin/anvil"), 0o755)
+    const environment = { PATH: `${Path.join(root, "host-bin")}:/usr/bin:/bin` }
+    const node = (await PackageExec.plan({ ...options, environment })).nodes.get("//:command")!
+    expect(node.refusal ?? "").not.toContain("anvil")
+    expect(JSON.stringify(node.keyMaterial)).toContain("anvil 1.0.0")
+  })
+})
+
+describe("a declared Docker engine", () => {
+  const engine = async (root: string): Promise<string> => {
+    await write(
+      root,
+      "host-bin/docker",
+      "#!/bin/sh\ncase \"$1\" in --version) echo Docker version 1;; info) echo 1.0.0;; *) echo NAME DRIVER;; esac\n"
+    )
+    await Fs.chmod(Path.join(root, "host-bin/docker"), 0o755)
+    return `${Path.join(root, "host-bin")}:/usr/bin:/bin`
+  }
+  it.each(["Docker.Serve", "Docker.Service"])("admits a %s target once its daemon answers", async (rule) => {
+    const { root, options } = await fixture(declared(rule, "{image:'scratch'}"))
+    const PATH = await engine(root)
+    const node = (await PackageExec.plan({ ...options, environment: { PATH } })).nodes.get("//:command")!
+    expect(node.refusal ?? "").not.toMatch(/docker/i)
+    expect(JSON.stringify(node.keyMaterial)).toContain("Docker version 1")
+  })
+  it("pins a stamped tag into each command an approval names", async () => {
+    const { root, options } = await fixture(
+      `const image=S.Docker.Build({dockerfile:S.file("//Dockerfile"),context:"image"})
+const command=S.Docker.Push({image,registry:"registry.invalid",name:"unit",tags:["fixed",S.Stamp.commit],` +
+        `sandbox:"none",approval:"required"})
+export const Package=S.Package({targets:{image,command}})`,
+      { "Dockerfile": "FROM scratch\n", "image/file.txt": "content\n" }
+    )
+    const git = (...args: ReadonlyArray<string>) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" })
+    git("init", "-q")
+    git("add", "PACKAGE.ts")
+    git("-c", "user.email=t@t.t", "-c", "user.name=t", "commit", "-qm", "fixture")
+    const PATH = await engine(root)
+    const node = (await PackageExec.plan({ ...options, environment: { PATH } })).nodes.get("//:command")!
+    const commit = git("rev-parse", "HEAD").trim()
+    const lane = node.lane as { readonly kind: string; readonly commands: ReadonlyArray<ReadonlyArray<string>> }
+    expect(lane.kind).toBe("docker-push")
+    const pushed = lane.commands.map((command) => command.at(-1)!)
+    expect(pushed).toHaveLength(2)
+    expect(pushed[0]).toBe("registry.invalid/unit:fixed")
+    expect(pushed[1]).toMatch(/^registry\.invalid\/unit:/)
+    expect(commit.startsWith(pushed[1]!.slice("registry.invalid/unit:".length))).toBe(true)
+  })
+})
+
+describe("an SDK two targets of a plan start under", () => {
+  it("is measured once and keys both", async () => {
+    const { root, options } = await fixture(
+      `const other=S.Shell.Test({shell:"true"})
+const command=S.Shell.Test({shell:"true",data:[other]})
+export const Package=S.Package({targets:{other,command}})`,
+      { "sdk/SDKSettings.json": "{}" }
+    )
+    const original = process.env["SDKROOT"]
+    process.env["SDKROOT"] = Path.join(root, "sdk")
+    try {
+      const keys = async () => {
+        const plan = await PackageExec.plan(options)
+        return ["//:other", "//:command"].map((label) => {
+          const node = plan.nodes.get(label)!
+          expect(node.uncachedBecause).toBeUndefined()
+          return node.keyPreview
+        })
+      }
+      const first = await keys()
+      expect(await keys()).toEqual(first)
+      await write(root, "sdk/header.h", "changed")
+      const second = await keys()
+      expect(second[0]).not.toBe(first[0])
+      expect(second[1]).not.toBe(first[1])
+    } finally {
+      if (original === undefined) delete process.env["SDKROOT"]
+      else process.env["SDKROOT"] = original
+    }
+  })
+})

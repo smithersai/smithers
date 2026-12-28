@@ -480,6 +480,102 @@ export const Package = S.Package({ targets: { a } })`,
     }
   })
 
+  it("answers each kind of target it coordinates from that target's own result", async () => {
+    const digest = createHash("sha256").update("built\n").digest("hex")
+    const ws = await createWorkspace({
+      packageSource: `
+const built = S.Shell.Build({ shell: "mkdir -p dir && cat in.txt > dir/a.txt", data: [S.file("//in.txt")], outDirs: ["dir"] })
+const copied = S.Copy({ from: S.file("//in.txt"), to: "out/copied.txt" })
+const reported = S.Shell.Test({ shell: "echo reported; cat in.txt > report.txt", data: [S.file("//in.txt")], outFiles: ["report.txt"] })
+const digested = S.Test({ expect: S.Files.digest(built), toBe: S.file("//digest.json") })
+export const Package = S.Package({ targets: { built, copied, reported, digested } })`,
+      files: { "in.txt": "built\n", "digest.json": JSON.stringify([{ path: "dir/a.txt", digest }]) }
+    })
+    const options: PackageExec.RunOptions = {
+      index: ws.index,
+      cacheDirectory: ".flows",
+      verb: "auto",
+      patterns: ["//:built", "//:copied", "//:reported", "//:digested"],
+      environment: cleanEnv({ SMITHERS_COBUILD_CONTEXT: "kinds-1" })
+    }
+    const run = async () => {
+      const summary = await Effect.runPromise(
+        executeEffect(await PackageExec.plan(options), options).pipe(
+          Effect.provideService(ExecutionServices, confinedTestServices())
+        )
+      )
+      return Object.fromEntries(summary.results.map((result) => [result.label, result.error ?? result.status]))
+    }
+    const each = (status: string) => ({
+      "//:built": status,
+      "//:copied": status,
+      "//:reported": status,
+      "//:digested": status
+    })
+    const outputs = ["dir/a.txt", "out/copied.txt", "report.txt"]
+    expect(await run()).toMatchObject(each("ran"))
+    for (const output of outputs) await Fs.rm(Path.join(ws.root, output))
+    expect(await run()).toMatchObject(each("hit"))
+    for (const output of outputs) expect(await Fs.readFile(Path.join(ws.root, output), "utf8")).toBe("built\n")
+    // With the stored bytes gone a result that is files answers nothing, and the target runs. A host that records
+    // what a step reads keeps a copy of what it left, and answers from that.
+    await Fs.rm(Path.join(ws.root, ".flows", "cas"), { recursive: true })
+    for (const output of outputs) await Fs.rm(Path.join(ws.root, output))
+    expect(await run()).toMatchObject({ "//:copied": "ran" })
+    for (const output of outputs) expect(await Fs.readFile(Path.join(ws.root, output), "utf8")).toBe("built\n")
+  })
+
+  it("says what a peer cache answered and stored, and that it was away", async () => {
+    const server = await startCacheAndCobuildServer()
+    try {
+      const packageSource = `
+const a = S.Shell.Build({ shell: "cat in.txt > out.txt", data: [S.file("//in.txt")], outFiles: ["out.txt"] })
+export const Package = S.Package({ targets: { a } })`
+      const run = async (text: string) => {
+        const ws = await createWorkspace({ packageSource, files: { "in.txt": text } })
+        const logs: Array<string> = []
+        const options: PackageExec.RunOptions = {
+          index: ws.index,
+          cacheDirectory: ".flows",
+          remoteCache: {
+            ...trustedRemoteOf(server),
+            peerScope: `peer-${"a".repeat(48)}`,
+            peerLocalPartition: "b".repeat(64)
+          },
+          verb: "build",
+          patterns: ["//:a"],
+          environment: cleanEnv({}),
+          log: (line) => logs.push(line)
+        }
+        const summary = await Effect.runPromise(
+          executeEffect(await PackageExec.plan(options), options).pipe(
+            Effect.provideService(ExecutionServices, confinedTestServices())
+          )
+        )
+        expect(summary.ok, logs.join("\n")).toBe(true)
+        return { peer: summary.peerCache!, logs }
+      }
+      const first = await run("shared\n")
+      expect(first.peer).toMatchObject({ unavailable: false, remoteHits: 0, published: 1 })
+      expect(first.logs).toContain("smthrs: peer cache 0 remote hits, 1 published")
+      const second = await run("shared\n")
+      expect(second.peer).toMatchObject({ unavailable: false, remoteHits: 1, published: 0 })
+
+      server.setCasFindMissingHandler((_body, response) => {
+        response.writeHead(500).end()
+        return true
+      })
+      server.setAcPutHandler((_key, _body, response) => {
+        response.writeHead(500).end()
+        return true
+      })
+      const away = await run("nobody has this\n")
+      expect(away.peer).toMatchObject({ unavailable: true, published: 0 })
+    } finally {
+      await server.close()
+    }
+  })
+
   it("deduplicates simultaneous remote builds, runs independent work non-blockingly, and finishes only after publication", async () => {
     const server = await startCacheAndCobuildServer({ leaseTtlMs: 30_000, busyRetryMs: 30 })
     try {

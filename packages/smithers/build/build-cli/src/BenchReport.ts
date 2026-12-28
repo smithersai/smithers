@@ -201,6 +201,15 @@ export const stdoutOf = (value: unknown): string | undefined => {
   return undefined
 }
 
+/**
+ * The benchmark rows a target's output or cached result holds; none where it
+ * holds no standard output, or none that names a benchmark.
+ *
+ * @category parsing
+ * @since 1.0.0
+ */
+export const rowsOf = (value: unknown): ReadonlyArray<BenchmarkRow> => parse(stdoutOf(value) ?? "")
+
 const formatHz = (hz: number | undefined): string => {
   if (hz === undefined) return "-"
   if (hz >= 100_000) return `${Math.round(hz).toLocaleString("en-US")}/s`

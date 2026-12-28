@@ -6,7 +6,7 @@
  */
 import { Effect } from "effect"
 import { describe, expect, it } from "vitest"
-import { mergePlans, resolveJobs, schedule, scheduleEffect } from "../src/Executor.ts"
+import { defer, mergePlans, resolveJobs, schedule, scheduleEffect } from "../src/Executor.ts"
 import type * as Planner from "../src/Planner.ts"
 
 /** A planned target reduced to the fields the scheduler reads. */
@@ -105,6 +105,46 @@ describe("scheduler refusals during a run", () => {
     })
     await expect(run).rejects.toThrow("scheduler stalled after dispatching 1 of 2 targets")
     expect(started).toEqual(["//:a"])
+  })
+})
+
+describe("deferred targets", () => {
+  it("wakes for whichever is due first, however late the others are", async () => {
+    const asked = new Map<string, number>()
+    const finished: Array<string> = []
+    const delays: Record<string, number> = { "//:soon": 5, "//:later": 40, "//:last": 80 }
+    await Effect.runPromise(
+      scheduleEffect(Object.keys(delays).map((label) => target(label)), 3, (label) =>
+        Effect.sync(() => {
+          const times = (asked.get(label) ?? 0) + 1
+          asked.set(label, times)
+          if (times === 1) return defer(delays[label]!)
+          finished.push(label)
+        }))
+    )
+    expect(finished).toEqual(["//:soon", "//:later", "//:last"])
+    expect([...asked.values()]).toEqual([2, 2, 2])
+  })
+
+  it("ends at once when the abort lands at any point before the wait for a deferred target", async () => {
+    for (let at = 1; at <= 30; at++) {
+      const controller = new AbortController()
+      const aborted = Object.getOwnPropertyDescriptor(AbortSignal.prototype, "aborted")!
+      let reads = 0
+      Object.defineProperty(controller.signal, "aborted", {
+        get: () => {
+          reads += 1
+          if (reads === at) controller.abort(new Error("stop"))
+          return aborted.get!.call(controller.signal)
+        }
+      })
+      const done = Effect.runPromise(
+        scheduleEffect([target("//:a")], 2, () => Effect.succeed(defer(60_000)), controller.signal)
+      )
+      // The schedule is waiting by now when it reads the signal fewer than `at` times.
+      setTimeout(() => controller.abort(new Error("stop")), 20)
+      await expect(done).rejects.toThrow("stop")
+    }
   })
 })
 

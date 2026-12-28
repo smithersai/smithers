@@ -7,7 +7,7 @@ import * as HttpSandbox from "@smthrs/sandbox/HttpSandbox"
 import { ProviderError } from "@smthrs/sandbox/RemoteChildProcessSpawner"
 import type * as Sandbox from "@smthrs/sandbox/Sandbox"
 import type { ResourceLimits } from "@smthrs/sandbox/Sandbox"
-import { Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Stream } from "effect"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
@@ -464,6 +464,7 @@ describe("dynamic work sharing", () => {
     readonly onAcquire?: (machine: number, sessionId: string) => Effect.Effect<void, ProviderError>
     readonly onTar?: (machine: number, sessionId: string) => Effect.Effect<number, ProviderError>
     readonly onSetup?: (machine: number, step: string, sessionId: string) => Effect.Effect<number, ProviderError>
+    readonly setupOutput?: string
     readonly onCi?: (call: FakeCiCall) => Effect.Effect<FakeBatchResult, ProviderError>
   }) => {
     const encoder = new TextEncoder()
@@ -590,7 +591,10 @@ describe("dynamic work sharing", () => {
                   const code = handlers?.onSetup === undefined
                     ? 0
                     : yield* handlers.onSetup(machine, script, sessionId)
-                  return { stdout: Stream.empty, stderr: Stream.empty, exitCode: Effect.succeed(code) }
+                  const stdout = handlers?.setupOutput === undefined
+                    ? Stream.empty
+                    : Stream.make(encoder.encode(handlers.setupOutput))
+                  return { stdout, stderr: Stream.empty, exitCode: Effect.succeed(code) }
                 })
             }
             return session
@@ -1221,6 +1225,170 @@ describe("dynamic work sharing", () => {
     expect(failed.rows).toEqual([
       RemoteCi.failedRoots(["//:a", "//:b"], "machine 1 was lost: unreachable")
     ])
+  })
+
+  it("names the machine on each line a setup step prints", async () => {
+    const output: Array<string> = []
+    const fake = makeFakePool({ setupOutput: "installed 3 packages\n" })
+    await Effect.runPromise(
+      RemoteCi.runDynamic({
+        remote: commandRemote(1, ["install-deps"]),
+        runId: "setup-output",
+        tree: emptyTree,
+        roots: ["//:a"],
+        workers: 1,
+        flags: [],
+        output: (line) => output.push(line),
+        provider: fake.provider
+      })
+    )
+    expect(output).toContain("machine 1: installed 3 packages")
+  })
+
+  it("loses a batch whose command the machine cannot run, and says why", async () => {
+    const fake = makeFakePool({
+      onCi: () => Effect.fail(new ProviderError({ code: "spawn_error", message: "channel closed" }))
+    })
+    const result = await Effect.runPromise(
+      RemoteCi.runDynamic({
+        remote: commandRemote(1),
+        runId: "channel-closed",
+        tree: emptyTree,
+        roots: ["//:a"],
+        workers: 1,
+        jobs: 1,
+        flags: [],
+        output: () => undefined,
+        provider: fake.provider
+      })
+    )
+    expect(result.rows).toEqual([RemoteCi.failedRoots(["//:a"], "machine 1 was lost: channel closed")])
+    expect(fake.stats.ciCalls).toHaveLength(2)
+    expect(fake.stats.activeSessions).toBe(0)
+  })
+
+  it("closes a session that is still unpacking when the run is cancelled", async () => {
+    const unpacking = await Effect.runPromise(Deferred.make<void>())
+    const fake = makeFakePool({
+      onTar: () => Deferred.succeed(unpacking, undefined).pipe(Effect.andThen(Effect.never))
+    })
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const fiber = yield* Effect.forkChild(
+          RemoteCi.runDynamic({
+            remote: commandRemote(1),
+            runId: "cancelled-unpack",
+            tree: emptyTree,
+            roots: ["//:a"],
+            workers: 1,
+            flags: [],
+            output: () => undefined,
+            provider: fake.provider
+          })
+        )
+        yield* Deferred.await(unpacking)
+        yield* Fiber.interrupt(fiber)
+      })
+    )
+    expect(fake.stats.acquires.get(1)).toBe(1)
+    expect(fake.stats.closes.get(1)).toBe(1)
+    expect(fake.stats.activeSessions).toBe(0)
+  })
+
+  it("moves the rest of the work to the other machine when one cannot come back", async () => {
+    const lost = await Effect.runPromise(Deferred.make<void>())
+    const fake = makeFakePool({
+      onAcquire: (machine) =>
+        Effect.suspend(() =>
+          machine === 1 && fake.stats.acquires.get(1) === 1
+            ? Deferred.succeed(lost, undefined).pipe(
+              Effect.andThen(Effect.fail(new ProviderError({ code: "spawn_error", message: "ssh refused" })))
+            )
+            : Effect.void
+        ),
+      onCi: (call) =>
+        call.machine === 1
+          ? Effect.succeed({ omitResultsFile: true })
+          : Deferred.await(lost).pipe(Effect.as({ rows: call.roots.map((label) => row(label, "ran", 1)) }))
+    })
+    const roots = ["//:a", "//:b", "//:c", "//:d"]
+    const result = await Effect.runPromise(
+      RemoteCi.runDynamic({
+        remote: commandRemote(2),
+        runId: "one-gone",
+        tree: emptyTree,
+        roots,
+        workers: 2,
+        jobs: 1,
+        flags: [],
+        output: () => undefined,
+        provider: fake.provider
+      })
+    )
+    expect(result.batches.flatMap((batch) => batch.roots).sort()).toEqual(roots)
+    const failed = result.batches.filter((batch) => batch.rows.some((entry) => entry.status === "failed"))
+    expect(failed).toHaveLength(1)
+    expect(failed[0]!.machine).toBe(1)
+    expect(failed[0]!.rows).toEqual(RemoteCi.failedRoots(failed[0]!.roots, "machine 1 was lost: ssh refused"))
+    expect(fake.stats.activeSessions).toBe(0)
+  })
+
+  it("cancels every batch in flight under --fail-fast, in order, when none is queued", async () => {
+    const running = await Effect.runPromise(Deferred.make<void>())
+    let slow = 0
+    const fake = makeFakePool({
+      onCi: (call) =>
+        Effect.gen(function*() {
+          if (!call.roots.includes("//:bad")) {
+            slow += 1
+            if (slow === 2) yield* Deferred.succeed(running, undefined)
+            return yield* Effect.never
+          }
+          yield* Deferred.await(running)
+          return { exitCode: 1, rows: call.roots.map((label) => row(label, "failed", 5)) }
+        })
+    })
+    const result = await Effect.runPromise(
+      RemoteCi.runDynamic({
+        remote: commandRemote(3),
+        runId: "fail-fast-all",
+        tree: emptyTree,
+        roots: ["//:slow1", "//:slow2", "//:bad"],
+        workers: 3,
+        jobs: 1,
+        failFast: true,
+        flags: ["--fail-fast"],
+        output: () => undefined,
+        provider: fake.provider
+      })
+    )
+    expect(result.batches.map((batch) => batch.batch)).toEqual([1, 2, 3])
+    expect(result.rows.flat().map((entry) => [entry.label, entry.status]).sort()).toEqual([
+      ["//:bad", "failed"],
+      ["//:slow1", "cancelled"],
+      ["//:slow2", "cancelled"]
+    ])
+  })
+
+  it("treats a planning fault that is no bad setting as a defect", async () => {
+    const roots = Object.assign([], {
+      [Symbol.iterator]: () => {
+        throw new Error("the roots cannot be read")
+      }
+    }) as ReadonlyArray<string>
+    const exit = await Effect.runPromiseExit(
+      RemoteCi.runDynamic({
+        remote: commandRemote(1),
+        runId: "unplanned",
+        tree: emptyTree,
+        roots,
+        workers: 1,
+        flags: [],
+        output: () => undefined,
+        provider: makeFakePool().provider
+      })
+    )
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
   })
 
   it("does not retry a setup failure and reports every root failed when no worker can set up", async () => {

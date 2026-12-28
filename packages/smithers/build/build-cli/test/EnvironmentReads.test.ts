@@ -453,6 +453,7 @@ describe("environment dependencies in observed source", () => {
       }
       const config = Buffer.from("export default { define: { SHA: process.env.GITHUB_SHA } }")
       expect(used([dist, summary])).toEqual([])
+      expect(used([dist, Buffer.from(debug)])).toEqual(["FEATURE"])
       expect(used([dist, Buffer.concat([summary, Buffer.from(debug)])])).toEqual(["FEATURE"])
       expect(used([dist, summary], ["/r/vitest.config.ts", config])).toEqual(["GITHUB_SHA"])
       expect(used(["/r/vitest.config.ts", config], [dist, summary])).toEqual(["GITHUB_SHA"])

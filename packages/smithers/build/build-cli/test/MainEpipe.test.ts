@@ -1,4 +1,6 @@
-import { EventEmitter } from "node:events"
+import { spawn } from "node:child_process"
+import { EventEmitter, once } from "node:events"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it, vi } from "vitest"
 import { installEpipeHandler } from "../src/Reporter.ts"
 
@@ -19,5 +21,22 @@ describe("installEpipeHandler", () => {
     const err = Object.assign(new Error("ENOSPC"), { code: "ENOSPC" })
     expect(() => stream.emit("error", err)).toThrow("ENOSPC")
     expect(onPipeClose).not.toHaveBeenCalled()
+  })
+})
+
+describe("the smithers-build process", () => {
+  it("exits 0 when the reader of its output goes away", async () => {
+    const child = spawn(process.execPath, [fileURLToPath(new URL("../src/main.js", import.meta.url)), "--help"], {
+      stdio: ["ignore", "pipe", "pipe"]
+    })
+    child.stdout.destroy()
+    const stderr: Array<Buffer> = []
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk))
+    const [code, signal] = await once(child, "close")
+    expect({ code, signal, stderr: Buffer.concat(stderr).toString("utf8") }).toEqual({
+      code: 0,
+      signal: null,
+      stderr: ""
+    })
   })
 })

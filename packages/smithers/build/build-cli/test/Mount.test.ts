@@ -15,6 +15,7 @@ import { promisify } from "node:util"
 import { afterAll, describe, expect, it } from "vitest"
 import { openPackageIndex } from "../src/Cli.ts"
 import * as Mount from "../src/Mount.ts"
+import { withoutUserIds } from "./helpers/BuiltinFs.ts"
 import { foreignDirectory } from "./helpers/ForeignDirectory.ts"
 
 const executeFile = promisify(execFile)
@@ -159,6 +160,15 @@ const mountError = async (operation: Promise<unknown>): Promise<Mount.MountError
   expect(error).toBeInstanceOf(Mount.MountError)
   return error as Mount.MountError
 }
+
+describe("a directory below no overlay", () => {
+  it("is its own workspace, on a host with user ids and on one without", async () => {
+    const root = await temporary("smthrs-mount-none-")
+    const own = { workspace: root, mount: undefined }
+    expect(await Mount.resolveWorkspace(root, silent)).toEqual(own)
+    expect(await withoutUserIds(() => Mount.resolveWorkspace(root, silent))).toEqual(own)
+  })
+})
 
 describe("a mounted overlay", () => {
   it("materializes the pin, lays the overlay, and plans the overlay's targets against the checkout", async () => {

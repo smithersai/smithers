@@ -616,10 +616,10 @@ export const scheduleEffect = <E, R>(
             Queue.offerUnsafe(events, { _tag: "wake" })
           }
           const remainingMs = nextWakeAt - performance.now()
-          // Add 1ms cushion when positive so libuv's 1ms coarse timer does not
+          // Add a 1ms cushion so libuv's 1ms coarse timer does not
           // fire sub-millisecond early relative to `performance.now()` and spin
           // an extra wake iteration.
-          const delay = remainingMs <= 0 ? 0 : Math.ceil(remainingMs) + 1
+          const delay = Math.max(0, Math.ceil(remainingMs) + 1)
           // Keep the wake timer ref'd: when `active === 0 && deferred.size > 0`,
           // this timer is the only handle keeping a standalone CLI process alive
           // until the next deferred target retries. `Effect.ensuring` always clears it.

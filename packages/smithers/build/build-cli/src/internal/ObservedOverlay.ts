@@ -69,7 +69,7 @@ export interface Overlay {
   readonly deletedRoots: ReadonlySet<string>
   readonly deletedByDir: ReadonlyMap<string, ReadonlySet<string>>
   readonly omitted: ReadonlyArray<string>
-  readonly previousByRecord: ReadonlyMap<string, ObservedManifest.Manifest>
+  readonly previousByRecord: ReadonlyMap<string, ObservedManifest.Manifest | undefined>
 }
 
 /**
@@ -90,7 +90,14 @@ export interface VirtualView {
   readonly onlyUnchangedOwners: (recPath: string, expectedByLabel: ReadonlyMap<string, string>) => boolean
 }
 
-const childRecPath = (dir: string, name: string): string =>
+/**
+ * The recorded path of a name in a recorded directory, where `.` is the
+ * workspace root and `/` the host's.
+ *
+ * @category paths
+ * @since 1.0.0
+ */
+export const childRecPath = (dir: string, name: string): string =>
   dir === "." ? name : dir === "/" ? `/${name}` : `${dir}/${name}`
 
 const toRecPath = (absPath: string, root: string): string =>
@@ -106,18 +113,37 @@ const addIndex = (map: Map<string, Set<string>>, key: string, value: string): vo
 }
 
 /**
+ * The layer of a step from what each of its records that hold says it left,
+ * by the content it left. Nothing where the records disagree: any of them may
+ * be the one a later step read.
+ *
+ * @category overlay
+ * @since 1.0.0
+ */
+export const layerOf = (
+  label: string,
+  ids: ReadonlySet<string>,
+  left: ReadonlyMap<string, ObservedManifest.Manifest>
+): Layer | undefined => {
+  const [manifest, ...others] = left.values()
+  return manifest === undefined || others.length > 0 ? undefined : { label, ids, manifest }
+}
+
+/**
  * Composes verified producer manifest layers in exact topological order into one
  * {@link Overlay}. Returns `undefined` on any directory/non-directory conflict
- * across overlapping layers or an entry placed under a deleted or non-directory
- * overlay ancestor.
+ * across overlapping layers, an entry placed under a deleted or non-directory
+ * overlay ancestor, or a layer nobody can name ({@link layerOf}).
  *
  * @category overlay
  * @since 1.0.0
  */
 export const composeOverlay = (
-  layers: ReadonlyArray<Layer>,
-  previousByRecord: ReadonlyMap<string, ObservedManifest.Manifest> = new Map()
+  given: ReadonlyArray<Layer | undefined>,
+  previousByRecord: ReadonlyMap<string, ObservedManifest.Manifest | undefined> = new Map()
 ): Overlay | undefined => {
+  const layers = given.filter((layer) => layer !== undefined)
+  if (layers.length !== given.length) return undefined
   const coveredLabels = new Set<string>()
   const entries = new Map<string, string>()
   const stats = new Map<string, readonly [number, number]>()

@@ -212,8 +212,14 @@ describe("ObservedManifest capture, storage and untrusted CAS validation", () =>
     })
     expect(captured).toBeDefined()
     expect(captured!.verifyStable()).toBe(true)
+    const cas = Path.join(root, "cas")
+    expect(await ObservedManifest.keep(cas, captured)).toEqual(await ObservedManifest.write(cas, captured!.draft))
+    // A store that cannot take it, and a run whose files nothing captured: the files are kept without a manifest.
+    expect(await ObservedManifest.keep(Path.join(file, "cas"), captured)).toBeUndefined()
+    expect(await ObservedManifest.keep(cas, undefined)).toBeUndefined()
     await Fs.writeFile(file, "v2-longer\n")
     expect(captured!.verifyStable()).toBe(false)
+    expect(await ObservedManifest.keep(cas, captured)).toBeUndefined()
   })
 
   it("refuses invalid shapes, disallowed paths, non-concrete states, and inconsistent trees at capture", async () => {
@@ -479,6 +485,18 @@ describe("virtual output filesystem", () => {
       ObservedReads.measure,
       io
     )
+
+  it("composes nothing where the records of a step that hold disagree about what it left", () => {
+    const one = buildManifest(archiveA, [["dist", "d"]])
+    const other = buildManifest(archiveB, [["dist", "d"], ["dist/b", file]])
+    const ids = new Set([archiveA, archiveB])
+    const agreed = ObservedOverlay.layerOf("//:build", ids, new Map([["left", one]]))
+    expect(agreed).toEqual({ label: "//:build", ids, manifest: one })
+    expect(ObservedOverlay.composeOverlay([agreed])?.entries.get("dist")).toBe("d")
+    const split = ObservedOverlay.layerOf("//:build", ids, new Map([["left", one], ["other", other]]))
+    expect(split).toBeUndefined()
+    expect(ObservedOverlay.composeOverlay([split])).toBeUndefined()
+  })
 
   it("removes old children, indexes and owners when a later layer deletes a subtree", () => {
     const before = producer(buildManifest(archiveA, [
@@ -1319,5 +1337,477 @@ describe("ObservedOverlay and ObservedReads.changed preflight semantics", () => 
     if ("refusal" in incompleteObs) throw new Error(incompleteObs.refusal)
     expect(incompleteObs.incomplete).toBe(true)
     expect(incompleteObs.omitted).toEqual([outsideGone])
+  })
+})
+
+describe("a stored run against what its producers would leave", () => {
+  const f = (text: string) => `f:${digestOf(text)}`
+  const label = "//:build"
+
+  interface Case {
+    readonly disk?: Readonly<{ [path: string]: string | null }>
+    readonly record: Partial<ObservedReads.Record>
+    readonly entries?: ReadonlyArray<readonly [string, string]>
+    readonly stats?: ReadonlyArray<readonly [string, readonly [number, number]]>
+    readonly gone?: ReadonlyArray<string>
+    readonly omitted?: ReadonlyArray<string>
+    /** What the producer left before, when its record is still kept. */
+    readonly previous?: ReadonlyArray<readonly [string, string]>
+    readonly owner?: string
+    readonly ids?: ReadonlyArray<string>
+    readonly held?: ReadonlyArray<string> | undefined
+    /** Paths whose bytes, or whose status, the host refuses to give. */
+    readonly unreadable?: ReadonlyArray<string>
+    readonly uninspectable?: ReadonlyArray<string>
+    /** A directory another process takes, or empties, once it was looked at this often. */
+    readonly taken?: readonly [path: string, looks: number, how: "gone" | "emptied"]
+  }
+
+  /** A run after `//:build`, whose record was `before`, held against a build that left `entries`. */
+  const verdict = async (given: Case): Promise<string | undefined> => {
+    const root = await tempDir()
+    for (const [path, text] of Object.entries(given.disk ?? {})) {
+      if (text === null) await Fs.mkdir(Path.join(root, path), { recursive: true })
+      else await writeFileAt(root, path, text)
+    }
+    const refused = (paths: ReadonlyArray<string> | undefined, path: string) =>
+      paths?.some((name) => Path.join(root, name) === path) === true
+    let seen = 0
+    const io: ObservedReads.Io = {
+      ...posixIo,
+      lstat: (path) => {
+        if (refused(given.uninspectable, path)) throw Object.assign(new Error("denied"), { code: "EACCES" })
+        const [taken, looks, how] = given.taken ?? []
+        if (taken !== undefined && Path.join(root, taken) === path && (seen += 1) > looks!) {
+          if (how === "gone") throw Object.assign(new Error("gone"), { code: "ENOENT" })
+          const stats = posixIo.lstat(path)
+          return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, { nlink: 2 })
+        }
+        return posixIo.lstat(path)
+      }
+    }
+    const ids = new Set(given.ids ?? ["before"])
+    const overlay = ObservedOverlay.composeOverlay(
+      [{
+        label: given.owner ?? label,
+        ids,
+        manifest: {
+          ...buildManifest(archiveA, given.entries ?? [], given.gone, given.omitted),
+          ...(given.stats === undefined ? {} : { stats: new Map(given.stats) })
+        }
+      }],
+      new Map(given.previous === undefined ? [] : [[`${label}\0before`, buildManifest(archiveB, given.previous)]])
+    )
+    expect(overlay).toBeDefined()
+    return ObservedReads.changed(
+      { reads: [], lists: [], from: [[label, "before"]], ...given.record },
+      root,
+      (path) => refused(given.unreadable, path) ? "!EACCES" : ObservedReads.measure(path, io),
+      io,
+      () => ids,
+      {},
+      undefined,
+      undefined,
+      (names) => given.held === undefined ? undefined : new Set(names.filter((name) => given.held!.includes(name))),
+      undefined,
+      overlay
+    )
+  }
+
+  const holds: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    [
+      "a source the producer deletes",
+      { disk: { a: "1" }, record: { reads: [["a", f("1")]] }, gone: ["a"] },
+      "a is gone"
+    ],
+    ["a source edited on disk", { disk: { a: "2" }, record: { reads: [["a", f("1")]] } }, "a changed"],
+    [
+      "a name the run made that the producer deletes",
+      { disk: { a: "1" }, record: { reads: [["a", f("1"), "-"]] }, gone: ["a"] },
+      undefined
+    ],
+    ["a name the run made, not there yet", { record: { reads: [["a", f("1"), "-"]] } }, undefined],
+    [
+      "a name the run made and left",
+      { disk: { a: "1" }, record: { reads: [["a", f("1"), "-"]], left: true }, held: [] },
+      undefined
+    ],
+    [
+      "a name the run made that is now committed",
+      { disk: { a: "1" }, record: { reads: [["a", f("1"), "-"]], left: true, made: ["a"] }, held: ["a"] },
+      "a, which the run made, is in the commit now"
+    ],
+    [
+      "a name the run made, with other bytes",
+      { disk: { a: "2" }, record: { reads: [["a", f("1"), "-"]], left: true, made: ["b"] }, held: [] },
+      "a changed"
+    ],
+    [
+      "a file the run changed, as it found it",
+      { disk: { a: "1" }, record: { reads: [["a", f("2"), f("1")]] } },
+      undefined
+    ],
+    ["a file the run changed, edited", { disk: { a: "3" }, record: { reads: [["a", f("2"), f("1")]] } }, "a changed"],
+    ["a file the run changed, gone", { record: { reads: [["a", f("2"), f("1")]] } }, "a is gone"]
+  ]
+  it.each(holds)("reads: %s", async (_name, given, expected) => {
+    expect(await verdict(given)).toBe(expected)
+  })
+
+  const made: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    ["committed", { record: { made: ["out"] }, held: ["out"] }, "out, which the run made, is in the commit now"],
+    [
+      "that the producer does not account for",
+      { record: { made: ["out"] }, held: [], omitted: ["out"] },
+      "out, which the run made, cannot be verified"
+    ],
+    [
+      "where git cannot say and the producer writes",
+      { record: { made: ["out"] }, entries: [["out", "d"]] },
+      "out, which the run made, is there now"
+    ],
+    [
+      "where git cannot say and the disk has it",
+      { disk: { out: "1" }, record: { made: ["out"] } },
+      "out, which the run made, is there now"
+    ],
+    ["where git cannot say and nothing is there", { record: { made: ["out"] } }, undefined],
+    ["that nothing touches", { record: { made: ["out"] }, held: [] }, undefined],
+    [
+      "that the producer makes, unlike before",
+      { record: { made: ["out"] }, entries: [["out", "d"]], held: [] },
+      "out, which the run made, is there now"
+    ],
+    [
+      "that the producer makes a directory over a file",
+      { disk: { out: "1" }, record: { made: ["out"] }, entries: [["out", "d"]], held: [] },
+      "out, which the run made, cannot be verified"
+    ],
+    [
+      "in a directory the producer makes as before",
+      { record: { made: ["out"], given: [["out", "d", 0]] }, entries: [["out", "d"]], held: [] },
+      undefined
+    ],
+    [
+      "in a directory the producer fills as before",
+      {
+        record: { made: ["out"], given: [["out/x", f("1"), 0]] },
+        entries: [["out", "d"], ["out/x", f("1")]],
+        held: []
+      },
+      undefined
+    ],
+    [
+      "over a file of the producer it removed",
+      {
+        record: { made: ["out"], given: [["out/x", "-", 0, f("1")]] },
+        entries: [["out", "d"], ["out/x", f("1")]],
+        held: []
+      },
+      undefined
+    ],
+    [
+      "beside a file of the producer it never found",
+      { record: { made: ["out"], given: [["out/x", "-", 0, "-"]] }, entries: [["out", "d"]], held: [] },
+      "out, which the run made, is there now"
+    ]
+  ]
+  it.each(made)("made: a name %s", async (_name, given, expected) => {
+    expect(await verdict(given)).toBe(expected)
+  })
+
+  const left: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    ["no longer written", { record: { given: [["o", f("1"), 0]] } }, "o, which //:build left, is gone"],
+    [
+      "removed before, written now",
+      { record: { given: [["o", "-", 0]] }, entries: [["o", f("1")]] },
+      "o now exists"
+    ],
+    [
+      "that the run changed, on disk as it was left",
+      { disk: { o: "1" }, record: { given: [["o", f("2"), 0, f("1")]] }, entries: [["o", f("1")]] },
+      undefined
+    ],
+    [
+      "that the run changed, edited on disk",
+      { disk: { o: "3" }, record: { given: [["o", f("2"), 0, f("1")]] }, entries: [["o", f("1")]] },
+      "o, which //:build left, changed"
+    ]
+  ]
+  it.each(left)("given: an output %s", async (_name, given, expected) => {
+    expect(await verdict(given)).toBe(expected)
+  })
+
+  it.each(["gone", "emptied"] as const)("runs again when a directory is %s as it is counted", async (how) => {
+    const refusals = new Set<string>()
+    for (let looks = 0;; looks += 1) {
+      expect(looks).toBeLessThan(20)
+      const answer = await verdict({
+        disk: { "src/there": null },
+        record: { links: [["src", 3, []]], given: [["src", "d", 0]] },
+        entries: [["src", "d"]],
+        taken: ["src", looks, how]
+      })
+      // Every look came before the change.
+      if (answer === undefined) break
+      refusals.add(answer)
+    }
+    expect(refusals).toContain("src gained or lost a subdirectory")
+  })
+
+  const src = "src gained or lost a subdirectory"
+  const added = { links: [["src", 2, [], [["gen", 0]]]] } as const
+  const links: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    [
+      "the run's own name that the producer omits",
+      { disk: { src: null }, record: { links: [["src", 2, ["own"]]] }, omitted: ["src/own"] },
+      "src cannot be verified"
+    ],
+    [
+      "a name beside it that the producer omits",
+      { disk: { src: null }, record: { links: [["src", 2, []]] }, omitted: ["src/other"] },
+      "src cannot be verified"
+    ],
+    [
+      "the run's own name that another producer writes",
+      { disk: { src: null }, record: { links: [["src", 2, ["own"]]] }, owner: "//:other", entries: [["src/own", "d"]] },
+      src
+    ],
+    [
+      "a directory the producer removes",
+      {
+        disk: { "src/old": null },
+        record: { links: [["src", 2, []]], given: [["src", "d", 0]] },
+        entries: [["src", "d"]],
+        gone: ["src/old"]
+      },
+      src
+    ],
+    [
+      "one directory for two the producer writes",
+      {
+        disk: { "src/old": null },
+        record: { links: [["src", 4, []]], given: [["src", "d", 0]] },
+        entries: [["src", "d"], ["src/a", "d"], ["src/b", "d"]],
+        gone: ["src/old"]
+      },
+      src
+    ],
+    [
+      "only what the producer has yet to restore",
+      {
+        disk: { "src/there": null },
+        record: { links: [["src", 4, ["own"]]], given: [["src", "d", 0]] },
+        entries: [["src", "d"], ["src/file", f("1")], ["src/new", "d"], ["src/own", "d"], ["src/there", "d"]]
+      },
+      undefined
+    ],
+    [
+      "every directory the producer writes, already there",
+      {
+        disk: { "src/a": null },
+        record: { links: [["src", 3, []]], given: [["src", "d", 0]] },
+        entries: [["src", "d"], ["src/a", "d"]]
+      },
+      undefined
+    ],
+    [
+      "a directory of a producer it did not know",
+      {
+        disk: { src: null },
+        record: { links: [["src", 3, []]], given: [["src", "d", 0]] },
+        owner: "//:other",
+        entries: [["src/new", "d"]]
+      },
+      src
+    ],
+    ["a name the producer no longer writes", { disk: { src: null }, record: added }, "src/gen is gone"],
+    [
+      "a name on disk that cannot be read",
+      { disk: { "src/gen": "1" }, record: added, entries: [["src/gen", f("1")]], unreadable: ["src/gen"] },
+      "src/gen is gone"
+    ],
+    [
+      "a file on disk where the producer makes a directory",
+      { disk: { "src/gen": "1" }, record: added, entries: [["src/gen", "d"]], gone: ["src/gen"] },
+      src
+    ]
+  ]
+  it.each(links)("links: %s", async (_name, given, expected) => {
+    expect(await verdict(given)).toBe(expected)
+  })
+
+  const again = { disk: { src: null }, ids: ["after"], entries: [["src/gen", "d"]] } as const
+  const proofs: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    ["the producer's directory", { ...again, record: { ...added, given: [["src/gen", "d", 0]] } }, undefined],
+    [
+      "a file of the producer that the run replaced",
+      { ...again, record: { ...added, given: [["src/gen", "d", 0, "?"]] } },
+      "src/gen, which //:build left, changed"
+    ],
+    [
+      "a listing of it",
+      { ...again, record: { ...added, lists: [["src/gen", "", []]] } },
+      "src/gen gained or lost an entry"
+    ],
+    [
+      "a file of the producer below it",
+      {
+        ...again,
+        record: { ...added, given: [["src/gen/x", "-", 0], ["src/gen/y", f("1"), 0]] },
+        entries: [["src/gen", "d"], ["src/gen/y", f("1")]]
+      },
+      undefined
+    ],
+    [
+      "a source below it",
+      {
+        ...again,
+        disk: { "src/gen/y": "1" },
+        record: { ...added, reads: [["src/gen/x", "-"], ["src/gen/y", f("1")]] }
+      },
+      undefined
+    ],
+    ["what the producer left before", { ...again, record: added, previous: [["src/gen", f("1")]] }, src],
+    ["nothing", { ...again, record: added }, "src/gen cannot be verified"],
+    [
+      "nothing, for a file the producer had removed",
+      { ...again, record: { ...added, given: [["src/gen", "-", 0, "-"]] }, entries: [], disk: { "src/gen": null } },
+      "src/gen now exists"
+    ],
+    [
+      "the producer's file, beside another",
+      {
+        ...again,
+        record: { links: [["src", 2, [], [["gen", 0]]]], given: [["other", f("1"), 0], ["src/gen", f("1"), 0]] },
+        entries: [["other", f("1")], ["src/gen", f("1")]]
+      },
+      undefined
+    ],
+    [
+      "a file of the producer below it, beside another",
+      {
+        ...again,
+        record: { ...added, given: [["other", f("1"), 0], ["src/gen/y", f("1"), 0]] },
+        entries: [["other", f("1")], ["src/gen", "d"], ["src/gen/y", f("1")]]
+      },
+      undefined
+    ]
+  ]
+  it.each(proofs)("links: knows a name was a directory from %s", async (_name, given, expected) => {
+    expect(await verdict(given)).toBe(expected)
+  })
+
+  const digest = async (disk: Case["disk"], own: ReadonlyArray<string> = []) => {
+    const root = await tempDir()
+    for (const [path, text] of Object.entries(disk ?? {})) {
+      if (text === null) await Fs.mkdir(Path.join(root, path), { recursive: true })
+      else await writeFileAt(root, path, text)
+    }
+    return ObservedReads.listing(Path.join(root, "src"), own, posixIo)!
+  }
+  const lists: ReadonlyArray<readonly [string, Case, string | undefined]> = [
+    ["only the run's own name", { disk: { src: null }, record: { lists: [["src", "", ["own"]]] } }, undefined],
+    [
+      "a directory the producer leaves as it is on disk",
+      { disk: { src: null }, record: { lists: [["src", "", []]], given: [["src", "d", 0]] }, entries: [["src", "d"]] },
+      undefined
+    ],
+    [
+      "the run's own name that the producer omits",
+      { disk: { src: null }, record: { lists: [["src", "", ["own"]]] }, omitted: ["src/own"] },
+      "src cannot be verified"
+    ],
+    [
+      "a name beside it that the producer omits",
+      { disk: { src: null }, record: { lists: [["src", "", []]] }, omitted: ["src/other"] },
+      "src cannot be verified"
+    ],
+    [
+      "a file the producer removes",
+      {
+        disk: { "src/old": "1" },
+        record: { lists: [["src", "", []]], given: [["src", "d", 0]] },
+        entries: [["src", "d"]],
+        gone: ["src/old"]
+      },
+      "src gained or lost an entry"
+    ],
+    [
+      "a name no longer written",
+      { disk: { src: null }, record: { lists: [["src", "", [], [["gen", 0, "f"]]]] } },
+      "src/gen is gone"
+    ],
+    [
+      "a name that cannot be read",
+      { disk: { "src/gen": "1" }, record: { lists: [["src", "", [], [["gen", 0, "f"]]]] }, unreadable: ["src/gen"] },
+      "src/gen cannot be inspected"
+    ],
+    [
+      "a directory where the producer writes a file",
+      {
+        disk: { "src/gen": null },
+        record: { lists: [["src", "", [], [["gen", 0, "f"]]]] },
+        entries: [["src/gen", f("1")]]
+      },
+      "src/gen cannot be inspected"
+    ],
+    [
+      "a directory that the producer replaces by a link",
+      {
+        disk: { "src/gen": null },
+        record: { lists: [["src", "", [], [["gen", 0, "l"]]]] },
+        entries: [["src/gen", "l:target"]],
+        gone: ["src/gen"]
+      },
+      "src/gen changed type"
+    ],
+    [
+      "a name whose status is refused",
+      {
+        disk: { "src/gen": "1" },
+        record: { lists: [["src", "", [], [["gen", 0, "f"]]]] },
+        entries: [["src/gen", f("1")]],
+        gone: ["src/gen"],
+        uninspectable: ["src/gen"]
+      },
+      "src/gen cannot be inspected"
+    ]
+  ]
+  it.each(lists)("lists: %s", async (_name, given, expected) => {
+    const empty = await digest({ src: null })
+    const withDigest = given.record.lists!.map(([path, , ...rest]) => [path, empty, ...rest] as never)
+    expect(await verdict({ ...given, record: { ...given.record, lists: withDigest } })).toBe(expected)
+  })
+
+  it("lists: a special file by its own kind", async () => {
+    const root = await tempDir()
+    await Fs.mkdir(Path.join(root, "src"))
+    execFileSync("mkfifo", [Path.join(root, "src/pipe")])
+    const type = `o:${NodeFs.constants.S_IFIFO}`
+    const overlay = ObservedOverlay.composeOverlay([{
+      label,
+      ids: new Set(["before"]),
+      manifest: buildManifest(archiveA, [])
+    }])!
+    const check = (expected: string) =>
+      changedWith(
+        {
+          reads: [],
+          lists: [["src", ObservedReads.listing(Path.join(root, "src"), ["pipe"])!, [], [["pipe", 0, expected]]]],
+          from: [[label, "before"]]
+        },
+        root,
+        overlay,
+        { answered: () => new Set(["before"]) }
+      )
+    expect(check(type)).toBeUndefined()
+    expect(check("f")).toBe("src/pipe changed type")
+  })
+
+  it("stats: refuses a path the producer omits and one it no longer leaves", async () => {
+    const stats: ObservedReads.Record["stats"] = [["o", 0o644, 1]]
+    expect(await verdict({ record: { stats }, omitted: ["o"] })).toBe("o cannot be verified")
+    expect(await verdict({ record: { stats } })).toBe("o cannot be inspected")
   })
 })

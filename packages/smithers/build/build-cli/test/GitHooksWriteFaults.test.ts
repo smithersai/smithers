@@ -10,6 +10,7 @@ import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import * as GitHooks from "../src/GitHooks.ts"
+import { withFsPromise } from "./helpers/BuiltinFs.ts"
 
 const roots: Array<string> = []
 const locked: Array<string> = []
@@ -76,6 +77,43 @@ describe("GitHooks write faults", () => {
     })
     await Fs.chmod(hooks, 0o755)
     expect((await Fs.readdir(hooks)).filter((name) => /^pre-commit($|\.tmp-)/.test(name))).toEqual([])
+  })
+
+  it("refuses a hook that is replaced while it is read, and leaves the replacement", async () => {
+    const root = await repository()
+    const hook = NodePath.join(root, ".git", "hooks", "pre-commit")
+    await Fs.mkdir(NodePath.dirname(hook), { recursive: true })
+    await Fs.writeFile(hook, "#!/bin/sh\necho mine\n")
+    await expect(withFsPromise("open", (open) => async (path, ...rest) => {
+      if (path === hook) {
+        await Fs.writeFile(`${hook}.new`, "#!/bin/sh\necho theirs\n")
+        await Fs.rename(`${hook}.new`, hook)
+      }
+      return open(path, ...rest)
+    }, () => GitHooks.install(root, GitHooks.render({ preCommit: "//:preCommit" })))).rejects.toMatchObject({
+      code: "write_failed",
+      message: expect.stringContaining(`hook changed at ${hook}`)
+    })
+    expect(await Fs.readFile(hook, "utf8")).toBe("#!/bin/sh\necho theirs\n")
+  })
+
+  it("keeps a hook it did not write when the backup cannot be made", async () => {
+    const root = await repository()
+    const hooks = NodePath.join(root, ".git", "hooks")
+    await Fs.mkdir(hooks, { recursive: true })
+    await Fs.writeFile(NodePath.join(hooks, "pre-commit"), "#!/bin/sh\necho mine\n")
+    await expect(
+      withFsPromise(
+        "link",
+        () => () => Promise.reject(Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })),
+        () => GitHooks.install(root, GitHooks.render({ preCommit: "//:preCommit" }))
+      )
+    ).rejects.toMatchObject({
+      code: "write_failed",
+      message: expect.stringContaining("EPERM")
+    })
+    expect(await Fs.readFile(NodePath.join(hooks, "pre-commit"), "utf8")).toBe("#!/bin/sh\necho mine\n")
+    expect((await Fs.readdir(hooks)).filter((name) => /^pre-commit\.bak|^\.smthrs/.test(name))).toEqual([])
   })
 
   it.skipIf(isRoot)("refuses when an obsolete generated hook cannot be removed", async () => {

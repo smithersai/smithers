@@ -377,6 +377,18 @@ const asHead = (value: unknown, reference: Reference, expected: Expected): Head 
 }
 
 /**
+ * Writes the manifest of what {@link capture} saw, once the files are
+ * archived. Nothing where there is none, where a file has changed since, so
+ * the archive may hold other bytes, or where the store cannot take it: the
+ * kept files are then put back without one.
+ *
+ * @category storing
+ * @since 1.0.0
+ */
+export const keep = async (cas: string, captured: ReturnType<typeof capture>): Promise<Reference | undefined> =>
+  captured?.verifyStable() === true ? write(cas, captured.draft).catch(() => undefined) : undefined
+
+/**
  * Reads and verifies one manifest from the content store, streaming one line at a
  * time under `O_NOFOLLOW | O_NONBLOCK`, exact size/digest checks, decompression
  * ceilings, archive/gone binding, path confinement, and structural invariants.

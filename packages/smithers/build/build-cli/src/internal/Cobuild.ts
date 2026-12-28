@@ -82,7 +82,19 @@ export type EnterDecision =
     readonly mode: "local" | "remote" | "fail-open"
     readonly waitedMs: number
   }
-  | { readonly _tag: "aborted" }
+  | { readonly _tag: "aborted"; readonly waitedMs?: undefined }
+
+/**
+ * Why a target does not run after another runner's attempt failed, or after
+ * this run was told to stop while it waited.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export const refusalOf = (tag: "aborted" | "failed"): string =>
+  tag === "aborted"
+    ? "cobuild aborted"
+    : "cobuild attempt failed on another runner (retry with a new SMITHERS_COBUILD_CONTEXT)"
 
 /**
  * Invocation-scoped cobuild coordinator shared across scheduled targets.
@@ -115,6 +127,8 @@ export interface Session {
   readonly noteWaitedHit: (label: string) => number | undefined
   readonly clearWait: (label: string) => void
   readonly noteLeaseLost: (label: string) => void
+  /** Whether this runner still owns the lease `label` runs under; a lost one is noted. */
+  readonly holds: (label: string, lease: { readonly isOwned: () => boolean }) => boolean
   readonly summaryLine: () => string | undefined
 }
 
@@ -262,9 +276,15 @@ export const openSession = (options: OpenSessionOptions): Session | undefined =>
     options.log(`${label}  cobuild lease lost; remote publication skipped`)
   }
 
-  const clampDelay = (requestedMs: number, remainingBudgetMs: number): number => {
+  const holds = (label: string, lease: { readonly isOwned: () => boolean }): boolean => {
+    const owned = lease.isOwned()
+    if (!owned) noteLeaseLost(label)
+    return owned
+  }
+
+  const clampDelay = (requestedMs: number | undefined, remainingBudgetMs: number): number => {
     // A backend that names no interval is polled at the session's own, not as fast as it answers.
-    const requested = Number.isFinite(requestedMs) && requestedMs > 0 ? requestedMs : settings.busyRetryMs
+    const requested = Number.isFinite(requestedMs) && requestedMs! > 0 ? requestedMs! : settings.busyRetryMs
     const floor = Math.min(10, Math.max(1, remainingBudgetMs))
     const bounded = Math.min(settings.maxPollIntervalMs, Math.max(floor, requested))
     return Math.max(1, Math.min(bounded, remainingBudgetMs))
@@ -282,7 +302,7 @@ export const openSession = (options: OpenSessionOptions): Session | undefined =>
       if (state.sawFinished && state.finishedMode !== undefined) {
         return { _tag: "finished", mode: state.finishedMode }
       }
-      return state.attempts > 0 ? "waiting" : "fresh"
+      return "waiting"
     },
     async enter({ label, key, timeoutMs, remotePublishable, signal }): Promise<EnterDecision> {
       const activeSignal = combineSignals(signal, sessionSignal)
@@ -371,7 +391,7 @@ export const openSession = (options: OpenSessionOptions): Session | undefined =>
           }
           return {
             _tag: "defer",
-            retryAfterMs: clampDelay(reply.retryAfterMs ?? settings.busyRetryMs, budget - elapsed)
+            retryAfterMs: clampDelay(reply.retryAfterMs, budget - elapsed)
           }
         }
         counts.failOpens += 1
@@ -383,9 +403,7 @@ export const openSession = (options: OpenSessionOptions): Session | undefined =>
         if (activeSignal?.aborted) {
           // The caller stopped listening while the grant was on its way, so nothing would ever
           // settle this lease. A local one is given back now; a remote one lapses on its TTL.
-          if (store.kind === "local" && store.release !== undefined) {
-            await store.release(cobuildId, owner).catch(() => undefined)
-          }
+          await store.release?.(cobuildId, owner)
           if (waitStates.delete(label)) counts.dropped += 1
           return { _tag: "aborted" }
         }
@@ -516,6 +534,7 @@ export const openSession = (options: OpenSessionOptions): Session | undefined =>
       waitStates.delete(label)
     },
     noteLeaseLost,
+    holds,
     summaryLine(): string | undefined {
       const parts: Array<string> = []
       if (counts.owned > 0) parts.push(`${counts.owned} owned`)

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as DockerExec from "../src/DockerExec.ts"
 import type * as HostProbes from "../src/internal/HostProbes.ts"
 import * as PackageTree from "../src/PackageTree.ts"
+import { withFsPromise } from "./helpers/BuiltinFs.ts"
 import { writeExecutable } from "./helpers/Executable.ts"
 import { imageArchive, tar } from "./helpers/OciArchive.ts"
 import { serve } from "./helpers/ServeCli.ts"
@@ -312,6 +313,21 @@ describe("Docker push image archive", () => {
     expect(await DockerExec.readImageArchive(await archivePath(archive))).toEqual({
       error: "the image archive is not a complete tar archive"
     })
+  })
+  it("refuses an archive that is cut short while it is read", async () => {
+    const path = await archivePath(imageArchive().bytes)
+    const image = await withFsPromise("open", (open) => async (...args) => {
+      const handle = await open(...args)
+      const stat = handle.stat.bind(handle)
+      return Object.assign(handle, {
+        stat: async () => {
+          const measured = await stat()
+          await Fs.truncate(path, 100)
+          return measured
+        }
+      })
+    }, () => DockerExec.readImageArchive(path))
+    expect(image).toEqual({ error: "the image archive ended during a read" })
   })
   it("limits metadata reads independently of the size of a layer", async () => {
     const padded = " ".repeat(4 * 1024 * 1024)

@@ -540,6 +540,26 @@ describe.skipIf(process.platform === "win32")("materializeManifest publication",
     expect((await Fs.stat(NodePath.join(root, "out/run.sh"))).mode & 0o777).toBe(0o755)
   })
 
+  it("restores an executable entry beside a link with execute permission", async () => {
+    await writeFile("out/run.sh", "#!/bin/sh\n")
+    await Fs.chmod(NodePath.join(root, "out/run.sh"), 0o755)
+    await Fs.symlink("run.sh", NodePath.join(root, "out/start"))
+    const manifest = await captured({ "note.txt": "read me\n" })
+    await PackageTree.materializeManifest(root, ".flows", manifest)
+    expect((await Fs.stat(NodePath.join(root, "out/run.sh"))).mode & 0o777).toBe(0o755)
+    expect((await Fs.stat(NodePath.join(root, "out/note.txt"))).mode & 0o777).toBe(0o644)
+    expect(await Fs.readlink(NodePath.join(root, "out/start"))).toBe("run.sh")
+  })
+
+  it("reports the first of several copies that fail together", async () => {
+    const manifest = await captured({ "a.txt": "a\n", "b.txt": "b\n" })
+    const failures = ["EIO", "ENOSPC"]
+    const io: PackageTree.TreeIo = { ...Fs, copyFile: () => Promise.reject(errnoError(failures.shift()!)) }
+    await expect(PackageTree.materializeManifest(root, ".flows", manifest, io)).rejects.toMatchObject({ code: "EIO" })
+    expect(failures).toEqual([])
+    expect(await leftovers()).toEqual([])
+  })
+
   it("tolerates a host that cannot sync the parent directory", async () => {
     const manifest = await captured({ "a.txt": "a\n" })
     const io: PackageTree.TreeIo = {

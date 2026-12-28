@@ -59,6 +59,41 @@ it("refuses foreign process paths in a sealed trace", () => {
   expect([...trace.found.keys()]).toEqual(["/proc/100/cwd/data"])
 })
 
+it("refuses a foreign process path named from an open descriptor of /proc", () => {
+  const trace = read([header, "100 newfstatat(3</proc>, \"99999/cwd/data\", 0x1, 0) = 0", seal])
+  expect(trace.refusals).toEqual(["it named /proc/99999/cwd/data, a file of a process outside the run"])
+  expect(trace.found.size).toBe(0)
+})
+
+it("follows a link of the run only where its text says where it leads", () => {
+  const stat = (path: string) => `100 newfstatat(AT_FDCWD, "${path}", {st_mode=S_IFREG|0644}, 0) = 0`
+  const trace = read([
+    "100 mkdir(\"made\", 0777) = 0",
+    "100 symlink(\"../src\", \"made/known\") = 0",
+    // Leaves a directory the run did not make, which may itself be a link.
+    "100 symlink(\"../../src\", \"made/above\") = 0",
+    "100 symlink(\"/\", \"made/top\") = 0",
+    stat("made/known/a"),
+    stat("made/above/b"),
+    stat("made/top/c")
+  ])
+  expect(trace.refusals).toEqual([])
+  expect([...trace.found.keys()]).toEqual([
+    "/workspace/src/a",
+    "/workspace/made/above/b",
+    "/workspace/made/top/c"
+  ])
+})
+
+it("refuses a rename between directories the trace does not name", () => {
+  const trace = read(["100 renameat(3, \"a\", 4, \"b\") = 0"])
+  expect(trace.refusals).toEqual([
+    "its trace does not say which directory \"a\" was read from",
+    "its trace does not say which directory \"b\" was read from"
+  ])
+  expect(trace.changed.size).toBe(0)
+})
+
 it("refuses an overlapping directory change and a relative read by threads that share cwd", () => {
   const trace = read([
     "100 clone(child_stack=NULL, flags=CLONE_FS|CLONE_THREAD|CLONE_SIGHAND|CLONE_VM) = 101",
@@ -266,4 +301,150 @@ it("keeps empty-directory evidence only for the trace that removed it without li
     root
   )
   expect(ObservedReads.withServed(trace, [continuation]).removedEmpty).toBeUndefined()
+})
+
+it("knows the directory a manager works in, and which command lines pin nothing", () => {
+  const pins = (...argv: ReadonlyArray<string>) => ObservedReads.lockedBuild(argv, root)?.pins[0]
+  expect(pins("go", "-C", "tools", "build")).toBe("go.sum")
+  expect(pins("cargo", "-C", "tools", "build")).toBe("Cargo.lock")
+  expect(pins("vp", "--dir", "web", "install")).toBe("pnpm-lock.yaml")
+  expect(pins("yarn", "--cwd", "web", "install")).toBe("yarn.lock")
+  expect(pins("bun", "--cwd", "web", "install")).toBe("bun.lock")
+  expect(pins("bun", "i")).toBe("bun.lock")
+  expect(pins("bun", "add")).toBeUndefined()
+  // A wrapper before a program that is never installed as a script.
+  expect(pins("env", "cargo", "build")).toBeUndefined()
+  expect(pins("env", "deno", "check", "a.ts")).toBeUndefined()
+  expect(pins("python3", "-m")).toBeUndefined()
+  expect(pins("deno")).toBeUndefined()
+  expect(pins("deno", "--unknown", "check")).toBeUndefined()
+  expect(pins("deno", "check", "a.ts", "&&", "deno", "run", "b.ts")).toBeUndefined()
+  // Words after `--` are the program's own.
+  expect(pins("deno", "check", "a.ts", "--", "--no-lock")).toBe("deno.lock")
+  expect(pins("deno", "check", "--no-lock", "a.ts")).toBeUndefined()
+})
+
+it("looks for the lockfile in an absolute directory the tool was given, also through a resolved open", () => {
+  const build = "100 execve(\"/usr/bin/go\", [\"go\", \"-C\", \"/other/web\", \"build\"], 0x1) = 0"
+  const connect = "100 connect(3<socket:[9]>, {sa_family=AF_INET, sin_port=htons(443), " +
+    "sin_addr=inet_addr(\"104.16.4.34\")}, 16) = 0"
+  const open = "100 openat2(AT_FDCWD, \"/other/web/go.sum\", {flags=O_RDONLY, resolve=RESOLVE_NO_MAGICLINKS}, 24)" +
+    " = 3</other/web/go.sum>"
+  expect(read([build, open, connect]).refusals).toEqual([])
+  expect(read([build, connect]).refusals).toHaveLength(1)
+})
+
+it("reads nothing from a resolved open without a path, and what a truncated name held before", () => {
+  const trace = read([
+    "100 openat2(AT_FDCWD, NULL, {flags=O_RDONLY, resolve=RESOLVE_BENEATH}, 24) = -1 EFAULT (Bad address)",
+    "100 openat(AT_FDCWD, \"out\", O_RDONLY) = -1 ENOENT (No such file or directory)",
+    "100 openat2(AT_FDCWD, \"out\", {flags=O_RDWR|O_CREAT|O_TRUNC, mode=0666, resolve=RESOLVE_BENEATH}, 24) = 3</workspace/out>"
+  ])
+  expect(trace.refusals).toEqual([])
+  expect(trace.changed.has("/workspace/out")).toBe(true)
+})
+
+it("refuses a resumed call whose beginning names no call", () => {
+  expect(read(["100 [cut <unfinished ...>", "100 <... read resumed>\"\", 1) = 0"]).refusals)
+    .toEqual([expect.stringContaining("its trace resumes read on another call")])
+})
+
+it("ends a step's lines where every call open at its last line has ended", () => {
+  const dir = directory()
+  // Every byte strace writes by name, and one it writes by number.
+  const file = join(dir, "a\"\\\n\t\r\v\f\u0001b")
+  const status = `100 openat(AT_FDCWD, "${dir}/a\\"\\\\\\n\\t\\r\\v\\f\\001b.status", O_WRONLY|O_CREAT, 0666) = 3`
+  const length = (...lines: ReadonlyArray<string>) => {
+    Fs.writeFileSync(file, lines.map((line) => `${line}\n`).join(""))
+    return ObservedReads.stepLength(file)
+  }
+  const bytes = (...lines: ReadonlyArray<string>) => lines.join("\n").length + 1
+  const later = "300 openat(AT_FDCWD, \"later\", O_RDONLY) = 3"
+  const held = (pid: number) => `${pid} read(3 <unfinished ...>`
+  expect(length(status, later)).toBe(bytes(status))
+  for (
+    const end of [
+      "200 +++ exited with 0 +++",
+      "200 +++ killed by SIGKILL +++",
+      "200 ???( <detached ...>",
+      "200 <... ??? resumed>",
+      "200 <... read resumed>\"\", 1) = 0",
+      "200 +++ superseded by execve in pid 201 +++"
+    ]
+  ) {
+    expect([end, length(held(200), status, end, later)]).toEqual([end, bytes(held(200), status, end)])
+  }
+  // The leader takes over the call its thread had open, and ends it.
+  const superseded = "200 +++ superseded by execve in pid 201 +++"
+  const resumed = "200 <... execve resumed>) = 0"
+  expect(length(held(201), status, superseded, resumed, later))
+    .toBe(bytes(held(201), status, superseded, resumed))
+})
+
+it("finds the last whole line however far back it ends, and refuses a path it cannot open", () => {
+  const dir = directory()
+  const file = join(dir, "trace")
+  const long = "x".repeat(70 * 1024)
+  const length = (text: string) => {
+    Fs.writeFileSync(file, text)
+    return ObservedReads.wholeLength(file)
+  }
+  expect(length("")).toBe(0)
+  expect(length(long)).toBe(0)
+  expect(length(`first\n${long}`)).toBe(6)
+  for (const measureLength of [ObservedReads.wholeLength, ObservedReads.stepLength]) {
+    expect(() => measureLength(join(file, "below"))).toThrow(expect.objectContaining({ code: "ENOTDIR" }))
+    expect(measureLength(join(dir, "missing"))).toBe(0)
+  }
+})
+
+it("leaves out the status of a path it was told to ignore and of the kernel's own files", () => {
+  const dir = Fs.realpathSync(directory())
+  Fs.mkdirSync(join(dir, "ignored"))
+  Fs.writeFileSync(join(dir, "ignored/a"), "a")
+  Fs.writeFileSync(join(dir, "b"), "b")
+  const stat = (path: string) => `100 newfstatat(AT_FDCWD, "${path}", {st_mode=S_IFREG|0644}, AT_SYMLINK_NOFOLLOW) = 0`
+  const list = `100 getdents64(3<${dir}>, 0x55 /* 4 entries */, 32768) = 100`
+  const lines = [stat("/proc/self/status"), stat("ignored/a"), stat("b"), list]
+  const observed = ObservedReads.observe(ObservedReads.read(() => lines, dir), {
+    root: dir,
+    ignore: [join(dir, "ignored")],
+    startedMs: Infinity
+  })
+  if ("refusal" in observed) throw new Error(observed.refusal)
+  expect(observed.record.stats?.map(([path]) => path)).toEqual(["b"])
+  expect(observed.record.lists).toEqual([[".", ObservedReads.listing(dir, ["ignored"]), ["ignored"]]])
+})
+
+it("keeps no directory whose names it cannot list again", () => {
+  const dir = Fs.realpathSync(directory())
+  Fs.mkdirSync(join(dir, "out"))
+  const observed = ObservedReads.observe(ObservedReads.read(() => ["100 mkdir(\"out\", 0777) = 0"], dir), {
+    root: dir,
+    ignore: [],
+    startedMs: Infinity,
+    io: {
+      ...ObservedReads.defaultIo,
+      readdir: (path) => {
+        if (path === join(dir, "out")) throw Object.assign(new Error("denied"), { code: "EACCES" })
+        return ObservedReads.defaultIo.readdir(path)
+      }
+    }
+  })
+  expect(observed).toMatchObject({ incomplete: true })
+})
+
+it("records nothing for a directory the run removed among the kernel's own files", () => {
+  const dir = Fs.realpathSync(directory())
+  const observed = (lines: ReadonlyArray<string>) => {
+    const result = ObservedReads.observe(ObservedReads.read(() => lines, dir), {
+      root: dir,
+      ignore: [],
+      startedMs: Infinity
+    })
+    if ("refusal" in result) throw new Error(result.refusal)
+    return result
+  }
+  const own = ["100 mkdir(\"out\", 0777) = 0", "100 rmdir(\"out\") = 0"]
+  expect(observed([...own, "100 rmdir(\"/dev/gone\") = 0"])).toEqual(observed(own))
 })

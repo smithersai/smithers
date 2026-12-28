@@ -264,6 +264,48 @@ describe("discover", () => {
     expect(selected(repaired).map(({ unit }) => unit.file)).toEqual(["pkg/test/c.test.ts"])
   })
 
+  it("counts a compiler error once in a unit that also reaches the shared file it is in", async () => {
+    const workspace = await fixture()
+    await write(workspace.root, "pkg/setup.ts", `import "./src/shared.ts"\n`)
+    const shared: Facts.DiagnosticFact = {
+      file: "pkg/src/shared.ts",
+      category: "error",
+      code: 2322,
+      message: "invalid shared type",
+      resolutionRelated: false
+    }
+    const units = await TestUnits.discover({
+      index: await workspace.index(),
+      target,
+      evidence: Facts.buildModuleEvidence({ ...Facts.emptyEvidence(), diagnostics: [shared] })
+    })
+    expect(units.units.map((unit) => unit.diagnostics)).toEqual(units.units.map(() => [shared]))
+  })
+
+  it("attributes a new file to the units that read its glob, on every question asked of one plan", async () => {
+    const workspace = await fixture()
+    const index = await workspace.index()
+    const units = await TestUnits.discover({
+      index,
+      target,
+      cacheDirectory: ".flows",
+      evidence: Facts.buildModuleEvidence({
+        ...Facts.emptyEvidence(),
+        globs: [{ from: "pkg/src/c.ts", patterns: ["pkg/data/*.json"], excludes: [], matchedFiles: [] }]
+      })
+    })
+    const change = {
+      files: ["pkg/data/new.json"],
+      global: [],
+      reaching: ["pkg/data/new.json"],
+      dependencies: new Map()
+    }
+    const reads = [["pkg/test/c.test.ts", [{ kind: "glob", file: "pkg/data/new.json" }]]]
+    for (let time = 0; time < 2; time++) {
+      expect(TestUnits.select(units, change).map(({ reasons, unit }) => [unit.file, reasons])).toEqual(reads)
+    }
+  })
+
   it("limits a Vite dependency change to the test that reaches its importer", async () => {
     const workspace = await fixture()
     const index = await workspace.index()
@@ -470,6 +512,8 @@ export const Package = S.Package({ targets: { lib } })
     // The manifest alone is a global input, not the dependency's output.
     await write(workspace.root, "pkg/named/manifest.test.ts", `import "@fx/linked/package.json"\n`)
     const index = await workspace.index()
+    // A file by that name installs nothing.
+    await write(workspace.root, "node_modules", "not a directory\n")
     const units = await TestUnits.discover({ index, target: "//pkg:extra" })
     expect(units.units.map((unit) => [unit.label.split("#")[1], unit.packages, unit.dependencies])).toEqual([
       ["named/absent.test.ts", [], []],
@@ -661,6 +705,11 @@ describe("the build tool's own sources", () => {
       "test/Ansi.test.ts": ["global", "unattributed"],
       "test/Label.test.ts": ["global", "unattributed"]
     })
+    // Units read back without the graph they were discovered with answer the same.
+    const readBack = { ...units }
+    for (const [file, global] of [["Label", []], ["Query", [`${cli}/src/Query.ts`]]] as const) {
+      expect(TestUnits.changeOf(index(), readBack, [`${cli}/src/${file}.ts`]).global).toEqual(global)
+    }
     // A lockfile is global however the tool's sources are read.
     expect(kinds([`${cli}/src/Label.ts`, "pnpm-lock.yaml"])).toEqual({
       "test/Ansi.test.ts": ["global"],
@@ -694,6 +743,16 @@ describe("run", () => {
   }
   const blobs = async (workspace: Fixture): Promise<ReadonlyArray<string>> =>
     (await Fs.readdir(NodePath.join(workspace.root, TestUnits.blobDirectory(".flows", target)))).sort()
+
+  it("removes what is not a current unit's coverage from the store", async () => {
+    const workspace = await fixture()
+    const directory = TestUnits.blobDirectory(".flows", target)
+    await write(workspace.root, `${directory}/stray`, "no unit's\n")
+    await write(workspace.root, `${directory}/${"0".repeat(64)}.blob`, "an edited test's\n")
+    const record = await runOf(workspace, ["pkg/src/c.ts"])
+    expect(record.ok).toBe(true)
+    expect(await blobs(workspace)).toEqual([`${record.results[0]!.key}.blob`])
+  })
 
   it("runs each selected unit as its own process and judges coverage once every unit has run", async () => {
     const workspace = await fixture()
@@ -1533,6 +1592,39 @@ describe("SCC graph compilation and differential equivalence", () => {
       dependencies: new Map([["//dep:unused", ["dep/u.js"]]])
     })
     expect(second).toEqual([{ unit: u2, reasons: [{ kind: "closure", file: "pkg/b.test.ts" }] }])
+    // A dependency's change alone names its readers.
+    expect(
+      TestUnits.select(syntheticUnits, {
+        files: [],
+        global: [],
+        reaching: [],
+        dependencies: new Map([["//dep:a", ["dep/a.js"]]])
+      })
+    ).toEqual([{ unit: u1, reasons: [{ kind: "dependency", dependency: "//dep:a" }] }])
+
+    // Units read back without their graph still answer for globs and for tool sources they read.
+    const globbed: TestUnits.Units = {
+      ...syntheticUnits,
+      evidence: Facts.buildModuleEvidence({
+        ...Facts.emptyEvidence(),
+        globs: [{
+          from: "pkg/shared.ts",
+          patterns: ["pkg/data/*.json"],
+          excludes: ["pkg/data/skip.json"],
+          matchedFiles: []
+        }]
+      })
+    }
+    const reaching = (file: string) =>
+      TestUnits.select(globbed, { files: [file], global: [], reaching: [file], dependencies: new Map() })
+        .map(({ reasons, unit }) => [unit.key, reasons])
+    expect(reaching("pkg/data/new.json")).toEqual([
+      ["k1", [{ kind: "glob", file: "pkg/data/new.json" }]],
+      ["k2", [{ kind: "glob", file: "pkg/data/new.json" }]]
+    ])
+    for (const file of ["pkg/data/skip.json", "pkg/other.txt"]) {
+      expect(reaching(file)).toEqual(["k1", "k2"].map((key) => [key, [{ kind: "unattributed", file }]]))
+    }
   })
 })
 
@@ -2366,6 +2458,61 @@ export const Package = S.Package({ targets: { test } })
     })
     expect(singleFailedSuite.ok).toBe(false)
     expect(singleFailedSuite.results[0]).toMatchObject({ status: "failed", durationMs: 8, error: "suite failed" })
+
+    /** Runs both units as one batch whose report is `report`; each unit alone then passes. */
+    const batchOf = async (exitCode: number, report: object, root = noBailWs.root) => {
+      const calls: Array<ReadonlyArray<string>> = []
+      const record = await TestUnits.run({
+        root,
+        units,
+        selected: units.units,
+        cacheDirectory: ".flows",
+        jobs: 1,
+        batchSize: 4,
+        spawn: async (opts) => {
+          const files = opts.args.filter((a) => a.endsWith(".test.js"))
+          calls.push(files)
+          const outPath = opts.args.find((a) => a.startsWith("--outputFile="))!.slice("--outputFile=".length)
+          const alone = { success: true, testResults: [{ name: files[0], status: "passed", startTime: 1, endTime: 5 }] }
+          await Fs.writeFile(outPath, JSON.stringify(files.length === 2 ? report : alone))
+          return files.length === 2 ? exitCode : 0
+        }
+      })
+      return { calls: calls.length, results: record.results.map((r) => [r.label.split("/").at(-1), r.status, r.error]) }
+    }
+    const add = (status: string) => ({ name: "test/add.test.js", status, message: "add broke" })
+    const mul = { name: "test/mul.test.js", status: "passed", startTime: 1, endTime: 5 }
+
+    // 8. A batch that exits zero and reports a failure passes no unit, and keeps the failed one's own message.
+    expect(await batchOf(0, { success: false, numFailedTests: 1, testResults: [add("failed"), mul] })).toEqual({
+      calls: 1,
+      results: [
+        ["add.test.js", "failed", "add broke"],
+        ["mul.test.js", "failed", expect.stringContaining("the batch exited zero while reporting test failures")]
+      ]
+    })
+
+    // 9. A failed suite with no times of its own takes the batch's; its sibling runs again alone.
+    expect(await batchOf(1, { success: false, numFailedTestSuites: 2, testResults: [add("failed"), mul] })).toEqual({
+      calls: 2,
+      results: [["add.test.js", "failed", "add broke"], ["mul.test.js", "ran", undefined]]
+    })
+
+    // 10. Vitest may name a file by its real path when the workspace was opened through a link.
+    const link = `${noBailWs.root}-link`
+    await Fs.symlink(noBailWs.root, link)
+    temporaryDirectories.push(link)
+    const real = (name: string) => ({ ...mul, name: NodePath.join(noBailWs.root, "pkg/test", name) })
+    const throughLink = { success: true, testResults: [real("add.test.js"), real("mul.test.js")] }
+    const ran = [["add.test.js", "ran", undefined], ["mul.test.js", "ran", undefined]]
+    expect(await batchOf(0, throughLink, link)).toEqual({ calls: 1, results: ran })
+
+    // 11. A test file deleted since the plan has no real path; the report still names it.
+    await Fs.rm(NodePath.join(noBailWs.root, "pkg/test/mul.test.js"))
+    expect(await batchOf(0, { success: true, testResults: [{ ...mul, name: "test/add.test.js" }, mul] })).toEqual({
+      calls: 1,
+      results: ran
+    })
   })
 })
 

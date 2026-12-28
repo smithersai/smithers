@@ -10,7 +10,8 @@
 import { Smithers as S } from "@smthrs/targets"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import * as Effect from "effect/Effect"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Net from "node:net"
@@ -1492,7 +1493,7 @@ describe("the end of a job whose step left programs running", () => {
 })
 
 describe("a program a step leaves, where nothing keeps or reaps its job's programs", () => {
-  const unreaped = it.skipIf("reason" in tracing || !keeps || !python || ObservedReads.reaperPath() !== undefined)
+  const unreaped = posixIt
   for (const [ends, asked] of [[undefined, "ran"], ["step", "failed"]] as const) {
     unreaped(
       `serves the steps after it until the job ends on a runner, and ends with its step in a replay (${
@@ -1515,7 +1516,8 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
         )
         if (ends !== undefined) environment[Machine.leftEndsVariable] = ends
         // Unrecorded, as on macOS: a recorder ends what a recorded run left, whatever runs it.
-        expect(await run(["ask"], untraced)).toEqual({ serve: "ran", ask: asked })
+        const services: ExecutionServices = { ...untraced, reaper: () => undefined }
+        expect(await run(["ask"], services)).toEqual({ serve: "ran", ask: asked })
         // Either way nothing of the job is left once the build returns.
         const free = await new Promise<boolean>((resolve) => {
           const probe = Net.createServer()
@@ -1527,6 +1529,67 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
       300_000
     )
   }
+})
+
+describe("a job answered from its records", () => {
+  tracedIt("fails where the host's tools, which its home links to, cannot be read", async () => {
+    const { run } = await fixture(() => ({ look: on("job", "test ! -e ~/.seen && grep -q a a.txt") }))
+    expect(await run(["look"])).toEqual({ look: "ran" })
+    expect(await run(["look"])).toEqual({ look: "hit" })
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      sandboxHost: () => ({
+        ...ExecSandbox.host(),
+        exists: () => {
+          throw new Error("the host's tools cannot be read")
+        }
+      }),
+      observer: () => tracing
+    }
+    await expect(run(["look"], services)).rejects.toThrow("the host's tools cannot be read")
+  })
+})
+
+describe("what a step answered from its record left, put back after another step ran", () => {
+  tracedIt("leaves out a directory the step made and removed, though the other step made it", async () => {
+    const { run, write } = await fixture(() => {
+      const clean = on("job", "mkdir scratch && : > scratch/x && rm scratch/x && rmdir scratch && cp a.txt clean.txt")
+      const make = on("job", "if grep -q 2 b.txt; then mkdir scratch; fi")
+      return { clean, make, last: on("job", "cat clean.txt shared.txt > /dev/null", [clean, make]) }
+    })
+    expect(await run(["last"])).toEqual({ clean: "ran", make: "ran", last: "ran" })
+    await write("b.txt", "b 2\n")
+    await write("shared.txt", "ok 2\n")
+    expect(await run(["last"])).toEqual({ clean: "hit", make: "ran", last: "ran" })
+  })
+})
+
+describe("a machine kept for a workflow", () => {
+  tracedIt("fails the build where a step whose files are lost cannot run again", async () => {
+    // The step takes a lock, which no record names, so it is answered while another program holds it.
+    const { base, environment, root, run } = await fixture((base) => ({
+      install: on("job", `flock --nonblock ${base}/lock true && mkdir -p deps && cp a.txt deps/a`)
+    }))
+    const lock = Path.join(base, "lock")
+    await Fs.writeFile(lock, "")
+    environment[Machine.keepVariable] = JSON.stringify({ job: Path.join(base, "kept-job") })
+    expect(await run(["install"])).toEqual({ install: "ran" })
+    const holder = spawn("sh", ["-c", "exec 9< \"$0\"; flock 9; echo held; exec sleep 600", lock], {
+      stdio: ["ignore", "pipe", "inherit"]
+    })
+    try {
+      await once(holder.stdout, "data")
+      const archives = Path.join(root, ".flows", "kept")
+      const lost = (await Fs.readdir(archives)).filter((name) => name.endsWith(".tar"))
+      expect(lost).toHaveLength(1)
+      await Fs.writeFile(Path.join(archives, lost[0]!), "not an archive")
+      await expect(run(["install"])).rejects.toThrow(
+        "machine job cannot be kept: //:install failed when it ran again"
+      )
+    } finally {
+      holder.kill()
+    }
+  })
 })
 
 describe("a step that left a program running and failed only while its reads were recorded", () => {

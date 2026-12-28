@@ -933,9 +933,10 @@ const programOf = (
       continue
     }
     if (names[at + 1] === "-m") {
+      // `python -m` alone names no module, and the word after it is then `undefined`, which is no program.
       checked.push(at + 1)
       at += 2
-      if (at < argv.length) checked.push(at)
+      checked.push(at)
       continue
     }
     at += 1
@@ -971,7 +972,7 @@ const notes: ReadonlyMap<string, RegExp> = new Map([
 export const bookkeeping = (argv: ReadonlyArray<string>, workspace?: string, program?: string): RegExp | undefined => {
   const { at, checked, names } = programOf(argv)
   const name = names[at]
-  return name !== undefined && verifiedProgram(argv, names, at, workspace, program, checked)
+  return name !== undefined && verifiedProgram(argv, names, checked, workspace, program)
     ? notes.get(name)
     : undefined
 }
@@ -1164,12 +1165,10 @@ const notOfWorkspace = (path: string, workspace: string | undefined, searched = 
 const verifiedProgram = (
   argv: ReadonlyArray<string>,
   names: ReadonlyArray<string>,
-  at: number,
+  indices: ReadonlyArray<number>,
   workspace?: string,
-  program?: string,
-  checked?: ReadonlyArray<number>
+  program?: string
 ): boolean => {
-  const indices = checked ?? Array.from({ length: at + 1 }, (_, index) => index)
   for (let pos = 0; pos < indices.length; pos++) {
     const i = indices[pos]!
     const prev = pos === 0 ? undefined : indices[pos - 1]!
@@ -1195,7 +1194,7 @@ const lockedKind = (
   const manager = normalized === undefined ? undefined : managers.get(normalized)
   if (manager === undefined) return undefined
   const { name, flags } = manager
-  if (!verifiedProgram(argv, names, at, workspace, program, checked)) return undefined
+  if (!verifiedProgram(argv, names, checked, workspace, program)) return undefined
   // cargo takes a toolchain before anything else (`cargo +nightly fetch`).
   const rest = argv.slice(at + 1 + (name === "cargo" && argv[at + 1]?.startsWith("+") === true ? 1 : 0))
   // A lock in a second command or forwarded as data cannot authorize a network read.
@@ -1342,7 +1341,7 @@ const lockedBuildInfo = (
   const { at, checked, names } = programOf(argv)
   const normalized = normalizeManagerName(names[at])
   if (normalized === undefined) return undefined
-  if (!verifiedProgram(argv, names, at, workspace, program, checked)) return undefined
+  if (!verifiedProgram(argv, names, checked, workspace, program)) return undefined
 
   if (normalized === "cargo" || normalized === "go") {
     // cargo and go are direct executables, never wrapped through node/corepack.
@@ -1437,12 +1436,12 @@ const lockedBuildInfo = (
     const rest = argv.slice(1)
     if (rest.some((word) => /^(?:&&?|\|\|?|\|&|;|\n)$/.test(word))) return undefined
     const parsed = commandOf(flags, rest)
-    const verb = parsed === undefined ? undefined : rest[parsed.at]
-    if (verb === undefined) return undefined
+    if (parsed === undefined || parsed.at === rest.length) return undefined
+    const verb = rest[parsed.at]!
     const passive = denoPassiveCommands.has(verb)
     const exec = denoExecCommands.has(verb)
     if (!passive && !exec) return undefined
-    const afterVerb = rest.slice(parsed!.at + 1)
+    const afterVerb = rest.slice(parsed.at + 1)
     const sep = afterVerb.indexOf("--")
     const subArgs = sep < 0 ? afterVerb : afterVerb.slice(0, sep)
     if (subArgs.some((word) => word === "--no-lock" || word === "--no-lock=true" || word === "--lock-write")) {
@@ -2513,7 +2512,7 @@ const readTrace = (
       }
     }
     /** Notes a link the run made: a name that leads elsewhere. */
-    const linked = (path: string | undefined, text: string | undefined): void => {
+    const linked = (path: string | undefined): void => {
       const first = path !== undefined && !changed.has(path)
       wrote(path, "made", true)
       if (path === undefined || !ok) return
@@ -2521,6 +2520,8 @@ const readTrace = (
       notPlain.add(path)
       plainMade.delete(path)
       const directory = NodePath.posix.dirname(path)
+      // The text comes before the path among the arguments, so a call with a path has one.
+      const text = unquote(args[0]!)
       if (text === undefined || !built.has(directory)) return
       const target = leadsTo(text, directory)
       // What the run made itself is read under any name without being an input.
@@ -2813,9 +2814,7 @@ const readTrace = (
             const baseDir = cell.path
             const roots = [
               baseDir,
-              ...(build.directories ?? []).map((dir) =>
-                dir.startsWith("/") ? NodePath.posix.normalize(dir) : NodePath.posix.resolve(baseDir, dir)
-              )
+              ...(build.directories ?? []).map((dir) => NodePath.posix.resolve(baseDir, dir))
             ]
             const beside = (names: ReadonlyArray<string>): ReadonlySet<string> => {
               const paths = new Set<string>()
@@ -2973,7 +2972,7 @@ const readTrace = (
           refusals.add(cannotFollow(name))
         } else if (
           (name === "listxattr" || name === "llistxattr" || name === "listxattrat") &&
-          (errno === "ERANGE" || (ok && Number.parseInt(result ?? "0", 10) > 0))
+          (errno === "ERANGE" || (ok && Number.parseInt(result, 10) > 0))
         ) {
           refusals.add(cannotFollow(name))
         }
@@ -3019,7 +3018,7 @@ const readTrace = (
       case "make":
         return wrote(pathAt(row.dir, row.path), "made", true)
       case "symlink":
-        return linked(pathAt(row.dir2, row.path2), args[0] === undefined ? undefined : unquote(args[0]))
+        return linked(pathAt(row.dir2, row.path2))
       default:
         return
     }
@@ -4862,9 +4861,8 @@ export const observe = (
           }
           seek?.()
           if (whole) {
-            if (bytesRead <= EnvironmentReads.sourceLimit) {
-              sourceReads.source(file, parts.length === 1 ? parts[0]! : Buffer.concat(parts), digest)
-            } else if (seek === undefined) sourceReads.uncertain()
+            if (bytesRead <= EnvironmentReads.sourceLimit) sourceReads.source(file, Buffer.concat(parts), digest)
+            else if (seek === undefined) sourceReads.uncertain()
             else sourceReads.tooLarge()
           }
           for (const name of found) {
@@ -5600,25 +5598,21 @@ export const observe = (
       given.push(prior === undefined ? [inside(path), state, place] : [inside(path), state, place, prior])
     } else reads.push(prior === undefined ? [inside(path), state] : [inside(path), state, prior])
     if (statTargets.has(path) && !entry.changed && !entry.meta) {
-      try {
-        const rawStats = io.lstat(path)
-        stats.push([inside(path), rawStats.mode & 0o7777, rawStats.isDirectory() ? -1 : rawStats.nlink])
-      } catch {
-        return { refusal: `${inside(path)} cannot be inspected now` }
-      }
+      // The state above came from this same status: each path is asked for once.
+      const rawStats = io.lstat(path)
+      stats.push([inside(path), rawStats.mode & 0o7777, rawStats.isDirectory() ? -1 : rawStats.nlink])
     }
     if (knownEmpty) {
       lists.push([inside(path), emptyDigest, []])
       continue
     }
     const ignoredChildren = (directory: string): ReadonlyArray<string> => {
-      const declared = (options.ignore ?? []).flatMap((ignoredPath) => {
+      const declared = options.ignore.flatMap((ignoredPath) => {
         const clean = NodePath.posix.normalize(ignoredPath)
         if (clean === "/" || NodePath.posix.dirname(clean) !== directory) return []
-        const name = NodePath.posix.basename(clean)
-        return name !== "" && !visible(`${directory}/${name}`) ? [name] : []
+        return [NodePath.posix.basename(clean)]
       })
-      return [...namesIn(directory, io).filter((name) => !visible(`${directory}/${name}`)), ...declared]
+      return [...namesIn(directory, io), ...declared].filter((name) => !visible(`${directory}/${name}`))
     }
     if (!entry.listed) {
       if (
@@ -5857,7 +5851,7 @@ export const observe = (
         try {
           // Listed anew: a child that appeared while the reads were measured is not in what is kept.
           for (const child of (options.io ?? defaultIo).readdir(path)) {
-            const childPath = path === "/" ? `/${child}` : `${path}/${child}`
+            const childPath = NodePath.posix.join(path, child)
             if (visible(childPath) && !survivorSet.has(childPath)) {
               incomplete = true
               break
@@ -6227,11 +6221,8 @@ export const changed = (
     place: number
   ): boolean | undefined => {
     for (const [gPath, gState, , gPrior] of stored.given ?? []) {
-      if (gPath === childRel) {
-        const effective = gPrior ?? gState
-        if (effective === "d") return true
-        if (effective !== absent && effective !== unmeasured && !unread(effective)) return false
-      }
+      // The checks above passed, so the row's own state is what the producer leaves there: something that was read.
+      if (gPath === childRel) return (gPrior ?? gState) === "d"
     }
     if (stored.lists.some(([lPath]) => lPath === childRel)) return true
     const prefix = `${childRel}/`
@@ -6267,7 +6258,7 @@ export const changed = (
       continue
     }
     for (const ownName of ownNames) {
-      const childRel = path === "." ? ownName : path === "/" ? `/${ownName}` : `${path}/${ownName}`
+      const childRel = ObservedOverlay.childRecPath(path, ownName)
       if (view.isOmitted(childRel)) return `${path} cannot be verified`
       if (
         view.hasEntry(childRel) && !givenPaths.has(childRel) &&
@@ -6285,21 +6276,23 @@ export const changed = (
       if (diskCount !== count) {
         // A producer may have touched an existing directory (e.g. chmod .) and added children.
         // Before restore, only absent directories from the very same run can explain the deficit.
+        // Another process can remove or replace the directory as it is counted: no count, or children the overlay
+        // never added, is a mismatch too.
         const mismatch = `${path} gained or lost a subdirectory`
-        if (diskCount === undefined || diskCount > count || overlay === undefined) return mismatch
-        let missing = count - diskCount
+        let missing = count - Number(diskCount)
+        if (!(missing >= 0)) return mismatch
         const ignored = new Set(excluded)
-        for (const name of overlay.childrenByDir.get(path) ?? []) {
+        for (const name of new Set(overlay!.childrenByDir.get(path))) {
           if (ignored.has(name)) continue
-          const child = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
-          if (overlay.entries.get(child) !== "d") continue
+          const child = ObservedOverlay.childRecPath(path, name)
+          if (overlay!.entries.get(child) !== "d") continue
           const state = measured(absolute(child))
           if (state === "d") continue
-          const owner = overlay.owners.get(child)
-          const expected = owner === undefined ? undefined : fromExpected.get(owner[0])
+          const [label, ids] = overlay!.owners.get(child)!
+          const expected = fromExpected.get(label)
           if (
-            state !== absent || view.isDeleted(child) || owner === undefined || expected === undefined ||
-            !owner[1].has(expected) || answered(owner[0])?.has(expected) !== true
+            state !== absent || view.isDeleted(child) || expected === undefined ||
+            !ids.has(expected) || answered(label)?.has(expected) !== true
           ) return mismatch
           missing -= 1
         }
@@ -6307,14 +6300,14 @@ export const changed = (
       }
     }
     for (const [name, place] of added) {
-      const child = directory === "/" ? `/${name}` : `${directory}/${name}`
-      const childRel = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
-      const virtState = view.measure(child)
-      if (virtState === ObservedOverlay.unverified) return `${childRel} cannot be verified`
+      const child = NodePath.posix.join(directory, name)
+      const childRel = ObservedOverlay.childRecPath(path, name)
+      // The count above looked at every such child in the view, so each can be verified here.
+      const virtState = view.measure(child) as string
       if (virtState === absent || unread(virtState)) return `${childRel} is gone`
       if (present(child, io)) {
         const diskState = measured(child)
-        if (diskState === absent || unread(diskState)) return `${childRel} is gone`
+        if (unread(diskState)) return `${childRel} is gone`
         if ((diskState === "d") !== (virtState === "d")) return `${path} gained or lost a subdirectory`
       }
       if (!again(place)) {
@@ -6343,7 +6336,7 @@ export const changed = (
       continue
     }
     for (const ownName of ownNames) {
-      const childRel = path === "." ? ownName : path === "/" ? `/${ownName}` : `${path}/${ownName}`
+      const childRel = ObservedOverlay.childRecPath(path, ownName)
       if (view.isOmitted(childRel)) return `${path} cannot be verified`
       if (
         view.hasEntry(childRel) && !givenPaths.has(childRel) &&
@@ -6364,7 +6357,7 @@ export const changed = (
     }
     for (const [name, , type] of added) {
       const child = NodePath.posix.join(directory, name)
-      const childRel = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
+      const childRel = ObservedOverlay.childRecPath(path, name)
       const virtState = view.measure(child)
       if (virtState === ObservedOverlay.unverified) return `${childRel} cannot be inspected`
       const virtType = listedTypeOfState(virtState)
@@ -6754,27 +6747,24 @@ const pushAsciiBytes = (out: Array<number>, text: string): void => {
   for (let index = 0; index < text.length; index += 1) out.push(text.charCodeAt(index))
 }
 
+/** The bytes strace writes by name in a string, whatever its style. */
+const namedBytes = new Map<number, string>([
+  [0x22, "\\\""],
+  [0x5c, "\\\\"],
+  [0x0a, "\\n"],
+  [0x09, "\\t"],
+  [0x0d, "\\r"],
+  [0x0b, "\\v"],
+  [0x0c, "\\f"]
+])
+
 const statusOpenNeedles = (traceFile: string): ReadonlyArray<Buffer> => {
   const utf8 = Buffer.from(`${traceFile}.status`, "utf8")
   const variants = new Map<string, Buffer>()
   for (const style of ["raw", "octal", "hex"] as const) {
     const out: Array<number> = [0x22]
     for (const byte of utf8) {
-      const named = byte === 0x22
-        ? "\\\""
-        : byte === 0x5c
-        ? "\\\\"
-        : byte === 0x0a
-        ? "\\n"
-        : byte === 0x09
-        ? "\\t"
-        : byte === 0x0d
-        ? "\\r"
-        : byte === 0x0b
-        ? "\\v"
-        : byte === 0x0c
-        ? "\\f"
-        : undefined
+      const named = namedBytes.get(byte)
       if (named !== undefined) {
         pushAsciiBytes(out, named)
       } else if (style === "raw" ? byte >= 0x20 && byte !== 0x7f : byte >= 0x20 && byte < 0x7f) {
@@ -6812,12 +6802,10 @@ export const wholeLength = (file: string): number => {
     const stat = NodeFs.fstatSync(fd)
     if (!stat.isFile()) throw new TraceRangeError("trace is not a regular file")
     let end = stat.size
-    if (end === 0) return 0
     const buf = Buffer.allocUnsafe(Math.min(traceReadChunkBytes, end))
     while (end > 0) {
       const start = Math.max(0, end - traceReadChunkBytes)
       const got = NodeFs.readSync(fd, buf, 0, end - start, start)
-      if (got === 0) break
       const nl = buf.subarray(0, got).lastIndexOf(0x0a)
       if (nl >= 0) return start + nl + 1
       end = start
@@ -6912,6 +6900,27 @@ export const stepLength = (traceFile: string): number => {
 }
 
 /**
+ * Whether a record holds the mode of a directory of the checkout, which one
+ * way of making a checkout gives and another does not.
+ *
+ * @category recording
+ * @since 1.0.0
+ */
+export const holdsDirectoryModes = (record: Record): boolean =>
+  record.stats?.some(([path, , links]) => links === -1 && !NodePath.isAbsolute(path)) === true
+
+/**
+ * Where the step's own lines end in a trace that also follows what the step
+ * leaves running: {@link stepLength} in the trace strace writes, and nowhere
+ * in one `smthrs-observe` writes, which holds the step's lines alone.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const stepEnd = (host: Observer, traceFile: string): number | undefined =>
+  "supervisor" in host && host.supervisor === true ? undefined : stepLength(traceFile)
+
+/**
  * The lines of `file` from byte `from` to byte `to` (to the end of its last
  * whole line without it), read again at each call: a file a recorder still
  * writes gives more lines later. A missing file gives none.
@@ -7004,3 +7013,13 @@ export const linesOf = (file: string): () => Iterable<string> =>
       NodeFs.closeSync(descriptor)
     }
   }
+
+/**
+ * The lines of a trace up to its step's end ({@link stepEnd}): all of them
+ * where the trace has none.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const linesUntil = (traceFile: string, end: number | undefined): () => Iterable<string> =>
+  end === undefined ? linesOf(traceFile) : wholeLinesOf(traceFile, 0, end)
