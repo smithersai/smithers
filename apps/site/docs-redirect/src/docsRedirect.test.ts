@@ -381,6 +381,12 @@ describe("Smithers Agent", () => {
       expect(head.status).toBe(200)
       expect(await head.text()).toBe("")
     }
+    // rc.29 cannot call a model on the Effect version npm resolves by itself, so both commands pin one.
+    const page = await (await run(new Request("https://agent.smithers.sh/"), OFF)).response.text()
+    for (const id of ["start", "add"]) {
+      const command = page.match(new RegExp(`<code id="${id}">([^<]*)</code>`))?.[1]
+      if (command?.includes("@1.0.0-rc.29")) expect(command).toContain("effect@4.1.1")
+    }
     const { response } = await run(new Request("https://agent.smithers.sh/", { method: "POST" }), OFF)
     expect(response.status).toBe(405)
     expect(response.headers.get("allow")).toBe("GET, HEAD")

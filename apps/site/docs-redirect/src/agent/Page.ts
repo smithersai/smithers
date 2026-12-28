@@ -2,7 +2,8 @@ import { mark } from "./Mark"
 
 const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs"
 const repo = "https://github.com/smithersai/smithers"
-const install = "npx --yes smthrs@1.0.0-rc.29 tui --approve ask"
+// rc.29 fails every model call on Effect 4.2, which npm picks when nothing pins it. Later releases do not need the pin.
+const install = "npx -y -p smthrs@1.0.0-rc.29 -p effect@4.1.1 smthrs tui --approve ask"
 const library = "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"
 
 const icon = (paths: string) =>
