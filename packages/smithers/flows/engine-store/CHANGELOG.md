@@ -37,6 +37,9 @@
 
 ### Fixed
 
+- `DeferredClockFold.capture` and `checkpointState` now report `compacted` when
+  asked for state before the run's compaction floor. Existing checkpoints remain readable.
+
 - Explain a missing receipt for an irreversible write in failure diagnostics.
   `RunState.writeRecovery` gives callers the same guidance for past runs.
 

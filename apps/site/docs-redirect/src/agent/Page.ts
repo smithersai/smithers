@@ -1,0 +1,150 @@
+import { mark } from "./Mark"
+
+const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs"
+const repo = "https://github.com/smithersai/smithers"
+const install = "npx --yes smthrs@1.0.0-rc.29 tui --approve ask"
+const library = "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"
+
+const icon = (paths: string) =>
+  `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
+const arrow = icon('<path d="M5 12h14m-6-6 6 6-6 6"/>')
+const out = icon('<path d="M6 18 18 6M7 6h11v11"/>')
+const copy = icon('<rect x="9" y="9" width="11" height="12" rx="2"/><path d="M6 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v1"/>')
+const check = icon('<path d="m4 13 5 5L20 6"/>')
+const reset = icon('<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8"/>')
+const download = icon('<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>')
+const theme = icon('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>')
+const command = (id: string, text: string, label: string) =>
+  `<div class="cmd"><code id="${id}">${text}</code><button aria-label="Copy ${label}" data-target="${id}">${copy}${check}</button></div>`
+
+const demo = `
+<article class="workbench" aria-label="Interactive CSV repair">
+  <header><span class="mono"><i></i> import.csv</span>
+    <span class="step"><span id="step">01 / 04</span> <button id="back" aria-label="Previous step" disabled>${reset}</button></span>
+  </header>
+  <div class="inside">
+    <h2 id="task">Keep empty fields</h2>
+    <div class="row">
+      <label for="row">Input</label><input id="row" value='Ada,"",7' maxlength="64" spellcheck="false" autocomplete="off" aria-describedby="previewHint">
+      <button id="restore" title="Restore example row" aria-label="Restore example row">${reset}</button>
+    </div>
+    <p id="previewHint" class="sr">Edit the row to try your own values</p>
+    <table aria-label="Parsed values"><thead><tr><th>Name</th><th>Note</th><th>Seats</th></tr></thead>
+      <tbody><tr><td id="value0">Ada</td><td id="value1" class="wrong">7</td><td id="value2" class="wrong">Missing</td></tr></tbody>
+    </table>
+    <div class="file"><span>parse.js <span id="revision">r0</span></span><span id="patch">Proposed</span></div>
+    <div class="diff" role="group" aria-label="Patch">
+      <div><span aria-hidden="true">−</span><del id="removed">return fields.filter(Boolean)</del></div>
+      <div><span aria-hidden="true">+</span><ins id="added">return fields</ins></div>
+    </div>
+    <div class="checks"><span id="tests">Empty field</span><b id="testState">Pending</b>
+      <span>Column order</span><b id="headerState">Pending</b></div>
+    <div class="run">
+      <p id="detail">Run the sample locally with JavaScript enabled.</p>
+      <button class="primary" id="advance"><span id="actionLabel">Apply fix</span>${arrow}</button>
+    </div>
+    <div class="sr" id="live" role="status" aria-atomic="true"></div>
+  </div>
+</article>`
+
+export const html = `<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smithers Agent · Review code and its checks</title>
+<meta name="description" content="A terminal coding agent and TypeScript SDK. Review edits and commands, revisit the evidence, and continue where you stopped. Try a CSV repair in your browser.">
+<link rel="canonical" href="https://agent.smithers.sh/">
+<meta property="og:title" content="Smithers Agent">
+<meta property="og:description" content="Review edits and commands, revisit the evidence, and continue where you stopped.">
+<meta property="og:url" content="https://agent.smithers.sh/">
+<meta property="og:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Smithers Agent">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
+<meta name="twitter:image:alt" content="Smithers Agent">
+<link rel="icon" type="image/svg+xml" href="/agent.svg">
+<link rel="stylesheet" href="/agent.css">
+<script type="module" src="/agent.mjs"></script></head>
+<body><a class="skip" href="#main">Skip to the example</a>
+<header class="mast"><nav aria-label="Main">
+  <a class="brand" href="https://smithers.sh/">${mark}Smithers <span>Agent</span></a>
+  <div class="links"><a href="#guide">Get started</a><a href="${docs}">Docs ${out}</a>
+    <a href="${repo}">GitHub ${out}</a><button id="theme" aria-label="Switch color scheme">${theme}</button>
+  </div>
+</nav></header>
+<main id="main">
+  <section class="hero">
+    <div class="lead">
+      <h1>Fix the bug.<br>Keep the <em>proof.</em></h1>
+      <p class="intro">A coding agent for your terminal and your app. Review each edit, see which checks ran, and pick up where you left off.</p>
+      <div class="install">
+        <div class="switch" role="group" aria-label="Choose a starting point">
+          <button id="terminal" aria-pressed="true" aria-controls="terminalPanel">Terminal</button>
+          <button id="sdk" aria-pressed="false" aria-controls="sdkPanel">TypeScript</button>
+        </div>
+        <div id="terminalPanel">
+          ${command("start", install, "terminal command")}
+          <p>Run in your repo with Node 26.4+ and a configured model. <a href="#guide">Setup notes</a></p>
+        </div>
+        <div id="sdkPanel" hidden>
+          ${command("add", library, "SDK command")}
+          <p>Install the SDK in a Node 22.19+ project. <a href="/quickstart/">Run an offline example ${out}</a></p>
+        </div>
+        <p role="status" id="copyStatus"></p>
+      </div>
+    </div>
+    <div class="example" id="example">
+      ${demo}
+      <div class="caption"><span>Preset edits · Tests run in your browser</span><a download="import.test.mjs" href="/import.test.mjs">${download} Get tests</a></div>
+    </div>
+  </section>
+  <details class="walkthrough">
+    <summary>How do the checks work?</summary>
+    <p>The parser handles a single row without commas inside fields. Try a different name or seat count. Your input stays on this page. The tests always use the same sample rows.</p>
+    <p>The first patch keeps an empty field in place. Adding a test for doubled quotes changes the suite, so the old pass becomes stale. The header check depends only on column names and can be reused.</p>
+    <p><a href="/import.test.mjs" download="import.test.mjs">Download the tests</a> and run <code>node --test import.test.mjs</code>. Set <code>REVISION=0</code> or <code>REVISION=1</code> to reproduce the earlier failures.</p>
+  </details>
+  <section id="guide" class="guide">
+    <div><h2>Take it to your repo.</h2>
+    <p>Start in the directory you want to change. The command above pins the release candidate and asks before consequential actions.</p></div>
+    <ol>
+      <li><h3>Choose a model</h3>
+        <p>Use <code>/model</code> to see available providers. For local workflows, install <code>jj</code> 0.39 or newer and <code>rg</code> for text search. <a href="${repo}/tree/main/apps/tui#quickstart">Setup guide ${out}</a></p></li>
+      <li><h3>Review the edit</h3>
+        <p>Ask for a failing test and a fix. Check each command before allowing it. It runs with your shell’s access. Open <kbd>Ctrl</kbd> + <kbd>O</kbd> for the exact program, output and timing.</p></li>
+      <li><h3>Come back to the change</h3>
+        <p>Use <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the conversation. To reopen a session later, run the same command with <code>--resume</code>. Check the diff again before undoing changes.</p></li>
+    </ol>
+  </section>
+  <section class="guide">
+    <div><h2>Build with the agent.</h2><p>Run a durable session or put a typed agent step in a larger workflow.</p>
+    <p>Working from source? Try <a href="/guides/coding-agent/">CodingAgent</a> or inspect <a href="/guides/change-record/">check evidence</a> with <code>smthrs code --record</code>.</p></div>
+    <div class="resources">
+      <a href="/quickstart/">Run a scripted example offline ${out}</a>
+      <a href="/guides/control-plane-runs/">Start and steer a session ${out}</a>
+      <a href="/guides/model-backed-steps/">Add a typed step to a flow ${out}</a>
+      <a href="/guides/promote-flows/">Save work as a reusable flow ${out}</a>
+    </div>
+  </section>
+</main>
+<footer><a class="brand" href="https://smithers.sh/">${mark}Smithers</a>
+<a href="${docs}">Agent docs</a><a href="${repo}/tree/main/packages/smithers/agent">Source</a><a href="https://smithers.sh/brand">Brand</a></footer>
+</body></html>`
+
+export const text = `# Smithers Agent
+
+Start the terminal coding agent in a repository with Node 26.4+ and a configured model.
+${install}
+
+Use /model to choose a model, Ctrl+O to inspect calls, Ctrl+S to review and --resume to reopen.
+Approving a shell command allows it to use your local permissions.
+
+Install the TypeScript SDK
+${library}
+
+- [Agent documentation](${docs})
+- [Terminal reference](${repo}/tree/main/apps/tui)
+- [Offline example](https://agent.smithers.sh/quickstart/)
+- [CSV tests](https://agent.smithers.sh/import.test.mjs) Run node --test import.test.mjs. Set REVISION=0 or REVISION=1 to see the earlier failures.
+`

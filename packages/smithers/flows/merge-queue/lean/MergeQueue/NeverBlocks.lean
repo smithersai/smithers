@@ -130,15 +130,12 @@ theorem idle_means_every_change_is_probed {cfg : Config} {s : State} (idle : pla
 
 /-! ## What one run can add
 
-The queue's capacity has a ceiling. A run needs a free slot, and with no known
-failure a new run reaches at most `maxBatch` changes past the longest prefix
-already under test. So `maxRuns` slots put at most `maxRuns * maxBatch` changes
-under test past the target per CI duration, and no policy on these slots lands
-more than that. -/
+These bounds concern a single decision. A throughput bound would also
+need a model of elapsed time. -/
 
-/-- **A speculative run adds at most `maxBatch` changes.** With no prefix known
-to fail, the run the policy starts has a free slot and takes at most
-`max maxBatch 1` ready changes beyond the longest prefix already under test. -/
+/-- **Speculation has bounded reach.** With no failed prefix, `nextStart`
+needs a free slot and extends the longest prefix under test by at most
+`max cfg.maxBatch 1` ready changes. -/
 theorem speculation_reach {cfg : Config} {s : State} {count : Nat} (noFailure : s.shortestFailed = none)
     (next : s.nextStart cfg = some count) :
     s.pendingCount cfg < cfg.maxRuns
@@ -155,9 +152,8 @@ theorem speculation_reach {cfg : Config} {s : State} {count : Nat} (noFailure : 
         omega
       · cases next
 
-/-- **Nothing lands while every run fails.** A landing needs a green run, so a
-state whose runs have all failed takes no landing: the rate at which changes
-land has no lower bound that ignores how many of them fail. -/
+/-- **Nothing lands while every run fails.** If all held runs have failed,
+every `land` event leaves the state unchanged. -/
 theorem all_failed_nothing_lands {cfg : Config} {s : State} (allFailed : ∀ r ∈ s.runs, failed r.results = true)
     (run : RunId) : s.land cfg run = s := by
   rcases s.land_cases cfg run with refused | ⟨_, eq⟩

@@ -130,5 +130,9 @@ export const envDir = (host: HarnessHost, name: string, fallback: string): strin
  * @category internal
  * @since 0.1.0
  */
-export const tilde = (host: HarnessHost, path: string): string =>
-  path.startsWith(`${host.home}${hostPath(host).sep}`) ? `~${path.slice(host.home.length)}` : path
+export const tilde = (host: HarnessHost, path: string): string => {
+  const { resolve, sep } = hostPath(host)
+  // `join` already normalized `path`, so compare it with the normalized home.
+  const home = resolve(host.home)
+  return path.startsWith(`${home}${sep}`) ? `~${path.slice(home.length)}` : path
+}

@@ -1,6 +1,6 @@
+import * as JournalEvent from "@smthrs/journal/JournalEvent"
 import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import * as JournalEvent from "@smthrs/journal/JournalEvent"
 import * as Projection from "../src/history/Projection.ts"
 
 const entry = (seq: number, eventType = "observed", payload: unknown = { seq }) =>

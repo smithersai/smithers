@@ -616,6 +616,31 @@ describe("Registry", () => {
     expect(error.code).toBe("not_prompt_flow")
   })
 
+  it("fills a flow's declared inputs in place, and refuses args it cannot read without repeating them", async () => {
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.makeTempDirectoryScoped()
+        yield* fs.makeDirectory(join(root, "fix"))
+        yield* fs.writeFileString(
+          join(root, "fix", "flow.mdx"),
+          "---\ndescription: Fix\ncapabilities: []\nmetadata:\n  smithers.input.file: a.js\n" +
+            "  smithers.input.check: npm test\n---\nFix [args.file], then run [args.check]."
+        )
+        const registry = yield* Registry.make({ sources: [{ source: "project", root, naming: "path" }] })
+        expect(yield* registry.warnings()).toEqual([])
+        const rendered = yield* registry.runPrompt("fix", { args: "{\"file\":\"b.js\"}" })
+        expect(rendered).toMatch(/^Fix b\.js, then run npm test\.\n/)
+        // The values are in the instructions, so nothing is appended after them.
+        expect(rendered.endsWith("</skill_resources>")).toBe(true)
+        const error = yield* Effect.flip(registry.runPrompt("fix", { args: "{\"private-value\"" }))
+        expect(error).toMatchObject({ code: "invalid_input", method: "runPrompt" })
+        expect(error.message).toContain("inputs are file, check")
+        expect(error.message).not.toContain("private-value")
+      }).pipe(Effect.scoped, Effect.provide(Discovery.layer), Effect.provide(platformLayer))
+    )
+  })
+
   it("fails unknown lookup with not_found", async () => {
     const error = await Effect.runPromise(
       provideRegistry(

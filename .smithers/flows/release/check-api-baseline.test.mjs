@@ -109,6 +109,46 @@ it("detects signature changes through private declarations even when export path
   }
 })
 
+it("identifies changed exports and declaration paths without printing digests", () => {
+  const before = { exports: { ".": "./index.js" }, declarations: { "z.d.ts": "old", "a.d.ts": "old" } }
+  const after = { exports: { ".": "./next.js" }, declarations: { "z.d.ts": "new", "b.d.ts": "new" } }
+  assert.throws(() => assertApiBaseline({ cli: before, removed: before }, { cli: after, added: after }), (error) => {
+    assert.deepEqual(error.message.split("\n").slice(1, 6), [
+      "  cli",
+      "    changed package exports",
+      '    removed "a.d.ts"',
+      '    added "b.d.ts"',
+      '    changed "z.d.ts"'
+    ])
+    assert.match(error.message, /removed\n    removed package/)
+    assert.match(error.message, /added\n    added package/)
+    assert.doesNotMatch(error.message, /old|new/)
+    assert.match(error.message, /Review declaration diffs/)
+    return true
+  })
+})
+
+it("flags export condition order without blaming unchanged declarations", () => {
+  const declarations = { "index.d.ts": "same" }
+  const first = { exports: { node: "./node.js", default: "./index.js" }, declarations }
+  const second = { exports: { default: "./index.js", node: "./node.js" }, declarations }
+  assert.throws(() => assertApiBaseline({ cli: first }, { cli: second }), (error) => {
+    assert.match(error.message, /changed package exports/)
+    assert.doesNotMatch(error.message, /index[.]d[.]ts/)
+    return true
+  })
+})
+
+it("bounds large reports and preserves the existing order-sensitive check", () => {
+  const declarations = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`${i}.d.ts`, "digest"]))
+  const reversed = Object.fromEntries(Object.entries(declarations).reverse())
+  assert.throws(() => assertApiBaseline({ cli: {} }, { cli: { declarations } }), /and 2 more/)
+  assert.throws(
+    () => assertApiBaseline({ cli: { declarations } }, { cli: { declarations: reversed } }),
+    /metadata or key order/
+  )
+})
+
 it("normalizes the actual migration version stamp while retaining independent literals", () => {
   const root = mkdtempSync(join(tmpdir(), "smithers-api-baseline-version-"))
   const dir = "packages/smithers/migrate"

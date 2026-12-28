@@ -1,0 +1,92 @@
+---
+title: "Install the terminal with one command"
+description: "Install the Smithers terminal on macOS or Linux without Node, npm, sudo or a checkout. Connect a model, then upgrade, repair or uninstall it."
+---
+
+On macOS or Linux, arm64 or x64:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+```
+
+You need `curl`, `tar`, `gzip`, and `sha256sum` or `shasum`. You don't need Node, npm, `sudo` or a Smithers checkout. To read the script first, open the URL in a browser.
+
+## Start it
+
+The installer ends by printing the full path of the command and a line that puts it on your `PATH`. From a project directory:
+
+```sh
+~/.smthrs/bin/smthrs
+```
+
+At a terminal, `smthrs` alone runs `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, it runs `smthrs tui --approve deny`. Every other command runs as you typed it. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help.
+
+The `smthrs -c` and `smthrs -r` shortcuts aren't in this release. Use `smthrs tui -c` to continue your latest session.
+
+## Connect a model
+
+The terminal needs a model. If none is connected, `smthrs` alone lists the sign-ins this machine can run. Nothing runs until you choose it, and the session starts in the same terminal.
+
+| To use | Do this |
+| --- | --- |
+| ChatGPT | [Install Codex](https://developers.openai.com/codex/cli), start `smthrs` and choose the ChatGPT sign-in. It lasts for that session. To keep it, add `export SMITHERS_OPENAI_AUTH=chatgpt` to your shell profile. |
+| Claude | [Install Claude Code](https://code.claude.com), start `smthrs` and choose the Claude sign-in. Later sessions use it too. |
+| An API key | Set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or another provider's key in your shell, then start `smthrs`. |
+
+The menu never asks for a key. To set one in bash or zsh without showing it or saving it in your shell history, run this, paste the key and press Enter:
+
+```sh
+read -rs OPENAI_API_KEY && export OPENAI_API_KEY
+```
+
+`smthrs tui` and other explicit commands don't open the menu. They print what is missing and exit. For every provider, see [Installation](./installation.md#requirements).
+
+## What it installs
+
+```text
+~/.smthrs/
+  bin/smthrs              the command
+  cli/<version>.<id>/     @smthrs/cli@1.0.0-rc.29 from registry.npmjs.org
+  node/<version>.<id>/    Node 26.15.1 from nodejs.org, when you need it
+```
+
+- If your `PATH` has Node 26 (26.4 or later) with npm, the installer uses it. Otherwise it downloads Node and checks its SHA-256 before unpacking it.
+- npm runs with package install scripts turned off. It ignores your npm settings and keeps its cache inside this directory until the install ends.
+- The installer doesn't edit your shell profile, install global packages, or replace or delete files it didn't create.
+
+To use another directory, set `SMTHRS_INSTALL_DIR` to an absolute path each time you run the installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | SMTHRS_INSTALL_DIR="$HOME/tools/smthrs" sh
+```
+
+## Upgrade
+
+Close open sessions, then run the install command again. It installs the release this page names in a new directory, checks that it starts, switches `smthrs` to it and deletes the old one. If the upgrade fails or you stop it, the old release keeps working.
+
+`smthrs update` prints an `npm install -g` command. That makes a separate global install and doesn't change this one.
+
+## Repair
+
+Use this if `smthrs` reports missing files. Close open sessions first. It downloads the release again and switches to the new copy only once that copy starts:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- repair
+```
+
+| Message | What to do |
+| --- | --- |
+| `Another install, repair or uninstall is using …` | Wait for it. If none is running, one was killed: run the `rmdir` command in the message, then try again. |
+| `… holds files this installer did not create` | Set `SMTHRS_INSTALL_DIR` to another directory. |
+| `… is a symbolic link` | Remove the link, or set `SMTHRS_INSTALL_DIR` to another directory. |
+| `… needs sha256sum or shasum` | Install one of them. On Linux, `sha256sum` is in the `coreutils` package. |
+| `… does not match its published SHA-256` | Run the command again. If it repeats, a proxy may be changing the download. |
+| `Node … does not run here` | Install Node 26 (26.4 or later) with npm, then run the command again. Alpine and other musl systems need this. |
+
+## Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- uninstall
+```
+
+This removes the command, the release and the private Node. It keeps your projects, sessions and sign-ins, and any other file you put in the directory. If you added the `PATH` line to your shell profile, delete it yourself.

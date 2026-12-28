@@ -21,6 +21,9 @@ export type KeyContext =
   | "overview"
   | "review"
   | "checklist"
+  /** `/save-flow`: the draft waiting for a yes, then the flow it wrote. */
+  | "draft"
+  | "saved"
 
 export interface Binding {
   readonly id: string
@@ -217,7 +220,31 @@ export const registry: ReadonlyArray<Binding> = [
   { id: "undo-files", keys: ["enter"], label: "Undo", context: "checklist", group: "Undo" },
   { id: "undo-toggle", keys: ["space"], label: "Toggle", context: "checklist", group: "Undo" },
   { id: "undo-move", keys: ["up", "down"], display: "up/down", label: "Move", context: "checklist", group: "Undo" },
-  { id: "undo-back", keys: ["esc"], label: "Back", context: "checklist", group: "Undo" }
+  { id: "undo-back", keys: ["esc"], label: "Back", context: "checklist", group: "Undo" },
+
+  { id: "draft-save", keys: ["y"], label: "Save", context: "draft", group: "Save flow" },
+  {
+    id: "draft-scroll",
+    keys: ["up", "down", "j", "k"],
+    display: "↑↓",
+    label: "Scroll",
+    context: "draft",
+    group: "Save flow"
+  },
+  { id: "draft-back", keys: ["esc"], label: "Back", context: "draft", group: "Save flow" },
+
+  { id: "saved-test", keys: ["t"], label: "Test offline", context: "saved", group: "Saved flow" },
+  { id: "saved-run", keys: ["r"], label: "Run", context: "saved", group: "Saved flow" },
+  { id: "saved-undo", keys: ["u"], label: "Undo", context: "saved", group: "Saved flow" },
+  {
+    id: "saved-scroll",
+    keys: ["up", "down", "j", "k"],
+    display: "↑↓",
+    label: "Scroll",
+    context: "saved",
+    group: "Saved flow"
+  },
+  { id: "saved-close", keys: ["esc"], label: "Done", context: "saved", group: "Saved flow" }
 ]
 
 export interface KeyEventLike {
@@ -379,14 +406,16 @@ export const hintsFor = (context: KeyContext, list: ReadonlyArray<Binding> = reg
       "overview-graph"
     ],
     review: ["review-undo", "review-close"],
-    checklist: ["undo-files", "undo-back"]
+    checklist: ["undo-files", "undo-back"],
+    draft: ["draft-save", "draft-scroll", "draft-back"],
+    saved: ["saved-test", "saved-run", "saved-undo", "saved-close"]
   }
   const available = bindingsFor(context, list)
   const builtIn = preferred[context].map((id) => available.find((binding) => binding.id === id)).filter(
     (binding): binding is Binding => binding !== undefined
   )
   const typing = context === "picker" || context === "form" || context === "approval" || context === "completion" ||
-    context === "review" || context === "checklist"
+    context === "review" || context === "checklist" || context === "draft" || context === "saved"
   // Every contributed key, after the built-in ones; `fit` drops what the footer has no room for.
   const contributed = typing ? [] : available.filter((binding) => binding.owner !== undefined)
   return [...builtIn, ...contributed]

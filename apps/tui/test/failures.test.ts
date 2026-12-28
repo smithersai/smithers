@@ -57,6 +57,11 @@ describe("tagged failures read as one plain sentence", () => {
       [new FlowError("unknown_flow", RAW, { subject: "nope" }), "No flow named nope; /flows lists them.", "user"],
       [new FlowError("unloaded", RAW, { subject: "echo-label" }), "Restart to load echo-label.", "user"],
       [new FlowError("unloaded", RAW), "Restart to load the flow.", "user"],
+      [
+        new FlowError("busy", RAW, { subject: "fix-error" }),
+        "Other flows are running; run fix-error when they finish.",
+        "user"
+      ],
       [new FlowError("refused", RAW, { subject: "ship" }), "ship cannot start here.", "user"],
       [new FlowError("person_only", RAW, { subject: "deploy" }), "deploy starts only from /flow.", "user"],
       [new FlowError("denied", RAW, { subject: "ship" }), "ship was not approved.", "user"],

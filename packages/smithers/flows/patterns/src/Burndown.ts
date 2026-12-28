@@ -61,7 +61,8 @@ export interface Item {
  * What happened to one item.
  *
  * `landed`: the work succeeded and landed. `held`: the claim reported another
- * owner. `failed`: a claim, work, or landing failure. `skipped`: selection said
+ * owner. `failed`: a claim, work, or landing failure, or a rendering failure
+ * when no `land` member was provided. `skipped`: selection said
  * the item is not ours this round, or failed to decide (`select failed: ...`,
  * or `selection did not answer ours`). `requeued`: the work was interrupted without
  * a recorded cancel, such as a host whose lease lapsed, so its claim was
@@ -647,6 +648,8 @@ export interface ItemArgs<I, It extends Item> {
  * succeeded, whatever happened after, with the item's final status and row
  * detail. `detail` renders a landed item's detail from its work output and,
  * when `land` is present, what `land` answered, such as the landed revision.
+ * If `detail` throws after `land` succeeds, `release` receives `landed` and
+ * the rendering fault. Without `land`, a throwing `detail` fails the item.
  *
  * `capacity`, when present, is asked each time a slot frees and an item that
  * is ours is still waiting beyond the round's `slots`. Only an `Available`
@@ -955,7 +958,8 @@ const journaled = <R>(
  * interruption, such as a child execution released because its host's lease
  * lapsed, gets a `requeued` row, which settles nothing: its claim is released
  * with status `requeued` and a later round works the item again. A member that
- * throws fails only its item, with `Fault.of(defect)` in the detail. Typed
+ * throws records `Fault.of(defect)` in its item's detail. Neither a rendering
+ * nor a release defect changes a successful landing to a failure. Typed
  * {@link Stop} is the only member failure that stops the round; a release
  * already running finishes. Cleanup releases a settled item with its recorded
  * status and detail, even when its release was still queued. An unsettled claim
@@ -983,7 +987,7 @@ export const round = <I, It extends Item, W, E = never, R = never, L = unknown>(
   const claim = options.claim
   const work = options.work
   const land = options.land
-  const landers = options.landConcurrency ?? 1
+  const landConcurrency = options.landConcurrency
   const release = options.release
   const detail = options.detail
   const capacity = options.capacity
@@ -1000,7 +1004,7 @@ export const round = <I, It extends Item, W, E = never, R = never, L = unknown>(
   if (input.rows !== undefined && !Schema.is(Schema.Array(Row))(input.rows)) {
     return Effect.fail(refusal("Burndown rows must be valid outcome rows"))
   }
-  const invalid = roundRefusal(input, key, concurrency, options.landConcurrency)
+  const invalid = roundRefusal(input, key, concurrency, landConcurrency)
   if (invalid !== undefined) return Effect.fail(invalid)
   const value = input.input
   const index = input.round
@@ -1261,13 +1265,11 @@ export const round = <I, It extends Item, W, E = never, R = never, L = unknown>(
             ? Effect.succeed(outcomeRow(card, landing.status, landing.detail))
             : Effect.map(
               observe(card, "detail", () => Effect.sync(() => rendered(output, landing.value))),
-              (row) =>
-                row._tag === "Settled"
-                  ? outcomeRow(card, row.status, row.detail)
-                  : outcomeRow(card, "landed", row.value)
+              (row) => outcomeRow(card, "landed", row._tag === "Settled" ? row.detail : row.value)
             )
       ).pipe(Effect.map((row) => ({ row, ok: row.status === "landed" })))
-    // Landings start in the order work finished, `landers` at a time.
+    // Each selected item can enter the landing queue at most once.
+    const landers = Math.min(landConcurrency ?? 1, mine.length)
     const lander = drain(landings, ({ card, output }) =>
       Effect.map(step(card, "land", landed(card, output)), (row) => {
         // A replayed landing carries the requeue count its first run spent.

@@ -34,8 +34,9 @@
  *    may read what another host was sent. To keep echoes findable it asks for
  *    an uncompressed answer and drops the guest's `Range` and `If-Range`, so
  *    a host can't return a value in slices too short to match. An encoded
- *    answer can be scrubbed only when the host declares that its client
- *    decodes those codings through {@link DecodesContent}.
+ *    answer can be scrubbed only when the client decodes its codings:
+ *    {@link DecodesContent} says which, by default those Fetch decodes, so
+ *    a host whose client doesn't must provide {@link layerRawContent}.
  *
  * Telemetry carries the host, the method, the outcome, the status and the
  * number of secrets; failures carry a code and nothing of the request. Each
@@ -265,7 +266,7 @@ export interface Answer {
 /**
  * {@link execute} calls, by `outcome`: `forwarded` when the answer's body
  * ended (or immediately for HEAD and bodiless statuses), `cancelled` when
- * the guest interrupted it, `broken` when the host broke it off, a
+ * the guest interrupted it or the wait for it, `broken` when the host broke it off, a
  * {@link Refusal}, or `unavailable_` and the {@link Unavailable} code.
  *
  * @category observability
@@ -296,6 +297,8 @@ const fetchDecodesContent = (encodings: ReadonlyArray<string>) =>
 
 /** The content codings (in wire order) the host guarantees its client already decoded.
  * An encoded body that requires scrubbing fails closed unless its client guarantees decoding.
+ * Defaults to the single codings Fetch decodes; a client that returns encoded bytes needs
+ * {@link layerRawContent}.
  *
  * @category services
  * @since 0.1.0
@@ -477,7 +480,12 @@ export const execute = (
       headers: request.headers
     }, policy)
     const audit = yield* Audit
-    const settle = (outcome: string, status: number, secrets: number, failure?: { reason: string; defect: boolean }) =>
+    const settle = (
+      outcome: string,
+      status: number | undefined,
+      secrets: number,
+      failure?: { reason: string; defect: boolean }
+    ) =>
       Effect.gen(function*() {
         const durationMs = (yield* Clock.currentTimeMillis) - startedAt
         if (failure) {
@@ -490,25 +498,42 @@ export const execute = (
         yield* Effect.logWithLevel(outcome === "forwarded" || outcome === "cancelled" ? "Info" : "Warn")(
           "secrets.egress"
         ).pipe(
-          Effect.annotateLogs({ outcome, host: decision.host, method, status, secrets, durationMs, ...failure })
+          Effect.annotateLogs({
+            outcome,
+            host: decision.host,
+            method,
+            ...(status === undefined ? {} : { status }),
+            secrets,
+            durationMs,
+            ...failure
+          })
         )
       })
     yield* Effect.annotateCurrentSpan({ "server.address": decision.host, "http.request.method": method })
     /** The span's outcome and status, while the span is open: a body ends after it closed. */
     const mark = (outcome: string, status: number) =>
       Effect.annotateCurrentSpan({ "smithers.egress.outcome": outcome, "http.response.status_code": status })
+    /** Settles a wait interrupted before the host answered, when there is no answer status to record. */
+    const cancellable = (secrets: number) => <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.onExit(effect, (exit) =>
+        Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+          ? Effect.annotateCurrentSpan({ "smithers.egress.outcome": "cancelled" }).pipe(
+            Effect.andThen(settle("cancelled", undefined, secrets))
+          )
+          : Effect.void)
     const refuse = (code: Refusal, secrets: ReadonlyArray<string>) =>
       Effect.gen(function*() {
-        yield* mark(code, refusals[code])
         // A refusal stands whether or not it is recorded: nothing is sent either way.
         const failure = yield* Effect.suspend(() =>
           audit.record({ host: decision.host, method, outcome: code, secrets })
         ).pipe(
+          cancellable(secrets.length),
           Effect.as(undefined),
           Effect.catchCause((cause) =>
             Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.succeed(reasonOf(cause))
           )
         )
+        yield* mark(code, refusals[code])
         yield* settle(code, refusals[code], secrets.length, failure)
         return yield* new Refused({ code })
       })
@@ -528,6 +553,7 @@ export const execute = (
       policy.secrets,
       (secret) => Effect.map(vault.reveal(secret.name), (value) => ({ secret, value }))
     ).pipe(
+      cancellable(used.length),
       // Any other failure, a defect included, is the vault's and fails closed.
       Effect.catchCause((cause) => unavailable("secret", used.length, cause))
     )
@@ -559,7 +585,10 @@ export const execute = (
         outcome: "forwarded",
         secrets: used.map((secret) => secret.name)
       })
-    ).pipe(Effect.catchCause((cause) => unavailable("audit", used.length, cause)))
+    ).pipe(
+      cancellable(used.length),
+      Effect.catchCause((cause) => unavailable("audit", used.length, cause))
+    )
 
     const client = yield* HttpClient.HttpClient
     const init = yield* Effect.serviceOption(FetchHttpClient.RequestInit)
@@ -567,6 +596,7 @@ export const execute = (
     const sent = yield* Effect.suspend(() => client.execute(outgoing)).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { ...Option.getOrUndefined(init), redirect: "manual" }),
       Effect.provideService(HttpClient.TracerDisabledWhen, constTrue),
+      cancellable(used.length),
       // The client's error holds the substituted request: dropped here, whole, so no value reaches a failure.
       Effect.catchCause((cause) => unavailable("upstream", used.length, cause))
     )
@@ -685,7 +715,13 @@ const requestWithMethod = (
   headers: Readonly<Record<string, string>>,
   body: HttpBody.HttpBody
 ) => {
-  const normalized = HttpClientRequest.get(url, { headers, body })
+  const built = HttpClientRequest.get(url, { headers, body })
+  // Setting a body overwrites Content-Type with the body's own: the request's explicit header wins. An empty body
+  // has none, and a form's is the client's to set, with its boundary.
+  const contentType = headers["content-type"]
+  const normalized = contentType === undefined || body._tag === "Empty" || body._tag === "FormData"
+    ? built
+    : HttpClientRequest.setHeader(built, "content-type", contentType)
   return HttpClientRequest.makeWith(
     method,
     normalized.url,

@@ -496,6 +496,13 @@ describe("node and plan records", () => {
     ) expect(() => decode(invalid)).toThrow()
   })
 
+  it("ignores only drive letter case in Windows declaration paths", () => {
+    expect(EngineEvent.relativePath("C:\\repo", "c:/repo\\src\\Build.ts")).toBe("src/Build.ts")
+    expect(EngineEvent.relativePath("c:/repo/", "C:\\repo\\Build.ts")).toBe("Build.ts")
+    expect(EngineEvent.relativePath("C:\\repo", "D:\\repo\\Build.ts")).toBeUndefined()
+    expect(EngineEvent.relativePath("C:\\repo", "c:\\Repo\\Build.ts")).toBeUndefined()
+  })
+
   it("strips the root off a declaration path, and answers nothing where it cannot", () => {
     // The writer's one job beside the schema above: obey the refusal of an
     // absolute path by stripping the root, and say nothing rather than

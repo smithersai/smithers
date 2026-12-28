@@ -106,11 +106,11 @@ const runQuietly = (command, args, cwd, { env = consumerEnv(), ...options } = {}
     () => captureProcess(command, args, cwd, { ...options, env: consumerEnv(env) })
   )
 
-const run = (command, args, cwd) =>
+const run = (command, args, cwd, { env = consumerEnv() } = {}) =>
   phase(`command: ${[command, ...args].join(" ")}`, () =>
     new Promise((resolveRun, reject) => {
       const started = Date.now()
-      const child = spawn(command, args, { cwd, env: consumerEnv(), stdio: "inherit" })
+      const child = spawn(command, args, { cwd, env: consumerEnv(env), stdio: "inherit" })
       child.once("error", reject)
       child.once("exit", (code, signal) => {
         console.log(
@@ -399,7 +399,7 @@ async function checkInstalledProject(cliEnv) {
     join(smokeRoot, recovery),
     await readFile(join(repoRoot, ".smithers/flows/release/fixtures/installed-consumer", recovery))
   )
-  await run(process.execPath, [recovery], smokeRoot)
+  await run(process.execPath, [recovery], smokeRoot, { env: cliEnv })
 
   const cli = join(smokeRoot, "node_modules/.bin/smthrs")
   for (const args of [["init", "release-smoke", "--json"], ["targets", "--json"], ["flow", "list", "--json"]]) {

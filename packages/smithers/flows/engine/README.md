@@ -154,8 +154,10 @@ submission is idempotent; a reuse that names a different flow declaration, or
 that arrives with a different payload, is refused with
 `ExecutionIdentityConflict`. The derived transports pass the field through from
 the request body by default. Set the `executionId` option on either
-`FlowProxyServer` layer to apply one `ExecutionIdScope` to execute, discard, and
-resume requests before they reach the engine.
+`FlowProxyServer` layer to apply one `ExecutionIdScope` to execute, discard,
+resume, and interrupt requests before they reach the engine. For resume and
+interrupt, the scope must return a string. If it returns `undefined`, the
+handler refuses the request with `FlowProxyServer.FlowHandlerDefect`.
 
 A terminal action failure carries `FlowEngine.FailureSite` cause annotations with its action name, actual durable attempt count and interpreted node address. The registered flow's schema boundary preserves those annotations; durable hosts can persist a diagnostic without inspecting action payloads or repeating the action.
 

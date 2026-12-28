@@ -114,6 +114,28 @@ describe("review git protocol failures", () => {
   })
 })
 
+it.runIf(process.platform !== "win32")(
+  "reports a Windows reviewer module symlink loop before spawning the engine",
+  async () => {
+    const executable = Path.join(root, "reviewer.mjs")
+    await Fs.symlink("reviewer.mjs", executable)
+    const error = await Effect.runPromise(Effect.flip(
+      Review.promptEngine({ workspaceRoot: root, executable }, {
+        engine: "claude",
+        model: "fixture",
+        prompt: "Review"
+      }).pipe(Effect.provideService(Process, {
+        platform: "win32",
+        spawn: () => Effect.die(new Error("module inspection must fail before spawn")),
+        status: ScopedProcess.status
+      }))
+    ))
+    expect(error).toBeInstanceOf(Review.LlmReviewError)
+    expect(error).toMatchObject({ phase: "review" })
+    expect(error.message).toContain("ELOOP")
+  }
+)
+
 it.runIf(process.platform !== "win32" && process.getuid?.() !== 0)(
   "maps a native Windows module inspection permission failure through the review error channel",
   async () => {

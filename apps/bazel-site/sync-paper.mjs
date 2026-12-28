@@ -4,7 +4,13 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { paperTokens } from "../../packages/smithers/ui/src/design/tokens.ts"
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8")
-const paper = read("../../packages/smithers/ui/design/paper.css")
+const design = new URL("../../packages/smithers/ui/design/", import.meta.url)
+const paper = read(new URL("paper.css", design))
+// Use the same licensed Geist faces as the other sites, including offline copies.
+const license = read("../../packages/ci/scripts/site/fonts/OFL.txt").trim()
+const type = read(new URL("type.css", design)).replace(/url\("([^"]+\.woff2)"\)/g, (_, path) =>
+  `url("data:font/woff2;base64,${readFileSync(new URL(path, design)).toString("base64")}")`
+)
 const mark = read("site/favicon.svg").trim().replace("<svg ", '<svg aria-hidden="true" ') + "<b>Smithers</b>"
 const declarations = tokens => Object.entries(tokens)
   .map(([key, value]) => `\t--sm-${key}: ${value};`).join("\n")
@@ -30,7 +36,8 @@ function replace(source, start, end, content) {
 export function syncPaper(check = false) {
   const page = "site/index.html"
   const styles = "../site/src/styles/starlight.css"
-  const html = replace(read(page), '<style id="smithers-paper">', "</style>", paper.trim())
+  const html = replace(read(page), '<style id="smithers-paper">', "</style>",
+    [paper.trim(), `/* ${license} */`, type.trim()].join("\n"))
   for (const [path, output] of [
     [page, replace(
       replace(html, "<!-- wordmark -->", "<!-- /wordmark -->", mark),

@@ -7,11 +7,13 @@ import { approvalRevision } from "@smthrs/build-cli/Cli"
 import { Control, ControlFacts, type ControlSchema, Monitor } from "@smthrs/control"
 import * as DurableWriter from "@smthrs/database/DurableWriter"
 import { writeRecovery } from "@smthrs/engine-store/RunState"
+import { asRecord } from "@smthrs/gateway/Diagnosis"
 import * as RunDevTools from "@smthrs/gateway/RunDevTools"
 import * as RunTrace from "@smthrs/gateway/RunTrace"
 import * as Journal from "@smthrs/journal/Journal"
 import * as Redaction from "@smthrs/journal/Redaction"
 import { BudgetOnExceeded } from "@smthrs/registry/Descriptor"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import { Clock, Effect, Option, Schema } from "effect"
 import { Cli, z } from "incur"
 import { randomUUID } from "node:crypto"
@@ -19,11 +21,15 @@ import { readFile } from "node:fs/promises"
 import { dirname } from "node:path"
 import * as CliError from "../CliError.ts"
 import { cancelAll, unexpectedRunList } from "../commands/CancelAll.ts"
+import * as ConversationPromote from "../commands/ConversationPromote.ts"
 import * as FlowCatalog from "../commands/FlowCatalog.ts"
+import * as FlowContract from "../commands/FlowContract.ts"
 import * as Globals from "../commands/Globals.ts"
 import * as Launch from "../commands/Launch.ts"
 import * as RunControl from "../commands/RunControl.ts"
+import * as RunPromote from "../commands/RunPromote.ts"
 import * as RunReads from "../commands/RunReads.ts"
+import * as Delegate from "../Delegate.ts"
 import * as Forensics from "../Forensics.ts"
 import { defaultApprovalScope } from "../internal/ApprovalScope.ts"
 import * as BoundedEvents from "../internal/BoundedEvents.ts"
@@ -41,6 +47,32 @@ import * as RunActivity from "./RunActivity.ts"
 import * as RunHistory from "./RunHistory.ts"
 import * as RunProgress from "./RunProgress.ts"
 import * as TargetApprovals from "./TargetApprovals.ts"
+
+/** The "Save as flow" follow-up of each answer that names a run worth saving. */
+const saves = new WeakMap<object, Presentation.Next>()
+
+/** Reads whether the completed local run an answer names is worth saving, and remembers the follow-up if so. */
+const offerSave =
+  (connection: Bridge.ConnectionOptions, runtime: Bridge.Runtime) =>
+  (answer: unknown): Effect.Effect<void, never, Control.Control> => {
+    const document = asRecord(answer)
+    const { runId, status } = document
+    if (status !== "completed" || typeof runId !== "string" || Bridge.isRemote(connection, runtime)) return Effect.void
+    return Effect.map(RunPromote.suggestedName(runId, Bridge.configuration(connection, runtime).root), (name) => {
+      if (name !== undefined) {
+        saves.set(document, {
+          command: `flow save ${Presentation.quote(runId)} --name ${name}`,
+          description: "Save as flow: reuse this task with new input. Shows the proposed files, and writes nothing"
+        })
+      }
+    })
+  }
+
+/** A verb's usual follow-ups, then the one {@link offerSave} remembered for its answer. */
+const withSave = (usual: Presentation.FollowUps): Presentation.FollowUps => (data, args) => {
+  const save = saves.get(data)
+  return [...(typeof usual === "function" ? usual(data, args) : usual), ...(save === undefined ? [] : [save])]
+}
 
 /** Observe a durable row until it settles; a park is a settled wait, not a terminal run. */
 const waitForRun = async (
@@ -72,7 +104,7 @@ const waitForRun = async (
           timeout === undefined ? 200 : Math.min(200, Math.max(1, timeout - ((yield* Clock.currentTimeMillis) - start)))
         )
       }
-    }),
+    }).pipe(Effect.tap(offerSave(connection, runtime))),
     connection,
     runtime
   )
@@ -166,6 +198,26 @@ const observe = async <A>(
 
 const unknownRun = (runId: string) =>
   new CliError.Refused({ fault: "user", code: "run_not_found", message: `Unknown run ${runId}` })
+
+/** Refuses a verb over this project's own files and records when it is aimed at a remote host. */
+const requireLocal = (verb: string, connection: Bridge.ConnectionOptions, runtime: Bridge.Runtime): void => {
+  if (Bridge.isRemote(connection, runtime)) {
+    throw new CliError.UnsupportedError({
+      message: `${verb} reads this project's own files and runs; use it with a local --root, not --remote`
+    })
+  }
+}
+
+const startSaved = (flow: string, input: Readonly<Record<string, string>>): Presentation.Next => ({
+  command: `flow start ${Presentation.quote(flow)} --data ${Presentation.quote(JSON.stringify(input))} --wait`,
+  description: "Run it with a model and new input"
+})
+
+/** The last checked input as `--data` takes it. Named inputs are its fields, not text inside `args`. */
+const lastInput = ({ cases, inputs }: FlowContract.Report): Readonly<Record<string, string>> => {
+  const { args } = cases.at(-1)!
+  return (inputs === undefined ? undefined : MarkdownFlow.readArgs(args)) ?? { args }
+}
 
 /**
  * The flow catalog and explicit plan/start lifecycle.
@@ -310,12 +362,12 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
                 onExceeded: Option.fromUndefinedOr(c.options.onExceeded),
                 deadline: Option.fromUndefinedOr(c.options.deadline)
               })
-            ),
+            ).pipe(Effect.tap(offerSave(c.options, runtime))),
             c.options,
             runtime,
             [c.args.flow]
           )
-        })
+        }, { next: withSave(Presentation.runs()) })
     })
     .command("execute", {
       description: "Execute a previously approved plan payload",
@@ -330,6 +382,196 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
             runtime
           ))
     })
+    .command("save", {
+      description: "Save a completed agent run as a reusable flow; writes nothing until you pass the reviewed --digest",
+      // Accepting a save is a person's decision, so neither half is a served tool.
+      mcp: false,
+      args: runArgs,
+      options: options.extend({
+        name: z.string().min(1).describe("New flow name: letters, digits, '-' and '_'"),
+        vary: z.string().optional().describe(
+          "Text in the run's task that changes between runs; it becomes the args input. " +
+            "Defaults to the run's args if that was its only input"
+        ),
+        example: z.string().optional().describe("Second args value the offline check uses"),
+        description: z.string().optional().describe("One-line description shown by flow list"),
+        capability: z.array(z.string()).optional().describe(
+          "Capability to declare, no wider than the run's flow declared; repeatable"
+        ),
+        template: z.string().optional().describe("Edited task text or @file; write [args] where the input goes"),
+        digest: z.string().optional().describe("Digest of the proposal you reviewed; writes exactly those files")
+      }),
+      run: (c) =>
+        guard(c, async () => {
+          const { capability, description, digest, example, name, template, vary } = c.options
+          requireLocal("flow save", c.options, runtime)
+          if (!Bridge.hasRecords(c.options, runtime)) {
+            await Bridge.project(checks(c.options, runtime), c.options, runtime)
+            throw unknownRun(c.args.run)
+          }
+          const edited = template === undefined ? undefined : await payload(template)
+          const evidence = await observing("flow save", c.options, runtime, () =>
+            Bridge.read(
+              Effect.andThen(checks(c.options, runtime), RunPromote.evidence(c.args.run)),
+              c.options,
+              runtime
+            ))
+          const { root } = Bridge.configuration(c.options, runtime)
+          return Bridge.local(
+            Effect.gen(function*() {
+              const proposal = yield* RunPromote.propose(
+                evidence,
+                { name, vary, example, description, capabilities: capability, template: edited },
+                root
+              )
+              return digest === undefined ? proposal : yield* RunPromote.accept(proposal, digest, root)
+            }).pipe(
+              Effect.provideService(Delegate.Principal, Delegate.principalOf(runtime.environment ?? process.env))
+            ),
+            c.options,
+            runtime
+          )
+        }, {
+          render: (value) => ({
+            human: RunPromote.render(value),
+            next: value.status === "proposed"
+              ? [{
+                command: acceptSave(c.args.run, c.options, value.digest),
+                description: "Write exactly these files, after you have read them"
+              }]
+              : [
+                { command: `flow test ${Presentation.quote(value.flow)}`, description: "Check it again, offline" },
+                startSaved(value.flow, lastInput(value.check))
+              ]
+          })
+        })
+    })
+    .command("test", {
+      description: "Check the task text a saved flow hands an agent against its contract, offline and without a model",
+      mcp: false,
+      args: flowArgs,
+      options,
+      run: (c) =>
+        guard(c, async () => {
+          requireLocal("flow test", c.options, runtime)
+          return Bridge.local(
+            Effect.andThen(checks(c.options, runtime), FlowContract.check(c.args.flow)),
+            c.options,
+            runtime
+          )
+        }, {
+          render: (report) => ({
+            human: FlowContract.describe(report),
+            next: [startSaved(report.flow, lastInput(report))]
+          })
+        })
+    })
+    .command("draft", {
+      description:
+        "Draft a reusable flow from a terminal conversation; writes nothing until you pass the reviewed --digest",
+      // Accepting a draft is a person's decision, so no part of it is a served tool.
+      mcp: false,
+      args: z.object({ conversation: z.string().min(1).describe("Conversation file (.jsonl)") }),
+      options: options.extend({
+        name: z.string().min(1).optional().describe(
+          "New flow name: letters, digits, '-' and '_'. Without it, lists the instructions you can choose"
+        ),
+        instructions: z.string().optional().describe("Instruction numbers to keep, such as 1,3"),
+        vary: z.array(z.string()).optional().describe(
+          "Text in those instructions that changes between runs; it becomes the args input. " +
+            "Repeat it to give each text its own named input, which keeps the old text when a run leaves it out"
+        ),
+        example: z.array(z.string()).optional().describe(
+          "New text the offline check uses; one for each --vary, in the same order"
+        ),
+        as: z.array(z.string()).optional().describe(
+          "Input name, such as file; one for each --vary, in the same order. Defaults to a name from the text"
+        ),
+        access: z.enum(["read", "edit", "run"]).optional().describe(
+          "What the flow may do in this project: read files, also edit them, or also run commands"
+        ),
+        model: z.string().optional().describe(
+          "Model every run uses, as provider:model, such as openai:gpt-4o-mini or claude-code:opus. " +
+            "Without it, each run chooses one"
+        ),
+        description: z.string().optional().describe("One-line description shown by flow list"),
+        digest: z.string().optional().describe("Digest of the draft you reviewed; writes exactly those files")
+      }),
+      run: (c) =>
+        guard(c, async () => {
+          requireLocal("flow draft", c.options, runtime)
+          const { access, as: names, description, digest, example = [], model, name, vary: texts = [] } = c.options
+          const { root } = Bridge.configuration(c.options, runtime)
+          return Bridge.local(
+            Effect.gen(function*() {
+              yield* checks(c.options, runtime)
+              const conversation = yield* ConversationPromote.load(c.args.conversation, root)
+              if (name === undefined) return conversation
+              const instructions = (c.options.instructions ?? "").split(",").map((each) => each.trim())
+              const [first, ...also] = texts.map((vary, index) => ({ vary, example: example[index] }))
+              if (access === undefined || first === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
+                return yield* new CliError.UsageError({
+                  message: "A draft needs --instructions (numbers such as 1,3), --vary and --access"
+                })
+              }
+              if ([example, names ?? []].some(({ length }) => length !== 0 && length !== texts.length)) {
+                return yield* new CliError.UsageError({
+                  message: "Give one --example and one --as for each --vary, in the same order, or leave them out"
+                })
+              }
+              const proposal = yield* ConversationPromote.propose(
+                conversation,
+                { ...first, also, names, name, instructions: instructions.map(Number), access, description, model },
+                root
+              )
+              return digest === undefined ? proposal : yield* ConversationPromote.accept(proposal, digest, root)
+            }).pipe(
+              Effect.provideService(Delegate.Principal, Delegate.principalOf(runtime.environment ?? process.env))
+            ),
+            c.options,
+            runtime
+          )
+        }, {
+          // No follow-up repeats the conversation's own words: they are text to read, never part of a command.
+          render: (value) => ({
+            human: ConversationPromote.render(value),
+            next: value.status === "saved"
+              ? [
+                { command: `flow test ${Presentation.quote(value.flow)}`, description: "Check it again, offline" },
+                startSaved(
+                  value.flow,
+                  Object.fromEntries((value.inputs ?? [{ name: "args" }]).map(({ name }) => [name, "new input"]))
+                )
+              ]
+              : value.status === "listed"
+              ? [{ command: "flow draft --help", description: "Name the flow, and choose what it keeps and varies" }]
+              : []
+          })
+        })
+    })
+
+/** The save command that accepts one proposal: the same request, plus the digest the person read. */
+const acceptSave = (
+  run: string,
+  request: {
+    readonly name: string
+    readonly vary?: string | undefined
+    readonly example?: string | undefined
+    readonly description?: string | undefined
+    readonly template?: string | undefined
+    readonly capability?: ReadonlyArray<string> | undefined
+  },
+  digest: string
+): string =>
+  [
+    `flow save ${Presentation.quote(run)}`,
+    ...(["name", "vary", "example", "description", "template"] as const).flatMap((flag) => {
+      const value = request[flag]
+      return value === undefined ? [] : [`--${flag} ${Presentation.quote(value)}`]
+    }),
+    ...(request.capability ?? []).map((pattern) => `--capability ${Presentation.quote(pattern)}`),
+    `--digest ${digest}`
+  ].join(" ")
 
 /**
  * Canonical commands for existing durable run records.
@@ -354,7 +596,7 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
           if (code !== 0) {
             return c.error({ code: row.status, message: `Run ${row.runId}: ${row.status}`, exitCode: code })
           }
-          return Presentation.finish(c, row)
+          return Presentation.finish(c, row, { next: withSave(Presentation.runs()) })
         } catch (cause) {
           return Presentation.fail(c, cause)
         }
@@ -529,13 +771,13 @@ export const createRunsCli = (runtime: Bridge.Runtime = {}) =>
                   ...shown,
                   ...(interruption === undefined ? {} : { health: { health: "unknown", attention: "unhealthy" } })
                 }
-              }),
+              }).pipe(Effect.tap(offerSave(c.options, runtime))),
               c.options,
               runtime
             )
           })
         }, {
-          next: Presentation.runs({ show: false }),
+          next: withSave(Presentation.runs({ show: false })),
           render: (value) => {
             if (!("history" in value) || value.history === undefined) return {}
             const h = value.history

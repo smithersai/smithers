@@ -44,6 +44,7 @@ export const names: ReadonlyArray<Name> = [
   entry("CACHE_TOKEN", "Remote target-cache credential, removed from declaration environments"),
   entry("CACHE_NAMESPACE", "Target-cache trust domain for result publication"),
   entry("MCP_CONFIG", "Path to the --mcp-config server array"),
+  entry("MCP_PROFILE", "`pi` limits `smthrs --mcp` to reading local runs; unset serves the ordinary tools"),
   entry("OPENAI_AUTH", "`api-key` or `chatgpt`, selecting how openai seats authenticate"),
   entry("SEATS", "JSON object pinning role seats such as `coding/review` to a seat alias or provider:model"),
   entry("TEST_COMMAND", "The command the `test` flow runs"),

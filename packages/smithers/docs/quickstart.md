@@ -7,6 +7,8 @@ sidebar:
 
 An ordinary shell script runs immediately and forgets everything the moment it exits. A Smithers flow **plans first**, **parks for approval**, **executes durably into SQLite**, and stays inspectable long after the process ends.
 
+To put an agent to work in your own repository first, run `smthrs tui`. See [The terminal UI](./installation.md#the-terminal-ui) for its runtime and [Requirements](./installation.md#requirements) for model logins.
+
 In this tutorial you will walk one empty directory through the entire `smthrs` control-plane loop so you can see every moving part before collapsing it into a single command.
 
 ```text
@@ -236,6 +238,16 @@ smthrs gc --older-than 1s --yes        # delete terminal records older than 1s
 
 - Every command in this directory spoke to the same two SQLite files under `.flows/`.
 - Because the `approval` token from `flow plan` is self-contained, a different local shell or an explicitly delegated remote operator can approve a run that another process parked. (The MCP surface can inspect pending approvals, never approve or deny them.)
+
+## Unreleased: practice a repair without a model
+
+`smthrs try` is not in the published CLI yet. Run it from a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) with its dependencies installed:
+
+```bash
+pnpm exec smthrs try
+```
+
+It repairs a labeled practice bug in a temporary directory and shows the failing check, the exact edit, and a separate passing check. It needs no API key or network and leaves your project unchanged. The repair is scripted, so it does not show how a model performs.
 
 ## Next steps
 

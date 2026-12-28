@@ -386,7 +386,13 @@ const specification = (input: Case): Promise<unknown> =>
     state: {
       records: input.records.map(rowWire),
       edges: input.edges.map(edgeWire),
-      live: input.live,
+      // The wire status is just a terminal flag. Encode every source of
+      // fork liveness in the specification's live set before reducing it.
+      live: [
+        ...input.live,
+        ...first(input.owners).map(([run]) => run),
+        ...first(input.statuses).filter(([, status]) => statuses[status] === "running").map(([run]) => run)
+      ],
       statuses: first(input.statuses).map(([run, status]) => [run, terminal.has(statuses[status]!)]),
       owners: first(input.owners).map(([run, owner]) => [run, ownerWire(owner)])
     },
@@ -512,7 +518,7 @@ describe("the memory store against its specification", () => {
           edges: [],
           live: [],
           statuses: [],
-          owners: owned("a"),
+          owners: [],
           steps: steps.map(({ choice, parent, seq: at, lineage, child }): Step =>
             choice === 0
               ? { do: "reserve", parent, seq: at }
@@ -571,7 +577,7 @@ describe("the proved laws hold of the implementation", () => {
       edges: [],
       live: ["d"],
       statuses: [],
-      owners: owned("a"),
+      owners: [],
       steps: [
         { do: "reserve", parent: "a", seq: 1 },
         { do: "fork", parent: "a", lineage: "L", seq: 1, child: undefined },

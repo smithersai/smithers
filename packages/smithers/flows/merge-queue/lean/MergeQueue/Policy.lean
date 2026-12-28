@@ -89,17 +89,13 @@ of one change (a probe) never holds the queue. -/
 def State.outOfOrder (cfg : Config) (s : State) : Bool :=
   s.runs.any fun r => (s.live r).isSome && (s.prefixLength r).isNone && r.pending cfg && r.batch.length != 1
 
-/-- How far the next bisection run reaches into a failing gap of `gap` changes
-with `free` run slots: the gap is cut into `free + 1` parts. With one slot it
-is cut in half; with enough slots every split point is tested at once, so the
-culprit is found in one CI run's time. -/
+/-- The next bisection step divides the gap by `free + 1`, rounding up. -/
 def bisectStep (gap free : Nat) : Nat := (gap + free) / (free + 1)
 
-/-- How many ready changes the next run should take, if the queue should start
-one. With no known failure it extends the longest prefix under test by up to
-`maxBatch` (speculation). With the first `m` known to fail it tests a prefix
-between the longest unfailed prefix and `m`, one split point per free run slot
-(bisection, in parallel). -/
+/-- How many ready changes the next `start` should take, if any. With no
+failed prefix it extends the longest prefix under test by at most
+`max cfg.maxBatch 1`. If the shortest failed prefix has length `m`, it picks
+a split strictly between `longestUnfailed m` and `m`. -/
 def State.nextStart (cfg : Config) (s : State) : Option Nat :=
   if cfg.maxRuns ≤ s.pendingCount cfg then none
   else if s.outOfOrder cfg then none
@@ -195,7 +191,7 @@ structure FixBrief where
   ahead : List Ahead
 deriving DecidableEq, Repr
 
-/-- The unfinished changes ahead of `c`, in landing order. -/
+/-- The unfinished changes ahead of `c`, sorted by `Change.before`. -/
 def State.ahead (s : State) (c : Change) : List Ahead :=
   ((s.changes.filter fun d => !d.status.isTerminal && d.id != c.id && d.before c).mergeSort Change.before).map
     fun d => ⟨d.id, d.status.isFixing⟩

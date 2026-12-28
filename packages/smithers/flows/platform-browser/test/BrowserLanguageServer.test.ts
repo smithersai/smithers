@@ -440,6 +440,40 @@ describe("BrowserLanguageServer", () => {
     }).pipe(Effect.scoped, telemetry.observed)
   })
 
+  it.live("interrupts outstanding workspace reads when the worker fails", () =>
+    Effect.gen(function*() {
+      const started = yield* Deferred.make<void>()
+      const stopped = yield* Deferred.make<void>()
+      const channel = new MessageChannel()
+      channel.port2.start()
+      let fail = () => {}
+      yield* BrowserLanguageServer.make({
+        worker: () => ({
+          postMessage: (message) => channel.port2.postMessage(message),
+          terminate: () => {
+            channel.port1.close()
+            channel.port2.close()
+          },
+          addEventListener: (type: "message" | "error", listener: (event: never) => void) => {
+            if (type === "message") channel.port2.addEventListener("message", listener as never)
+            else fail = () => listener(new Event("error") as never)
+          }
+        }),
+        workspace: {
+          paths: ["a.ts"],
+          read: () =>
+            Deferred.succeed(started, undefined).pipe(
+              Effect.andThen(Effect.never),
+              Effect.ensuring(Deferred.succeed(stopped, undefined))
+            )
+        }
+      })
+      channel.port1.postMessage({ _tag: "Read", id: 1, paths: ["/a.ts"] })
+      yield* Deferred.await(started)
+      fail()
+      expect((yield* Deferred.await(stopped).pipe(Effect.timeoutOption("1 second")))._tag).toBe("Some")
+    }).pipe(Effect.scoped))
+
   it.effect("a worker error the browser gives no error for is logged as ErrorEvent", () => {
     const telemetry = Telemetry.make()
     return Effect.gen(function*() {

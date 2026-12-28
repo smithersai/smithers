@@ -38,6 +38,24 @@ const row = {
 }
 
 describe("the queue fixture", () => {
+  it("keeps event labels separate through manifest loading and reports invalid overrides at their use", async () => {
+    const manifest = queueManifest()
+    const events = manifest.contributes.views[0].events
+    manifest.$defs.Note.title = "Shared"
+    events[1].payload.title = "Approval"
+    events[2].payload.title = ""
+    const loaded = await load([builtIn(manifest)])
+    expect(loaded.refused).toEqual([])
+    const notes = loaded.contributions.views[0]!.events.slice(1, 4)
+    expect(notes.map((event) => "flow" in event ? event.payload?.title : undefined)).toEqual(["Approval", "", "Shared"])
+    expect(manifest.$defs.Note.title).toBe("Shared")
+
+    events[2].payload.description = 0
+    expect(await refusals([builtIn(manifest)])).toEqual([
+      ["queue", "invalid", "contributes.views[0].events[2].payload.description"]
+    ])
+  })
+
   it("decodes, checks and loads through the real loader", async () => {
     const { contributions, refused } = await load([builtIn(queueManifest())])
     expect(refused).toEqual([])

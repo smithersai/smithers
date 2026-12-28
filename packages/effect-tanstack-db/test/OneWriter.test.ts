@@ -178,8 +178,8 @@ describe("one writer per persisted synced collection", () => {
     await until(() => ids(second.notes).join() === "a,b")
     expect(ids(first.notes)).toEqual(["a", "b"])
     expect({
-      writer: await roles(on.metrics, on.collection, "writer"),
-      watcher: await roles(on.metrics, on.collection, "watcher")
+      writer: await roles(on.metrics, "unknown", "writer"),
+      watcher: await roles(on.metrics, "unknown", "watcher")
     }).toEqual({ writer: 1, watcher: 1 })
   })
 
@@ -402,11 +402,11 @@ describe("one writer per persisted synced collection", () => {
     const exit = await Effect.runPromiseExit(broken.notes.preload)
     expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "LoadFailed" })
     expect(broken.notes.tanstack.status).toBe("error")
-    // Logged by the collection and the error's name, never its message.
+    // Log the public collection kind and error category only.
     const failed = () => broken.logs.filter(({ message }) => (message as Array<unknown>)[0] === "persisted sync failed")
     await until(() => failed().length > 0)
     expect(failed().map(({ level, annotations }) => [level, annotations])).toEqual([
-      ["Warn", { collection: on.collection, error: "Error" }]
+      ["Warn", { collection: "unknown", error: "Error" }]
     ])
     expect(JSON.stringify(broken.logs)).not.toContain("the source broke")
     // Nobody holds the lock: the next program writes.

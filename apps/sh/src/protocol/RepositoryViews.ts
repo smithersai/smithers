@@ -10,7 +10,7 @@ export const recordings = [
 ] as const
 
 export const hasProfilePath = (owner: string) => isPublicOwner(owner) && isRepositoryOwnerRoute(owner)
-  && !["host", "cloud", "pricing", "ci", "open-source", "agents", "flows", "settings", "bug"].includes(owner.toLowerCase())
+  && !["host", "cloud", "pricing", "ci", "open-source", "agents", "brand", "flows", "settings", "bug"].includes(owner.toLowerCase())
 export const profilePath = (owner: string) => (hasProfilePath(owner) ? "/" : "/app/owners/") + encodeURIComponent(owner)
 export const repositoryPath = (owner: string, name: string) =>
   (isRepositoryOwnerRoute(owner) ? "/" : "/app/repos/") + encodeURIComponent(owner) + "/" + encodeURIComponent(name)

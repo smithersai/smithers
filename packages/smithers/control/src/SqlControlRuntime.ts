@@ -1825,7 +1825,8 @@ const makeRuntime = (
       ) {
         yield* requireRow(target.runId)
         const identity = approvalIdentity(target)
-        yield* sql`
+        // The engine or another process may hold the write lock when a run asks, so contention retries here too.
+        yield* writer.write(sql`
           INSERT INTO control_tokens (
             target_tag, run_id, target_id, token_id, target_json, resolved, decision_principal_json
           )
@@ -1834,7 +1835,7 @@ const makeRuntime = (
             ${JSON.stringify(target)}, 0, NULL
           )
           ON CONFLICT (target_tag, run_id, target_id) DO NOTHING
-        `.pipe(Effect.mapError(persistence("register an approval token")))
+        `).pipe(Effect.mapError(persistence("register an approval token")))
         const rows = yield* sql<TokenRow>`
           SELECT token_id AS "tokenId", target_json AS "targetJson", resolved,
                  decision_principal_json AS "decisionPrincipalJson", decision_json AS "decisionJson"

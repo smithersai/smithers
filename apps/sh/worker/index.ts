@@ -1,3 +1,4 @@
+import { MCP_CONSENT_PATH, isMcpDiscoveryPath, parsePublicRepoMcpPath, publicRepoMcpApiPath } from "../../mvp/src/features/mcp/contract.ts"
 import { blocksCloudPurchase, waitlistResponse } from "../src/protocol/CloudAccess.ts"
 import { canonicalSlug, isRepositoryOwnerRoute } from "../src/protocol/Repository.ts"
 import { requestIdOf } from "./RequestId.ts"
@@ -104,7 +105,12 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
     })
   }
 
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
+  const repository = parsePublicRepoMcpPath(url.pathname)
+  if (repository && isRepositoryOwnerRoute(repository.owner)) {
+    url.pathname = publicRepoMcpApiPath(repository)
+    request = new Request(url, request)
+  }
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/") || isMcpDiscoveryPath(url.pathname)) {
     const started = Date.now()
     const isUpgrade = request.headers.get("upgrade")?.toLowerCase() === "websocket"
     try {
@@ -157,9 +163,10 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
     }
   }
 
+  const isConsent = url.pathname === MCP_CONSENT_PATH
   let variesByDestination = false
   // Serve exact static files directly if they exist (except `/` and `/index.html`)
-  if (url.pathname !== "/" && url.pathname !== "/index.html") {
+  if (!isConsent && url.pathname !== "/" && url.pathname !== "/index.html") {
     const assetRes = await env.ASSETS.fetch(request)
     if (assetRes.status !== 404) return assetRes
     const kind = missingPathKind(url.pathname)
@@ -182,6 +189,10 @@ export const handleSiteRequest = async (request: Request, env: SiteEnv): Promise
   const headers = new Headers(htmlRes.headers)
   if (variesByDestination) headers.append("vary", "Accept, Sec-Fetch-Dest")
   headers.set("cache-control", variesByDestination ? "no-store" : "public, max-age=0, must-revalidate")
+  if (isConsent) {
+    headers.set("cache-control", "no-store, no-transform")
+    headers.set("referrer-policy", "no-referrer")
+  }
   // Keep the terminal and its pairing UI free of injected analytics scripts.
   // Leave the public landing page and repository previews on their own policies.
   if (/^\/app(?:\/[^/]*)?\/?$/.test(url.pathname)) headers.append("cache-control", "no-transform")

@@ -3,15 +3,18 @@ smthrs flow — Discover, plan, and start durable flows
 Usage: smthrs flow <command>
 
 Commands:
+  draft    Draft a reusable flow from a terminal conversation; writes nothing until you pass the reviewed --digest
   edit     Propose a change to a flow; waits for the person's confirmation
   execute  Execute a previously approved plan payload
   list     List project flows
   new      Create a new flow; waits for the person's confirmation
   plan     See what a flow would run
   run      Run a flow with typed input
+  save     Save a completed agent run as a reusable flow; writes nothing until you pass the reviewed --digest
   show     Show a flow's steps and versions
   source   Co-edit a flow's source
   start    Plan, approve, and start one flow; optionally detach after durable admission
+  test     Check the task text a saved flow hands an agent against its contract, offline and without a model
 
 Custom Global Options:
   --audience <auto|human|agent>  Presentation audience; auto detects agent harnesses, CI, and terminals (default: auto)

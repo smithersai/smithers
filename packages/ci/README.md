@@ -75,6 +75,8 @@ npx --yes smithers-ci@1.0.0-rc.29 --commits 10
 
 Smithers runs each commit twice in disposable copies—baseline vs. cached—and reports coverage, cache hits, timing, and mismatches (exits `1` if results disagree).
 
+On main, [read the recommendation](docs/reference/cli.md#decide-whether-to-change-ci) before generating a workflow. Smithers can recommend keeping CI unchanged when savings in parallel work leave the wait almost unchanged. A short or incomplete replay explains what evidence is missing. Keep all required checks in place during any trial.
+
 ### 3. Generate your CI workflow
 
 ```sh

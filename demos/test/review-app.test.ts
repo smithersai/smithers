@@ -1,3 +1,4 @@
+import { paperTokens } from "@smthrs/ui/design"
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -5,6 +6,7 @@ import { join, resolve } from "node:path"
 import { describe, it } from "node:test"
 import { pathToFileURL } from "node:url"
 import { chromium } from "playwright"
+import { settleBrandFonts } from "../harness/brand.ts"
 import { SmithersR2Manifest, SmithersReviewApp, SmithersVerificationMatrix } from "../harness/target.ts"
 import { createReleaseReviewAlchemyConfig } from "../review-app/alchemy.run.ts"
 import { buildReviewAppBundle } from "../review-app/build.ts"
@@ -41,34 +43,66 @@ describe("Smithers Release Review App build, worker, and targets", () => {
     }
   })
 
-  it("keeps flow badges in their cards and restores keyboard focus after rendering", async t => {
+  it("wears the Smithers mark, palette and fonts in both themes without the network", async (t) => {
+    const tmpOut = mkdtempSync(join(tmpdir(), "smithers-review-brand-"))
+    t.after(() => rmSync(tmpOut, { recursive: true, force: true }))
+    const { indexHtmlPath } = buildReviewAppBundle({ repoRoot: REPO_ROOT, outDir: tmpOut })
+    const browser = await chromium.launch()
+    t.after(() => browser.close())
+    for (const scheme of ["light", "dark"] as const) {
+      const page = await browser.newPage({ colorScheme: scheme })
+      const requests: Array<string> = []
+      page.on("request", (request) => {
+        if (/^https?:/.test(request.url())) requests.push(request.url())
+      })
+      await page.goto(pathToFileURL(indexHtmlPath).href)
+      await settleBrandFonts(page)
+      const color = (selector: string, property: string) =>
+        page.locator(selector).first().evaluate((el, name) => getComputedStyle(el).getPropertyValue(name), property)
+      const rgb = (hex: string) =>
+        `rgb(${hex.slice(1).match(/../g)!.map((pair) => Number.parseInt(pair, 16)).join(", ")})`
+      const paper = paperTokens[scheme]
+      assert.equal(await color("body", "background-color"), rgb(paper.paper))
+      assert.equal(await color("body", "color"), rgb(paper.ink))
+      assert.equal(await color(".brand .mark path", "fill"), rgb(scheme === "light" ? "#6146ca" : "#bdaaff"))
+      assert.equal(await color("#btn-mark-reviewed", "background-color"), rgb(paper.signal))
+      assert.equal(await color("#btn-mark-reviewed", "color"), rgb(paper.onSignal))
+      assert.match(await color("body", "font-family"), /^Geist,/)
+      assert.deepEqual(requests, [])
+      await page.close()
+    }
+  })
+
+  it("keeps flow badges in their cards and restores keyboard focus after rendering", async (t) => {
     const tmpOut = mkdtempSync(join(tmpdir(), "smithers-review-keyboard-"))
     t.after(() => rmSync(tmpOut, { recursive: true, force: true }))
     const { indexHtmlPath } = buildReviewAppBundle({ repoRoot: REPO_ROOT, outDir: tmpOut })
     const browser = await chromium.launch()
     t.after(() => browser.close())
     const page = await browser.newPage({ reducedMotion: "reduce" })
-    await page.route(/^https?:/, route => route.abort())
+    await page.route(/^https?:/, (route) => route.abort())
     await page.goto(pathToFileURL(indexHtmlPath).href)
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
       const rows = page.locator(".flow-card-meta")
       assert.ok(await rows.count() > 0)
-      assert.ok(await rows.evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth)))
+      assert.ok(await rows.evaluateAll((els) => els.every((el) => el.scrollWidth <= el.clientWidth)))
     }
     // Recordings can be shared across flows. Only the activated card should be selected.
     const recordings = page.locator(".quick-video-btn")
     for (const button of await recordings.all()) {
       await button.press("Enter")
-      assert.equal(await page.locator('.quick-video-btn[aria-pressed="true"]').count(), 1)
-      assert.ok(await button.evaluate(el => el.matches(':focus-visible[aria-pressed="true"]')))
+      assert.equal(await page.locator(".quick-video-btn[aria-pressed=\"true\"]").count(), 1)
+      assert.ok(await button.evaluate((el) => el.matches(":focus-visible[aria-pressed=\"true\"]")))
     }
     for (const selector of [".flow-card", ".pillar-rollup-card"]) {
       const button = page.locator(selector).nth(1)
       await button.press("Space")
       assert.equal(await button.getAttribute("aria-pressed"), "true")
-      assert.ok(await button.evaluate(el => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle === "solid"))
+      assert.ok(
+        await button.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle === "solid")
+      )
     }
   })
 

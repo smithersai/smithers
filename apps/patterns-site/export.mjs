@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs"
 import { readCatalog } from "./catalog.mjs"
 import { flowManifest, exportTypeScript, installCommand, installPrompt, installTargets } from "./site/codegen.mjs"
+import { expandStandard } from "./site/component-ops.mjs"
 import { exportSkill, readDraft } from "./site/flow.mjs"
 import { describe } from "./site/generate.mjs"
 import { importSkill } from "./site/import-skill.mjs"
@@ -24,17 +25,19 @@ const argv = process.argv.slice(3)
 const options = new Set(argv)
 const installIdx = argv.indexOf("--install")
 const installTarget = installIdx !== -1 ? argv[installIdx + 1] : undefined
-if (installTarget !== undefined && !Object.hasOwn(installTargets, installTarget)) {
-  process.stderr.write(`Unknown --install target "${installTarget}". Use one of: ${Object.keys(installTargets).join(", ")}\n`)
+if (installIdx !== -1 && !Object.hasOwn(installTargets, installTarget)) {
+  const error = installTarget === undefined ? "Missing --install target" : `Unknown --install target "${installTarget}"`
+  process.stderr.write(`${error}. Use one of: ${Object.keys(installTargets).join(", ")}\n`)
   process.exit(1)
 }
 
-const flow = options.has("--from-skill")
+const draft = options.has("--from-skill")
   ? importSkill(input)
   : options.has("--describe")
   ? describe(input, readCatalog(readFileSync(new URL("./site/index.html", import.meta.url), "utf8")).sections.flatMap(s => s.items))
   : readDraft(input)
 
+const flow = options.has("--draft") ? draft : expandStandard(draft)
 if (options.has("--draft")) {
   process.stdout.write(JSON.stringify(flow, null, 2) + "\n")
 } else if (options.has("--manifest")) {

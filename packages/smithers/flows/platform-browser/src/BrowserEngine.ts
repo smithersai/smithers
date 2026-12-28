@@ -25,6 +25,7 @@
 import type { RunInspection } from "@smthrs/engine-store"
 import type { Flow as FlowTypes } from "@smthrs/flow"
 import { RetryPolicy, RunMetrics } from "@smthrs/flow"
+import { annotate, annotations, hasInterruptsOnly, interrupt } from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Deferred from "effect/Deferred"
@@ -316,7 +317,6 @@ export const make = (options: Options): Effect.Effect<Service, never, TabChannel
   Effect.gen(function*() {
     const port = yield* (yield* TabChannel).open(options.name)
     const inbox = yield* port.subscribe
-    const notices = yield* Effect.acquireRelease(PubSub.unbounded<Notice>(), PubSub.shutdown)
     const client = crypto.randomUUID()
     const pending = new Map<
       number,
@@ -324,6 +324,16 @@ export const make = (options: Options): Effect.Effect<Service, never, TabChannel
     >()
     let next = 0
     let failed = yield* Deferred.make<EngineUnavailable>()
+    // The inbox stops first so a late Leader cannot reset the interrupted gate.
+    const Closed = Context.Service<boolean>("@smthrs/platform-browser/BrowserEngine/Closed")
+    const shutdown = annotate(interrupt(), Context.make(Closed, true))
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function*() {
+        yield* Deferred.failCause(failed, shutdown)
+        for (const { reply } of pending.values()) yield* Deferred.failCause(reply, shutdown)
+      })
+    )
+    const notices = yield* Effect.acquireRelease(PubSub.unbounded<Notice>(), PubSub.shutdown)
     // Fails requests until a live leader announces itself, and records why.
     const fail = (reason: EngineUnavailable["reason"], error: string) =>
       Effect.gen(function*() {
@@ -518,6 +528,12 @@ export const make = (options: Options): Effect.Effect<Service, never, TabChannel
           // Stream.retry resets the policy after each emitted snapshot. This policy has no attempt limit.
           Stream.retry(retry),
           Stream.orDie,
+          // An unanswered read may see our shutdown before the subscription ends. Preserve caller cancellation.
+          Stream.catchCause((cause) =>
+            hasInterruptsOnly(cause) && Context.getOrUndefined(annotations(cause), Closed) === true
+              ? Stream.empty
+              : Stream.failCause(cause)
+          ),
           Stream.interruptWhen(PubSub.awaitShutdown(notices))
         )
       }))

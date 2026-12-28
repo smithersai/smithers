@@ -700,25 +700,37 @@ export function renderMarkdown(source, options = {}) {
   const links = []
   const slugs = new Map()
   const sections = [{ id: "", heading: "", level: 0, text: "" }]
-  let currentBlock = ""
   const ctx = {
     refs,
     link: options.link,
     image: options.image ?? ((src) => ({ href: safeUrl(src) })),
     wikilink: options.wikilink,
-    record: (link) => links.push({ ...link, block: currentBlock }),
+    record: (link) => links.push(link),
   }
   ctx.link ??= (href) => ({ href: safeUrl(href) })
 
   const inline = (text) => {
-    currentBlock = text
-    return renderInline(text, ctx)
+    const first = links.length
+    const inner = renderInline(text, ctx)
+    // Reuse the rendered block so backlink context never runs link checks again.
+    if (links.length > first) {
+      const context = htmlToText(inner)
+      for (let index = first; index < links.length; index++) {
+        links[index].block = text
+        links[index].context = context
+      }
+    }
+    return inner
   }
   const uniqueSlug = (text) => {
     const base = slugify(text) || "section"
-    const seen = slugs.get(base) ?? 0
-    slugs.set(base, seen + 1)
-    return seen === 0 ? base : `${base}-${seen}`
+    // A numbered ID can also be the literal slug of another heading.
+    let suffix = slugs.get(base) ?? 0
+    let id = base
+    while (slugs.has(id)) id = `${base}-${++suffix}`
+    slugs.set(base, suffix)
+    if (id !== base) slugs.set(id, 0)
+    return id
   }
 
   const render = (list, tight = false) =>
@@ -761,7 +773,6 @@ export function renderMarkdown(source, options = {}) {
           case "hr":
             return "<hr>"
           case "html":
-            currentBlock = ""
             return sanitizeHtml(block.html, ctx)
           default:
             return ""
@@ -788,8 +799,7 @@ export function renderMarkdown(source, options = {}) {
     title,
     headings,
     sections: sections.filter((section) => section.id !== "" || section.text !== ""),
-    // The plain text of the block each link sits in, for backlink context.
-    links: links.map((link) => ({ ...link, context: htmlToText(renderInline(link.block, { ...ctx, record: null })) })),
+    links,
   }
 }
 

@@ -9,8 +9,9 @@
  *   is its process's exit: 0 is a pass and anything else is a fail.
  * - `streamed`: one process per run, such as one `smthrs ci`, that prints a
  *   line `<check> pass` or `<check> fail` as each check finishes, with an
- *   optional third word, the check's seconds. Other lines are ignored. A
- *   process that ends without reporting every check loses the run.
+ *   optional third word giving the duration in seconds. Decimal seconds are
+ *   rounded to the nearest whole second. Other lines are ignored. A process
+ *   that ends without reporting every check loses the run.
  *
  * What a result means is kept strict:
  *
@@ -192,7 +193,7 @@ export const layer = (options: Options): Layer.Layer<Ci, never, ChildProcessSpaw
     })
   )
 
-const Line = /^(\d+) (pass|fail)(?: (\d+))?$/
+const Line = /^(\d+) (pass|fail)(?: (\d+(?:\.\d+)?))?$/
 
 /**
  * The `Ci` over one command per run, which prints each check's verdict as it
@@ -221,11 +222,14 @@ export const streamed = (options: StreamedOptions): Layer.Layer<Ci, never, Child
                   entry.check === check
                 )
               ) return
-              const now = yield* Clock.currentTimeMillis
+              const duration = match[3] === undefined
+                ? seconds(started, yield* Clock.currentTimeMillis)
+                : Math.round(Number(match[3]))
+              if (!Number.isSafeInteger(duration)) return
               record.finished.push({
                 check,
                 verdict: match[2] === "pass" ? "pass" : "fail",
-                duration: match[3] === undefined ? seconds(started, now) : Number(match[3])
+                duration
               })
             }))
           yield* Effect.all([verdicts, Stream.runDrain(handle.stderr), handle.exitCode], {

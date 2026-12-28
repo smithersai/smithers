@@ -582,8 +582,8 @@ describe("@smthrs/harness-detect fuzz invariants", () => {
                 }
               }
             }
-            const installedCount = rows.filter((r) => r.binary !== null).length
-            return probedBinaries.length === installedCount
+            const installed = new Set(rows.flatMap((r) => r.binary === null ? [] : [r.binary]))
+            return probedBinaries.length === installed.size
           }),
         { seed: seed + 4, executions }
       )

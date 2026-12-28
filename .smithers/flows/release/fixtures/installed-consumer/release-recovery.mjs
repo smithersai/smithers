@@ -1,7 +1,8 @@
 /**
  * Exercise the installed CLI over a local SQLite journal. Each invocation is a
- * new OS process. The third action either loses its host before the
- * write, or writes and parks until cancelled. These require different decisions.
+ * new OS process. Third loses its host before or after the write, or parks
+ * before or after the write until cancelled. Each recovery decision must
+ * preserve both the action attempts and the observed effects.
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
@@ -16,13 +17,15 @@ import { Effect, Layer, Schema } from "effect"
 import { appendFileSync, existsSync, writeFileSync } from "node:fs"
 import { value } from "./helper.ts"
 
+const tier = existsSync("lost-receipt") ? "irreversible" : "sealed"
 const step = (name: string) => Action.make(name, {
-  payload: {}, success: Schema.String, tier: "sealed", implementationVersion: "1"
+  payload: {}, success: Schema.String, tier: name === "Third" ? tier : "sealed", implementationVersion: "1"
 })
 const first = step("First"), second = step("Second"), third = step("Third")
 const handler = (name: string) => Effect.gen(function*() {
   appendFileSync("attempts", name + "\\n")
   if (name === "Third" && !existsSync("release")) {
+    if (existsSync("cancel-before-write")) return yield* Effect.never
     if (existsSync("cancel")) {
       appendFileSync("effects", name + "\\n")
       return yield* Effect.never
@@ -30,7 +33,8 @@ const handler = (name: string) => Effect.gen(function*() {
     // The parent signals only after the two other actions finish. Crash this
     // disposable detached host, leaving its journal for the next process.
     for (let i = 0; i < 1200 && !existsSync("crash"); i++) yield* Effect.sleep(100)
-    writeFileSync("interrupted", "before write")
+    if (tier === "irreversible") appendFileSync("effects", name + "\\n")
+    writeFileSync("interrupted", tier)
     process.kill(process.pid, "SIGKILL")
     return yield* Effect.never
   }
@@ -45,17 +49,14 @@ export const layer = Layer.mergeAll(
 )
 export default Flow.make("release-proof", {
   description: "Interrupted parallel work", capabilities: ["fs:write:**"],
-  effects: { reads: [], writes: ["**"], mode: "expected", onConflict: "serialize", tier: "sealed" },
+  effects: { reads: [], writes: ["**"], mode: "expected", onConflict: "serialize", tier },
   payload: {}, success: Schema.Unknown,
   // Parallel cancellation exercises the sibling-retry bug. For the crash,
   // make Third depend on durable completion of the first two calls.
-  body: existsSync("cancel")
-    ? Node.capture({ value }, () => Node.all({ a: first.call({}), b: second.call({}), c: third.call({}) }))
-    : Node.capture({ value }, () =>
-      Node.all({ a: first.call({}), b: second.call({}) }).pipe(
-        Node.bindPlanned(Node.capture({}, () => third.call({})))
-      ))
-
+  body: existsSync("cancel") || existsSync("cancel-before-write")
+    ? Node.capture({}, () => Node.all({ a: first.call({}), b: second.call({}), c: third.call({}) }))
+    : Node.capture({}, () =>
+      Node.all({ a: first.call({}), b: second.call({}) }).pipe(Node.andThen(third.call({}))))
 })
 `
 
@@ -84,7 +85,8 @@ const verify = async (scenario) => {
     ? readFileSync(join(root, name), "utf8").trim().split("\n").sort()
     : []
   const waitFor = async (ready, message) => {
-    for (let i = 0; i < 600; i++) {
+    const deadline = Date.now() + 60_000
+    while (Date.now() < deadline) {
       if (ready()) return
       await sleep(100)
     }
@@ -97,7 +99,7 @@ const verify = async (scenario) => {
     mkdirSync(flow, { recursive: true })
     writeFileSync(join(root, "package.json"), '{"private":true}')
     assert.equal(spawnSync("git", ["init", "-q"], { cwd: root, env }).status, 0)
-    if (scenario === "cancel") writeFileSync(join(root, "cancel"), "")
+    if (scenario !== "crash") writeFileSync(join(root, scenario), "")
     const helper = join(flow, "helper.ts")
     writeFileSync(helper, 'export const value = "Third"')
     writeFileSync(join(flow, "flow.ts"), source)
@@ -111,30 +113,54 @@ const verify = async (scenario) => {
     const inspect = () => cli(["runs", "show", runId])
     const show = () => inspect().status
     assert.equal(show(), "running")
-    if (scenario === "cancel") {
+    if (scenario === "cancel" || scenario === "cancel-before-write") {
       cli(["cancel", runId])
       assert.equal(show(), "cancelled")
       active = undefined
       writeFileSync(join(root, "release"), "")
-      for (const from of [[], ["--from", "Third"], ["--from", "First"]]) {
+      for (const from of [[], ["--from", "Third"], ["--from", "First"], ["--from", "Second"]]) {
         const refusal = cli(["runs", "retry", runId, ...from, "--wait"], false)
         assert.equal(refusal.code, "InvalidInput")
         assert.match(refusal.message, /scheduled Third/)
         assert.match(refusal.message, /Check the journal and external effects/)
         assert.deepEqual(lines("attempts"), all)
-        assert.deepEqual(lines("effects"), all)
+        assert.deepEqual(lines("effects"), expected)
       }
+      assert.equal(show(), "cancelled")
       return
     }
     writeFileSync(join(root, "crash"), "")
     await waitFor(() => existsSync(join(root, "interrupted")), "Host did not reach crash point")
-    assert.equal(show(), "running")
+    await waitFor(() => inspect().recovery?.reason === "local-worker-exited", "Worker exit not detected")
     active = undefined
+    const recorded = inspect()
+    assert.equal(recorded.status, "running")
+    assert.equal(recorded.health.attention, "unhealthy")
+    if (scenario === "lost-receipt") {
+      assert.deepEqual(lines("effects"), all)
+      // A replay would now finish and append another write to the destination.
+      writeFileSync(join(root, "release"), "")
+      const resumed = cli(["runs", "resume", runId], false)
+      assert.match(resumed.cause, /may have completed/)
+      const failed = inspect()
+      assert.equal(failed.status, "failed")
+      assert.equal(failed.recovery.reason, "outcome-unknown")
+      assert.equal(failed.failure.action, "Third")
+      assert.equal(failed.failure.retryable, false)
+      assert.match(failed.failure.message, /may have completed/)
+      const terminal = cli(["runs", "resume", runId], false)
+      assert.match(terminal.next, /destination/)
+      assert.doesNotMatch(terminal.next, /flow start/)
+      const retry = cli(["runs", "retry", runId, "--from", "First", "--wait"], false)
+      assert.match(retry.message, /destination/)
+      assert.deepEqual(lines("attempts"), all)
+      assert.deepEqual(lines("effects"), all)
+      return
+    }
     // Reconcile against the effect sink before authorizing the missing write.
     assert.deepEqual(lines("effects"), finished)
     // A helper edit with the same declared step version must affect the next
     // plan, while the old execution must finish using the original helper.
-    const recorded = inspect()
     const unchanged = plan()
     const repeated = plan()
     writeFileSync(helper, 'export const value = "Edited"')
@@ -146,6 +172,7 @@ const verify = async (scenario) => {
     assert.notEqual(edited.executionDigest, unchanged.executionDigest)
     writeFileSync(join(root, "release"), "")
     const receipt = cli(["runs", "resume", runId])
+    assert.equal(receipt.runId, runId)
     assert.equal(receipt.status, "completed")
     const finishedRun = inspect()
     assert.equal(finishedRun.status, "completed")
@@ -158,7 +185,12 @@ const verify = async (scenario) => {
   }
 }
 
-for (const scenario of ["crash", "cancel"]) {
-  await verify(scenario)
-  console.log("CLI recovery ok", scenario)
+for (const scenario of ["crash", "cancel-before-write", "cancel", "lost-receipt"]) {
+  try {
+    await verify(scenario)
+    console.log("CLI recovery ok", scenario)
+  } catch (error) {
+    console.error("CLI recovery failed", scenario, error)
+    process.exitCode = 1
+  }
 }

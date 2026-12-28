@@ -1,16 +1,15 @@
 ---
 title: "Quickstart"
-description: "Run your first model-backed step: declare a typed research step, script the model, compose the layers, and read a typed result with no API key."
+description: "Run a typed research step offline with a scripted model and a scripted completion check."
 sidebar:
   order: 2
 ---
 
-This quickstart runs one model-backed step end to end. The agent loop is the
-production one; only the model is scripted, so the run is deterministic and
-needs no API key. By the end you will have a step whose answer arrives as a
-typed value, decoded by the schema you declared. Each step below is
-TypeScript; the [VibeLang tab](#the-same-walkthrough-in-vibelang) runs the same
-step as Effect code.
+Run a research step through the production agent loop without an API key.
+A scripted model supplies the answer and `ScriptedJudge.layer` checks the
+agent's completion claims offline. Your schema decodes the answer into a
+typed value. Follow the TypeScript steps below or use the
+[VibeLang example](#the-same-walkthrough-in-vibelang).
 
 A runnable version of this walkthrough lives in the Smithers repository, as
 [`packages/smithers/agent/examples/11-agent-step.ts`](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/examples/11-agent-step.ts).
@@ -118,10 +117,12 @@ const seats = SeatResolver.layer({
 })
 ````
 
-This resolver is the only seam between the deterministic run and a live one. A
-production resolver answers with a provider route and a real context window;
-nothing above it changes. For that, see
-[Resolve seats into live models](./guides/seat-resolvers.md).
+The seat resolver chooses the model that generates the answer. For a live
+provider, [configure the route and context window](./guides/seat-resolvers.md).
+Completion checks use a separate evaluator. To run those checks with a live
+model too, import `Evaluator` as a namespace from `@smthrs/model/Evaluator`,
+resolve a judge seat and replace `ScriptedJudge.layer` in the next step with
+`Evaluator.layerFromSeat(judgeSeat)`.
 
 ## Compose the layers
 
@@ -280,7 +281,7 @@ const scripted = (answer: string): Model.Model =>
       ])
   })
 
-/** Every declared seat resolves to the scripted model: the only seam to a live run. */
+/** The resolver supplies the scripted model. ScriptedJudge checks completion separately. */
 const seats = (model: Model.Model) =>
   SeatResolver.layer({
     resolve: (id) =>

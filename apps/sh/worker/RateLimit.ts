@@ -1,3 +1,4 @@
+import { isRepositoryMcpRoute, mcpRepoSegments } from "../../mvp/src/features/mcp/contract.ts"
 /**
  * Lightweight edge rate limiter for `apps/sh`.
  *
@@ -76,7 +77,7 @@ export const classifyRouterRateRoute = (method: string, pathname: string): ShRat
       pathname === "/api/changesets" ||
       /^\/api\/changesets\/[^/]+\/merge$/.test(pathname) ||
       pathname === "/api/me/agent" || pathname === "/api/me/agent/connect" ||
-      pathname === "/api/mcp" ||
+      pathname === "/api/mcp" || mcpRepoSegments(pathname) !== undefined ||
       pathname === "/api/hub/token" ||
       pathname === "/api/tokens" ||
       /^\/api\/repos\/[^/]+\/[^/]+\/add(?:\/launch)?$/.test(pathname)
@@ -86,7 +87,7 @@ export const classifyRouterRateRoute = (method: string, pathname: string): ShRat
   }
   if (/^\/api\/sandboxes\/[^/]+\/ws$/.test(pathname) && upper === "GET") return "sandbox_write"
   if (pathname.startsWith("/api/hub/v1/blobs/") || pathname.startsWith("/v1/blobs/")) return "blob_io"
-  if (pathname.startsWith("/auth/") || pathname.startsWith("/api/auth/") || pathname === "/api/session") return "auth"
+  if (isRepositoryMcpRoute(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/api/auth/") || pathname === "/api/session") return "auth"
   return undefined
 }
 

@@ -19,6 +19,12 @@
 
 ### Fixed
 
+- `Burndown.round` keeps a successful `land` marked `landed` when `detail`
+  throws. The row and `release` still report the rendering fault. Without a
+  `land` member, a throwing `detail` still fails the item.
+- A large `landConcurrency` no longer allocates more landing workers than
+  selected items or fails a small round with an invalid array length.
+
 - An unnamed `Kanban.make` board is tagged `kanban@2(…)`, so no current tag
   can equal a tag from the build that put the card count where the card ids
   are now: a two-card board and a board whose one card is `2` both read

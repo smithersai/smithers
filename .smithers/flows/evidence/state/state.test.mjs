@@ -596,7 +596,8 @@ test('signed-out endpoints must match the expected JSON refusal', async () => {
 const workflowSpec = { repository: 'example/team', branch: 'main', event: 'push', file: 'ci.yml', steps: ['Build'] }
 const run = {
   id: 42, run_attempt: 2, head_branch: 'main', head_sha: 'b'.repeat(40), event: 'push', path: '.github/workflows/ci.yml',
-  status: 'queued', conclusion: null, head_repository: { full_name: workflowSpec.repository }
+  status: 'queued', conclusion: null, repository: { full_name: workflowSpec.repository },
+  head_repository: { full_name: workflowSpec.repository }
 }
 const job = {
   run_attempt: 2, run_id: 42, head_sha: run.head_sha, id: 7, status: 'completed', conclusion: 'failure',
@@ -873,7 +874,7 @@ test('completed and open failures stay attached to their own job links in either
 
 test('the detail limit never separates a failure label from its job link', async () => {
   const repository = 'a'.repeat(39) + '/' + 'b'.repeat(100)
-  const active = { ...run, head_repository: { full_name: repository } }
+  const active = { ...run, repository: { full_name: repository }, head_repository: { full_name: repository } }
   const label = 'C'.repeat(48)
   const open = { ...job, id: 8, status: 'in_progress', conclusion: null, steps: [
     { name: label, status: 'completed', conclusion: 'failure' }
@@ -2965,5 +2966,193 @@ test('seeded final decisions require a fresh reference, exact identity and fresh
     const context = JSON.stringify({ i, at, ttl, rows })
     assert.equal(decision.progress.passed, eligible.length, context)
     assert.equal(decision.verdict, blocked ? 'blocked' : eligible.length === 2 ? 'verified' : 'unknown', context)
+  }
+})
+
+test('a pinned push never follows a newer commit or picks one of several runs', async () => {
+  const headSha = run.head_sha
+  const spec = { ...workflowSpec, headSha, requiredJobs: ['Build'], budgetSeconds: 300 }
+  const stamp = s => new Date(epoch - s * 1000).toISOString().replace('.000Z', 'Z')
+  const finished = { ...run, run_attempt: 1, status: 'completed', conclusion: 'success',
+    created_at: stamp(310), updated_at: stamp(11) }
+  const build = { ...job, run_attempt: 1, name: 'Build', conclusion: 'success', steps: [],
+    started_at: stamp(280), completed_at: stamp(30) }
+  const { reader, calls } = actions({ total_count: 1, jobs: [build] }, finished, spec)
+  const good = await answer(reader)
+  assert.equal(good.verdict, 'verified')
+  assert.equal(good.evidence[0].subject, headSha)
+  assert.equal(calls[0], 'https://api.github.com/repos/example/team/actions/workflows/ci.yml/runs?branch=main&per_page=1&event=push&head_sha=' + headSha)
+  assert.equal(calls.length, 2)
+  for (const [count, rows] of [[0, []], [1, [{ ...finished, head_sha: 'a'.repeat(40) }]],
+    [2, [finished]], [1, [finished, finished]], [undefined, [finished]], [0, [finished]]]) {
+    const requests = []
+    const pinned = githubWorkflow(info('ci'), async url => {
+      requests.push(url)
+      return Response.json({ total_count: count, workflow_runs: rows })
+    }, spec, now)
+    const result = await answer(createReader(options([pinned])))
+    assert.equal(result.verdict, 'unknown')
+    assert.equal(requests.length, 1)
+    if (rows.length === 0) assert.match(result.evidence[0].detail, /No push run reported/)
+  }
+  const wrong = actions({ total_count: 1, jobs: [{ ...build, head_sha: 'd'.repeat(40) }] }, finished, spec)
+  assert.equal((await answer(wrong.reader)).verdict, 'unknown')
+  for (const change of [{ activity: 'queued' }, { event: 'workflow_dispatch' },
+    ...['', 'abcd', headSha.toUpperCase(), headSha + '&event=push', null, [headSha]].map(headSha => ({ headSha }))]) {
+    assert.throws(() => githubWorkflow(info('ci'), async () => {}, { ...spec, ...change }, now), /Invalid workflow selector/)
+  }
+})
+
+test('a pinned push needs complete jobs from its own attempt even without a required roster', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  const green = { ...run, status: 'completed', conclusion: 'success' }
+  const skipped = { ...job, conclusion: 'skipped' }
+  for (const jobs of [[], [skipped], [built, job], [built, { ...job, conclusion: 'cancelled' }],
+    [built, built], [{ ...built, run_attempt: 1 }], [{ ...built, run_id: 41 }],
+    [{ ...built, head_sha: 'a'.repeat(40) }], [{ ...built, status: 'in_progress', conclusion: null }]]) {
+    const result = await answer(actions({ total_count: jobs.length, jobs }, green, spec).reader)
+    assert.equal(result.verdict, 'unknown', JSON.stringify(jobs))
+    assert.equal(result.evidence[0].status, 'partial')
+    assert.equal(result.evidence[0].subject, run.head_sha)
+  }
+  const page = { total_count: 2, jobs: [built, skipped] }
+  const good = actions(page, green, spec)
+  const verified = await answer(good.reader)
+  assert.equal(verified.verdict, 'verified')
+  assert.deepEqual(await answer(good.reader), verified)
+  assert.equal(good.calls.length, 2)
+  assert.match(good.calls[1], /\/runs\/42\/attempts\/2\/jobs\?per_page=50$/)
+  for (const response of [() => { throw Error('offline') }, () => Response.json(page, { status: 206 })]) {
+    const unavailable = await answer(actions(response, green, spec).reader)
+    assert.equal(unavailable.verdict, 'unknown')
+    assert.match(unavailable.evidence[0].detail, /Job detail unavailable/)
+  }
+})
+
+test('a matching commit and head repository cannot qualify a foreign workflow run', async () => {
+  const spec = { ...workflowSpec, headSha: run.head_sha }
+  for (const repository of [undefined, { full_name: 'other/team' }]) {
+    const green = { ...run, repository, status: 'completed', conclusion: 'success' }
+    const { reader, calls } = actions({ total_count: 1, jobs: [built] }, green, spec)
+    assert.equal((await answer(reader)).verdict, 'unknown')
+    assert.equal(calls.length, 1)
+  }
+  const partial = githubWorkflow(info('ci'), async () => Response.json({
+    total_count: 1, workflow_runs: [{ ...run, status: 'completed', conclusion: 'success' }]
+  }, { status: 206 }), spec, now)
+  assert.equal((await answer(createReader(options([partial])))).evidence[0].status, 'unavailable')
+})
+
+test('a pinned workflow cannot inherit a fresh pass for a different commit', async () => {
+  const other = 'd'.repeat(40)
+  const history = {
+    last: () => ({ ...pass(), subject: other }), blocked: () => false,
+    markIssue() {}, record() { assert.fail('a mismatched result must not enter history') }
+  }
+  let reads = 0
+  const pinned = githubWorkflow(info('ci'), async () => {
+    reads++
+    throw Error('offline')
+  }, { ...workflowSpec, headSha: run.head_sha }, now)
+  const reopened = createReader({ ...options([pinned]), history })
+  const result = await answer(reopened)
+  assert.equal(result.verdict, 'unknown')
+  assert.equal(reads, 1)
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(other))
+  const wrong = { ...pinned, read: async () => ({ ...pass(), subject: other }) }
+  assert.equal((await answer(createReader({ ...options([wrong]), history }))).verdict, 'unknown')
+})
+
+const cacheSummary = (overrides = {}) => ({
+  kind: 'smithers-cache-telemetry', transport: 'undici-pool',
+  wallTimeMs: 15000.83, activeRemoteWallTimeMs: 1427.39,
+  counts: { localHits: 18, remoteHits: 0, misses: 1, published: 0, metadataRequests: 1,
+    blobUploads: 199, blobDownloads: 0, ...overrides },
+  byTarget: [{ label: 'private-canary' }]
+})
+
+test('remote cache questions distinguish local reuse, metadata lookups, completed restores and publication', async () => {
+  const { remoteCacheReceipt } = await import('./Sources.ts')
+  for (const localHits of [0, 18]) for (const remoteHits of [0, 1]) for (const published of [0, 1]) {
+    const summary = cacheSummary({ localHits, remoteHits, published })
+    for (const goal of ['reuse', 'publication']) {
+      const expected = goal === 'reuse' ? remoteHits : published
+      const reader = createReader(options([recorded(info('cache'), async () =>
+        remoteCacheReceipt({ at: epoch, subject: 'attempt-1', summary }, goal))]))
+      const result = await answer(reader)
+      assert.equal(result.verdict, expected ? 'verified' : 'blocked')
+      assert.equal(result.evidence[0].subject, 'attempt-1')
+      assert.match(result.evidence[0].detail, new RegExp(remoteHits + ' remote hits? · ' + localHits + ' local hits'))
+      assert.match(result.evidence[0].detail, /1427 ms remote activity/)
+      assert.doesNotMatch(JSON.stringify(result), /private-canary/)
+    }
+  }
+})
+
+test('remote cache evidence rejects malformed counters, ambiguous runs and incomplete observations', async () => {
+  const { remoteCacheReceipt } = await import('./Sources.ts')
+  const summary = cacheSummary({ remoteHits: 1 })
+  const report = { at: epoch, subject: 'attempt-1', summary }
+  for (const field of Object.keys(summary.counts)) {
+    for (const bad of [-1, NaN, 1.2, '1', null, undefined, Infinity, 2 ** 53]) {
+      assert.equal(remoteCacheReceipt({ ...report, summary: cacheSummary({ [field]: bad }) }, 'reuse'), undefined)
+    }
+  }
+  for (const broken of [null, [], {}, { ...summary, kind: 'log' }, { ...summary, counts: null },
+    { ...summary, transport: 'unknown' }, { ...summary, transport: 'local-only' },
+    { ...summary, wallTimeMs: -1 }, { ...summary, activeRemoteWallTimeMs: Infinity },
+    { ...summary, activeRemoteWallTimeMs: 16000 }]) {
+    assert.equal(remoteCacheReceipt({ ...report, summary: broken }, 'reuse'), undefined)
+  }
+  for (const broken of [{ at: -1 }, { subject: '' }, { subject: 'bad\nrun' }, { at: 1.5 }]) {
+    assert.equal(remoteCacheReceipt({ ...report, ...broken }, 'publication'), undefined)
+  }
+  assert.equal(remoteCacheReceipt(report, 'typo'), undefined)
+  const local = cacheSummary({ metadataRequests: 0, blobUploads: 0 })
+  local.transport = 'local-only'
+  local.activeRemoteWallTimeMs = 0
+  assert.equal(remoteCacheReceipt({ ...report, summary: local }, 'reuse').status, 'fail')
+  const reader = createReader(options([recorded({ ...info('cache'), expectedSubject: 'attempt-1' },
+    async () => remoteCacheReceipt({ ...report, at: epoch - 100 }, 'reuse'))]))
+  assert.equal((await answer(reader, true)).verdict, 'unknown')
+  const mismatch = recorded({ ...info('cache'), expectedSubject: 'attempt-2' }, async () =>
+    remoteCacheReceipt(report, 'reuse'))
+  assert.equal((await answer(createReader(options([mismatch])))).verdict, 'unknown')
+})
+
+test('budget answers distinguish the last finisher from the longest job, including on failures', async () => {
+  const stamp = n => new Date(epoch - (500 - n) * 1000).toISOString().replace('.000Z', 'Z')
+  const spec = { ...workflowSpec, requiredJobs: ['Build', 'Test'], steps: ['Setup', 'Suite', 'Upload'], budgetSeconds: 300 }
+  const done = { ...run, run_attempt: 1, status: 'completed', conclusion: 'success',
+    created_at: stamp(0), updated_at: stamp(420) }
+  const step = (name, start, end) => ({ name, status: 'completed', conclusion: 'success',
+    started_at: stamp(start), completed_at: stamp(end) })
+  const build = { ...job, run_attempt: 1, name: 'Build', conclusion: 'success',
+    started_at: stamp(1), completed_at: stamp(300), steps: [step('Suite', 2, 290)] }
+  const check = { ...build, id: 8, name: 'Test', started_at: stamp(320), completed_at: stamp(420),
+    steps: [step('Setup', 321, 340), step('do not echo', 340, 350), step('Suite', 350, 404), step('Upload', 404, 417)] }
+  const read = async (jobs, row = done) => {
+    const { reader, calls } = actions({ total_count: jobs.length, jobs }, row, spec)
+    const result = (await answer(reader)).evidence[0]
+    assert.equal(calls.length, 2)
+    assert.doesNotMatch(JSON.stringify(result), /do not echo|host.invalid/)
+    return result
+  }
+  const slow = await read([check, build])
+  assert.equal(slow.status, 'fail')
+  assert.match(slow.detail, /longest Build 299s.*Last to finish · Test started after 320s · ran 100s · Suite 54s · Setup 19s · Upload 13s/)
+  assert.deepEqual(slow.references.slice(1).map(r => r.url.split('/').pop()), ['7', '8'])
+  const broken = { ...check, conclusion: 'failure' }
+  const failure = await read([build, broken], { ...done, conclusion: 'failure' })
+  assert.equal(failure.status, 'fail')
+  assert.match(failure.detail, /Failed job · Test.*Last to finish · Test started after 320s · ran 100s/)
+  assert.equal(failure.references.filter(r => r.url.endsWith('/job/8')).length, 1)
+  const tied = await read([check, { ...build, completed_at: check.completed_at }])
+  assert.doesNotMatch(tied.detail, /Last to finish/)
+  for (const steps of [[...check.steps, check.steps[0]], [step('Suite', 305, 360)],
+    [step('Setup', 322, 367), step('Suite', 340, 350)], [step('Suite', 400, 455)]]) {
+    const uncertain = await read([build, { ...check, steps }])
+    assert.match(uncertain.detail, /Test started after 320s · ran 100s/)
+    assert.doesNotMatch(uncertain.detail, /Suite|Setup|Upload/)
   }
 })

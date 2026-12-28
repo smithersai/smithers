@@ -492,7 +492,7 @@ const escapedByPage = (value: string): string => {
 /** What `Text.clean` gives for a text: the line that says why fast mode was not measured is cleaned. */
 const cleanedByTerminal = (value: string): string => {
   const printed = text({ ...emptyReport, fastNotMeasured: value })
-  return printed.slice(0, printed.length - "\n\n0 commits".length)
+  return printed.slice(0, printed.indexOf("\n\n0 commits"))
 }
 
 describe("the report's escaping, against its specification", () => {

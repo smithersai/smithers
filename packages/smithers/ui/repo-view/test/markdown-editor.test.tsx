@@ -169,6 +169,23 @@ describe("MarkdownEditor (fallback path)", () => {
 });
 
 describe("MarkdownEditor scrollToLine (fallback path)", () => {
+  for (const [name, source] of [
+    ["CRLF", "a\r\nbc"],
+    ["lone CR", "a\rbc"],
+  ] as const) {
+    test("places the caret before the first character after " + name, async () => {
+      const ref = createRef<MarkdownEditorHandle>();
+      await render(<MarkdownEditor ref={ref} value={source} fallback />);
+      const textarea = editor();
+      // Give happy-dom the browser's LF-normalized value without firing a user edit.
+      textarea.value = "a\nbc";
+      expect(ref.current!.scrollToLine(2)).toBe(true);
+      expect(textarea.selectionStart).toBe(2);
+      expect(textarea.selectionEnd).toBe(2);
+      expect(ref.current!.getMarkdown()).toBe(source);
+    });
+  }
+
   test("places the caret at the line's start, scrolls the textarea to it, and refuses a line past the end", async () => {
     let handle: MarkdownEditorHandle | null = null;
     await render(

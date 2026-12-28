@@ -151,6 +151,11 @@ export * as Serve from "./Serve.ts"
  */
 export * as Suggest from "./Suggest.ts"
 /**
+ * @category practice
+ * @since 1.0.0
+ */
+export * as Try from "./Try.ts"
+/**
  * @category output
  * @since 1.0.0-rc.0
  */

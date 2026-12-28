@@ -1,0 +1,593 @@
+// Runs the shipped installer offline, as `curl | sh` does. Only the network edge is replaced: `curl` serves a local
+// archive, and the `npm` inside it writes a small CLI that records its arguments. The shell, checksum, tar, file
+// changes and terminal are real. PATH holds only the utilities listed here, so a hidden need for Node or npm fails.
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { test } from "node:test"
+
+const source = readFileSync(new URL("./install-terminal.sh", import.meta.url), "utf8")
+const version = source.match(/^package=@smthrs\/cli@(\d+\.\d+\.\d+(?:-rc\.\d+)?)$/m)?.[1]
+const nodeVersion = source.match(/^node_version=(\d+\.\d+\.\d+)$/m)?.[1]
+/** The one release whose bare command the installer completes. It stays here when the pin moves on. */
+const bridged = "1.0.0-rc.29"
+const utilities = [
+  "cat", "chmod", "cut", "env", "grep", "gzip", "ls", "mkdir", "mktemp", "mv", "rm", "rmdir", "sed", "sh", "tar"
+]
+const pty = ["/usr/bin/script", "/bin/script"].find((path) => existsSync(path))
+const posix = { skip: process.platform === "win32" }
+const terminal = { skip: pty === undefined }
+
+const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`
+const locate = (name) => spawnSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).stdout.trim()
+
+function machine(t, { system = "Linux", cpu = "x86_64", target = "linux-x64" } = {}) {
+  const digester = locate("sha256sum") ? "sha256sum" : "shasum"
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "install-terminal-")))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, "it's home"), tools = join(dir, "tools"), log = join(dir, "log")
+  const root = join(home, ".smthrs"), command = join(root, "bin/smthrs")
+  mkdirSync(home)
+  mkdirSync(log)
+
+  const program = (path, body) => {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  }
+  for (const name of [...utilities, digester]) program(join(tools, name), `exec ${quote(locate(name))} "$@"`)
+  program(join(tools, "uname"), `case $1 in -s) echo ${system} ;; -m) echo ${cpu} ;; esac`)
+  program(join(tools, "curl"), `printf '%s\\n' "$*" >>"$LOG/curl"
+out=
+while [ $# -gt 1 ]; do if [ "$1" = -o ]; then out=$2; fi; shift; done
+if [ -n "$out" ]; then cat "$ARCHIVE" >"$out"; else cat "$INSTALLER"; fi`)
+
+  /** A Node that reports what the test says and runs scripts on the real one, with the stub npm beside it. */
+  const runtime = (bin, label) => {
+    program(join(bin, "node"), `if [ "$1" = --version ]; then echo v${label}; exit; fi
+if [ "$1" = -p ]; then echo "$FACTS"; exit; fi
+exec ${quote(process.execPath)} "$@"`)
+    program(join(bin, "npm"), `printf '%s\\n' "$@" >"$LOG/npm"
+{ command -v node; env | sed -n '/^[Nn][Pp][Mm]_/p'; } >"$LOG/npm-env"
+if [ -e "$LOG/npm-fails" ]; then exit 1; fi
+if [ -e "$LOG/during-npm" ]; then mv "$LOG/during-npm" "$LOG/hook"; . "$LOG/hook"; fi
+while [ $# -gt 0 ]; do if [ "$1" = --prefix ]; then prefix=$2; fi; shift; done
+mkdir -p "$prefix/node_modules/@smthrs/cli/bin"
+cat "$CLI" >"$prefix/node_modules/@smthrs/cli/bin/smithers.mjs"`)
+  }
+  const name = `node-v${nodeVersion}-${target}`, archive = join(dir, "node.tar.gz")
+  runtime(join(dir, "dist", name, "bin"), nodeVersion)
+  execFileSync("tar", ["-czf", archive, "-C", join(dir, "dist"), name], {
+    env: { ...process.env, COPYFILE_DISABLE: "1" }
+  })
+
+  // Pin the local archive the same way the script pins the real one, so its own check runs on real bytes.
+  const pin = new RegExp(`(target=${target} sha=)[0-9a-f]{64} `)
+  assert.match(source, pin)
+  const digest = createHash("sha256").update(readFileSync(archive)).digest("hex")
+  const installer = source.replace(pin, (_, prefix) => `${prefix}${digest} `)
+  writeFileSync(join(dir, "installer.sh"), installer)
+
+  /**
+   * The version npm serves next. Its `tui` starts unless the test asks for a model or a failure: then it refuses as
+   * 1.0.0-rc.29 does, before it opens a session.
+   */
+  const publish = (number) =>
+    writeFileSync(join(dir, "cli.mjs"), `import { appendFileSync, existsSync, readFileSync } from "node:fs"
+const args = process.argv.slice(2), env = process.env
+const refuse = (text) => {
+  appendFileSync(env.LOG + "/refused", "refused\\n")
+  console.error(text)
+  process.exit(1)
+}
+if (args[0] === "--version") console.log(${JSON.stringify(number)})
+else if (args.includes("--help")) console.log("help")
+else {
+  if (existsSync(env.LOG + "/broken")) refuse(readFileSync(env.LOG + "/broken", "utf8"))
+  const model = env.SMITHERS_OPENAI_AUTH === "chatgpt" || env.OPENAI_API_KEY || existsSync(env.HOME + "/claude-login")
+  if (existsSync(env.LOG + "/needs-model") && !model) {
+    refuse("No model is available. Run codex login for the ChatGPT subscription, or set a provider API key.")
+  }
+  appendFileSync(env.LOG + "/cli", JSON.stringify(args) + "\\n")
+  appendFileSync(env.LOG + "/session", JSON.stringify([env.SMITHERS_OPENAI_AUTH ?? null, process.stderr.isTTY === true]) + "\\n")
+  process.exitCode = 7
+}
+`)
+  publish(version)
+
+  const options = (extra) => ({
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: tools, HOME: home, SHELL: "/bin/sh", TERM: "xterm", LOG: log,
+      ARCHIVE: archive, INSTALLER: join(dir, "installer.sh"), CLI: join(dir, "cli.mjs"), ...extra
+    }
+  })
+  const calls = (file) =>
+    existsSync(join(log, file)) ? readFileSync(join(log, file), "utf8").trimEnd().split("\n") : []
+  const started = () => {
+    const args = calls("cli").map((line) => JSON.parse(line))
+    rmSync(join(log, "cli"), { force: true })
+    return args
+  }
+  const install = (args = [], extra = {}, text = installer) =>
+    spawnSync("/bin/sh", ["-s", "--", ...args], { ...options(extra), input: text })
+  /** The installer as it would ship with another release pinned. */
+  const pinned = (number) => installer.replace(/^package=.*$/m, `package=@smthrs/cli@${number}`)
+  return {
+    dir, home, tools, log, root, command, digester, program, runtime, publish, calls, started, install, pinned,
+    /** Installs `number`, which npm now serves. */
+    release: (number) => {
+      publish(number)
+      succeeds(install([], {}, pinned(number)))
+    },
+    /** Asks for something to happen once, or from now on, in the stubs above. */
+    flag: (name, text = "") => writeFileSync(join(log, name), text),
+    trees: (kind) => existsSync(join(root, kind)) ? readdirSync(join(root, kind)).sort() : [],
+    shell: (line, extra = {}) => spawnSync("/bin/sh", ["-c", line], options(extra)),
+    smthrs: (args = [], extra = {}) => spawnSync(command, args, options(extra)),
+    /**
+     * Runs the command on a real terminal, with `typed` waiting as its input. `script` starts a shell for the line, and
+     * `exec` replaces it: a person's shell is not in the command's process group, so Ctrl+C must not end one here.
+     */
+    terminal: (args = [], extra = {}, { redirect = "", typed = "" } = {}) => {
+      const line = `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
+      const config = { ...options(extra), input: typed }
+      // macOS script rejects Node's socket as stdin. Give it a pipe, then consume
+      // the leading EOF it sends for non-terminal input and a blank header line.
+      const result = process.platform === "darwin"
+        ? spawnSync("/bin/sh", [
+          "-c", 'cat | exec "$@"', "sh", pty, "-q", "/dev/null",
+          "/bin/sh", "-c", `read -r header || read -r header; ${line}`
+        ], { ...config, input: "\n" + typed })
+        : spawnSync(pty, ["-q", "-e", "-c", line, "/dev/null"], config)
+      assert.ifError(result.error)
+      return { status: result.status, screen: result.stdout.replaceAll("\r\n", "\n"), started: started() }
+    }
+  }
+}
+
+const succeeds = (result) => assert.equal(result.status, 0, result.stdout + result.stderr)
+const fails = (result, message) => {
+  assert.equal(result.status, 1, result.stdout + result.stderr)
+  assert.match(result.stderr, message)
+}
+
+for (const [system, cpu, target] of [
+  ["Darwin", "arm64", "darwin-arm64"],
+  ["Darwin", "x86_64", "darwin-x64"],
+  ["Linux", "aarch64", "linux-arm64"],
+  ["Linux", "x86_64", "linux-x64"]
+]) {
+  test(`${system} ${cpu} without Node installs in one private directory`, posix, (t) => {
+    const box = machine(t, { system, cpu, target })
+    const result = box.install([], {
+      npm_config_global: "true", npm_config_prefix: join(box.dir, "global"), NPM_CONFIG_REGISTRY: "http://127.0.0.1:1"
+    })
+    succeeds(result)
+
+    const [download, ...others] = box.calls("curl")
+    assert.deepEqual(others, [])
+    assert.ok(download.includes("--proto =https"))
+    assert.ok(download.endsWith(` https://nodejs.org/dist/v${nodeVersion}/node-v${nodeVersion}-${target}.tar.gz`))
+
+    const npm = box.calls("npm")
+    assert.deepEqual(npm.slice(0, 2), ["install", `@smthrs/cli@${version}`])
+    for (const flag of ["--ignore-scripts", "--global=false", "--registry=https://registry.npmjs.org/"]) {
+      assert.ok(npm.includes(flag), flag)
+    }
+    for (const flag of ["--prefix", "--cache", "--userconfig", "--globalconfig"]) {
+      assert.ok(npm[npm.indexOf(flag) + 1].startsWith(`${box.root}/`), flag)
+    }
+    // npm finds the private Node, and none of the person's npm settings reach it.
+    const [node] = box.trees("node")
+    assert.ok(node.startsWith(`${nodeVersion}.`))
+    assert.deepEqual(box.calls("npm-env"), [`${box.root}/node/${node}/bin/node`])
+
+    assert.deepEqual(readdirSync(box.home), [".smthrs"])
+    assert.deepEqual(readdirSync(box.root).sort(), [".smthrs-terminal", "bin", "cli", "node"])
+    assert.ok(result.stdout.includes(`  Command  ${box.command}\n`))
+    const line = result.stdout.split("\n").find((text) => text.startsWith("  export PATH="))
+    assert.equal(box.shell(`${line}\ncommand -v smthrs`).stdout, `${box.command}\n`)
+  })
+}
+
+test("explicit commands and scripts reach the CLI unchanged", posix, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  for (const args of [["runs", "list", "a b", ""], ["tui", "--approve", "deny"], ["-c"], []]) {
+    assert.equal(box.smthrs(args).status, 7)
+    assert.deepEqual(box.started(), [args])
+  }
+})
+
+test("a bare command at a terminal opens the TUI and keeps a stricter approval", terminal, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  const ask = ["tui", "--approve", "ask"]
+  assert.deepEqual(box.terminal().started, [ask])
+  assert.deepEqual(box.terminal([], { SMITHERS_TUI_APPROVE: "all" }).started, [ask])
+  assert.deepEqual(box.terminal([], { SMITHERS_TUI_APPROVE: "deny" }).started, [["tui", "--approve", "deny"]])
+  for (const args of [["tui"], ["tui", "--approve", "deny"], ["--help-me"], [""]]) {
+    assert.deepEqual(box.terminal(args).started, [args])
+  }
+})
+
+test("agents, CI and scripts are never asked to connect a model", terminal, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  box.program(join(box.tools, "codex"), `echo "codex $*" >>"$LOG/logins"`)
+  for (const extra of [
+    { CI: "true" }, { SMITHERS_DELEGATE_ACT: "agent" }, { TERM: "dumb" }, { CLAUDECODE: "1" }, { CODEX_THREAD_ID: "id" },
+    { GEMINI_CLI: "1" }, { SMITHERS_AUDIENCE: "agent" }
+  ]) assert.deepEqual(box.terminal([], extra).started, [[]], JSON.stringify(extra))
+  for (const redirect of [" </dev/null", " >/dev/null"]) {
+    assert.deepEqual(box.terminal([], {}, { redirect }).started, [[]], redirect)
+  }
+
+  // The same refusal that starts the menu for a person ends an explicit command.
+  box.flag("needs-model")
+  for (const args of [["tui"], ["tui", "--approve", "ask"], ["-c"]]) {
+    const { status, screen } = box.terminal(args, {}, { typed: "1\n" })
+    assert.equal(status, 1)
+    assert.match(screen, /No model is available/)
+    assert.doesNotMatch(screen, /Quit/)
+  }
+  assert.deepEqual(box.calls("logins"), [])
+})
+
+const signIns = (box) => {
+  box.program(join(box.tools, "codex"), `echo "codex $*" >>"$LOG/logins"
+mkdir -p "$HOME/.codex"
+echo '{"tokens": {"access_token": "fixture-token"}}' >"$HOME/.codex/auth.json"`)
+  box.program(join(box.tools, "claude"), `case "$*" in
+  "auth status") if [ -e "$HOME/claude-login" ]; then echo '{"loggedIn": true, "authMethod": "claude.ai"}'
+    else echo '{"loggedIn": false, "authMethod": "none"}'; exit 1; fi ;;
+  *) echo "claude $*" >>"$LOG/logins"; : >"$HOME/claude-login" ;;
+esac`)
+}
+
+/** A machine where 1.0.0-rc.29 finds no model. */
+const unconnected = (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  box.flag("needs-model")
+  return box
+}
+
+test("with no model, a person signs in to ChatGPT and the session starts in the same terminal", terminal, (t) => {
+  const box = unconnected(t)
+  signIns(box)
+  const { screen, started, status } = box.terminal([], { SMITHERS_TUI_APPROVE: "deny" }, { typed: "9\n1\n" })
+  assert.match(screen, /1 {2}Sign in to ChatGPT and use it for this session \(codex login\)/)
+  assert.match(screen, /2 {2}Sign in to Claude \(claude auth login\)/)
+  assert.match(screen, /Type a number from the list, or q\./)
+  assert.match(screen, /export SMITHERS_OPENAI_AUTH=chatgpt/)
+  assert.doesNotMatch(screen, /fixture-token/)
+  assert.equal(status, 7)
+  assert.deepEqual(started, [["tui", "--approve", "deny"]])
+  assert.deepEqual(box.calls("logins"), ["codex login"])
+  // The session opts in, and its stderr is the terminal, which its editor needs.
+  assert.deepEqual(box.calls("session"), [`["chatgpt",true]`])
+
+  // The opt-in lasted for that session. A saved login is offered, not used unasked.
+  const again = box.terminal([], {}, { typed: "q\n" })
+  assert.match(again.screen, /1 {2}Use the ChatGPT login saved in Codex for this session/)
+  assert.deepEqual([again.status, again.started], [0, []])
+  assert.deepEqual(box.terminal([], {}, { typed: "1\n" }).started, [["tui", "--approve", "ask"]])
+  assert.deepEqual(box.calls("logins"), ["codex login"])
+})
+
+test("with no model, a person signs in to Claude, and the next start needs no menu", terminal, (t) => {
+  const box = unconnected(t)
+  signIns(box)
+  const ask = ["tui", "--approve", "ask"]
+  const { screen, started } = box.terminal([], {}, { typed: "2\n" })
+  assert.doesNotMatch(screen, /SMITHERS_OPENAI_AUTH/)
+  assert.deepEqual(started, [ask])
+  assert.deepEqual(box.calls("logins"), ["claude auth login"])
+  const next = box.terminal()
+  assert.doesNotMatch(next.screen, /Quit/)
+  assert.deepEqual(next.started, [ask])
+  assert.deepEqual(box.calls("session"), ["[null,true]", "[null,true]"])
+})
+
+test("a sign-in that is cancelled or saves no usable login returns to the menu", terminal, (t) => {
+  const box = unconnected(t)
+  const codex = join(box.tools, "codex")
+  // Ctrl+C reaches every process on the terminal, the menu included.
+  box.program(codex, "kill -INT 0\nexit 130")
+  const cancelled = box.terminal([], {}, { typed: "1\nq\n" })
+  assert.match(cancelled.screen, /codex login did not finish\./)
+  assert.deepEqual([cancelled.status, cancelled.started], [0, []])
+
+  box.program(codex, `mkdir -p "$HOME/.codex"; echo '{"OPENAI_API_KEY": "fixture-key", "tokens": null}' >"$HOME/.codex/auth.json"`)
+  const keyed = box.terminal([], { SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22" }, { typed: "1\nq\n" })
+  assert.match(keyed.screen, /codex login --device-auth finished, but smthrs found no subscription login\./)
+  assert.doesNotMatch(keyed.screen, /fixture-key|export SMITHERS_OPENAI_AUTH/)
+  assert.deepEqual([keyed.status, keyed.started], [0, []])
+})
+
+test("with no sign-in tool, a person is told what to install or set, and is asked nothing", terminal, (t) => {
+  const box = unconnected(t)
+  const { screen, started, status } = box.terminal([], {}, { typed: "1\n" })
+  for (const text of ["developers.openai.com/codex", "code.claude.com", "Set OPENAI_API_KEY"]) {
+    assert.ok(screen.includes(text), text)
+  }
+  assert.doesNotMatch(screen, /Quit|\n> /)
+  assert.deepEqual([status, started], [1, []])
+  assert.deepEqual(box.terminal([], { OPENAI_API_KEY: "fixture-key" }).started, [["tui", "--approve", "ask"]])
+})
+
+test("any other failure is shown once and ends the command", terminal, (t) => {
+  const box = unconnected(t)
+  signIns(box)
+  box.flag("broken", "The TUI is missing from this installation")
+  const { screen, status } = box.terminal([], {}, { typed: "1\n" })
+  assert.equal(status, 1)
+  assert.equal(screen.split("The TUI is missing from this installation").length, 2)
+  assert.doesNotMatch(screen, /Quit/)
+  assert.deepEqual(box.calls("refused"), ["refused"])
+  assert.deepEqual(box.calls("logins"), [])
+})
+
+test("a later release gets the bare command as typed and connects a model itself", terminal, (t) => {
+  const box = machine(t)
+  box.release("1.0.0-rc.30")
+  signIns(box)
+  assert.deepEqual(box.terminal().started, [[]])
+  box.flag("needs-model")
+  const { screen, status } = box.terminal([], {}, { typed: "1\n" })
+  assert.equal(status, 1)
+  assert.doesNotMatch(screen, /Quit/)
+  assert.deepEqual(box.calls("logins"), [])
+})
+
+test("a download that does not match the shipped digest is never unpacked", posix, (t) => {
+  const box = machine(t)
+  box.program(join(box.tools, "tar"), `echo ran >>"$LOG/tar"`)
+  fails(box.install([], {}, source), /SHA-256/)
+  assert.deepEqual(box.calls("tar"), [])
+  assert.deepEqual(box.calls("npm"), [])
+  assert.deepEqual(readdirSync(box.root), [".smthrs-terminal"])
+})
+
+test("a machine that cannot check the download is told before it downloads", posix, (t) => {
+  const box = machine(t)
+  rmSync(join(box.tools, box.digester))
+  fails(box.install(), /needs sha256sum or shasum/)
+  assert.deepEqual(box.calls("curl"), [])
+})
+
+test("running it again needs no network", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  const trees = [box.trees("cli"), box.trees("node")]
+  for (const name of ["curl", "npm"]) rmSync(join(box.log, name))
+  const again = box.install([], { PATH: `${box.root}/bin:${box.tools}` })
+  succeeds(again)
+  assert.ok(again.stdout.endsWith("\n  smthrs\n"))
+  assert.deepEqual([...box.calls("curl"), ...box.calls("npm")], [])
+  assert.deepEqual([box.trees("cli"), box.trees("node")], trees)
+})
+
+test("an upgrade replaces the release only after the new one starts", posix, (t) => {
+  const box = machine(t), next = "99.0.0"
+  succeeds(box.install())
+  const upgrade = () => box.install([], {}, box.pinned(next))
+  const installed = (number) => {
+    assert.equal(box.smthrs(["--version"]).stdout, `${number}\n`)
+    const trees = box.trees("cli")
+    assert.equal(trees.length, 1)
+    assert.ok(trees[0].startsWith(`${number}.`))
+    assert.ok(!existsSync(join(box.root, ".smthrs-lock")))
+  }
+  box.flag("npm-fails")
+  fails(upgrade(), /npm could not install/)
+  installed(version)
+  rmSync(join(box.log, "npm-fails"))
+  // npm still serves the old build here, so the version check must refuse it.
+  fails(upgrade(), /does not start here/)
+  installed(version)
+  box.publish(next)
+  succeeds(upgrade())
+  installed(next)
+  assert.equal(box.calls("curl").length, 1, "an upgrade reuses the private Node")
+})
+
+test("an upgrade downloads Node again when the private one has lost npm", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  const [old] = box.trees("node")
+  rmSync(join(box.root, "node", old, "bin/npm"))
+  box.release("99.0.0")
+  assert.equal(box.calls("curl").length, 2)
+  assert.equal(box.trees("node").length, 1)
+  assert.notEqual(box.trees("node")[0], old)
+  assert.equal(box.smthrs(["--version"]).stdout, "99.0.0\n")
+})
+
+test("a damaged install prints the command that repairs it", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  rmSync(join(box.root, "cli"), { recursive: true })
+  const broken = box.smthrs(["runs", "list"])
+  fails(broken, /missing files/)
+  assert.deepEqual(box.started(), [])
+  // The printed command names this install, whatever HOME is when it runs.
+  succeeds(box.shell(broken.stderr.trim().split("\n").at(-1), { HOME: box.dir }))
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+})
+
+test("repair rebuilds everything, and a failed repair leaves the working release alone", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  const before = box.trees("cli"), command = readFileSync(box.command, "utf8")
+  box.flag("npm-fails")
+  fails(box.install(["repair"]), /npm could not install/)
+  assert.deepEqual(box.trees("cli"), before)
+  assert.equal(readFileSync(box.command, "utf8"), command)
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+
+  rmSync(join(box.log, "npm-fails"))
+  succeeds(box.install(["repair"]))
+  assert.equal(box.calls("curl").length, 3, "repair does not trust the files already there")
+  assert.equal(box.trees("cli").length, 1)
+  assert.notDeepEqual(box.trees("cli"), before)
+  assert.equal(box.trees("node").length, 1)
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+})
+
+test("nothing else can install, repair or uninstall while an install runs", posix, (t) => {
+  const box = machine(t)
+  box.flag("during-npm", `for action in install repair uninstall; do
+  sh "$INSTALLER" $action >>"$LOG/rivals" 2>&1 && echo "$action ran" >>"$LOG/rivals"
+done`)
+  succeeds(box.install())
+  const rivals = box.calls("rivals")
+  assert.equal(rivals.length, 3, rivals.join("\n"))
+  for (const line of rivals) assert.match(line, /Another install, repair or uninstall is using/)
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+  assert.deepEqual([box.trees("cli").length, box.trees("node").length], [1, 1])
+})
+
+test("a stopped upgrade cleans up after itself", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  const before = box.trees("cli")
+  box.publish("99.0.0")
+  box.flag("during-npm", "kill -TERM $PPID")
+  assert.equal(box.install([], {}, box.pinned("99.0.0")).status, 143)
+  assert.deepEqual(box.trees("cli"), before)
+  assert.deepEqual(readdirSync(box.root).sort(), [".smthrs-terminal", "bin", "cli", "node"])
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+})
+
+test("a killed upgrade leaves the old release working and says how to go on", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  box.publish("99.0.0")
+  box.flag("during-npm", "kill -KILL $PPID")
+  assert.equal(box.install([], {}, box.pinned("99.0.0")).signal, "SIGKILL")
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+  assert.equal(box.trees("cli").length, 2)
+
+  const refused = box.install([], {}, box.pinned("99.0.0"))
+  fails(refused, /If none is running, one was killed/)
+  succeeds(box.shell(refused.stderr.slice(refused.stderr.indexOf("rmdir "))))
+  box.release("99.0.0")
+  // The tree the killed upgrade left was never finished, so it is deleted and not used.
+  assert.equal(box.trees("cli").length, 1)
+  assert.equal(box.smthrs(["--version"]).stdout, "99.0.0\n")
+})
+
+test("files the installer did not create are never replaced or removed", posix, (t) => {
+  const box = machine(t), notes = join(box.root, "notes")
+  mkdirSync(join(box.root, "bin"), { recursive: true })
+  writeFileSync(notes, "mine")
+  fails(box.install(), /did not create/)
+  fails(box.install(["repair"]), /did not create/)
+  fails(box.install(["uninstall"]), /no install/)
+  assert.deepEqual(readdirSync(box.root).sort(), ["bin", "notes"])
+  rmSync(box.root, { recursive: true })
+
+  succeeds(box.install())
+  const mine = [notes, join(box.root, "cli/notes/todo"), join(box.root, "node/my-tools/run")]
+  for (const path of mine) {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, "mine")
+  }
+  box.release("99.0.0")
+  succeeds(box.install(["repair"], {}, box.pinned("99.0.0")))
+  succeeds(box.install(["uninstall"]))
+  for (const path of mine) assert.equal(readFileSync(path, "utf8"), "mine")
+  assert.deepEqual(readdirSync(box.root).sort(), [".smthrs-terminal", "cli", "node", "notes"])
+  assert.deepEqual([box.trees("cli"), box.trees("node")], [["notes"], ["my-tools"]])
+
+  for (const name of ["notes", "cli/notes", "node/my-tools"]) rmSync(join(box.root, name), { recursive: true })
+  succeeds(box.install(["uninstall"]))
+  assert.deepEqual(readdirSync(box.home), [])
+})
+
+test("no action replaces another file or directory at the command path", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  writeFileSync(join(box.root, "notes"), "keep")
+  succeeds(box.install(["uninstall"]))
+  mkdirSync(dirname(box.command), { recursive: true })
+  for (const kind of ["file", "directory"]) {
+    if (kind === "directory") mkdirSync(box.command)
+    else writeFileSync(box.command, "#!/bin/sh\necho mine\n")
+    for (const action of ["install", "repair", "uninstall"]) {
+      fails(box.install([action]), /not the installed command/)
+      if (kind === "directory") assert.deepEqual(readdirSync(box.command), [])
+      else assert.equal(readFileSync(box.command, "utf8"), "#!/bin/sh\necho mine\n")
+    }
+    rmSync(box.command, { recursive: true })
+  }
+})
+
+test("no action follows a symbolic link out of the install directory", posix, (t) => {
+  const box = machine(t), outside = join(box.dir, "outside")
+  succeeds(box.install())
+  for (const name of ["", "bin", "cli", "node"]) {
+    const path = join(box.root, name)
+    renameSync(path, outside)
+    symlinkSync(outside, path)
+    const before = readdirSync(outside)
+    for (const action of ["install", "repair", "uninstall"]) fails(box.install([action]), /is a symbolic link/)
+    assert.deepEqual(readdirSync(outside), before, name)
+    rmSync(path)
+    renameSync(outside, path)
+  }
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+})
+
+test("a supported Node with npm on PATH is used instead of a download", posix, (t) => {
+  const box = machine(t), bin = join(box.dir, "system node/bin"), PATH = `${bin}:${box.tools}`
+  box.runtime(bin, "26.4.0")
+  const result = box.install([], { PATH, FACTS: `26.4.0 linux-x64 ${bin}/node` })
+  succeeds(result)
+  assert.deepEqual(box.calls("curl"), [])
+  assert.ok(result.stdout.includes(`  Node     ${bin}/node\n`))
+  assert.ok(!existsSync(join(box.root, "node")))
+  // The command keeps working where that Node is not on PATH, and says so once it is gone.
+  assert.equal(box.smthrs(["--version"]).stdout, `${version}\n`)
+  rmSync(bin, { recursive: true })
+  fails(box.smthrs(["--version"]), /Repair it with/)
+})
+
+test("an unsuitable Node on PATH is ignored", posix, (t) => {
+  const box = machine(t), bin = join(box.dir, "system/bin"), PATH = `${bin}:${box.tools}`
+  box.runtime(bin, "26.4.0")
+  const unsuitable = {
+    "too old for the terminal": `22.19.0 linux-x64 ${bin}/node`,
+    "just too old": `26.3.9 linux-x64 ${bin}/node`,
+    "an untested major version": `27.4.0 linux-x64 ${bin}/node`,
+    "another processor": `26.15.1 linux-arm64 ${bin}/node`,
+    "no npm beside it": `26.15.1 linux-x64 ${box.dir}/node`
+  }
+  for (const [reason, FACTS] of Object.entries(unsuitable)) {
+    const result = box.install([], { PATH, FACTS })
+    succeeds(result)
+    const [node] = box.trees("node")
+    assert.ok(result.stdout.includes(`  Node     ${box.root}/node/${node}/bin/node\n`), reason)
+    rmSync(box.root, { recursive: true })
+  }
+  assert.equal(box.calls("curl").length, Object.keys(unsuitable).length)
+})
+
+test("a refused or incomplete run changes nothing", posix, (t) => {
+  const box = machine(t, { system: "FreeBSD", cpu: "amd64" })
+  fails(box.install(), /FreeBSD amd64 is not supported/)
+  fails(box.install(["remove"]), /Unknown action: remove/)
+  for (const SMTHRS_INSTALL_DIR of ["relative", "/"]) fails(box.install([], { SMTHRS_INSTALL_DIR }), /absolute path/)
+  succeeds(box.install([], {}, source.slice(0, source.lastIndexOf('main "$@"'))))
+  assert.deepEqual(readdirSync(box.home), [])
+  assert.deepEqual(box.calls("curl"), [])
+})

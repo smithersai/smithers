@@ -16,8 +16,14 @@ fails on the first line that differs.
 
 The kernel (`step`, `plan`) is pure TypeScript with no dependencies. The
 driver that runs it against CI, fix agents and the target branch is written in
-Effect and reaches the world only through four injected services. Nothing
-imports a Node built-in, so it runs in a browser, a Worker, Node and Bun.
+Effect. A host provides five services for `Driver.round` (`Inbox`, `Ci`, `Fixer`,
+`Target` and `Endings`). The durable flow also needs `Handover`. The package
+imports no Node built-ins and runs in a browser, a Worker, Node and Bun.
+
+When resuming a saved position, the driver asks CI to run only the remaining
+checks. If check 1 already passed, a fresh CI service can wake the queue as
+soon as check 2 finishes. With `CommandCi.streamed`, a line like `2 pass 12.5`
+records a pass and a duration of 13 seconds.
 
 **Documentation:** [`docs/`](docs/README.md)
 

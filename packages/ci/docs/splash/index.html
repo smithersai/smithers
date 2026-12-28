@@ -4,16 +4,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%22-1%20-1%2050%2050%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22%23ffda31%22%20stroke%3D%22%23171627%22%20stroke-width%3D%222.9%22%20stroke-linejoin%3D%22round%22%3E%0A%20%20%3Ctitle%3ESmithers%3C%2Ftitle%3E%0A%20%20%3Cpath%20fill%3D%22%23fa873c%22%20d%3D%22M4%2013%2023%2022%2035%2015l9%204v-9L27%203ZM4%2030l14-7%2026%209-22%2013-18-7Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M4%2030%2021%2037%2035%2031%2010%2023Q4%2021%204%2016v-3Q4%2010%209%208L24%202q3-1%206%20.2L44%208l-9%205-8-3-14%206%2025%208q6%202%206%207v2q0%203.5-5%205.5L24%2045q-3%201.5-6%200L4%2039Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23ffe55a%22%20d%3D%22M4%2013q0-3%205-5L24%202q3-1%206%20.2L44%208l-9%205-8-3-14%206%2025%208q6%202%206%207v2q-1-1-6-1L10%2023Q4%2021%204%2016Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M4%2013q1%203%209%203m22%2015q7%202%209%202%22%20fill%3D%22none%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22none%22%20stroke%3D%22%23fff6ad%22%20stroke-width%3D%221.65%22%20stroke-linecap%3D%22round%22%20d%3D%22m10.5%2010.5%2014.3-5.8q2-.9%204.3%200l7%202.8%22%2F%3E%0A%3C%2Fsvg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2064%2064%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22%236146ca%22%3E%0A%20%20%3Ctitle%3ESmithers%3C%2Ftitle%3E%0A%20%20%3Cstyle%3E%0A%20%20%20%20%40media%20(prefers-color-scheme%3A%20dark)%20%7B%0A%20%20%20%20%20%20%3Aroot%3Anot(%5Bdata-theme%3D%22light%22%5D)%20.smithers-s%20%7B%20fill%3A%20%23bdaaff%20%7D%0A%20%20%20%20%7D%0A%20%20%20%20%3Aroot%5Bdata-theme%3D%22dark%22%5D%20.smithers-s%20%7B%20fill%3A%20%23bdaaff%20%7D%0A%20%20%20%20%40media%20(max-width%3A%2024px)%20%7B%0A%20%20%20%20%20%20.smithers-s%20.full%20%7B%20display%3A%20none%20%7D%0A%20%20%20%20%20%20.smithers-s%20.tab%20%7B%20display%3A%20inline%20%7D%0A%20%20%20%20%7D%0A%20%20%3C%2Fstyle%3E%0A%20%20%3Cg%20class%3D%22smithers-s%22%3E%0A%20%20%20%20%3Cpath%20class%3D%22full%22%20d%3D%22M60%204H24C12%204%204%2012%204%2023C4%2031%208%2037%2014%2039L19%2034H27L32%2039H41C47%2039%2047%2048%2041%2048H32L27%2043H19L14%2048H7L4%2060H40C52%2060%2060%2052%2060%2041C60%2033%2056%2027%2050%2025L45%2030H37L32%2025H23C17%2025%2017%2016%2023%2016H32L37%2021H45L50%2016H57Z%22%2F%3E%0A%20%20%20%20%3Cpath%20class%3D%22tab%22%20display%3D%22none%22%20fill-rule%3D%22evenodd%22%20d%3D%22M60%204H24C12%204%204%2012%204%2023C4%2032%209%2038%2016%2039L20%2035.5H28L32%2039H41C47%2039%2047%2048%2041%2048H32L28%2044.5H20L16%2048H8L4%2060H40C52%2060%2060%2052%2060%2041C60%2032%2055%2026%2048%2025L44%2028.5H36L32%2025H23C17%2025%2017%2016%2023%2016H32L36%2019.5H44L48%2016H56Z%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141521">
 <meta name="description" content="Optimize your TypeScript build graph and measure how much work CI can reuse.">
 <meta property="og:title" content="Smithers CI · Fail fast. Reuse work.">
 <meta property="og:description" content="Optimize your TypeScript build graph and measure how much work CI can reuse.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://ci.smithers.sh/">
-<meta property="og:image" content="https://ci.smithers.sh/blog/media/schedule.png">
-<meta property="og:image:alt" content="Vite job order simulation. The same Windows job failed at 2:06 with Smithers and 4:19 in the usual order.">
+<meta property="og:image" content="https://smithers.sh/brand-assets/smithers-ci.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Smithers CI · Reuse passing checks across pull requests and agent runs.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-ci.png">
+<meta name="twitter:image:alt" content="Smithers CI · Reuse passing checks across pull requests and agent runs.">
 <link rel="canonical" href="https://ci.smithers.sh/">
 <title>Smithers CI · Fail fast. Reuse work.</title>
 <style>
@@ -67,22 +73,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a, summary { color: var(--accent); text-underline-offset: 4px }
-header, nav, footer, .logo, button:not([hidden], .action) {
+header, nav, footer, button:not([hidden], .action) {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-header { padding: 14px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
-/* One lockup everywhere: the Factory symbol, then the product name. */
-.logo { gap: 9px; text-decoration: none; color: var(--ink) }
-.logo b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
-.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none; fill: #ffda31 }
-@media (prefers-color-scheme: dark) {
-  .logo .product-symbol { filter: drop-shadow(0 0 1px #fff9) }
-}
-nav { gap: 24px; font-size: 14px; font-weight: 500 }
+header { padding: 10px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
+nav { gap: clamp(16px, 2.3vw, 24px); font-size: 14px; font-weight: 500 }
 nav a { text-decoration: none }
 nav a:hover { text-decoration: underline }
+header nav { color: var(--lead) }
+header nav a, footer a {
+  display: inline-flex; align-items: center; min-height: var(--target);
+  color: inherit; font-weight: 540; text-decoration: none
+}
+header nav a:last-child { color: var(--ink); font-weight: 560 }
+header nav a:hover, footer a:hover { color: var(--accent); text-decoration: underline }
 h1, h2 { font-weight: 660; margin: 0; text-wrap: balance }
 h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -.045em; margin-bottom: 20px }
 h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.03em; margin-bottom: 12px }
@@ -97,18 +103,26 @@ th { font-size: 14px; font-weight: 500; color: var(--muted) }
 tbody th { font-size: inherit; color: inherit }
 th:first-child { text-align: left }
 td:last-child { font-weight: bold }
-footer { padding: 24px 0 40px }
+footer { padding: 16px 0 32px; border-top: 1px solid var(--line); flex-wrap: wrap; gap: 0 var(--space-5) }
 details { margin-top: 12px }
 summary { cursor: pointer; padding: 8px 0 }
 code { font: .88em var(--mono); overflow-wrap: anywhere }
 @media (max-width: 600px) {
-  nav { gap: 14px }
+  header { padding: 6px 0; min-height: 58px }
+  header nav { font-size: 13px }
   table, th { font-size: 13px }
 }
 header > smithers-products { margin: 0 auto 0 16px }
 @media (max-width: 420px) {
   header > smithers-products { margin-left: 10px }
 }
+/* Keep a quarter of the 34px symbol clear on each side. */
+.logo {
+  display: inline-flex; align-items: center; gap: 10px; min-height: var(--target);
+  text-decoration: none; color: var(--ink)
+}
+.logo b { font: 720 21px/1 var(--sans); letter-spacing: -.045em }
+.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none }
 /* Native controls keep their keyboard, validation and no-script behavior. */
 .action:not([hidden]) {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -248,33 +262,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .home :is(section, main, .dock) { scroll-margin-top: 32px }
 .home .skip { position: absolute; left: 12px; top: -100px; padding: 12px; z-index: 4; background: var(--paper) }
 .home .skip:focus-visible { top: 12px }
-.home header, .home footer { padding: 10px 0; border-color: var(--line); min-height: 64px }
 .home header:has(+ .hero) { border-bottom: 0 }
-.home .logo { min-height: var(--target) }
-.home nav { gap: 24px; color: var(--lead); font-size: 14px; font-weight: 500 }
-.home nav a, .home footer a { display: inline-flex; align-items: center; min-height: var(--target) }
-.home nav a:hover, .home footer a:hover { color: var(--ink) }
-.home nav a:last-child { color: var(--ink); font-weight: 560 }
-.home footer { font-size: 14px; color: var(--muted); padding-block: 24px }
-.home footer.home-footer { justify-content: center; gap: var(--space-5) }
-.home footer.home-footer a { font-weight: 500; color: var(--muted) }
-.home footer.home-footer a:hover { color: var(--ink) }
+.home-footer { justify-content: center }
 .home .invite a { color: var(--accent); text-decoration: underline; font-weight: 550 }
-@media(max-width:960px) {
-  .home { width: calc(100% - 48px) }
-  .home nav { gap: 20px }
-}
 @media(max-width:760px) {
   .home { width: calc(100% - 32px) }
-  .home nav { gap: 18px }
-}
-@media(max-width:650px) {
-  .home footer { flex-wrap: wrap; gap: 8px; font-size: 12px }
 }
 @media(max-width:560px) {
   .home { width: calc(100% - 24px); --gutter: 18px }
-  .home header { padding: 6px 4px; min-height: 58px }
-  .home nav { gap: 16px; font-size: 13px }
+  .home header { padding-inline: 4px }
 }
 #cloud { scroll-margin-top: 24px }
 @media (prefers-reduced-motion: no-preference) {
@@ -284,9 +280,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 .hero h1 { margin: 0 auto 22px; font-size: clamp(50px, 6.7vw, 86px); font-weight: 700; line-height: 1.08; letter-spacing: -.056em; word-spacing: .035em }
 .hero h1 em, .hero h1 span { display: inline-block; white-space: nowrap }
 .hero h1 em { font-style: italic; padding-right: .16em }
-/* The hand-drawn underline is the Factory headline's. */
-.hero h1 span {
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z' fill='%23ffc821'/%3E%3C/svg%3E") 0 100% / 100% .17em no-repeat
+/* Keep the hand-drawn line on the text. Signal belongs to Copy Prompt. */
+.hero h1 span { position: relative; width: fit-content; margin-inline: auto }
+.hero h1 span::after {
+  content: ""; position: absolute; inset: auto 0 0; height: .17em; background: var(--accent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 14' preserveAspectRatio='none'%3E%3Cpath d='M2 9Q72 0 198 4Q92 5 24 13Q12 14 2 9Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat
 }
 .home .lead { font-size: 18px; line-height: 1.6; color: var(--lead); text-wrap: pretty }
 .pitch .lead { margin: auto; max-width: 31em; text-wrap: balance }
@@ -681,13 +679,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 </style>
 </head>
 <body id="top" class="home">
-<!--[/SmithersCI--><div><a class="skip" href="#main">Skip to content</a><header><a class="logo" href="/" aria-label="Smithers CI home"><svg class="product-symbol" aria-hidden="true" viewBox="-1 -1 50 50" xmlns="http://www.w3.org/2000/svg" fill="#ffda31" stroke="#171627" stroke-width="2.9" stroke-linejoin="round">
+<!--[/SmithersCI--><div><a class="skip" href="#main">Skip to content</a><header><a class="logo" href="/" aria-label="Smithers CI home"><svg class="product-symbol" aria-hidden="true" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" fill="#6146ca">
   <title>Smithers</title>
-  <path fill="#fa873c" d="M4 13 23 22 35 15l9 4v-9L27 3ZM4 30l14-7 26 9-22 13-18-7Z"/>
-  <path d="M4 30 21 37 35 31 10 23Q4 21 4 16v-3Q4 10 9 8L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q0 3.5-5 5.5L24 45q-3 1.5-6 0L4 39Z"/>
-  <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
-  <path d="M4 13q1 3 9 3m22 15q7 2 9 2" fill="none"/>
-  <path fill="none" stroke="#fff6ad" stroke-width="1.65" stroke-linecap="round" d="m10.5 10.5 14.3-5.8q2-.9 4.3 0l7 2.8"/>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .smithers-s { fill: #bdaaff }
+    }
+    :root[data-theme="dark"] .smithers-s { fill: #bdaaff }
+    @media (max-width: 24px) {
+      .smithers-s .full { display: none }
+      .smithers-s .tab { display: inline }
+    }
+  </style>
+  <g class="smithers-s">
+    <path class="full" d="M60 4H24C12 4 4 12 4 23C4 31 8 37 14 39L19 34H27L32 39H41C47 39 47 48 41 48H32L27 43H19L14 48H7L4 60H40C52 60 60 52 60 41C60 33 56 27 50 25L45 30H37L32 25H23C17 25 17 16 23 16H32L37 21H45L50 16H57Z"/>
+    <path class="tab" display="none" fill-rule="evenodd" d="M60 4H24C12 4 4 12 4 23C4 32 9 38 16 39L20 35.5H28L32 39H41C47 39 47 48 41 48H32L28 44.5H20L16 48H8L4 60H40C52 60 60 52 60 41C60 32 55 26 48 25L44 28.5H36L32 25H23C17 25 17 16 23 16H32L36 19.5H44L48 16H56Z"/>
+  </g>
 </svg><b>CI</b></a><smithers-products current="ci"></smithers-products><nav aria-label="Resources"><a href="/contact">Contact</a><a href="https://github.com/smithersai/smithers/tree/main/packages/ci">GitHub ↗</a></nav></header><main class="hero" id="main"><div class="intro"><div class="pitch"><h1><em>Fail fast</em> <span>Reuse work</span></h1><p class="lead">Optimize your TypeScript build graph and measure how much work CI can reuse.</p><div class="manual-start"><a href="/docs/getting-started/quickstart#run-it">Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first</a><code><span>npx</span> <span>--yes</span> <span>smithers-ci@1.0.0-rc.29</span> <span>inventory</span></code></div><div class="dock" id="benchmark"><div class="local-actions"><div class="prompt"><button class="action primary" type="button" data-copy-target="prompt-benchmark" hidden><span class="agents" aria-hidden="true"><img alt src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMTYxIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCIgdmlld0JveD0iMCAwIDI1NiAxNjEiPjx0aXRsZT5DbGF1ZGUgQ29kZTwvdGl0bGU+PHBhdGggZmlsbD0iI2Q5Nzc1NyIgZD0iTTIyMy45NzkgNjMuNzlIMjU2djMzLjA4N2gtMzJ2MzIuMjk5aC0xNS44NjF2MzEuMTU3SDE5MnYtMzEuMTU3aC0xNS44NjF2MzEuMTU3SDE2MHYtMzEuMTU3SDk2djMxLjE1N0g3OS44NzJ2LTMxLjE1N0g2NHYzMS4xNTdINDcuODYxdi0zMS4xNTdIMzJ2LTMyLjMxSDBWNjMuOGgzMlYuMzMzaDE5MS45Nzl6TTY0IDYzLjc5aDE1Ljg3MlYzMy40Mkg2NHptMTEyLjEwNyAwSDE5MlYzMy40MmgtMTUuODkzeiIvPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5PcGVuQUk8L3RpdGxlPjxwYXRoIGQ9Ik05LjIwNSA4LjY1OHYtMi4yNmMwLS4xOS4wNzItLjMzMy4yMzgtLjQyOGw0LjU0My0yLjYxNmMuNjE5LS4zNTcgMS4zNTYtLjUyMyAyLjExNy0uNTIzIDIuODU0IDAgNC42NjIgMi4yMTIgNC42NjIgNC41NjYgMCAuMTY3IDAgLjM1Ny0uMDI0LjU0N2wtNC43MS0yLjc1OWEuNzk3Ljc5NyAwIDAwLS44NTYgMGwtNS45NyAzLjQ3M3ptMTAuNjA5IDguOFYxMi4wNmMwLS4zMzMtLjE0My0uNTctLjQyOS0uNzM3bC01Ljk3LTMuNDczIDEuOTUtMS4xMThhLjQzMy40MzMgMCAwMS40NzYgMGw0LjU0MyAyLjYxN2MxLjMwOS43NiAyLjE4OSAyLjM3OCAyLjE4OSAzLjk0OCAwIDEuODA4LTEuMDcgMy40NzMtMi43NiA0LjE2M3pNNy44MDIgMTIuNzAzbC0xLjk1LTEuMTQyYy0uMTY3LS4wOTUtLjIzOS0uMjM4LS4yMzktLjQyOFY1Ljg5OWMwLTIuNTQ1IDEuOTUtNC40NzIgNC41OTEtNC40NzIgMSAwIDEuOTI3LjMzMyAyLjcxMi45MjhMOC4yMyA1LjA2N2MtLjI4NS4xNjYtLjQyOC40MDQtLjQyOC43Mzd2Ni44OTh6TTEyIDE1LjEyOGwtMi43OTUtMS41N3YtMy4zM0wxMiA4LjY1OGwyLjc5NSAxLjU3djMuMzNMMTIgMTUuMTI4em0xLjc5NiA3LjIzYy0xIDAtMS45MjctLjMzMi0yLjcxMi0uOTI3bDQuNjg2LTIuNzEyYy4yODUtLjE2Ni40MjgtLjQwNC40MjgtLjczN3YtNi44OThsMS45NzQgMS4xNDJjLjE2Ny4wOTUuMjM4LjIzOC4yMzguNDI4djUuMjMzYzAgMi41NDUtMS45NzQgNC40NzItNC42MTQgNC40NzJ6bS01LjYzNy01LjMwM2wtNC41NDQtMi42MTdjLTEuMzA4LS43NjEtMi4xODgtMi4zNzgtMi4xODgtMy45NDhBNC40ODIgNC40ODIgMCAwMTQuMjEgNi4zMjd2NS40MjNjMCAuMzMzLjE0My41NzEuNDI4LjczOGw1Ljk0NyAzLjQ0OS0xLjk1IDEuMTE4YS40MzIuNDMyIDAgMDEtLjQ3NiAwem0tLjI2MiAzLjljLTIuNjg4IDAtNC42NjItMi4wMjEtNC42NjItNC41MTkgMC0uMTkuMDI0LS4zOC4wNDctLjU3bDQuNjg2IDIuNzFjLjI4Ni4xNjcuNTcxLjE2Ny44NTYgMGw1Ljk3LTMuNDQ4djIuMjZjMCAuMTktLjA3LjMzMy0uMjM3LjQyOGwtNC41NDMgMi42MTZjLS42MTkuMzU3LTEuMzU2LjUyMy0yLjExNy41MjN6bTUuODk5IDIuODNhNS45NDcgNS45NDcgMCAwMDUuODI3LTQuNzU2QzIyLjI4NyAxOC4zMzkgMjQgMTUuODQgMjQgMTMuMjk2YzAtMS42NjUtLjcxMy0zLjI4Mi0xLjk5OC00LjQ0OC4xMTktLjUuMTktLjk5OS4xOS0xLjQ5OCAwLTMuNDAxLTIuNzU5LTUuOTQ3LTUuOTQ2LTUuOTQ3LS42NDIgMC0xLjI2LjA5NS0xLjg4LjMxQTUuOTYyIDUuOTYyIDAgMDAxMC4yMDUgMGE1Ljk0NyA1Ljk0NyAwIDAwLTUuODI3IDQuNzU3QzEuNzEzIDUuNDQ3IDAgNy45NDUgMCAxMC40OWMwIDEuNjY2LjcxMyAzLjI4MyAxLjk5OCA0LjQ0OC0uMTE5LjUtLjE5IDEtLjE5IDEuNDk5IDAgMy40MDEgMi43NTkgNS45NDYgNS45NDYgNS45NDYuNjQyIDAgMS4yNi0uMDk1IDEuODgtLjMwOWE1Ljk2IDUuOTYgMCAwMDQuMTYyIDEuNzEzeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5QaTwvdGl0bGU+PHBhdGggY2xpcC1ydWxlPSJldmVub2RkIiBkPSJNMSAxaDE2LjV2MTFIMTJ2NS41SDYuNVYyM0gxVjF6bTUuNSA1LjVWMTJIMTJWNi41SDYuNXoiPjwvcGF0aD48cGF0aCBkPSJNMTcuNSAxMkgyM3YxMWgtNS41VjEyeiI+PC9wYXRoPjwvc3ZnPg=="><img alt src="data:image/svg+xml;base64,PHN2ZyBmaWxsPSJjdXJyZW50Q29sb3IiIGZpbGwtcnVsZT0iZXZlbm9kZCIgaGVpZ2h0PSIxZW0iIHN0eWxlPSJmbGV4Om5vbmU7bGluZS1oZWlnaHQ6MSIgdmlld0JveD0iMCAwIDI0IDI0IiB3aWR0aD0iMWVtIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjx0aXRsZT5vcGVuY29kZTwvdGl0bGU+PHBhdGggZD0iTTE2IDZIOHYxMmg4VjZ6bTQgMTZINFYyaDE2djIweiI+PC9wYXRoPjwvc3ZnPg=="></span><span aria-live="polite">Copy Prompt</span></button><details><summary class="action" aria-label="Preview prompt">Preview prompt</summary><p id="prompt-benchmark"># Onboard me onto Smithers CI
 
 Optimize this repository’s build graph, prove which work Smithers can safely reuse, then benchmark it against the original CI. Report onboarding time. Give me a tested installation diff and explain any remaining gaps.
@@ -709,7 +716,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    - Distinguish required credentials from optional cache/coverage uploads.
    - If tests require secrets or unclear access, stop before setup, list secret names only, explain how to verify in original CI, and offer a comparison PR plan on a trusted branch. Never substitute offline tests for required services.
 4. Detect the package manager from manifest/lockfile and keep existing workspace settings. For the warmup and each measured revision, inspect workflow setup steps, version files, matrix variants, runner images, packageManager and the original CI logs. Record the Node and package manager versions per job and variant. A manifest's engines range is a constraint, not proof of what ran.
-5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` in every replay shell if the directory is writable and has enough space. The install command below explicitly creates its tool directory in `/tmp`, so check that volume too. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
+5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` before installation and in every replay shell if the directory is writable and has enough space. Setup creates a private tool directory under `TMPDIR` (default `/tmp`). Choose a location outside the checkout. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
 
 ## 2. Install the CLI once and inspect the plan
 
@@ -717,7 +724,12 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
 
    ```sh
    set -eu
-   tool=$(mktemp -d /tmp/smithers-tool.XXXXXXXX)
+   tmp=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" &amp;&amp; pwd -P)
+   home=$(CDPATH= cd -P -- "$HOME" &amp;&amp; pwd -P)
+   case "$tmp/" in
+     "${home%/}/"*) echo "Set TMPDIR outside the home directory before setup." &gt;&amp;2; exit 1 ;;
+   esac
+   tool=$(mktemp -d "$tmp/smithers-tool.XXXXXXXX")
    spec=smithers-ci@1.0.0-rc.29
    preview=${spec#*@}
    : "${tool:?missing tool directory}" "${preview:?missing preview}"
@@ -823,10 +835,10 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
 - [Local and Cloud access](https://ci.smithers.sh/pricing): Run Smithers CI for free on your own machines or join the private waitlist for Smithers Cloud.
 </p></details></div><a class="preview-link action" href="/docs/getting-started/quickstart">Quickstart</a><a class="preview-link action" href="#cloud">Smithers Cloud</a></div></div></div></div><div class="demo" id="demo"><div class="circuit" role="group" aria-label="Example of affected checks"><div class="wires" aria-hidden="true"><svg viewBox="0 0 1200 310" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true">
   <defs>
-    <!-- Hard stops give each plate the two flat sides of the Factory drawings. -->
-    <linearGradient id="plate-cream"><stop offset=".5" stop-color="#e1dfd1"/><stop offset=".5" stop-color="#c5c6b9"/></linearGradient>
-    <linearGradient id="plate-signal"><stop offset=".5" stop-color="#ffd735"/><stop offset=".5" stop-color="#f4a638"/></linearGradient>
-    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#aaa0ef"/><stop offset=".5" stop-color="#8273c7"/></linearGradient>
+    <!-- The processor has a fixed light face, even on a dark canvas. -->
+    <linearGradient id="plate-paper"><stop offset=".5" stop-color="#f8f9fc"/><stop offset=".5" stop-color="#dcdfe8"/></linearGradient>
+    <linearGradient id="plate-lavender"><stop offset=".5" stop-color="#e1dbff"/><stop offset=".5" stop-color="#bdaaff"/></linearGradient>
+    <linearGradient id="plate-violet"><stop offset=".5" stop-color="#856de3"/><stop offset=".5" stop-color="#6146ca"/></linearGradient>
     <linearGradient id="wire">
       <stop stop-color="var(--rule)" stop-opacity=".1"/><stop offset=".62" stop-color="var(--rule)" stop-opacity=".7"/><stop offset="1" stop-color="var(--rule)"/>
     </linearGradient>
@@ -861,20 +873,18 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <path class="output-wire" d="M600 210V310" stroke="var(--fill)"/>
   </g>
   <use class="wave" href="#tile" stroke="var(--accent)" stroke-width="2" opacity="0"/>
-  <path d="M452 182 600 97 748 182 600 267Z" fill="#282540" opacity=".09"/>
-  <g stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#e1dffe"/>
+  <path d="M452 182 600 97 748 182 600 267Z" fill="#181929" opacity=".09"/>
+  <g stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" y="38" fill="url(#plate-violet)"/><use href="#tile" y="38" fill="#bdaaff"/>
     <path d="M484 183l13 7.5m7 4 7 4" stroke-linecap="round"/>
-    <use href="#slab" y="19" fill="url(#plate-signal)"/><use href="#tile" y="19" fill="#fff194"/>
+    <use href="#slab" y="19" fill="url(#plate-lavender)"/><use href="#tile" y="19" fill="#f5f4ff"/>
   </g>
-  <g class="processor" stroke="#282540" stroke-width="2" stroke-linejoin="round">
-    <use href="#slab" fill="url(#plate-cream)"/><use href="#tile" fill="#fffef4"/>
-    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#c5c6b9" stroke-width="1.4"/>
-    <g transform="translate(560 89) scale(1.66)" fill="#ffda31" stroke="#171627" stroke-width="2.6">
-      <path fill="#fa873c" d="M4 13 23 22 35 15l9 4v-9L27 3ZM4 30l14-7 26 9-22 13-18-7Z"/>
-      <path d="M4 30 21 37 35 31 10 23Q4 21 4 16v-3Q4 10 9 8L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q0 3.5-5 5.5L24 45q-3 1.5-6 0L4 39Z"/>
-      <path fill="#ffe55a" d="M4 13q0-3 5-5L24 2q3-1 6 .2L44 8l-9 5-8-3-14 6 25 8q6 2 6 7v2q-1-1-6-1L10 23Q4 21 4 16Z"/>
-    </g>
+  <g class="processor" stroke="#181929" stroke-width="2" stroke-linejoin="round">
+    <use href="#slab" fill="url(#plate-paper)"/><use href="#tile" fill="#ffffff"/>
+    <use href="#tile" transform="translate(600 130) scale(.86) translate(-600 -130)" stroke="#dcdfe8" stroke-width="1.4"/>
+    <!-- Double Take -->
+    <path transform="translate(556 86) scale(1.375)" fill="#6146ca" stroke="none" d="M60 4H24C12 4 4 12 4 23C4 31 8 37 14 39L19 34H27L32 39H41C47 39 47 48 41 48H32L27 43H19L14 48H7L4 60H40C52 60 60 52 60 41C60 33 56 27 50 25L45 30H37L32 25H23C17 25 17 16 23 16H32L37 21H45L50 16H57Z"/>
+    <!-- End mark -->
   </g>
 </svg></div><div class="edits" role="radiogroup" aria-labelledby="edit-heading"><p id="edit-heading">Choose a file to change</p><label class="option"><input type="radio" name="edit" value="cart.ts" checked><span>cart.ts</span></label><label class="option"><input type="radio" name="edit" value="profile.ts"><span>profile.ts</span></label><label class="option"><input type="radio" name="edit" value="tsconfig.json"><span>tsconfig.json</span></label></div><div class="decisions" role="region" aria-labelledby="plan-heading" aria-live="polite" aria-atomic="true"><p id="plan-heading">What runs and why</p><div class="plan" data-edit="cart.ts"><div class="run"><code>cart.test.ts</code><span>Run first</span><small>Tests cart.ts</small></div><div class="run"><code>checkout.test.ts</code><span>Run</span><small>Imports cart.ts</small></div><div class="reuse"><code>profile.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div></div><div class="plan" data-edit="profile.ts"><div class="run"><code>profile.test.ts</code><span>Run</span><small>Tests profile.ts</small></div><div class="reuse"><code>cart.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div><div class="reuse"><code>checkout.test.ts</code><span>Reused</span><small>Inputs match a previous pass</small></div><p class="reason">Only the profile suite depends on profile.ts.</p></div><div class="plan" data-edit="tsconfig.json"><div class="run"><code>cart.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><div class="run"><code>checkout.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><div class="run"><code>profile.test.ts</code><span>Run</span><small>Uses tsconfig.json</small></div><p class="reason">All three suites depend on this configuration, so all three run.</p></div></div></div></div><section class="summary" id="results" aria-labelledby="results-heading"><div><h2 id="results-heading">Time to first failure</h2><p class="metric"><span>21.6%</span> sooner</p><p>Average wait · Job order simulation</p><p class="sample-size">18 repositories · 565 changes simulated · 90 changes with new failures</p><a href="/docs/about/benchmarks#fail-fast">Explore the benchmark →</a></div><div class="diagram summary-diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 236" role="img" aria-labelledby="fail-fast-title" class="fail-fast-anim">
   <title id="fail-fast-title">Animation comparing Usual CI and Smithers CI. Smithers CI first reorders the high-risk cart test to the front, then runs it immediately to fail sooner while reusing unchanged checks.</title>
@@ -1141,7 +1151,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
    - Distinguish required credentials from optional cache/coverage uploads.
    - If tests require secrets or unclear access, stop before setup, list secret names only, explain how to verify in original CI, and offer a comparison PR plan on a trusted branch. Never substitute offline tests for required services.
 4. Detect the package manager from manifest/lockfile and keep existing workspace settings. For the warmup and each measured revision, inspect workflow setup steps, version files, matrix variants, runner images, packageManager and the original CI logs. Record the Node and package manager versions per job and variant. A manifest's engines range is a constraint, not proof of what ran.
-5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` in every replay shell if the directory is writable and has enough space. The install command below explicitly creates its tool directory in `/tmp`, so check that volume too. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
+5. Require isolated Linux with working `bubblewrap` and Git (use a Linux VM on macOS/Windows). Run as a non-root user, run `bwrap --ro-bind / / true` and then `bwrap --ro-bind / / --dev /dev --unshare-pid --proc /proc -- true`. Both must pass. If the private /proc mount fails, stop and use another isolated Linux runner. Then set `export SMITHERS_CI_REQUIRE_JAIL=1`. Stop if isolation is unavailable. Keep `TMPDIR` outside `$HOME` because replay masks the home directory. If `TMPDIR` points inside `$HOME` or `/tmp` is too small for replay, check `df -h /var/tmp` and use `export TMPDIR=/var/tmp` before installation and in every replay shell if the directory is writable and has enough space. Setup creates a private tool directory under `TMPDIR` (default `/tmp`). Choose a location outside the checkout. Check free space on the checkout and temporary (`TMPDIR`, default `/tmp`) volumes, avoiding paths under ignored names like `.cache` or `node_modules`. Allow space for dependencies and build outputs. Replay reserves the greater of 5 GB or 2% of the disk. Stop if space is insufficient.
 
 ## 2. Install the CLI once and inspect the plan
 
@@ -1149,7 +1159,12 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
 
    ```sh
    set -eu
-   tool=$(mktemp -d /tmp/smithers-tool.XXXXXXXX)
+   tmp=$(CDPATH= cd -P -- "${TMPDIR:-/tmp}" &amp;&amp; pwd -P)
+   home=$(CDPATH= cd -P -- "$HOME" &amp;&amp; pwd -P)
+   case "$tmp/" in
+     "${home%/}/"*) echo "Set TMPDIR outside the home directory before setup." &gt;&amp;2; exit 1 ;;
+   esac
+   tool=$(mktemp -d "$tmp/smithers-tool.XXXXXXXX")
    spec=smithers-ci@1.0.0-rc.29
    preview=${spec#*@}
    : "${tool:?missing tool directory}" "${preview:?missing preview}"
@@ -1373,7 +1388,7 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     <text x="59" y="232">Tests reused</text>
     <text x="295" y="232">Tests reused</text>
   </g>
-</svg></div></section></main><footer class="home-footer"><a href="/blog/launch">Launch</a><a href="#top">Back to top ↑</a></footer></div><!--]/SmithersCI-->
+</svg></div></section></main><footer class="home-footer"><a href="/blog/launch">Launch</a><a href="https://smithers.sh/brand">Brand</a><a href="#top">Back to top ↑</a></footer></div><!--]/SmithersCI-->
 <script>
 // Same control in the Effect shell, Starlight and the self-contained sites.
 // The list is static. No session data, storage or network requests on open.
@@ -1385,7 +1400,6 @@ Show the verified diff, onboarding times, scope, speed ratios when valid and how
     ["factory", "Factory", "Explore a build", "https://factory.smithers.sh/", "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5", "warning"],
     ["ci", "CI", "Run affected checks", "https://ci.smithers.sh/", "M3 12l6 6L21 6M3 5h6M3 21h18", "success"],
     ["agents", "Agents", "Configure an agent", "https://smithers.sh/agents", "M12 3v4M5 7h14v13H5zM2 11v5m20-5v5M9 12v2m6-2v2", "success"],
-    ["bazel", "Bazel", "Map build concepts", "https://bazel.smithers.sh/", "M12 2l10 6v9l-10 5-10-5V8zM2 8l10 5 10-5M12 13v9", "ran"],
     ["cloud", "Cloud", "Cloud and local CI", "https://smithers.sh/pricing", "M7 18h11a4 4 0 0 0 0-8 7 7 0 0 0-13-1 4.6 4.6 0 0 0 2 9z", "success"],
     ["vibe", "VibeLang", "Try the playground", "https://vibelang.sh/play", "M2 12h3l3-8 4 16 4-16 3 8h3", "run"],
     ["docs", "Docs", "Guides and reference", "https://smithers.sh/docs/", "M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14", "brand"],
@@ -1628,10 +1642,7 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     signal(input, "var(--accent)", 0)
     play(
       circuit.querySelector(".processor"),
-      {
-        transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"],
-        filter: ["brightness(1)", "brightness(1.6)", "brightness(1)"]
-      },
+      { transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"] },
       400,
       165
     )

@@ -8,22 +8,22 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a, summary { color: var(--accent); text-underline-offset: 4px }
-header, nav, footer, .logo, button:not([hidden], .action) {
+header, nav, footer, button:not([hidden], .action) {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-header { padding: 14px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
-/* One lockup everywhere: the Factory symbol, then the product name. */
-.logo { gap: 9px; text-decoration: none; color: var(--ink) }
-.logo b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
-.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none; fill: #ffda31 }
-@media (prefers-color-scheme: dark) {
-  .logo .product-symbol { filter: drop-shadow(0 0 1px #fff9) }
-}
-nav { gap: 24px; font-size: 14px; font-weight: 500 }
+header { padding: 10px 0; min-height: 64px; border-bottom: 1px solid var(--line) }
+nav { gap: clamp(16px, 2.3vw, 24px); font-size: 14px; font-weight: 500 }
 nav a { text-decoration: none }
 nav a:hover { text-decoration: underline }
+header nav { color: var(--lead) }
+header nav a, footer a {
+  display: inline-flex; align-items: center; min-height: var(--target);
+  color: inherit; font-weight: 540; text-decoration: none
+}
+header nav a:last-child { color: var(--ink); font-weight: 560 }
+header nav a:hover, footer a:hover { color: var(--accent); text-decoration: underline }
 h1, h2 { font-weight: 660; margin: 0; text-wrap: balance }
 h1 { font-size: clamp(34px, 5vw, 54px); line-height: 1.08; letter-spacing: -.045em; margin-bottom: 20px }
 h2 { font-size: 24px; line-height: 1.2; letter-spacing: -.03em; margin-bottom: 12px }
@@ -38,12 +38,13 @@ th { font-size: 14px; font-weight: 500; color: var(--muted) }
 tbody th { font-size: inherit; color: inherit }
 th:first-child { text-align: left }
 td:last-child { font-weight: bold }
-footer { padding: 24px 0 40px }
+footer { padding: 16px 0 32px; border-top: 1px solid var(--line); flex-wrap: wrap; gap: 0 var(--space-5) }
 details { margin-top: 12px }
 summary { cursor: pointer; padding: 8px 0 }
 code { font: .88em var(--mono); overflow-wrap: anywhere }
 @media (max-width: 600px) {
-  nav { gap: 14px }
+  header { padding: 6px 0; min-height: 58px }
+  header nav { font-size: 13px }
   table, th { font-size: 13px }
 }
 header > smithers-products { margin: 0 auto 0 16px }

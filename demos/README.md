@@ -10,6 +10,8 @@ Dependency-tracked, automatically re-recorded, narrated feature demo videos, 6-p
   - `node --experimental-strip-types demos/harness/lookup.ts <flow-id-or-query> [--json]` returns exact A–F verification status, R2/local video URLs, code highlights, benchmark stats, and narration transcripts in 1 command.
 - **Release Review Studio (`//demos:reviewApp`)**: Builds `demos/out/review-app/index.html` (works both directly via `file://` and via `demos/review-app/serve.ts` or Cloudflare Workers via `demos/review-app/alchemy.run.ts`).
 
+Captions, code slides and the Review Studio use the Smithers mark, Paper colors and embedded Geist fonts from [`harness/brand.ts`](harness/brand.ts). Every demo hashes those sources, so a brand change re-records it.
+
 ## Quick Commands
 
 ```bash

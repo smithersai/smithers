@@ -67,6 +67,32 @@ test("project description updates only its installation region", (t) => {
   assert.equal(run("--check").status, 0)
 })
 
+test("the README's terminal path follows project.json and refuses a missing step", (t) => {
+  const { root, run } = fixture(t)
+  const path = join(root, "apps/site/src/data/project.json")
+  const project = JSON.parse(readFileSync(path, "utf8"))
+  project.install.cli = "npm install -g @smthrs/cli@9.8.7"
+  project.install.terminal.node = "99.1.0"
+  writeFileSync(path, JSON.stringify(project))
+  const written = run()
+  assert.equal(written.status, 0, written.stdout + written.stderr)
+  const readme = readFileSync(join(root, "README.md"), "utf8")
+  const section = readme.split("## Start in your terminal\n")[1]?.split("\n## ")[0]
+  assert.ok(section, "the README must open with the terminal path")
+  const { openaiLogin, start, task } = project.install.terminal
+  for (const text of [project.install.cli, "Node.js 99.1.0 or later", openaiLogin, start, task]) {
+    assert.ok(section.includes(text), text)
+  }
+  for (const field of ["node", "openaiLogin", "start", "task"]) {
+    const terminal = { ...project.install.terminal, [field]: " " }
+    writeFileSync(path, JSON.stringify({ ...project, install: { ...project.install, terminal } }))
+    const refused = run()
+    assert.notEqual(refused.status, 0, field)
+    assert.ok(refused.stderr.includes(`install.terminal.${field}`), refused.stderr)
+    assert.equal(readFileSync(join(root, "README.md"), "utf8"), readme, "a refusal writes nothing")
+  }
+})
+
 for (const retired of ["index", "developers"]) test(`project copy retires ${retired} without recreating it`, (t) => {
   const { root, run } = fixture(t)
   const clean = run()

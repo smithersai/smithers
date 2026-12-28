@@ -18,7 +18,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const script = join(import.meta.dirname, "..", "scripts", "box-replay.mjs")
 
@@ -65,10 +65,13 @@ const temporary = (): string => {
   made.push(directory)
   return directory
 }
+beforeEach(() => {
+  // A sandbox can set CFBOX=1. Exercise the default command unless a test chooses its own executable.
+  vi.stubEnv("CFBOX", undefined)
+})
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
-  delete process.env["CFBOX"]
   for (const directory of made.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 

@@ -369,7 +369,11 @@ with `ConsensusError` (`fence_lost`). A slow or failed renewal is retried: work
 is interrupted with `persistence_failed` only once the lease has gone
 unconfirmed for `heartbeatWriteTolerance`, measured from the last confirmed
 renewal.
-Failure and interruption release the permit. A release that fails is logged
+
+When the caller cancels the work, heartbeats continue through its finalizers.
+Keep cleanup bounded. A finalizer that never finishes can hold the permit as
+long as renewal succeeds. Once the work exits, the strategy stops renewal
+and releases the permit. A release that fails is logged
 as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease

@@ -112,7 +112,7 @@
     #filter-toggle:has(#filter-count:not([hidden])), &.filters-open #filter-toggle {
       color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
     }
-    .guide-head .filters { margin: 8px 16px 0 }
+    .guide-head .filters { margin: 8px 16px 0; flex-wrap: wrap }
     .filter { flex: 1; height: 38px }
 
     &:not(.filters-open) .facets { display: none }
@@ -147,6 +147,7 @@
     .pattern-actions .btn { padding-inline: 8px }
   }
   @media (max-width: 370px) {
+    .filter { padding-inline: 2px }
     .heading .btn { padding-inline: 6px }
     .pattern-actions { gap: 4px }
     .pattern-actions .btn { padding-inline: 6px }

@@ -31,6 +31,9 @@ const inspects = (command: string, exit: number): boolean =>
   exit === 0 &&
   command.trim().split(/[ \t]*(?:&&|\|\||;|\n)[ \t]*/).every((segment) => showsState.test(segment))
 
+export const checksWork = (call: Transcript.Call): call is Transcript.Call & { readonly exit: number } =>
+  !call.denied && call.exit !== undefined && !inspects(call.subject, call.exit)
+
 /**
  * A worker's result from its transcript: files summed per path in first-seen order, undone changes left
  * out, and its last command that checked the work.
@@ -42,7 +45,7 @@ export const result = (transcript: Transcript.Transcript): Result => {
     if (item.kind !== "cell") continue
     for (const call of item.calls) {
       const command = call.subject
-      if (call.exit !== undefined && !inspects(command, call.exit)) {
+      if (checksWork(call)) {
         check = { command: oneLine(command), exit: call.exit }
       }
       for (const patch of call.patches ?? []) {

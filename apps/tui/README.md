@@ -12,6 +12,7 @@
 <p align="center"><strong>Inspect each flow call without leaving the terminal.</strong></p>
 
 <p align="center">
+  <a href="https://agent.smithers.sh/">Try Smithers Agent</a> ·
   <a href="https://smithers.sh/docs/installation/">Installation</a> ·
   <a href="#keys">Keys</a> ·
   <a href="#commands">Commands</a> ·
@@ -39,8 +40,20 @@ bun run tui --help              # command-line options
 bun run tui -c                   # continue the latest conversation here
 bun run tui -r                   # pick a conversation
 bun run tui -p "prompt"          # print one answer and exit
+bun run tui --record             # latest saved conversation and its workers as JSON
 bun run tui --model openai:gpt-6.1-sol
 ```
+
+At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
+consequential calls. `smthrs -c` continues the latest conversation and
+`smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
+instead. These shortcuts are not in the published CLI yet.
+
+After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)
+to choose your instructions, choose what changes between runs and review
+the files. Keep the suggested model or let each run choose. The flow never
+names your account. Check the access before you press **y** to save, then
+press **t** to test offline or **r** to run on a new input.
 
 It runs on Bun or on Node 26.4 or later. `smthrs tui` (and `npx smthrs tui`)
 takes the same flags and picks the runtime: `SMITHERS_TUI_BIN`, then an
@@ -78,6 +91,49 @@ smthrs tui /path/to/project
 
 `--help` and `--print` do not load OpenTUI, so their success does not verify interactive startup. Launch without either flag in a terminal to check it.
 
+With no model connected, an interactive start shows a setup menu before the TUI
+opens. With no provider CLI installed it reads:
+
+```text
+  1  Use an OpenAI API key for this session; billed as API usage
+  2  Use an Anthropic API key for this session; billed as API usage
+  3  Watch a practice repair; no account needed
+  4  Check again
+  q  Quit
+
+Start with 1, or 3 if you have no account.
+```
+
+Choose a key provider and paste the key: the TUI opens in the same terminal,
+with no restart. The key is typed with echo off and checked with the provider's
+model list, which bills nothing; every model call after that is billed to the
+key's API account. A refused key, a key for another provider, an empty line or
+Ctrl+C returns to the menu to try again. Smithers keeps the key in memory for
+that session. It writes it to no file, and shell commands, workers' commands,
+Claude Code and Codex do not receive it. The menu does not offer a key that a
+key file, `SMITHERS_OPENAI_AUTH=chatgpt`, an account pool or a model proxy would
+override, or when input or output is not a terminal.
+
+Markdown flows run on the same key in the same terminal, including one you save
+with `/save-flow` and start with **r**. Keep the suggested model when you save:
+with only a provider key, nothing can pick a model for a flow that names none.
+Module flows (`flow.ts`) do not receive the key, because they are project code
+that could read it. To run a module flow's model steps on a key, or to skip the
+menu, export `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before you start Smithers.
+They do not receive a ChatGPT login chosen at the menu either: export
+`SMITHERS_OPENAI_AUTH=chatgpt` first.
+A flow run you resume in a later session needs the key again, typed or exported.
+
+The menu also lists what each sign-in still needs, runs a practice repair that
+needs no account, and checks again when asked. When Codex or Claude Code is installed
+and signed out, the menu can run `codex login` (`codex login --device-auth` over
+SSH) or `claude auth login` on the same terminal. That command has the terminal
+until it ends; Ctrl+C cancels it and returns to the menu. A ChatGPT login, saved
+or new, is used for that session only; set `SMITHERS_OPENAI_AUTH=chatgpt` to
+keep using it. The menu runs no sign-in until you choose it, installs nothing
+and writes no Smithers settings. Print mode prints what is missing and exits 1,
+and `--model` skips the menu.
+
 Interactive chat prefers `cerebras:qwen-3.8-27b` with low reasoning effort
 when `CEREBRAS_API_KEY` is configured, falling back to an available provider.
 `--model` or `SMITHERS_TUI_SEAT` overrides chat. Background workers use the
@@ -105,7 +161,12 @@ worker, and an ask that reaches the person fails, since nobody is at the
 terminal. A failure prints its headline and what to do, such as the key to set,
 which the interactive card keeps under Ctrl+O.
 
-Edits, shell commands, and network calls run without asking. `--approve ask`
+With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
+An explicit `--approve` takes precedence. In a saved record, a positive
+`workersWithoutHistory` counts failed workers with no readable history file.
+Inspect their failures before assuming the record covers every action.
+
+The original `smthrs tui` entry runs edits, shell commands and network calls without asking by default. `--approve ask`
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
 them. The flag wins over the variable, and `-p` cannot `ask`. Under `ask`, an
 edit's row shows the lines it changes and a command reads `? run <command>`.
@@ -227,7 +288,7 @@ With an empty editor, PageUp/PageDown scroll a pending approval; Home/End
 jump to its start/end.
 
 `/model [query]`, `/new`, `/resume`, `/conversation`, `/compact`,
-`/name <name>`, `/copy`, `/summary`, `/chat`, `/filter`,
+`/name <name>`, `/copy`, `/summary`, `/save-flow`, `/chat`, `/filter`,
 `/grep [text]`, `/smithers`, `/flows`, `/flow <name> [json|key=value|prompt]`,
 `/quit`, `/exit`. After `/model` and `/flow`
 the menu completes the argument, and the `/` menu lists the directory's flows.
@@ -316,6 +377,26 @@ A worker whose completion no judge could check settles `done · unchecked`
 (dim) with its answer, never failed and never under Needs you.
 
 ## Review and undo
+
+Press **Ctrl+S** to review changes. A worker card shows the last command’s
+exit and whether a file changed afterward. In Chat’s review, expand a prompt
+with **Enter** for that turn’s files, line counts and command history.
+**Checks not run** means no attempt was recorded after the last edit.
+An exit is historical when the command’s inputs are unverified. A stale
+input names a file that changed during or after the command.
+
+`smthrs tui --record [directory]` prints one version 1 JSON object with
+`turns`. Each turn lists `files`, `commands` and `checks`. Commands keep
+their recorded `exitCode` separately from the verdict. An unfinished command
+has no confirmed exit. The record omits prompts, output and patches.
+Reading it never resumes work or reruns a command.
+
+For local commands declaring up to 16 reads, Smithers compares named regular
+files up to 128 KiB each before and after the call. The journal keeps the
+paths and whether their bytes changed. Globs, directories and symlinks are
+skipped. The shell can read other inputs, so even exit 0 with unchanged
+files leaves the check unverified. Later edits come from recorded changes
+and undos in the selected history.
 
 On a settled worker, from its chat card, its Summary row or its tab, **d**
 opens the run's combined captured diff full height (`Fix add  2 files +2 −1`,
@@ -410,7 +491,9 @@ Delegation takes `{id, title, prompt}`, persists before launch, and returns a
 `requested` receipt immediately. Reusing the id deduplicates the request.
 A worker with no chosen model is routed by Jev through the routing graph to a
 seat, its backups, and a system-prompt variant; retry and restart keep the
-route, and a seat picked in the retry picker drops it. A worker routed to a
+route, and a seat picked in the retry picker drops it. An interactive session
+whose only credentials are provider API keys has no judge, so its workers run
+on the worker seat instead. A worker routed to a
 panel (an important plan or review) runs Opus, Fable, and Sol as parallel
 workers, then Fable merges their answers; a member that fails is left out.
 Members only answer: they cannot publish, delegate, wait or ask. Only the

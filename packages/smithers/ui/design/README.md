@@ -87,9 +87,19 @@ The CI playground has examples at `#paper`, `#buttons`, `#badges` and
 `#paper-tokens`. Run `node --test packages/ci/scripts/playground.browser.mjs`
 from the repository root.
 
-## Factory identity
+## Smithers identity
 
-Use the layered S with a single product name. React hosts can render
+Use [Double Take](../../../../apps/mvp/scripts/factory/web/mark.svg) with a single product name.
+The S repeats the tab and socket from a Flows block. The shared SVG switches
+from violet (`#6146ca`) to lavender (`#bdaaff`) on dark surfaces and uses
+shorter teeth at 16–24 px. Keep its square viewBox and transparent margin.
+The Agent site uses a static tab for its favicon and styles its mark in the
+external stylesheet to preserve its content security policy.
+
+[Download the primary and secondary artwork](logos/README.md) for light and dark
+backgrounds, including the compact icons and Smithers and Flows lettering.
+
+React hosts can render
 `<ProductMark label="Flows" src="/favicon.svg" />`. The icon is decorative.
 The defaults are Smithers and `/icon.svg`. Keep `Wordmark` for the six-line text artwork.
 
@@ -99,7 +109,7 @@ Reserve status colors for outcomes. Keep the same meaning when the theme changes
 `identity.css` exposes the variables alone to standalone pages. Load `type.css`
 from a workspace build for the local Geist fonts.
 
-After changing the Factory symbol or Paper roles, run these from the repository root.
+After changing Double Take or Paper roles, run these from the repository root.
 
 ```sh
 node packages/smithers/ui/design/sync-identity.mjs
@@ -110,12 +120,41 @@ node apps/mvp/scripts/render-icons.mjs
 sh apps/mvp/scripts/render-social-card.sh
 node apps/site/scripts/render-og.mjs
 node packages/ci/scripts/site/build.mjs
-node --test packages/smithers/ui/design/identity.test.mjs
+node apps/factory-site/build.mjs
+node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs
 ```
 
 Keep the standalone fallbacks in `ui-css/src/tokens.ts` in sync. The CSS contract
 tests compare them against the light theme. The styleguide has a generated palette
 in its own package so installed copies can rebuild without this workspace.
+
+## Link previews, slides and videos
+
+[`marketing.mjs`](marketing.mjs) holds the card copy and artwork for every
+product. To change a card, edit `cards` and run:
+
+```sh
+node apps/site/scripts/render-og.mjs
+```
+
+This writes 1200 × 630 PNGs to `apps/sh/public/brand-assets`, the logo cards for
+the hosted apps and the documentation card. Point `og:image` and `twitter:image`
+at `https://smithers.sh/brand-assets/smithers-<product>.png` and set
+`twitter:card` to `summary_large_image`. Publish smithers.sh before a site that
+uses a new card.
+
+For one slide or card, pass the text and an output path:
+
+```sh
+node apps/site/scripts/render-og.mjs --cover slide light "Build a flow" "From a first run to a reusable check." cover.png
+```
+
+`slide` renders 1920 × 1080 and `social` 1200 × 630, in `light` or `dark`. Text
+that does not fit stops the command. Keep private decks outside this repository.
+
+Demo captions, code slides and the Release Review App embed the same mark, colors
+and fonts through [`demos/harness/brand.ts`](../../../../demos/harness/brand.ts).
+Changing any of those sources re-records the demos that show them.
 
 ## Product navigation
 

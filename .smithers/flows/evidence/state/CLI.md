@@ -280,6 +280,36 @@ const ci = githubWorkflow(
 )
 ```
 
+To follow one candidate while other commits land, set `headSha` on each
+push selector to the same full, lowercase 40-character commit ID. Supply
+it in trusted host configuration. Keep a separate topic for current main.
+The reader asks GitHub for that exact push with `head_sha` and requires one
+matching run. Both the workflow repository and the head repository must
+match the configured repository. Activity windows and manual dispatches
+cannot use this selector.
+
+A successful pinned push gets one job lookup even without `requiredJobs`.
+The exact attempt must have at least one successful job and all other
+jobs must have succeeded or been skipped. Missing or incomplete job data
+leaves the verdict unknown. Set `requiredJobs` to prevent specific jobs
+from being skipped. Add `budgetSeconds` to check the deadline against the
+original attempt, including its queue time. Use a fresh source ID or
+history store when upgrading or changing revisions so a cached workflow
+summary cannot stand in for job evidence.
+
+For a complete timed attempt, compare the longest job with the one that
+finished last. A short job can start late and hold up the run. The reader
+shows how long after workflow creation that job started and how long it ran.
+The start delay includes scheduling and prerequisite waits. It is not a
+measurement of runner availability alone. A tie leaves the last job unnamed.
+
+Set `steps` to the exact names of the tasks you want to time, for example
+`["Install tools", "Run tests"]`. The answer includes up to three of the
+longest matching steps in the last job, as space permits. These intervals
+are part of its run time. Repeated step names or conflicting clocks suppress
+the breakdown. The reader uses the existing jobs response and keeps the
+workflow verdict even if step timing is unavailable.
+
 Configure exact step names of up to 64 characters in the host allowlist.
 Letters and digits must be ASCII. Spaces and the characters `_ . ( ) , % / + -`
 are also supported. A failure can still link to its job when the step name is
@@ -523,6 +553,43 @@ individual durations and nearest-rank p95 in milliseconds. The 30-second warm
 and 60-second cold targets are upper bounds. Local reader times exclude model
 inference, process startup, transport and network latency. Measure those with
 an actual agent before making a user-facing speed claim.
+
+### Did the build read or publish shared results?
+
+Set `SMITHERS_CACHE_TELEMETRY=json` for the Smithers command you want to
+measure. Keep the final `smithers-cache-telemetry` object from that command.
+Supply it through a trusted host reader that selects one completed invocation.
+Use its completion time and a stable identifier for the run, attempt, job and
+step. Keep the original time on refresh. Reject missing or ambiguous summaries.
+A provider log can contain unrelated output, so do not take the first JSON
+line or give the caller control over the log path.
+
+```js
+import { recorded, remoteCacheReceipt } from "./Sources.ts"
+
+const reuse = recorded({
+  id: "shared_hits",
+  label: "Remote cache hits",
+  owner: "Build team",
+  url: jobUrl,
+  ttlMs: 60_000,
+  expectedSubject: invocationId
+}, async (signal) => remoteCacheReceipt(await readInvocation(signal), "reuse"))
+```
+
+The host's `readInvocation` returns `{ at, subject, summary }`. Use epoch
+milliseconds for `at`, the approved invocation ID for `subject` and the
+parsed CLI object for `summary`. Require this source in a topic asking
+whether this invocation reported a remote hit. For a second topic, use
+a separate source ID and pass `"publication"` to check for a completed write.
+A cold producer can publish with zero hits. A read-only worker can restore
+results without publishing. Local hits, uploaded blobs and matching cache
+keys alone satisfy neither question.
+
+The answer includes aggregate counters and time spent on remote operations.
+Parallel requests can overlap. This time does not measure time saved. Check
+the build outcome, revision and source of the results independently. Only
+expose approved run IDs. Raw target labels and per-target data stay in the host.
 
 ### What did the workspace reuse?
 

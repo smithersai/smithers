@@ -1022,21 +1022,31 @@ describe("SecretProxy server", () => {
     }
   })
 
+  // Start the real loopback client before installing the spy. Hold only the
+  // proxy's next outbound dial. Even a reserved address can get an immediate
+  // response on a managed network, which never exercises the pending state.
+  const holdNextDial = () => {
+    const started = Promise.withResolvers<NodeNet.Socket>()
+    const spy = vi.spyOn(NodeNet.Socket.prototype, "connect").mockImplementationOnce(function(this: NodeNet.Socket) {
+      started.resolve(this)
+      return this
+    })
+    return { started: started.promise, restore: () => spy.mockRestore() }
+  }
+
   it("answers 502 within the deadline when a CONNECT destination never completes the handshake", async () => {
     const proxy = await SecretProxy.startProxy(SecretProxy.makeVault(), {
       allowExternalTunnels: true,
       allowPrivateAddresses: true
     })
+    const port = Number(new URL(proxy.endpoint).port)
+    const socket = NodeNet.connect({ host: "127.0.0.1", port }, () => {
+      socket.write("CONNECT 127.0.0.1:443 HTTP/1.1\r\nHost: 127.0.0.1:443\r\n\r\n")
+    })
+    const dial = holdNextDial()
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     try {
-      const port = Number(new URL(proxy.endpoint).port)
-      // 192.0.2.0/24 is TEST-NET-1: reserved and unrouted, so the SYN is
-      // never answered. Only the proxy's own connect deadline can settle
-      // this child.
       let response = ""
-      const socket = NodeNet.connect({ host: "127.0.0.1", port }, () => {
-        socket.write("CONNECT 192.0.2.1:443 HTTP/1.1\r\nHost: 192.0.2.1:443\r\n\r\n")
-      })
       socket.setEncoding("utf8")
       socket.on("data", (data: string) => {
         response += data
@@ -1051,19 +1061,21 @@ describe("SecretProxy server", () => {
         }
         return condition()
       }
-      // Wait for the proxy to register its connect deadline, then advance
-      // the fake clock past it. A host that refuses the SYN outright takes
-      // the error path to the same 502, so an early response also ends the
-      // wait.
-      await until(2_000, () => vi.getTimerCount() > 0 || response.length > 0)
-      await vi.advanceTimersByTimeAsync(SecretProxy.upstreamTimeoutMs)
+      expect(await until(2_000, () => vi.getTimerCount() > 0)).toBe(true)
+      const upstream = await dial.started
+      await vi.advanceTimersByTimeAsync(SecretProxy.upstreamTimeoutMs - 1)
+      expect(upstream.destroyed).toBe(false)
+      expect(response).toBe("")
+      await vi.advanceTimersByTimeAsync(1)
+      expect(upstream.destroyed).toBe(true)
       const settled = await until(2_000, () => response.length > 0)
-      socket.destroy()
       expect(settled).toBe(true)
       expect(response).toMatch(/^HTTP\/1\.1 502 Bad Gateway/)
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       vi.useRealTimers()
+      dial.restore()
+      socket.destroy()
       // Without a connect deadline the black-holed upstream keeps
       // proxy.close() from ever settling; bound the wait so the regression
       // fails here instead of hanging the file.
@@ -1153,18 +1165,20 @@ describe("SecretProxy server", () => {
         allowExternalTunnels: true,
         allowPrivateAddresses: true
       })
-      // 192.0.2.0/24 is TEST-NET-1: the SYN is never answered, so the tunnel
-      // is still pending when close runs. A host that refuses it outright
-      // answers 502 first, which close must also not wait on.
-      const pending = client(proxy, "CONNECT 192.0.2.1:443 HTTP/1.1\r\nHost: 192.0.2.1:443\r\n\r\n")
+      const pending = client(proxy, "CONNECT 127.0.0.1:443 HTTP/1.1\r\nHost: 127.0.0.1:443\r\n\r\n")
+      const dial = holdNextDial()
       try {
-        await new Promise<void>((resolve) => pending.socket.once("connect", () => resolve()))
-        await new Promise<void>((resolve) => NodeTimers.setTimeout(resolve, 50))
+        expect(await within(dial.started, 2_000)).toBe("settled")
+        const upstream = await dial.started
+        expect(upstream.destroyed).toBe(false)
         expect(await within(proxy.close(), 2_000)).toBe("settled")
+        expect(upstream.destroyed).toBe(true)
         expect(await within(pending.closed, 2_000)).toBe("settled")
         expect(pending.received()).not.toContain("200 Connection Established")
       } finally {
+        dial.restore()
         pending.socket.destroy()
+        await proxy.close()
       }
     })
 

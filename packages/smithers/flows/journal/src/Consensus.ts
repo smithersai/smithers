@@ -35,6 +35,7 @@ import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { OwnerId } from "./OwnerId.ts"
@@ -929,11 +930,13 @@ export const resourcePermit = <A, E, R>(
         waitMs = Math.min(intervalMs, toleranceMs - unconfirmedMs)
       }
     })
-    return acquire.pipe(
-      Effect.andThen(() =>
-        restore(Effect.raceFirst(effect, pulse)).pipe(
-          Effect.ensuring(release)
-        )
+    return Effect.gen(function*() {
+      yield* acquire
+      // Interrupting the race stops the join. The heartbeat must keep running
+      // until the interrupted work has finished its finalizers.
+      const heartbeat = yield* Effect.forkChild(pulse, { startImmediately: true })
+      return yield* restore(Effect.raceFirst(effect, Fiber.join(heartbeat))).pipe(
+        Effect.ensuring(Fiber.interrupt(heartbeat).pipe(Effect.andThen(release)))
       )
-    )
+    })
   })

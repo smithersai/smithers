@@ -28,6 +28,35 @@ const payload = (script: string): Exec.Payload => ({
 })
 
 describe("native exec confinement and capture", () => {
+  it("passes empty strings to Docker but omits unset tool variables", async () => {
+    // Node runs these files as the Docker client's two subcommands, so the
+    // child can report just the fixture's --env arguments without a daemon.
+    await Fs.writeFile(
+      Path.join(root, "run"),
+      `
+      const values = process.argv.filter((arg, i) =>
+        process.argv[i - 1] === "--env" && arg.startsWith("BOUNDARY_"))
+      process.stdout.write(JSON.stringify(values))
+    `
+    )
+    await Fs.writeFile(Path.join(root, "rm"), "")
+    const result = await Effect.runPromise(
+      Exec.run({
+        workspaceRoot: root,
+        environment: {
+          path: process.env.PATH ?? "",
+          // Untyped callers can supply a Node environment with an unset key.
+          // @ts-expect-error The typed tool environment admits strings only.
+          variables: { BOUNDARY_EMPTY: "", BOUNDARY_UNSET: undefined }
+        },
+        sandbox: { policy: {}, reads: [], writes: [], mechanism: { _tag: "SandboxDocker", image: "fixture" } }
+      }, payload("0")).pipe(
+        Effect.provideService(SandboxHost, { ...ExecSandbox.host(), executable: () => process.execPath })
+      )
+    )
+    expect(JSON.parse(result.stdout)).toEqual(["BOUNDARY_EMPTY="])
+  })
+
   it("keeps an exact full prefix when another real stdout chunk arrives later", async () => {
     const result = await Effect.runPromise(Exec.run(
       { workspaceRoot: root },

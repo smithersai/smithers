@@ -52,7 +52,8 @@
 .docs :is(ul,ol) { padding-inline-start: 1.35em }
 .docs li + li { margin-top: .55em }
 .docs li::marker { color: var(--accent); font-weight: bold }
-.docs pre { font-size: 14px; line-height: 1.6 }
+.docs pre { font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
+.docs pre code { font: inherit }
 .docs img, .docs .doc-svg, .docs svg[role="img"] { display: block; width: 100%; max-width: 640px; height: auto; margin: 20px 0; border-radius: var(--r-3) }
 .docs img { border: 1px solid var(--line) }
 .docs :not(pre) > code { font-size: .88em; background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 4px; padding: .08em .26em }
@@ -75,10 +76,13 @@
   .docs .jump { display: block; padding: 10px 0; margin: 0 0 22px; border-block: 1px solid var(--line); font-size: 15px }
   .jump summary { font-weight: 600 }
   .jump a { padding-block: 9px }
-  .docs pre { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere }
+  .docs pre { font-size: 13px }
   .docs table { font-size: 14px }
 }
-.guide footer { flex-wrap: wrap; gap: 12px 20px }
+@media (max-width: 860px) {
+  .guide footer { display: grid; grid-template-columns: auto 1fr; column-gap: clamp(16px, 6vw, 44px) }
+  .guide footer a { justify-self: start }
+}
 #report-issue { max-width: 68ch; font-size: 15px; margin: 0 0 20px }
 #report-issue summary { font-weight: 600 }
 #report-issue form:not([hidden]) { display: grid; gap: 10px; margin: 12px 0 }

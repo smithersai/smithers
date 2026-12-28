@@ -130,7 +130,8 @@ jobs:
       const run = (restored = "") => {
         writeFileSync(output, "")
         const result = spawnSync("bash", ["-e", "-c", steps[stage]!.run!], {
-          env: { PATH: process.env.PATH, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, RESTORED: restored }
+          // Runner tools such as Homebrew need a home. Keep it inside the disposable fixture.
+          env: { PATH: process.env.PATH, HOME: temp, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, RESTORED: restored }
         })
         expect([result.status, result.stderr.toString()]).toEqual([0, ""])
         return readFileSync(output, "utf8").trim()

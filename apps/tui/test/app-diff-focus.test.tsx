@@ -8,6 +8,7 @@ import { setImmediate } from "node:timers/promises"
 import { act } from "react"
 import { App } from "../src/app.tsx"
 import * as Files from "../src/files.ts"
+import * as Undo from "../src/undo.ts"
 import { fixture } from "./diff-focus-fixture.ts"
 
 let root: string
@@ -187,6 +188,38 @@ test("switching surfaces while reviewing clears the borrowed card selection", as
   expect(composer().plainText).toBe("u")
   expect(frame()).not.toContain("Undo Review beta")
   expect(frame()).not.toContain("Review beta  1 file")
+})
+
+test("an undo planned in another session cannot reopen its checklist in a new chat", async () => {
+  const plan = Undo.plan
+  const pending = Promise.withResolvers<void>()
+  const delayed = spyOn(Undo, "plan").mockImplementation(async (cwd, cells) => {
+    const result = await plan(cwd, cells)
+    await pending.promise
+    return result
+  })
+  try {
+    await key("TAB")
+    await key("u")
+    expect(delayed).toHaveBeenCalledTimes(1)
+    await key("k", { ctrl: true })
+    await text("/new")
+    await key("RETURN")
+    await waitFor(() => !frame().includes("Review beta"))
+    await act(async () => {
+      pending.resolve()
+      await delayed.mock.results[0]!.value
+      await setImmediate()
+    })
+    await setup.renderOnce()
+    expect(frame()).not.toContain("Undo Review beta")
+    await text("new draft")
+    expect(composer().plainText).toBe("new draft")
+    expect(readFileSync(join(data.cwd, "beta.ts"), "utf8")).toBe("new\n".repeat(60))
+  } finally {
+    pending.resolve()
+    delayed.mockRestore()
+  }
 })
 
 test("removing the reviewed worker rows closes the diff and restores ordinary typing", async () => {

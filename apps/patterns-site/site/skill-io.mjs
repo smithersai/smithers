@@ -1,11 +1,22 @@
 import { installPanel } from "./onboarding.mjs"
 import { liveDefinition } from "./live.mjs"
 import { exportTypeScript, flowManifest, installCommand, installPrompt, installTargets, skillBundleZip } from "./codegen.mjs"
-import { diagnose, exportSkill, readDraft, walk } from "./flow.mjs"
+import { diagnose, executableProblem, exportSkill, readDraft, walk } from "./flow.mjs"
 import { importSkill } from "./import-skill.mjs"
 import { icon } from "./icons.mjs"
 import { importPanel, linkPanel, preview, requirementsPanel } from "./panels.mjs"
 import { patternUrl, shareUrl } from "./share.mjs"
+
+// Safari requires a write during the click. Give it a promise when compressing
+// a share link or waiting for a connection prompt.
+export function writeClipboard(text) {
+  if (typeof text === "string") return navigator.clipboard.writeText(text)
+  if (window.ClipboardItem && navigator.clipboard?.write) {
+    const blob = text.then(value => new Blob([value], { type: "text/plain" }))
+    return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
+  }
+  return text.then(value => navigator.clipboard.writeText(value))
+}
 
 export function download(contents, filename, mime) {
   const url = URL.createObjectURL(new Blob([contents], { type: mime }))
@@ -32,7 +43,7 @@ function facts(flow, { trigger, uses, dependencies }) {
 }
 
 export function skillFiles({ client, current, load, modal, popup, guide, notify, reportIssue }) {
-  let output, active, target = "claude", copyTimer
+  let draft, output, agent, active, target = "claude", copyTimer
   const find = selector => popup.querySelector(selector)
 
   function revealTab(tab) {
@@ -44,11 +55,21 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
     show("export", true, event.target.value)
   })
 
-  function show(tab, switchingTarget = false, agent = client()) {
-    const flow = current()
-    const issue = diagnose(flow)
-    if (issue) return reportIssue(issue)
-    output = exportSkill(flow)
+  function show(tab, switchingTarget = false, selected = client()) {
+    // Keep every format on the revision the person reviewed, even if a
+    // connected agent edits the canvas while this dialog is open.
+    if (!popup.open || !popup.matches(".preview, .skill-install")) {
+      const flow = current()
+      const issue = diagnose(flow)
+      if (issue) return reportIssue(issue)
+      const message = executableProblem(flow)
+      if (message) return notify(message)
+      draft = structuredClone(flow)
+      output = exportSkill(draft)
+      agent = undefined
+    }
+    if (tab === "export") agent = selected
+    const flow = draft
     // Export opens the prompt to copy. Files are only saved on request.
     active = tab === "export" ? "prompt" : tab
     if (tab === "export") {
@@ -58,7 +79,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
       return
     }
     const contents = {
-      prompt: () => installPrompt(flow),
+      prompt: () => installPrompt(flow, agent),
       preview: () => output.markdown,
       install: () => installCommand(output, target),
       typescript: () => exportTypeScript(flow),
@@ -120,8 +141,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
     button.disabled = true
     status.textContent = "Installing…"
     try {
-      const draft = current()
-      await window.__smithersMcp.installSkill({ ...output, typescript: exportTypeScript(draft), draft })
+      await window.__smithersMcp.installSkill(structuredClone({ ...output, typescript: exportTypeScript(draft), draft }))
       status.textContent = "Installed to workspace"
     } catch {
       status.textContent = "Install failed. Try again."
@@ -132,12 +152,12 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
 
   async function copyLink(url, button) {
     try {
-      await navigator.clipboard.writeText(url)
+      await writeClipboard(url)
       if (!button) return notify("Share link copied. Stored in the URL hash — nothing is uploaded.")
       button.innerHTML = icon("check", 15) + "Copied link"
       setTimeout(() => { button.innerHTML = icon("link", 15) + "Copy link" }, 2000)
     } catch {
-      modal(linkPanel(url), "link-panel")
+      modal(linkPanel(await url), "link-panel")
       find("textarea").select()
     }
   }
@@ -164,7 +184,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
     actions: {
       share: async () => {
         try {
-          await copyLink(await shareUrl(current(), location.href))
+          await copyLink(shareUrl(current(), location.href))
         } catch (error) {
           notify(error.message)
         }
@@ -189,7 +209,7 @@ export function skillFiles({ client, current, load, modal, popup, guide, notify,
       }])),
       copy,
       "mcp-install": install,
-      "download-zip": () => save(skillBundleZip(output, exportTypeScript(current())), output.name + ".zip", "application/zip"),
+      "download-zip": () => save(skillBundleZip(output, exportTypeScript(draft)), output.name + ".zip", "application/zip"),
       download: () => {
         const file = {
           preview: ["SKILL.md", "text/markdown"],

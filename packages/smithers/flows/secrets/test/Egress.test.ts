@@ -605,12 +605,19 @@ describe("Egress.execute", () => {
     const auditing = Layer.succeed(Egress.Audit, { record: () => Effect.interrupt })
     const upstream = scripted()
     for (const host of [API, "denied.example"]) {
-      const exit = await Effect.runPromiseExit(
+      const recorded = telemetry()
+      const exit = await Effect.runPromiseExit(recorded.provide(
         Egress.execute(HttpClientRequest.get(`https://${host}/`), policy).pipe(
           Effect.provide(Layer.mergeAll(auditing, vault(), httpClient(upstream.fetch)))
         )
-      )
+      ))
       expect(Exit.hasInterrupts(exit)).toBe(true)
+      expect(recorded.count("cancelled")).toBe(1)
+      expect(recorded.logs).toHaveLength(1)
+      expect(recorded.logs[0]!.annotations).not.toHaveProperty("status")
+      const span = recorded.spans.find((span) => span.name === "Egress.execute")!
+      expect(span.attributes.get("smithers.egress.outcome")).toBe("cancelled")
+      expect(span.attributes.has("http.response.status_code")).toBe(false)
     }
     expect(upstream.seen).toEqual([])
   })
@@ -810,6 +817,21 @@ describe("Egress.execute", () => {
     }
   )
 
+  test("a content type set after the body is the one the host receives", async () => {
+    const upstream = scripted()
+    const request = HttpClientRequest.post(`https://${API}/v1`).pipe(
+      HttpClientRequest.setBody(HttpBody.text("{}", "application/json")),
+      HttpClientRequest.setHeader("content-type", "application/vnd.api+json")
+    )
+    const exit = await run(
+      Effect.flatMap(Egress.execute(request, policy), (answer) => Stream.runDrain(answer.body)),
+      upstream.fetch
+    )
+    expect(Exit.isSuccess(exit)).toBe(true)
+    expect(upstream.seen[0]!.headers["content-type"]).toBe("application/vnd.api+json")
+    expect(upstream.seen[0]!.body).toBe("{}")
+  })
+
   test("a refusal is a typed failure with its code; nothing is sent", async () => {
     const upstream = scripted()
     const exit = await run(
@@ -895,7 +917,8 @@ describe("Egress.execute", () => {
         Layer.mergeAll(httpClient(never), vault(), audit().layer)
       ]
     ) {
-      const exit = await Effect.runPromise(
+      const recorded = telemetry()
+      const exit = await Effect.runPromise(recorded.provide(
         Effect.gen(function*() {
           const fiber = yield* Effect.forkChild(
             Egress.execute(HttpClientRequest.get(`https://${API}/`, { headers: { "x-api-key": PLACEHOLDER } }), policy)
@@ -905,8 +928,15 @@ describe("Egress.execute", () => {
           yield* Effect.sleep(10)
           return yield* Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber)))
         })
-      )
+      ))
       expect(Exit.hasInterrupts(exit)).toBe(true)
+      expect(recorded.count("cancelled")).toBe(1)
+      expect(recorded.logs).toHaveLength(1)
+      expect(recorded.logs[0]).toMatchObject({
+        level: "Info",
+        annotations: { outcome: "cancelled", host: API, method: "GET", secrets: 1 }
+      })
+      expect(leaks(recorded.recorded())).toEqual([])
     }
   })
 })

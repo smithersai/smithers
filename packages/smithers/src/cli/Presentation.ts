@@ -32,7 +32,23 @@ interface Session {
 const sessions = new AsyncLocalStorage<Session>()
 // Incur's formatter retains code/message only. Preserve the install envelope
 // around a single CLI invocation; server/MCP transports own their own errors.
-const errorEnvelopes = new AsyncLocalStorage<{ code?: string; category?: string }>()
+interface Envelope {
+  code?: string
+  category?: string
+  stdoutHandled?: boolean
+}
+const errorEnvelopes = new AsyncLocalStorage<Envelope>()
+
+/**
+ * A child has written the entire response to inherited stdout. Keep Incur's
+ * envelope and notices from appending a second document.
+ * @category formatting
+ * @since 1.0.0
+ */
+export const stdoutHandled = (): void => {
+  const state = errorEnvelopes.getStore()
+  if (state) state.stdoutHandled = true
+}
 /**
  * Runs one CLI invocation with an install error envelope. When the invocation
  * fails with a classified `Refused`, the JSON error document written for that
@@ -45,9 +61,10 @@ export const withErrorEnvelope = <A>(
   write: (text: string) => unknown,
   run: (output: (text: string) => void) => Promise<A>
 ): Promise<A> => {
-  const state: { code?: string; category?: string } = {}
+  const state: Envelope = {}
   return errorEnvelopes.run(state, () =>
     run((text) => {
+      if (state.stdoutHandled) return
       if (state.category !== undefined) {
         try {
           const document = JSON.parse(text)

@@ -13,9 +13,81 @@ describe("JsonSchema.resolve", () => {
     const defs = { Note: { type: "object", properties: { note: { type: "string" } } } }
     expect(await resolve({ type: "array", items: { $ref: "#/$defs/Note", title: "A note" } }, defs)).toEqual({
       type: "array",
-      items: { type: "object", properties: { note: { type: "string" } } }
+      items: { type: "object", title: "A note", properties: { note: { type: "string" } } }
     })
     expect(await Effect.runPromise(JsonSchema.resolve({ type: "string" }))).toEqual({ type: "string" })
+  })
+
+  it("keeps labels local to each use of a definition", async () => {
+    const note = { type: "string", title: "Note", description: "Write a note." }
+    const defs = { Note: note, Review: { $ref: "#/$defs/Note", description: "Explain the review." } }
+    const properties = {
+      reply: { $ref: "#/$defs/Note", title: "Reply", description: "" },
+      review: { $ref: "#/$defs/Review", title: "Review" },
+      original: { $ref: "#/$defs/Note" }
+    }
+    expect(await resolve({ properties }, defs)).toEqual({
+      properties: {
+        reply: { type: "string", title: "Reply", description: "" },
+        review: { type: "string", title: "Review", description: "Explain the review." },
+        original: { type: "string", title: "Note", description: "Write a note." }
+      }
+    })
+  })
+
+  it("refuses malformed labels where the reference is written", async () => {
+    const defs = { Note: { type: "string" } }
+    expect(await refused({ $ref: "#/$defs/Note", title: 42 }, defs)).toEqual(["invalid", "s.title"])
+    expect(await refused({ items: { $ref: "#/$defs/Note", description: null } }, defs)).toEqual([
+      "invalid",
+      "s.items.description"
+    ])
+  })
+
+  it("counts the local label in the inlined byte budget", async () => {
+    const shared = { remaining: 2 }
+    const schema = { $ref: "#/$defs/Note", title: "Note" }
+    const error = await Effect.runPromise(Effect.flip(JsonSchema.resolve(schema, { Note: {} }, "s", shared)))
+    expect([error.reason, error.path]).toEqual(["invalid", "s"])
+  })
+
+  it("resolves each label from the nearest layer and charges its UTF-8 bytes", async () => {
+    // Each label can be absent, empty or nonempty on the definition, alias and use.
+    for (let trial = 0; trial < 729; trial++) {
+      const choice = (position: number) => Math.floor(trial / 3 ** position) % 3
+      const layer = (index: number) => {
+        const labels: { title?: string; description?: string } = {}
+        const title = choice(2 * index)
+        const description = choice(2 * index + 1)
+        if (title) labels.title = title === 1 ? "" : "題 " + index
+        if (description) labels.description = description === 1 ? "" : "📝 " + index
+        return labels
+      }
+      const base = layer(0)
+      const alias = layer(1)
+      const local = layer(2)
+      const defs = {
+        Base: { type: "string", ...base },
+        Alias: { $ref: "#/$defs/Base", ...alias }
+      }
+      const schema = { $ref: "#/$defs/Alias", ...local }
+      const title = local.title ?? alias.title ?? base.title
+      const description = local.description ?? alias.description ?? base.description
+      const expected = {
+        type: "string",
+        ...(title === undefined ? {} : { title }),
+        ...(description === undefined ? {} : { description })
+      }
+      const bytes = new TextEncoder().encode(JSON.stringify(expected)).byteLength
+      const budget = { remaining: bytes }
+      const actual = await Effect.runPromise(JsonSchema.resolve(schema, defs, "s", budget))
+      expect(actual, "trial " + trial).toStrictEqual(expected)
+      expect(budget.remaining).toBe(0)
+
+      const short = JsonSchema.resolve(schema, defs, "s", { remaining: bytes - 1 })
+      const error = await Effect.runPromise(Effect.flip(short))
+      expect([error.reason, error.path]).toEqual(["invalid", "s"])
+    }
   })
 
   it("admits every keyword of the closed subset", async () => {

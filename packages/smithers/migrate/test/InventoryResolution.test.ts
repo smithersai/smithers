@@ -101,6 +101,23 @@ describe("factory re-exports", () => {
     expect(await tasks(sources)).toHaveLength(1)
   })
 
+  it.each([1, 2, 4, 8])("distinguishes type and value exports in %i cyclic barrels", async (size) => {
+    const sources: Record<string, string> = {
+      "workflow.tsx": importing("./b0"),
+      "runtime.ts": `import { createSmithers as make } from "smthrs"\nexport const { Task } = make({})`
+    }
+    for (let i = 0; i < size; i++) sources[`b${i}.ts`] = `export * from "./b${(i + 1) % size}"`
+    const leaf = `b${size - 1}.ts`
+    const cycle = sources[leaf]!
+    sources[leaf] = cycle + "\nexport type { Task } from \"./runtime\""
+    expect(await tasks(sources)).toEqual([])
+
+    sources[leaf] = cycle + "\nexport { Task } from \"./runtime\""
+    const hits = await tasks(sources)
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatchObject({ file: "workflow.tsx", line: 2, props: ["id"] })
+  })
+
   it("prefers a file over the directory of the same name", async () => {
     expect(
       await tasks({
@@ -183,5 +200,22 @@ describe("payload fields", () => {
     ["nothing for a nested field", "z.object({ meta: z.object({ topic: z.number() }) })", undefined]
   ])("reads %s", (_name, input, chain) => {
     expect(payloadFields(input)).toBe(chain === undefined ? undefined : JSON.stringify({ topic: chain }))
+  })
+
+  it("applies top-level overrides in order despite nested fields with the same name", () => {
+    let seed = 0xe3da9c78
+    for (let trial = 0; trial < 48; trial++) {
+      let schema = "z.object({ topic: z.string() })"
+      let expected = "z.string()"
+      for (let step = 0; step < 4; step++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        const value = (seed >>> 8) % 2 === 0 ? "z.boolean()" : "z.number()"
+        const nested = (seed >>> 12) % 2 === 0
+        const shape = nested ? `{ meta: z.object({ topic: ${value} }) }` : `{ topic: ${value} }`
+        schema += (seed >>> 16) % 2 === 0 ? `.extend(${shape})` : `.merge(z.object(${shape}))`
+        if (!nested) expected = value
+      }
+      expect(payloadFields(schema), schema).toBe(JSON.stringify({ topic: expected }))
+    }
   })
 })

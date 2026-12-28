@@ -3,7 +3,7 @@
 // field's computed style, which happy-dom reports without layout, so these tests check what is drawn and where in the
 // text, and what the field does with its own selection; e2e/coedit.spec.ts sees the carets over real fields in Chromium.
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, type ReactElement, useRef } from "react";
+import { act, createRef, type ReactElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { NeedsYouCard } from "../src/agent-status/NeedsYouCard";
 import { ChatComposer } from "../src/chat/ChatComposer";
@@ -16,6 +16,7 @@ import {
   selectionOf,
   SMITHERS_UI_STYLE_ATTR,
   smithersUiCss,
+  Textarea,
   useSharedSelection,
 } from "../src/index";
 
@@ -115,6 +116,23 @@ describe("CollaboratorCarets", () => {
     field.scrollTop = 12;
     await act(async () => field.dispatchEvent(new Event("scroll")));
     expect(mirror()!.style.transform).toBe("translate(0px, -12px)");
+  });
+
+  test("a code textarea keeps long lines intact while scrolling sideways", async () => {
+    const field = createRef<HTMLTextAreaElement>();
+    const value = "const value = 42; ".repeat(10);
+    await render(
+      <div className="sui-collaborative-field">
+        <Textarea ref={field} code value={value} readOnly />
+        <CollaboratorCarets field={field} value={value} collaborators={[{ ...BEN, anchor: 120, head: 120 }]} />
+      </div>,
+    );
+    expect(field.current!.getAttribute("wrap")).toBe("off");
+    expect(mirror()!.style.whiteSpace).toBe("pre");
+    field.current!.scrollLeft = 72;
+    field.current!.dispatchEvent(new Event("scroll"));
+    expect(mirror()!.style.transform).toBe("translate(-72px, 0px)");
+    expect(mirror()!.style.whiteSpace).toBe("pre");
   });
 
   test("ships its sheet with the library's", () => {

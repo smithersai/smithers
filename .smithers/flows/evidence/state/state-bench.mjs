@@ -12,13 +12,15 @@ import { performance } from 'node:perf_hooks'
 import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
 import { clock, pages, workflow } from './workflow-cases.mjs'
 import { createReader } from './State.ts'
-import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, tlsExpiry } from './Sources.ts'
+import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, remoteCacheReceipt, tlsExpiry } from './Sources.ts'
 
 const at = Date.UTC(2026, 0, 1)
 const ttlMs = 60_000
 const samples = 40
 const budgetMs = { cold: 60_000, warm: 30_000 }
 const cases = [
+  { name: 'local hits only', verdict: 'blocked', status: 'fail' },
+  { name: 'remote restore', verdict: 'verified', status: 'pass' },
   { name: 'key matches by time', verdict: 'verified', status: 'pass' },
   { name: 'storage retry case', verdict: 'verified', status: 'pass' },
   { name: 'grouped retry attribution', verdict: 'verified', status: 'pass' },
@@ -51,6 +53,15 @@ function trial(scenario) {
     const good = { at, status: 'pass', detail: id, subject: scenario.name === 'missing CLI alias' ? '1.0.0' : 'revision-a' }
     if (i > 0) return good
     switch (scenario.name) {
+      case 'local hits only':
+      case 'remote restore': {
+        const remoteHits = scenario.name === 'remote restore' ? 1 : 0
+        return remoteCacheReceipt({ at, subject: good.subject, summary: {
+          kind: 'smithers-cache-telemetry', transport: 'undici-pool', wallTimeMs: 2500, activeRemoteWallTimeMs: 123.4,
+          counts: { localHits: 100, remoteHits, metadataRequests: 1, published: 0, misses: 1 - remoteHits,
+            blobUploads: 0, blobDownloads: remoteHits * 199 }
+        } }, 'reuse')
+      }
       case 'key matches by time': {
         const run = key => [{ index: 0, report: {
           version: 1, ok: true, shard: { index: 0, count: 1 },
@@ -188,14 +199,16 @@ function trial(scenario) {
         return Response.json({ total_count: jobs.length, jobs })
       }
       calls[0]++
-      return Response.json({ workflow_runs: [{
-        id: 1, head_repository: { full_name: 'example/team' }, head_branch: 'main', event: 'push',
+      if (!observeStep) assert.ok(url.endsWith('&head_sha=' + revision))
+      return Response.json({ total_count: 1, workflow_runs: [{
+        id: 1, repository: { full_name: 'example/team' }, head_repository: { full_name: 'example/team' },
+        head_branch: 'main', event: 'push',
         head_sha: revision, path: '.github/workflows/ci.yml', status: 'pending', run_attempt: 1,
         created_at: new Date(at - 300_000).toISOString().replace('.000Z', 'Z')
       }] })
     }, { repository: 'example/team', file: 'ci.yml', branch: 'main', event: 'push',
       ...(observeStep ? { jobs: ['Linux', 'Test'], steps: ['Install', 'Build', 'Verify'], runningSteps: true }
-        : { requiredJobs: ['Build'], budgetSeconds: 300 }) }, () => at)
+        : { headSha: revision, requiredJobs: ['Build'], budgetSeconds: 300 }) }, () => at)
     sources[1] = recorded({ id: ids[1], label: 'Main', owner: 'release', url: 'https://example.org/main', ttlMs },
       async () => {
         calls[1]++
@@ -250,6 +263,8 @@ function trial(scenario) {
       assert.equal(evidence[0].references[1].label, 'Running job · Linux · 4 min · Install · 3 min')
       assert.ok(evidence[0].references[1].url.endsWith('/job/3'))
     }
+    if (scenario.name === 'remote restore') assert.match(evidence[0].detail, /1 remote hit · 100 local hits/)
+    if (scenario.name === 'local hits only') assert.match(evidence[0].detail, /0 remote hits · 100 local hits/)
     if (scenario.name === 'key matches by time') {
       assert.equal(evidence[0].detail, '1000 of 301000ms matched · 1 slow execution with a changed key')
     }
@@ -300,9 +315,10 @@ function record(scenario, times) {
 
 // At the job page limit each cold call may read one run and one job
 // page. The warm call must reuse the receipt even on a non-passing decision.
-for (const kind of ['release', 'budget', 'ran', 'idle']) {
+for (const kind of ['release', 'pinned', 'budget', 'ran', 'idle']) {
   const times = { cold: [], warm: [] }
-  const data = pages(kind, kind === 'release' ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
+  const green = kind === 'release' || kind === 'pinned'
+  const data = pages(kind, green ? { jobs: [...Array(49).fill('success'), 'failure'] } : {})
   for (let i = 0; i < samples; i++) {
     let requests = 0
     const source = workflow(kind, async url => {
@@ -318,8 +334,8 @@ for (const kind of ['release', 'budget', 'ran', 'idle']) {
       times[phase].push(performance.now() - start)
       assert.equal(requests, 2, kind)
       const [row] = answer.structuredContent.evidence
-      assert.equal(row.status, { release: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
-      if (kind === 'release') assert.ok(row.references[0].url.endsWith('/job/50'))
+      assert.equal(row.status, { release: 'partial', pinned: 'partial', budget: 'fail', ran: 'pending', idle: 'fail' }[kind])
+      if (green) assert.ok(row.references[0].url.endsWith('/job/50'))
     }
   }
   record('workflow ' + kind, times)

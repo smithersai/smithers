@@ -1,3 +1,4 @@
+import { brandFontFaces, brandMark, brandMarkColor, paperDeclarations } from "../../harness/brand.ts"
 import type { R2PublishManifest } from "../../harness/r2-sync.ts"
 import type { DemoCatalog } from "../../harness/schema.ts"
 import type { VerificationMatrix } from "../../harness/verification-matrix.ts"
@@ -27,35 +28,40 @@ const escapeScriptJson = (value: unknown): string =>
     .replaceAll("\u2029", "\\u2029")
 
 const APP_STYLES = `
+${brandFontFaces}
+:root { color-scheme: light dark; ${paperDeclarations("light")} --mark: ${brandMarkColor("light")}; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { ${paperDeclarations("dark")} --mark: ${brandMarkColor("dark")}; }
+}
+:root[data-theme="dark"] { ${paperDeclarations("dark")} --mark: ${brandMarkColor("dark")}; }
 :root {
-  color-scheme: light dark;
-  --bg-0: light-dark(#f4f6fa, #090b10);
-  --bg-1: light-dark(#fff, #0f131b);
-  --bg-2: light-dark(#f6f8fc, #151b26);
-  --bg-3: light-dark(#e3e9f3, #1c2433);
-  --border: light-dark(#18243729, #94a3b829);
-  --border-strong: light-dark(#66748b, #808ea4);
-  --text-0: light-dark(#121a28, #f8fafc);
-  --text-1: light-dark(#303d52, #cbd5e1);
-  --text-2: light-dark(#40506a, #adbdd3);
-  --text-3: light-dark(#52617a, #97a9c0);
-  --accent: light-dark(#153e9c, #8ac1ff);
-  --accent-soft: light-dark(#2563eb14, #60a5fa24);
-  --purple: light-dark(#572490, #c4b5fd);
-  --pass: light-dark(#005036, #48e4a7);
-  --pass-bg: light-dark(#05966917, #34d3991f);
-  --partial: light-dark(#603700, #ffca4b);
-  --partial-bg: #fbbf241f;
-  --gap: light-dark(#8b1123, #ff9797);
-  --gap-bg: #f8717121;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --focus-ring: light-dark(#174cb4, #93c5fd);
-  --scroll-thumb: rgba(148, 163, 184, 0.32);
-  --scroll-thumb-hover: rgba(148, 163, 184, 0.55);
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-  --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  --bg-0: var(--sm-paper);
+  --bg-1: var(--sm-surface);
+  --bg-2: var(--sm-wash);
+  --bg-3: var(--sm-line);
+  --border: var(--sm-line);
+  --border-strong: var(--sm-rule);
+  --text-0: var(--sm-ink);
+  --text-1: var(--sm-ink);
+  --text-2: var(--sm-muted);
+  --text-3: var(--sm-muted);
+  --accent: var(--sm-brand);
+  --accent-soft: color-mix(in srgb, var(--sm-brand) 10%, transparent);
+  --purple: var(--sm-run);
+  --pass: var(--sm-success);
+  --pass-bg: color-mix(in srgb, var(--sm-success) 10%, transparent);
+  --partial: var(--sm-warning);
+  --partial-bg: color-mix(in srgb, var(--sm-warning) 10%, transparent);
+  --gap: var(--sm-danger);
+  --gap-bg: color-mix(in srgb, var(--sm-danger) 10%, transparent);
+  --radius-sm: var(--sm-control);
+  --radius-md: var(--sm-card);
+  --radius-lg: var(--sm-card);
+  --focus-ring: var(--sm-focus);
+  --scroll-thumb: var(--sm-line);
+  --scroll-thumb-hover: var(--sm-rule);
+  --mono: var(--sm-mono);
+  --sans: var(--sm-sans);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -107,6 +113,7 @@ a:focus-visible { border-radius: 3px; }
 
 code {
   font-family: var(--mono);
+  font-variant-ligatures: none;
   font-size: 0.92em;
   overflow-wrap: anywhere;
 }
@@ -136,9 +143,9 @@ button:hover {
 }
 
 button.primary {
-  background: linear-gradient(135deg, #1e55c9, #4f46e5) #1e55c9;
-  border-color: rgba(147, 197, 253, 0.35);
-  color: #fff;
+  background: var(--sm-signal);
+  border-color: var(--sm-signal);
+  color: var(--sm-onSignal);
   font-weight: 600;
 }
 
@@ -148,7 +155,7 @@ button.primary:hover {
 
 button.reviewed-on {
   background: var(--pass-bg);
-  border-color: rgba(52, 211, 153, 0.55);
+  border-color: color-mix(in srgb, var(--pass) 55%, transparent);
   color: var(--pass);
   font-weight: 600;
 }
@@ -185,19 +192,8 @@ button.reviewed-on {
   min-width: 0;
 }
 
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(135deg, #2054c5, #6735ca) #2054c5;
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 15px;
-  color: #fff;
-  flex-shrink: 0;
-  box-shadow: 0 0 20px rgba(99, 102, 241, 0.35);
-}
+.brand > .mark { flex-shrink: 0; }
+.mark path { fill: var(--mark); }
 
 .brand-title {
   font-weight: 700;
@@ -226,9 +222,9 @@ button.reviewed-on {
   border: 1px solid transparent;
 }
 
-.gate-blocked { background: var(--gap-bg); color: var(--gap); border-color: rgba(248, 113, 113, 0.35); }
-.gate-attention { background: var(--partial-bg); color: var(--partial); border-color: rgba(251, 191, 36, 0.35); }
-.gate-ready { background: var(--pass-bg); color: var(--pass); border-color: rgba(52, 211, 153, 0.35); }
+.gate-blocked { background: var(--gap-bg); color: var(--gap); border-color: color-mix(in srgb, var(--gap) 35%, transparent); }
+.gate-attention { background: var(--partial-bg); color: var(--partial); border-color: color-mix(in srgb, var(--partial) 35%, transparent); }
+.gate-ready { background: var(--pass-bg); color: var(--pass); border-color: color-mix(in srgb, var(--pass) 35%, transparent); }
 
 .kpi-strip {
   display: flex;
@@ -438,7 +434,7 @@ button.reviewed-on {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(139, 92, 246, 0.10));
+  background: var(--bg-2);
   text-align: left;
   width: 100%;
 }
@@ -446,13 +442,13 @@ button.reviewed-on {
 .quick-video-btn > div { min-width: 0; overflow-wrap: anywhere; }
 
 .quick-video-btn:hover {
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.24), rgba(139, 92, 246, 0.18));
+  background: var(--accent-soft);
   border-color: var(--accent);
 }
 
 .quick-video-btn.selected, .flow-card.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.4);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .flow-list {
@@ -510,9 +506,9 @@ button.reviewed-on {
   font-weight: 700;
 }
 
-.dot-pass { background: var(--pass-bg); color: var(--pass); border: 1px solid rgba(52, 211, 153, 0.35); }
-.dot-partial { background: var(--partial-bg); color: var(--partial); border: 1px solid rgba(251, 191, 36, 0.35); }
-.dot-gap { background: var(--gap-bg); color: var(--gap); border: 1px solid rgba(248, 113, 113, 0.35); }
+.dot-pass { background: var(--pass-bg); color: var(--pass); border: 1px solid color-mix(in srgb, var(--pass) 35%, transparent); }
+.dot-partial { background: var(--partial-bg); color: var(--partial); border: 1px solid color-mix(in srgb, var(--partial) 35%, transparent); }
+.dot-gap { background: var(--gap-bg); color: var(--gap); border: 1px solid color-mix(in srgb, var(--gap) 35%, transparent); }
 
 .badge {
   display: inline-flex;
@@ -529,11 +525,11 @@ button.reviewed-on {
 
 .badge-fresh { background: var(--pass-bg); color: var(--pass); }
 .badge-stale { background: var(--partial-bg); color: var(--partial); }
-.badge-unrecorded { background: rgba(100, 116, 139, 0.2); color: var(--text-2); }
+.badge-unrecorded { background: var(--bg-3); color: var(--text-2); }
 .badge-p0 { background: var(--gap-bg); color: var(--gap); }
 .badge-p1 { background: var(--partial-bg); color: var(--partial); }
-.badge-p2 { background: rgba(96, 165, 250, 0.14); color: var(--accent); }
-.badge-cat { background: rgba(167, 139, 250, 0.14); color: var(--purple); }
+.badge-p2 { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.badge-cat { background: color-mix(in srgb, var(--purple) 14%, transparent); color: var(--purple); }
 
 /* Right Main Content */
 .main-pane {
@@ -602,7 +598,8 @@ button.reviewed-on {
 }
 
 .video-stage {
-  background: #05070b;
+  ${paperDeclarations("dark")}
+  background: var(--sm-paper);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -613,16 +610,16 @@ button.reviewed-on {
   width: 100%;
   display: block;
   max-height: 480px;
-  background: #000;
+  background: var(--sm-paper);
 }
 
 .caption-ribbon {
   color-scheme: dark;
   padding: 10px 14px;
-  background: #0b0f17;
-  border-top: 1px solid var(--border);
+  background: var(--sm-surface);
+  border-top: 1px solid var(--sm-line);
   font-size: 13px;
-  color: #e2e8f0;
+  color: var(--sm-ink);
   min-height: 46px;
   display: flex;
   align-items: center;
@@ -632,8 +629,8 @@ button.reviewed-on {
 .caption-time {
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--sm-brand);
+  background: color-mix(in srgb, var(--sm-brand) 12%, transparent);
   padding: 2px 6px;
   border-radius: 5px;
   flex-shrink: 0;
@@ -655,7 +652,8 @@ button.reviewed-on {
   align-items: center;
 }
 
-.btn-group button[aria-pressed="true"] {
+.btn-group button[aria-pressed="true"],
+#btn-bench-toggle[aria-expanded="true"] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--accent);
@@ -678,7 +676,7 @@ button.reviewed-on {
 }
 
 .chapter-pill.active {
-  background: rgba(167, 139, 250, 0.18);
+  background: color-mix(in srgb, var(--purple) 18%, transparent);
   border-color: var(--purple);
   color: var(--purple);
 }
@@ -700,7 +698,7 @@ button.reviewed-on {
 
 .highlight-card.active {
   border-color: var(--purple);
-  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.35);
+  box-shadow: 0 0 0 1px var(--purple);
 }
 
 .highlight-file {
@@ -804,20 +802,20 @@ button.reviewed-on {
 }
 
 .gap-card {
-  background: rgba(248, 113, 113, 0.06);
-  border: 1px solid rgba(248, 113, 113, 0.24);
+  background: color-mix(in srgb, var(--gap) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--gap) 24%, transparent);
   border-radius: var(--radius-md);
   padding: 10px 12px;
 }
 
 .gap-card.p1 {
-  background: rgba(251, 191, 36, 0.06);
-  border-color: rgba(251, 191, 36, 0.24);
+  background: color-mix(in srgb, var(--partial) 6%, transparent);
+  border-color: color-mix(in srgb, var(--partial) 24%, transparent);
 }
 
 .gap-card.p2 {
-  background: rgba(96, 165, 250, 0.06);
-  border-color: rgba(96, 165, 250, 0.24);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 /* Benchmarks Table */
@@ -886,9 +884,9 @@ button.reviewed-on {
   position: fixed;
   bottom: 18px;
   right: 18px;
-  background: #1e293b;
-  border: 1px solid var(--accent);
-  color: #f8fafc;
+  background: var(--sm-ink);
+  border: 1px solid var(--sm-ink);
+  color: var(--sm-paper);
   padding: 9px 14px;
   border-radius: var(--radius-sm);
   font-size: 12.5px;
@@ -896,7 +894,7 @@ button.reviewed-on {
   opacity: 0;
   transform: translateY(6px);
   pointer-events: none;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--sm-ink) 25%, transparent);
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
@@ -1344,7 +1342,7 @@ const CLIENT_SCRIPT = `
       '<header class="topbar">' +
         '<div class="topbar-row">' +
           '<div class="brand">' +
-            '<div class="brand-mark">S</div>' +
+            ${JSON.stringify(brandMark("light", 30))} +
             '<div>' +
               '<div class="brand-title">Smithers Release Review Studio</div>' +
               '<div class="brand-sub">SHA ' + esc(String(matrix.gitSha).slice(0, 10)) + ' · Audit ' + esc(matrix.auditBaselineSha) + ' · ' + s.repoEvidence.verifiedPaths + '/' + s.repoEvidence.totalDeclaredPaths + ' paths verified</div>' +
@@ -1355,8 +1353,8 @@ const CLIENT_SCRIPT = `
             '<div class="kpi-chip"><strong>' + s.overallScorePct + '%</strong><span>6-Pillar Maturity</span></div>' +
             '<div class="kpi-chip"><strong>' + s.demoCoverage.recordedDemos + '</strong><span>Videos (' + s.demoCoverage.freshDemos + ' fresh / ' + s.demoCoverage.staleDemos + ' stale)</span></div>' +
             '<div class="kpi-chip"><strong>' + reviewedCount + '/' + s.totalFlows + '</strong><span>Reviewed</span></div>' +
-            '<button id="btn-bench-toggle" aria-expanded="' + state.showBenchmarks + '" class="' + (state.showBenchmarks ? "primary" : "") + '">18-Repo Benchmarks</button>' +
-            '<button id="btn-export-signoff" class="primary">Export Sign-Off JSON</button>' +
+            '<button id="btn-bench-toggle" aria-expanded="' + state.showBenchmarks + '">18-Repo Benchmarks</button>' +
+            '<button id="btn-export-signoff">Export Sign-Off JSON</button>' +
           '</div>' +
         '</div>' +
         '<div class="pillar-rollup-strip">' + rollupCards + '</div>' +

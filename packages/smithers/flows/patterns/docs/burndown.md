@@ -191,8 +191,13 @@ order work finished. Use it when most of a landing is checks that can run side
 by side, such as tests in separate checkouts, and serialize the step that must
 stay serial, such as moving `main`, inside `land` itself.
 
-`release` receives the row's final `status` and `detail`. `detail` renders a
-landed row from the work output and what `land` answered.
+`landConcurrency` accepts any positive safe integer. The round starts at most
+one landing worker per selected item.
+
+`detail` renders a row from the work output and what `land` answered. If it
+throws after a successful `land`, `release` receives `landed` and the rendering
+fault. A release failure adds a second diagnostic to the row. Without a
+`land` member, a throwing `detail` still fails the item.
 
 A settled item (`landed`, `held`, `failed`) is never retried within the
 lineage. A new burndown with the same `key` reattaches to each child's
@@ -320,8 +325,9 @@ fails once with that cause.
 
 ## Item failures
 
-Members may fail with `Burndown.Stop({ message })` to stop the round. Other
-defects fail only the affected item, with their fault class and tag in its
-detail. Typed `infra` failures requeue at most three times by default; set
+Members may fail with `Burndown.Stop({ message })` to stop the round. A
+defect records its fault class and tag in the affected item's detail. A
+completed landing survives both rendering and release defects.
+Typed `infra` failures requeue at most three times by default; set
 `maxRequeues` on the round options to change that bound. The durable
 `requeues` count travels with each row through the dispatch payload.

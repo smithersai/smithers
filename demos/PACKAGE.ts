@@ -1,5 +1,6 @@
 import { Smithers } from "@smthrs/targets"
 import {
+  demoBrandInputs,
   SmithersDemo,
   SmithersDemoCatalog,
   SmithersR2Manifest,
@@ -11,7 +12,7 @@ const cwd = "demos"
 
 const harnessSources = Smithers.glob("harness/**/*.ts")
 const reviewAppSources = Smithers.glob("review-app/**/*.ts")
-const testSources = Smithers.glob("test/**/*.test.ts")
+const testSources = Smithers.glob("test/**/*.ts")
 const configFiles = [
   Smithers.file("PACKAGE.ts"),
   Smithers.file("tsconfig.json"),
@@ -348,7 +349,7 @@ const test = Smithers.NodeTest({
     Smithers.file("test/r2-sync-and-lookup.test.ts"),
     Smithers.file("test/review-app.test.ts")
   ]),
-  srcs: [harnessSources, reviewAppSources, testSources, Smithers.file("PACKAGE.ts")],
+  srcs: [harnessSources, reviewAppSources, testSources, ...demoBrandInputs, Smithers.file("PACKAGE.ts")],
   cwd
 })
 

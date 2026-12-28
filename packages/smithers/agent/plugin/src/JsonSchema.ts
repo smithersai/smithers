@@ -183,12 +183,22 @@ const node = (walk: Walk, schema: Json, path: string): Resolved => {
   return resolved
 }
 
+const label = (value: Json, path: string): string => {
+  if (typeof value !== "string") throw new Stop("invalid", path, "expected a string")
+  return value
+}
+
 const inline = (walk: Walk, schema: { readonly [key: string]: Json }, ref: Json, path: string): Resolved => {
   const at = Path.append(path, "$ref")
   const match = typeof ref === "string" ? reference.exec(ref) : null
   if (match === null) throw new Stop("schema_unresolved", at, "a $ref names only this manifest's #/$defs/<Name>")
-  if (Object.keys(schema).some((key) => key !== "$ref" && key !== "title" && key !== "description")) {
-    throw new Stop("schema_unresolved", at, "a $ref stands alone, beside only title and description")
+  const labels: { title?: string; description?: string } = {}
+  for (const [key, value] of Object.entries(schema)) {
+    if (key === "$ref") continue
+    if (key !== "title" && key !== "description") {
+      throw new Stop("schema_unresolved", at, "a $ref stands alone, beside only title and description")
+    }
+    labels[key] = label(value, Path.append(path, key))
   }
   const name = match[1]!
   if (!Object.hasOwn(walk.defs, name)) throw new Stop("schema_unresolved", at, `no $defs entry ${name}`)
@@ -196,7 +206,7 @@ const inline = (walk: Walk, schema: { readonly [key: string]: Json }, ref: Json,
   walk.stack.push(name)
   const resolved = node(walk, walk.defs[name]!, Path.append("$defs", name))
   walk.stack.pop()
-  return resolved
+  return { ...resolved, ...labels }
 }
 
 const schemas = (walk: Walk, value: Json, path: string): ReadonlyArray<Resolved> => {
@@ -248,8 +258,7 @@ const keyword = (walk: Walk, key: string, value: Json, path: string): unknown =>
       return schemas(walk, value, path)
     case "title":
     case "description":
-      if (typeof value !== "string") throw new Stop("invalid", path, "expected a string")
-      return value
+      return label(value, path)
     default:
       if (counts.has(key) && !(Number.isInteger(value) && (value as number) >= 0)) {
         throw new Stop("invalid", path, "expected a non-negative integer")

@@ -22,8 +22,8 @@ describe("ui styleguide", () => {
     const rules = workflowUiPrimitiveCss.split("\n");
     expect(rules).toContain(":where(a) { color:var(--brand); text-decoration:none; text-underline-offset:2px; }");
     expect(rules).toContain(":where(p,li,dd,blockquote) :where(a[href]) { text-decoration:underline; }");
-    expect(rules).toContain(":where(a):hover { text-decoration:underline; }");
-    expect(rules.find((rule) => rule.startsWith(":where(a):focus-visible"))).toContain("outline:2px solid var(--ring-border)");
+    expect(rules).toContain(":where(a:hover) { text-decoration:underline; }");
+    expect(rules.find((rule) => rule.startsWith(":where(a:focus-visible)"))).toContain("outline:2px solid var(--ring-border)");
     // No bare `a` selector: it would outrank a component's own `:where()` link rules.
     expect(rules.some((rule) => /(^|[\s,}])a(\s|,|\{|:)/.test(rule.split("{")[0]!))).toBe(false);
   });

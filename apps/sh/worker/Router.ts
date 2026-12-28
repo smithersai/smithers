@@ -36,6 +36,7 @@ import {
 import { mintCitcToken, normalizeCitcActor } from "./CitcBridge.ts"
 import type { HubCore } from "./HubCore.ts"
 import { requireDriveSandbox, requireRunningSandbox, requireUser } from "./Policy.ts"
+import { forwardRepositoryMcp, isRepositoryMcpRoute } from "./RepositoryMcp.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 
 import { canonicalSlug } from "./RepositoryAdmission.ts"
@@ -184,9 +185,11 @@ export const handleRequest = (
       return json({ ok: true, service: "smithers-sh" })
     }
 
-    if (path.startsWith("/auth/") || path.startsWith("/api/auth/")) {
+    const repositoryMcp = isRepositoryMcpRoute(path)
+    if (repositoryMcp || path.startsWith("/auth/") || path.startsWith("/api/auth/")) {
       const throttled = yield* enforceRateLimit()
       if (throttled) return throttled
+      if (repositoryMcp) return yield* forwardRepositoryMcp(request, deps.auth.chatApi)
     }
 
     // --- Hosted GitHub App OAuth pass-through via CHAT_API (smithers.sh) ---

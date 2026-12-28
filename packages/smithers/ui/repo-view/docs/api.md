@@ -254,6 +254,17 @@ Images stay inline Markdown images, so their alt text and title round-trip
 unchanged. Crepe's image block is off because it saves its display ratio as
 the alt text.
 
+In the rich editor, `scrollToLine(line)` and `initialLine` find the nearest
+ATX heading (such as `## Plans`) on or above the requested 1-based source
+line. Repeated titles follow their order in the document. Both `# C#` and
+`# C# ###` have the title `C#`. A heading inside a fenced code block is
+ignored. The closing fence must use the same character as the opener, be
+at least as long and have only spaces or tabs after it.
+
+In the fallback textarea, `scrollToLine(line)` moves the caret to the start of
+the requested line, counting from 1. LF, CRLF and lone CR each count as one
+line break. Moving the caret preserves the original Markdown line endings.
+
 `MarkdownEditorStyles` ships the Crepe theme in a `<style>` element; every
 editor also injects it in the browser. `MarkdownEditorError` carries a `code`
 and the original `cause`; both codes are described in
@@ -279,6 +290,10 @@ that changes from outside goes in without coming back out as an edit.
   moves. `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's
   carets and selections in their colors, flagged with their names, with
   `@smthrs/ui`'s styles on the page. `readOnly` shows the text without editing.
+  Selections and collaborator carets count UTF-16 code units in the file text,
+  so the start of `b` in `"a\r\nb"` is offset 3. Typing `!` after `b` reports
+  `"a\r\nb!"` with base `"a\r\nb"` and caret 5. New lines use the file's
+  first line ending, or LF for a single line. Other line endings stay intact.
 - `LiveMarkdownEditor` is `MarkdownEditor` over a shared document: an outside
   `value` goes in through `setMarkdown`, which keeps the caret. It takes every
   other `MarkdownEditor` prop. It draws no carets: the editor shows rendered

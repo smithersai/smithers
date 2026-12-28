@@ -1,11 +1,20 @@
-:host {
+/* Use Paper for the public shell while retaining the review app's illustration colors. */
+:host,
+:host(.night) {
   display: block;
   min-height: 100vh;
-  font:
-    14px/1.5 Geist,
-    system-ui,
-    sans-serif;
-  color-scheme: light;
+  font: 14px/1.5 var(--sm-sans);
+  color-scheme: inherit;
+  --paper: var(--sm-paper);
+  --ink: var(--sm-ink);
+  --sub: var(--sm-muted);
+  --edge: var(--sm-line);
+  --link: var(--sm-brand);
+  --accent: var(--sm-signal);
+  --on-accent: var(--sm-onSignal);
+}
+:is(a, button, select, summary):focus-visible {
+  outline-color: var(--sm-focus);
 }
 :host(.night) .sun,
 :host(.night) .birds,
@@ -54,20 +63,13 @@ a:hover {
   margin: auto;
   padding: 14px 32px;
 }
-.mast smithers-products {
-  --sm-ink: var(--ink);
-  --sm-surface: var(--paper);
-  --sm-muted: var(--soft);
-  --sm-line: var(--line);
-  --sm-brand: var(--link);
-}
 .mast {
   gap: 16px;
 }
 .word {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.05em;
+  font: 720 21px/1 var(--sm-sans);
+  letter-spacing: -0.045em;
+  color: var(--sm-ink);
 }
 .chooser {
   gap: 3px;
@@ -94,8 +96,9 @@ a:hover {
 .utilities {
   margin-left: auto;
   gap: 22px;
-  font-size: 13px;
-  color: var(--sub);
+  font-size: 14px;
+  font-weight: 540;
+  color: var(--sm-ink);
 }
 .num {
   font-size: 11px;
@@ -133,19 +136,24 @@ a:hover {
 }
 .run-local {
   margin-left: auto;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--sm-surface);
+  color: var(--sm-ink);
   padding: 7px 14px;
   border-radius: 7px;
   font-weight: 600;
-  border: 1px solid #84660744;
+  border: 1px solid var(--sm-line);
   box-shadow: var(--shadow);
   font-size: 13px;
 }
-.run-local:hover {
-  color: var(--ink);
-  background: var(--accent-hover);
-  color: #181929;
+.source-tools .clone summary {
+  background: var(--sm-ink);
+  color: var(--sm-paper);
+}
+.run-local:hover,
+.source-tools .clone summary:hover {
+  background: var(--sm-wash);
+  border-color: var(--sm-brand);
+  color: var(--sm-brand);
 }
 .myth-intro:not(.folded) {
   min-height: 204px;
@@ -426,6 +434,7 @@ pre,
   margin-right: auto;
 }
 .credits a {
+  color: var(--sm-brand);
   font-weight: 550;
 }
 .lesson p,
@@ -520,8 +529,8 @@ dialog::backdrop {
     gap: 10px;
   }
   .word {
-    font-size: 0;
-    gap: 0;
+    font-size: 18px;
+    gap: 8px;
   }
   .word img {
     width: 30px;
@@ -715,10 +724,6 @@ dialog::backdrop {
   padding-bottom: 16px;
   margin-bottom: 18px;
 }
-.sheet .run-local {
-  background: var(--ink);
-  color: var(--paper);
-}
 .repohead nav [data-focus="nav-history"] .ico {
   color: var(--link);
 }
@@ -816,6 +821,12 @@ dialog::backdrop {
 }
 .matches a:hover {
   background: var(--side);
+}
+@media (max-width: 420px) {
+  .word {
+    font-size: 0;
+    gap: 0;
+  }
 }
 @media (max-width: 375px) {
   .mast .chooser .ico {

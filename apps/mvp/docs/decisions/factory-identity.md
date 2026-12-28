@@ -1,7 +1,9 @@
-# Factory identity across Smithers
+# Double Take across Smithers
 
-The public sites, app and developer tools use the layered S from the Factory
-explorer, Geist typography, navy ink and yellow emphasis. Each product keeps its
+On December 28, 2026, Smithers adopted F01 Double Take from the Flows study.
+The two openings of the S repeat the tab and socket on an agent block.
+This replaces the yellow Factory symbol across sites, apps and developer
+tools. Geist typography, navy ink and yellow emphasis stay in place. Each product keeps its
 own illustration and the colors that convey run state or block type.
 
 The canonical SVG lives at `apps/mvp/scripts/factory/web/mark.svg`. Paper owns

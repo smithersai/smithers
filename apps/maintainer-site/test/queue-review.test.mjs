@@ -51,6 +51,50 @@ const attachments = [
   { label: "Styles", path: "src/shape-stream.css" },
 ]
 
+test("queue dialogs keep keyboard input off the card until dismissed", async (t) => {
+  const page = await openItem(t, { kind: "design", links: attachments })
+  const answers = []
+  await page.route("**/api/answer", (route) => {
+    answers.push(route.request().postDataJSON())
+    return route.fulfill({ json: { answer: { answerId: "fixture" } } })
+  })
+  const note = page.locator(".q-box")
+  const approve = page.locator('[data-action="approve"]')
+  await note.fill("Keep this draft")
+  await approve.focus()
+  await page.keyboard.press("a")
+  await expect(approve).toHaveClass(/picked/)
+
+  for (const [key, name] of [["?", "Keys"], ["o", "Source code"]]) {
+    await page.keyboard.press(key)
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toHaveAccessibleName(name)
+    if (key === "o") {
+      await page.keyboard.press("o")
+      await expect(dialog).toHaveAccessibleName("Styles")
+    }
+    for (const command of ["Meta+Enter", "Control+Enter", "Tab", "Shift+Tab", "l", "g", "i", "Enter", "Space"]) {
+      await page.keyboard.press(command)
+      assert.deepEqual(answers, [], `${name} blocks ${command}`)
+      assert.ok(await dialog.evaluateAll(([el]) => el?.contains(document.activeElement)), `${name} keeps focus after ${command}`)
+    }
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(approve).toBeFocused()
+    await expect(approve).toHaveClass(/picked/)
+    await expect(note).toHaveValue("Keep this draft")
+    await expect(page.locator(".q-scope")).toBeHidden()
+    assert.deepEqual(answers, [])
+  }
+
+  const sent = page.waitForResponse("**/api/answer", { timeout: 5000 })
+  await page.keyboard.press("Control+Enter")
+  await sent
+  assert.equal(answers.length, 1)
+  assert.equal(answers[0].action, "approve")
+  assert.equal(answers[0].text, "Keep this draft")
+})
+
 test("attachment buttons select their own file and continue keyboard cycling", async (t) => {
   for (const media of [
     { type: "md", path: "README.md" },

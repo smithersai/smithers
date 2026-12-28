@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join, relative } from "node:path"
+import { brandFontFaces, brandMark, paperDeclarations, paperGround, settleBrandFonts } from "./brand.ts"
 import type { CodeHighlight, DemoManifest, DemoSpec, MediaStreamInfo, ResolvedNarrationCue } from "./schema.ts"
 import type { SynthesizedClip } from "./tts.ts"
 
@@ -114,7 +115,13 @@ const escapeHtml = (value: string): string =>
     .replaceAll("\"", "&quot;")
     .replaceAll("'", "&#39;")
 
-const captionOverlayHtml = (input: {
+/**
+ * Renders the transparent 1920x1080 title bar, caption and progress overlay
+ * burned into recordings, in the dark Smithers Paper scheme.
+ *
+ * @since 1.0.0
+ */
+export const captionOverlayHtml = (input: {
   readonly title: string
   readonly lane: string
   readonly category: string
@@ -132,12 +139,14 @@ const captionOverlayHtml = (input: {
 <head>
 <meta charset="utf-8" />
 <style>
+  ${brandFontFaces}
+  :root { ${paperDeclarations("dark")} }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 1920px;
     height: 1080px;
     background: transparent;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+    font-family: var(--sm-sans);
     overflow: hidden;
   }
   .topbar {
@@ -149,7 +158,7 @@ const captionOverlayHtml = (input: {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    color: #e6edf3;
+    color: var(--sm-ink);
   }
   .brand {
     display: flex;
@@ -159,26 +168,20 @@ const captionOverlayHtml = (input: {
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  .dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #38bdf8;
-    box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
-  }
+  .mark { display: block; flex-shrink: 0; }
   .badges {
     display: flex;
     gap: 10px;
     align-items: center;
   }
   .badge {
-    font-family: "Menlo", "SF Mono", monospace;
+    font-family: var(--sm-mono);
     font-size: 14px;
     padding: 4px 12px;
     border-radius: 999px;
-    border: 1px solid rgba(148, 163, 184, 0.25);
-    background: rgba(15, 23, 42, 0.85);
-    color: #93c5fd;
+    border: 1px solid var(--sm-line);
+    background: var(--sm-surface);
+    color: var(--sm-brand);
   }
   .caption-wrap {
     position: absolute;
@@ -191,15 +194,14 @@ const captionOverlayHtml = (input: {
   .caption-pill {
     max-width: 1580px;
     padding: 18px 32px;
-    border-radius: 14px;
-    background: rgba(15, 19, 28, 0.94);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    color: #f8fafc;
+    border-radius: var(--sm-card);
+    background: var(--sm-surface);
+    border: 1px solid var(--sm-line);
+    color: var(--sm-ink);
     font-size: 27px;
     line-height: 1.38;
     font-weight: 500;
     text-align: center;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   }
   .progress-track {
     position: absolute;
@@ -208,20 +210,20 @@ const captionOverlayHtml = (input: {
     bottom: 18px;
     height: 4px;
     border-radius: 999px;
-    background: rgba(148, 163, 184, 0.16);
+    background: var(--sm-line);
     overflow: hidden;
   }
   .progress-fill {
     width: ${pct}%;
     height: 100%;
-    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    background: var(--sm-brand);
   }
 </style>
 </head>
 <body>
   <div class="topbar">
     <div class="brand">
-      <span class="dot"></span>
+      ${brandMark("dark", 30)}
       <span>${escapeHtml(input.title)}</span>
     </div>
     <div class="badges">
@@ -261,6 +263,7 @@ const renderCaptionOverlays = async (input: {
         progressRatio: 0
       })
     )
+    await settleBrandFonts(page)
     await page.screenshot({ path: baseChromePng, omitBackground: true })
 
     const cueOverlays: Array<OverlaySpec> = []
@@ -279,6 +282,7 @@ const renderCaptionOverlays = async (input: {
           progressRatio
         })
       )
+      await settleBrandFonts(page)
       await page.screenshot({ path: pngPath, omitBackground: true })
       cueOverlays.push({
         pngPath,
@@ -400,7 +404,7 @@ export const assembleNarratedMedia = async (options: AssembleMediaOptions): Prom
   } else {
     baseFilterSteps.push(
       "scale=1640:804:force_original_aspect_ratio=decrease:flags=lanczos",
-      "pad=1920:1080:(1920-iw)/2:72:color=0x0b0d12",
+      `pad=1920:1080:(1920-iw)/2:72:color=${paperGround("dark")}`,
       "fps=30"
     )
   }

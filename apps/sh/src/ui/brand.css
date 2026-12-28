@@ -1,0 +1,121 @@
+@import "./public.css";
+
+body { max-width: 1120px; padding-bottom: 36px }
+a { color: inherit; text-decoration: none }
+nav, .row, .intro, .kit, .downloads, .downloads a, footer { display: flex; align-items: center }
+nav { margin-left: auto; gap: clamp(18px, 3vw, 34px); font-size: 14px; font-weight: 540 }
+nav a, footer a { padding-block: 10px }
+nav a:hover, footer a:hover, .specimens a:hover { text-decoration: underline }
+svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6 }
+.intro, .row, footer { justify-content: space-between; gap: 16px }
+.intro { margin: clamp(32px, 5vw, 60px) 0 40px }
+h1 { margin: 0; font-size: clamp(40px, 6vw, 68px); letter-spacing: -.04em }
+.kit {
+  background: var(--sm-signal); color: var(--sm-onSignal); gap: 9px;
+  padding: 12px 16px; min-height: 46px; border-radius: 8px;
+  font-size: 15px; line-height: 1.3; font-weight: 620; white-space: nowrap;
+  box-shadow: inset 0 0 0 1px #8d5b001c, 0 2px 2px #17162708;
+}
+.kit:hover { background: #ffd119 }
+.kit span { border-left: 1px solid #24203240; padding-left: 10px; font: 550 12px var(--sm-mono) }
+section { scroll-margin-top: 24px }
+section + section, footer { margin-top: 44px; padding-top: 36px; border-top: 1px solid var(--line) }
+h2 { font-size: clamp(25px, 3vw, 30px); line-height: 1.2; letter-spacing: -.034em; font-weight: 660 }
+h3 { font-size: 17px; letter-spacing: -.025em; font-weight: 620; margin: 20px 0 0 }
+p { color: var(--muted); margin: 7px 0 0; font-size: 15px; line-height: 1.5; max-width: 76ch }
+.row { align-items: end }
+fieldset { display: flex; margin: 0; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--sm-wash) }
+fieldset label {
+  display: grid; place-items: center; position: relative; border-radius: 6px; cursor: pointer;
+  color: var(--muted); padding: 8px 16px; font: 560 14px/20px var(--sm-sans);
+}
+fieldset label:hover { color: var(--sm-ink) }
+fieldset label:has(:checked) {
+  color: var(--sm-ink); background: var(--sm-surface); box-shadow: 0 1px 4px #17162714, 0 0 0 1px var(--line);
+}
+fieldset label:has(:focus-visible) { outline: 2px solid var(--sm-focus); outline-offset: 2px }
+.sr-only, fieldset input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden }
+.boards, .specimens, .rules, .palette { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 24px }
+.board {
+  --edge: #dcdfe8; --hint: #51566b;
+  position: relative; background: #fff; border: 1px solid var(--edge); border-radius: 12px;
+  color: #181929; padding: 0 18px 10px; color-scheme: light;
+}
+.board.dark {
+  --edge: #3c3e55; --hint: #c0c2d5;
+  background: #141521; color: #f5f4ff; color-scheme: dark;
+}
+.board h3 { position: absolute; bottom: 22px; left: 20px; font: 530 13px/20px var(--sm-sans); letter-spacing: -.01em; color: var(--hint); margin: 0 }
+.board img { display: block; object-fit: contain; margin: auto; height: clamp(158px, 15vw, 176px); padding: 14px 0 0; max-width: 100% }
+.wordmark img { width: 63% }
+.symbol img { width: 23% }
+#logos:not(:has([value="symbol"]:checked)) .symbol, #logos:has([value="symbol"]:checked) .wordmark { display: none }
+.downloads { justify-content: flex-end; gap: 3px; margin-right: -8px }
+.downloads a { min-height: 44px; gap: 5px; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 580 }
+.downloads svg { width: 15px; height: 15px }
+.downloads a:hover { background: #9395b323 }
+.dark :focus-visible { outline-color: #bdaaff }
+.sizes, .help { margin-top: 14px; font-size: 13px }
+.palette { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px }
+.palette button {
+  font: 14px var(--sm-sans); text-align: left; background: none; cursor: pointer; border: 0;
+  padding: 0; color: inherit; position: relative;
+}
+.palette button::before {
+  content: ""; display: block; border-radius: 8px; aspect-ratio: 1.35; margin-bottom: 12px;
+  background-color: var(--color); box-shadow: inset 0 0 0 1px #85869d38;
+}
+.palette button:is(:hover,:focus-visible)::before { outline: 2px solid var(--sm-rule); outline-offset: 3px }
+.palette strong { font-weight: 590 }
+code { display: block; font: 12px var(--sm-mono); margin-top: 4px; color: var(--muted); user-select: all }
+.help:empty { display: none }
+.specimens > div { padding: 24px; border: 1px solid var(--line); border-radius: 12px }
+.specimens label { font: 570 14px var(--sm-sans) }
+.specimens input {
+  background: transparent; display: block; border: 0; width: 100%; padding: 0; margin: 24px 0;
+  border-radius: 3px; font: 610 clamp(28px, 3.8vw, 44px)/1.3 var(--sm-sans); color: inherit; letter-spacing: -.032em;
+}
+.specimens #mono { font-family: var(--sm-mono); font-weight: 440 }
+.specimens p, .rules p { font-size: 14px }
+.specimens a { display: inline-block; padding: 12px 0; margin-bottom: -10px; color: var(--link); font-weight: 540; font-size: 14px }
+.rules { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px }
+.example { border: 1px solid var(--line); background: #f8f9fc; border-radius: 10px; height: 180px; display: grid; place-items: center }
+.clear { background: radial-gradient(#dcddec .9px, transparent 1px) center / 12px 12px #f8f9fc }
+.clear img { padding: 20px; box-sizing: content-box; border: 1px dashed #7868ca; background: #6146ca0a; outline: 1px solid #6146ca55; outline-offset: -21px }
+.small { color: #595f72; font: 12px var(--sm-mono); display: flex; justify-content: space-evenly; align-items: end; padding-bottom: 42px }
+.small span { display: grid; justify-items: center; gap: 16px }
+.pair { grid-template-columns: 1fr 1fr; background: linear-gradient(90deg, #fff 50%, #141521 50%) }
+footer { font-size: 14px; padding-top: 16px; font-weight: 540 }
+
+@media(max-width: 840px) {
+  .board { padding-inline: 12px }
+  .board h3 { left: 14px }
+  .wordmark img { width: 74% }
+  .symbol img { width: 27% }
+  .specimens > div { padding: 18px }
+  .palette { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 22px }
+  .rules { gap: 16px }
+}
+@media(max-width: 720px) {
+  header { flex-wrap: wrap; row-gap: 4px; padding: 12px 0 4px }
+  nav { width: 100%; justify-content: space-between; gap: 6px; font-size: 13px }
+  .intro { margin: 32px 0; flex-wrap: wrap }
+  .row { display: grid; gap: 16px }
+  fieldset { justify-self: start }
+  .boards, .rules, .specimens { grid-template-columns: 1fr }
+  .boards { margin-top: 16px; gap: 12px }
+  .board img { height: clamp(124px, 36vw, 200px) }
+  .wordmark img { width: min(74%, 310px) }
+  .symbol img { width: min(28%, 116px) }
+  section + section { margin-top: 32px; padding-top: 28px }
+  .specimens input { font-size: clamp(24px, 7vw, 36px) }
+  .rules { gap: 28px }
+  .rules h3 { margin-top: 12px }
+  .palette { column-gap: 8px }
+  .palette strong { font-size: 13px }
+}
+@media(max-width: 380px) {
+  .palette strong, code { font-size: 11px }
+  .downloads a { gap: 3px; padding-inline: 7px }
+  .board h3 { font-size: 12px }
+}

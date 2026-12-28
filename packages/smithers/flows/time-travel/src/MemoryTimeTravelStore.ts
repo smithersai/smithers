@@ -313,6 +313,51 @@ export const make = (options: Options = {}): TimeTravelStore.Service & {
       )
   const atomicWithTime = <A>(body: (nowMs: number) => A): Effect.Effect<A, TimeTravelError> =>
     Clock.currentTimeMillis.pipe(Effect.flatMap((nowMs) => atomic(() => body(nowMs))))
+  // A run row can name a parent that no lineage edge mentions, and a run
+  // can have several parents. Visit each once, even across mixed cycles.
+  const forkRefusal = (parentRunId: string) =>
+    Effect.gen(function*() {
+      const queue = [parentRunId]
+      const seen = new Set<string>()
+      for (const id of queue) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        const row = options.runs === undefined
+          ? undefined
+          : yield* options.runs.get(id).pipe(
+            Effect.mapError((cause) =>
+              cause.code === "not_found_row"
+                ? error("not_found", `parent ${id} was not found`)
+                : error("unknown", `could not read run ${id}`, cause)
+            )
+          )
+        const live = row === undefined
+          ? runStatuses.get(id) === "running" || runOwners.has(id)
+          : row.status === "running" || row.owner !== null || row.claim !== null
+        if (live || liveRuns.has(id)) {
+          return error("live_parent", id === parentRunId ? `parent ${id} is live` : `ancestor run ${id} is live`)
+        }
+        if (row !== undefined && row.parentRunId !== null) queue.push(row.parentRunId)
+        for (const edge of edges) {
+          if (edge.childRunId === id) queue.push(edge.parentRunId)
+        }
+      }
+      return undefined
+    }).pipe(Effect.catch((cause) => Effect.succeed(cause)))
+  // The injected run store can suspend. Keep reads outside the synchronous
+  // mutation, but let reclamation during a read take priority over its result.
+  const atomicFork = <A>(
+    parentRunId: string,
+    childRunId: string | undefined,
+    body: (nowMs: number, refusal: TimeTravelError | undefined) => A
+  ) =>
+    Effect.gen(function*() {
+      const reclaimed = forkIntents.some((intent) =>
+        intent.childRunId === childRunId && intent.reclaimedAtMs !== undefined
+      )
+      const refusal = reclaimed ? undefined : yield* forkRefusal(parentRunId)
+      return yield* atomicWithTime((nowMs) => body(nowMs, refusal))
+    })
   /** Replaces the anchors at each batch member's frame, later members winning. */
   const upsertSnapshots = (batch: ReadonlyArray<TimeTravelStore.Snapshot>): void => {
     for (const recorded of batch) {
@@ -587,7 +632,7 @@ export const make = (options: Options = {}): TimeTravelStore.Service & {
     ),
     createFork: Effect.fn("TimeTravelStore.createFork")((parentRunId, frame, childRunId, override, rebinding) =>
       Effect.annotateCurrentSpan({ parentRunId, lineageId: frame.lineageId, seq: frame.seq }).pipe(
-        Effect.andThen(atomicWithTime((nowMs) => {
+        Effect.andThen(atomicFork(parentRunId, childRunId, (nowMs, refusal) => {
           const reclaimed = forkIntents.find((intent) => intent.childRunId === childRunId)
           if (reclaimed?.reclaimedAtMs !== undefined) {
             // Commit the reopen before any validation and before returning the
@@ -600,31 +645,11 @@ export const make = (options: Options = {}): TimeTravelStore.Service & {
             return { _tag: "Reclaimed" as const, runId: reclaimed.childRunId }
           }
           fail("createFork:start")
+          if (refusal !== undefined) throw refusal
           // This store keeps journal records and no attempt rows, so it holds
           // no step result a fork could replace.
           if (override !== undefined) {
             throw error("not_found", `step ${override.stepKeyDigest} has no recorded result in the memory store`)
-          }
-          // Every parent of every ancestor, breadth first, with a visited set
-          // so a cycle terminates. `find` used to follow the first edge only,
-          // so a child recorded under two parents had one of them ignored.
-          const queue = [parentRunId]
-          const seen = new Set<string>()
-          while (queue.length > 0) {
-            const currentRunId = queue.shift()!
-            if (seen.has(currentRunId)) continue
-            seen.add(currentRunId)
-            if (liveRuns.has(currentRunId)) {
-              throw error(
-                "live_parent",
-                currentRunId === parentRunId
-                  ? `parent ${currentRunId} is live`
-                  : `ancestor run ${currentRunId} is live`
-              )
-            }
-            for (const edge of edges) {
-              if (edge.childRunId === currentRunId) queue.push(edge.parentRunId)
-            }
           }
           // The frame must address a record, exactly as the SQL store now
           // re-checks inside its own transaction. Frame zero stays addressable
@@ -757,4 +782,4 @@ export const make = (options: Options = {}): TimeTravelStore.Service & {
  * @category layers
  */
 export const layer = (options: Options = {}): Layer.Layer<TimeTravelStore.TimeTravelStore> =>
-  Layer.succeed(TimeTravelStore.TimeTravelStore)(make(options))
+  Layer.sync(TimeTravelStore.TimeTravelStore)(() => make(options))

@@ -73,10 +73,13 @@ For an HTML page, `check` reads the head, up to `</head>`, `maxBytes` or
   Viewers never request the page's icon host. The `web_page.icon` span
   attribute is `absent`, `unavailable` or `inline`, with no URL or image data.
 
-Text is decoded and its whitespace collapsed. Long text ends in an ellipsis
-without splitting a Unicode code point, within the same limits as the
-`Preview` and `Checked` schemas. Tag names are case-insensitive; Unicode
-text keeps its original spelling. Comments and the contents of
+The preview decodes HTML entities once and collapses whitespace in titles
+and descriptions. Quoted values can include a greater-than sign.
+For example, `content="A > B &amp;amp; C"` displays as `A > B &amp; C`.
+Long text ends in an ellipsis without splitting a Unicode code point,
+within the same limits as the `Preview` and `Checked` schemas.
+Tag names are case-insensitive. Unicode text keeps its original spelling.
+Comments and the contents of
 scripts, styles and templates are skipped. The scan is linear in its input,
 so a hostile page can't slow it down.
 

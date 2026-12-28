@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs"
 import { validateDataset } from "../validate.ts"
+import { fullDataset, singleRow } from "./workloads.ts"
 
 const measure = (suite: string, name: string, fn: () => void, durationMs = 150) => {
   const warmupEnd = performance.now() + 30
@@ -30,13 +30,10 @@ const measure = (suite: string, name: string, fn: () => void, durationMs = 150) 
   console.log("BENCH_METRIC " + JSON.stringify({ suite, name, hz, minMs, maxMs, meanMs, p75Ms, p99Ms, samples: n }))
 }
 
-const fullDataset = readFileSync(new URL("../data/pilot-sft.jsonl", import.meta.url), "utf8")
-const firstTenRows = fullDataset.trim().split("\n").slice(0, 10).join("\n") + "\n"
-
 measure("@smthrs/eval-authoring", "validateDataset (full pilot-sft.jsonl)", () => {
   validateDataset(fullDataset)
 })
 
-measure("@smthrs/eval-authoring", "validateDataset (10 rows)", () => {
-  validateDataset(firstTenRows)
+measure("@smthrs/eval-authoring", "validateDataset (1 row)", () => {
+  validateDataset(singleRow)
 })

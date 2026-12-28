@@ -194,6 +194,21 @@ for (const [width, height] of [[1366, 768], [1024, 400], [800, 560], [844, 390],
   })
 }
 
+test("the last category stays clickable with larger text on narrow screens", async t => {
+  const page = await open(t, 320, 568)
+  await press(page, "#new-flow")
+  await press(page, ".tools [data-action=guide]")
+  await page.addStyleTag({ content: "#guide .filter { font-size: 16px }" })
+  for (const width of [320, 361, 390]) {
+    await page.setViewportSize({ width, height: 568 })
+    const row = page.locator("#guide .filters")
+    assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth), `categories fit at ${width}px`)
+    await press(page, "[data-filter=recipe]")
+    assert.equal(await page.getAttribute("[data-filter=recipe]", "aria-pressed"), "true")
+    await press(page, "[data-filter=all]")
+  }
+})
+
 // Every line of a link, so a wrapped link must be readable to its end.
 const covered = (links, center) => links.flatMap(link => {
   if (center) link.scrollIntoView({ block: "center" })

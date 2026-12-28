@@ -37,6 +37,7 @@ const measure = (text: string) => {
   for (const char of text) {
     ems += /[\p{Mn}\p{Cf}]/u.test(char) ? 0 : /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(char) && char > "\u00ff" ? 1.4
       : /[ .,:;!'|ijlI]/.test(char) ? 0.36 : /[a-z0-9]/.test(char) ? (/[mw]/.test(char) ? 0.95 : 0.66)
+      : /[ЖжШшЩщЮюسشصض]/.test(char) ? 1.4
       : /[A-Z]/.test(char) ? (/[MW]/.test(char) ? 1.02 : 0.78)
       : /[\u00c0-\u024f\u0590-\u06ff\u0e00-\u0e7f]/.test(char) ? 0.86 : /[\ufb50-\ufdff]/.test(char) ? 12 : 1.05
   }

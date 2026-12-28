@@ -678,3 +678,111 @@ it("stops fetching after the first missing artifact of a concurrent restore", as
   // Only the units already admitted when the first miss lands fetch.
   expect(fetched).toBeLessThanOrEqual(4)
 })
+
+it("transfers a wide directory in bounded packs with every original file identity intact", async () => {
+  const a = await fresh(), b = await fresh()
+  const files = new Map<string, Buffer>()
+  for (let i = 0; i <= 1000; i++) {
+    const bytes = Buffer.from("file " + i)
+    const digest = hash(bytes)
+    files.set(digest, bytes)
+    await Fs.writeFile(Path.join(a, digest), bytes)
+  }
+  const entries = [...files.keys()].map((digest, i) => ({ kind: "file", path: String(i), digest }))
+  const output = CacheEvidence.record([["src", "tree"]], {
+    kind: "target-outputs",
+    result: { exitCode: 0 },
+    files: [],
+    manifests: [{ entries: [...entries, { ...entries[0], path: "copy" }] }]
+  })
+  const prepared = await prepare(a, output)
+  expect(prepared.digests).toHaveLength(1)
+  expect(await prepare(a, prepared.output)).toEqual(prepared)
+  expect(await hydrate(b, prepared.output, async () => false)).toBe(false)
+  const gets: string[] = []
+  expect(
+    await hydrate(b, prepared.output, async (digest) => {
+      gets.push(digest)
+      await writeBlob(b, digest, await readBlob(a, digest))
+      return true
+    }, makeLimiter(4))
+  ).toBe(true)
+  expect(gets).toEqual(prepared.digests)
+  for (const [digest, bytes] of files) expect(await readBlob(b, digest)).toEqual(bytes)
+  const first = entries[0]!.digest
+  await Fs.writeFile(Path.join(b, first), "damaged")
+  expect(await hydrate(b, prepared.output, async () => false, makeLimiter(4))).toBe(true)
+  expect(await readBlob(b, first)).toEqual(files.get(first))
+})
+
+it("keeps the direct representation for repeated contents and bounds tree work before network access", async () => {
+  const cas = await fresh()
+  const bytes = Buffer.from("same"), digest = hash(bytes)
+  await writeBlob(cas, digest, bytes)
+  const file = { kind: "file", digest }
+  const repeated = { kind: "build", manifests: [{ entries: Array(1001).fill(file) }] }
+  expect((await prepare(cas, repeated)).digests).toEqual([digest])
+  const entries = Array.from({ length: 4097 }, (_, i) => ({ kind: "file", digest: hash(Buffer.from(String(i))) }))
+  const huge = { kind: "build", manifests: [{ entries }], treePacksV1: [digest] }
+  await expect(prepare(cas, huge)).rejects.toThrow("too many packed files")
+  const unexpected = async () => {
+    throw new Error("unexpected fetch")
+  }
+  const empty = { emptyAtStart: true }
+  expect(await hydrate(cas, huge, unexpected, makeLimiter(1), empty)).toBe(false)
+  const tree = { ...huge, manifests: [{ entries: entries.slice(0, 1001) }] }
+  const mixed = { ...tree, files: [file] }
+  expect(await hydrate(cas, mixed, unexpected, makeLimiter(1), empty)).toBe(false)
+  for (const treePacksV1 of [null, [], ["bad"], [digest, digest], Array(17).fill(digest)]) {
+    expect(await hydrate(cas, { ...tree, treePacksV1 }, unexpected, makeLimiter(1), empty)).toBe(false)
+  }
+  expect(await hydrate(cas, tree, unexpected, makeLimiter(1), empty)).toBe(false)
+  const first = tree.manifests[0]!.entries.map((f) => f.digest).sort()[0]!
+  const index = entries.findIndex((f) => f.digest === first)
+  const text = Buffer.from(String(index))
+  const record = Buffer.alloc(text.length + 4)
+  record.writeUInt32BE(text.length)
+  text.copy(record, 4)
+  for (
+    const data of [
+      Buffer.alloc(0),
+      Buffer.alloc(4),
+      Buffer.alloc(4, 255),
+      record,
+      Buffer.concat([record, Buffer.alloc(1)])
+    ]
+  ) {
+    const id = hash(data)
+    await writeBlob(cas, id, data)
+    expect(await hydrate(cas, { ...tree, treePacksV1: [id] }, unexpected, makeLimiter(1), empty)).toBe(false)
+  }
+  await Fs.writeFile(Path.join(cas, first), Buffer.alloc(8 * 1024 * 1024))
+  await expect(prepare(cas, tree)).rejects.toThrow("packed file too large")
+})
+
+it("restores split packs and declines a tree beyond the pack count", async () => {
+  const cas = await fresh(), dest = await fresh()
+  const entries: Array<{ kind: string; digest: string }> = []
+  const add = async (bytes: Buffer) => {
+    const digest = hash(bytes)
+    await Fs.writeFile(Path.join(cas, digest), bytes)
+    entries.push({ kind: "file", digest })
+  }
+  for (let i = 0; i < 1000; i++) await add(Buffer.from(String(i)))
+  const big = (n: number) => Buffer.alloc(4 * 1024 * 1024, n)
+  await add(big(0))
+  await add(big(1))
+  const tree = { kind: "build", manifests: [{ entries }] }
+  const prepared = await prepare(cas, tree)
+  expect(prepared.digests).toHaveLength(2)
+  expect(
+    await hydrate(dest, prepared.output, async (digest, count) => {
+      expect(count).toBe(2)
+      await writeBlob(dest, digest, await readBlob(cas, digest))
+      return true
+    })
+  ).toBe(true)
+  for (let i = 0; i < 2; i++) expect(await hasFile(dest, hash(big(i)))).toBe(true)
+  for (let i = 2; i < 17; i++) await add(big(i))
+  await expect(prepare(cas, tree)).rejects.toThrow("too many tree packs")
+})

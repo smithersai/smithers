@@ -1,6 +1,16 @@
 import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
+import { resolve } from "node:path"
 import { describe, it } from "node:test"
-import { demoOutputFiles, resolveFeatureInput, SmithersDemo, SmithersDemoCatalog } from "../harness/target.ts"
+import {
+  demoBrandFiles,
+  demoOutputFiles,
+  resolveFeatureInput,
+  SmithersDemo,
+  SmithersDemoCatalog,
+  SmithersReviewApp,
+  SmithersVerificationMatrix
+} from "../harness/target.ts"
 
 describe("SmithersDemo target builder", () => {
   it("declares all 5 canonical output files per demo", () => {
@@ -50,4 +60,15 @@ it("resolves bare, ./-prefixed, and //-prefixed paths to equivalent file inputs"
   const fileInput = resolveFeatureInput("packages/ci/bin/smithers-ci.mjs")
   assert.deepEqual(resolveFeatureInput("./packages/ci/bin/smithers-ci.mjs"), fileInput)
   assert.deepEqual(resolveFeatureInput("//packages/ci/bin/smithers-ci.mjs"), fileInput)
+})
+
+const inputsOf = (target: object): string => JSON.stringify(Reflect.get(target, Symbol.for("smithers-build/Target")))
+
+it("invalidates recordings and the Review App when the palette, mark or fonts change", () => {
+  const demo = SmithersDemo({ id: "ci-inventory", summary: "Record CI inventory demo", featureSrcs: [] })
+  const app = SmithersReviewApp({ verificationMatrix: SmithersVerificationMatrix() })
+  for (const path of demoBrandFiles) {
+    assert.ok(existsSync(resolve(import.meta.dirname, "../..", path)), path)
+    for (const target of [demo, app]) assert.ok(inputsOf(target).includes(`"//${path}"`), path)
+  }
 })

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -73,25 +73,47 @@ test("partial, mismatched or malformed releases never update the pin", async () 
   }
 })
 
-test("the copied setup stops before installing a missing or different preview", t => {
+test("the copied setup checks the temporary directory and the exact preview", t => {
   const path = "packages/ci/scripts/site/onboarding-prompt.md"
   const prompt = readFileSync(join(root, path), "utf8")
   const setup = prompt.split("```sh\n")[1].split("```")[0]
   const dir = mkdtempSync(join(tmpdir(), "preview-check-"))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, "home")
+  const selected = join(dir, "home tools")
+  const masked = join(home, "temp")
+  const alias = join(dir, "alias")
+  mkdirSync(selected)
+  mkdirSync(masked, { recursive: true })
+  symlinkSync(masked, alias, "dir")
   const version = installedPin()
-  const run = metadata => spawnSync("sh", ["-c", `
+  const run = (metadata, temp = selected) => spawnSync("sh", ["-c", `
+    trap 'if [ -n "\${tool:-}" ]; then rm -f "$tool/release.json"; rmdir "$tool"; fi' EXIT
     npm() {
       [ "$*" = "view smithers-ci@${version} version engines.node bin.smithers-ci --json" ] || exit 2
       printf '%s\\n' "$METADATA"
     }
-    ${setup.replace("/tmp/smithers-tool.", "./smithers-tool.")}
-  `], { cwd: dir, encoding: "utf8", env: { PATH: process.env.PATH, METADATA: JSON.stringify(metadata) } })
+    ${setup}
+  `], {
+    cwd: dir, encoding: "utf8",
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: temp ?? undefined, METADATA: JSON.stringify(metadata) }
+  })
   const release = { version, "engines.node": ">=22.19.0", "bin.smithers-ci": "bin/smithers-ci.mjs" }
-  const ok = run(release)
-  assert.equal(ok.status, 0, ok.stderr)
-  assert.ok(ok.stdout.endsWith("\npreview=" + version + "\n"))
-  assert.ok(ok.stdout.includes(release["engines.node"]))
+  for (const temp of [selected, null, ""]) {
+    const ok = run(release, temp)
+    assert.equal(ok.status, 0, ok.stderr)
+    const tool = ok.stdout.match(/^tool=(.+)$/m)?.[1]
+    assert.ok(tool)
+    assert.equal(dirname(tool), realpathSync(temp || "/tmp"))
+    assert.ok(ok.stdout.endsWith("\npreview=" + version + "\n"))
+    assert.ok(ok.stdout.includes(release["engines.node"]))
+  }
+  for (const temp of [home, masked, alias]) {
+    const rejected = run(release, temp)
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stderr, /TMPDIR outside/)
+    assert.doesNotMatch(rejected.stdout, /tool=|preview=/)
+  }
   for (const patch of [
     { version: "0.0.0" }, { version: undefined }, { "engines.node": "  " }, { "engines.node": undefined },
     { "bin.smithers-ci": undefined }, { "bin.smithers-ci": "other.js" }
@@ -124,6 +146,9 @@ test("public install commands match and the next refresh preserves historical ev
     "packages/ci/docs/README.md", "packages/ci/docs/getting-started/quickstart.md",
     "apps/site/public/llms-full.txt", "packages/ci/evals/customer-onboarding/prompt.ts", "README.md"
   ]) assert.ok(changed.get(path)?.includes(next), path)
+  const installer = "packages/smithers/scripts/install-terminal.sh"
+  assert.ok(changed.get(installer)?.includes("@smthrs/cli@" + next), "the per-user installer must follow the public release")
+  assert.ok(!changed.get(installer).includes("@smthrs/cli@" + current))
   // Manual commands and agent prompts follow the published pin. Each prompt
   // checks the launcher separately from the workflow runtime.
   function checkPreview(text, pin, copies, path) {

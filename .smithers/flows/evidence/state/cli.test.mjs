@@ -292,9 +292,9 @@ test('MCP reconciles a clock rollback and different revisions across shared topi
 test('one MCP overview distinguishes advisory failures, required failures and cancelled work', t => {
   const dir = mkdtempSync(join(tmpdir(), 'state-attempts-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const kinds = ['release', 'budget', 'ran', 'idle']
+  const kinds = ['release', 'budget', 'ran', 'idle', 'pinned']
   for (const kind of kinds) {
-    const data = pages(kind)
+    const data = pages(kind, kind === 'pinned' ? { jobs: [] } : {})
     for (const [page, body] of Object.entries(data)) {
       writeFileSync(join(dir, kind + '-' + page + '.json'), JSON.stringify(body))
     }
@@ -317,8 +317,9 @@ test('one MCP overview distinguishes advisory failures, required failures and ca
   `)
   const [, { result }] = replies(initialize + ready + call(2, { topic: 'ship' }), '--config', config)
   const { decisions, evidence } = result.structuredContent
-  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'blocked', 'unknown', 'blocked'])
-  assert.deepEqual(evidence.map(row => row.status), ['partial', 'fail', 'pending', 'fail'])
+  assert.deepEqual(decisions.map(d => d.verdict), ['unknown', 'blocked', 'unknown', 'blocked', 'unknown'])
+  assert.deepEqual(evidence.map(row => row.status), ['partial', 'fail', 'pending', 'fail', 'partial'])
+  assert.match(evidence[4].detail, /No jobs reported/)
   assert.match(evidence[0].references[0].url, /runs\/42\/job\/2$/)
   assert.match(evidence[1].detail, /Required job failed/)
   assert.match(result.content[0].text, /First job after 1 min/)

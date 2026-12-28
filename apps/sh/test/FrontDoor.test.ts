@@ -4,6 +4,9 @@ import { Effect } from "effect"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { App, AppMessage, CheckRepositoryAdmission, LoadSession } from "../src/ui/App.ts"
+import { fill } from "../src/fill.ts"
+import { LOCAL_GUIDE, LOCAL_STEPS, LOCAL_SUMMARY, LOCAL_TITLE, LOCAL_VALUES } from "../src/localPath.ts"
+import { CopyCommand } from "../src/ui/LocalPath.ts"
 import { ADMISSION_REASON, LOCAL_NO_LIMIT } from "../src/ui/GateView.ts"
 import { CI_URL, FLOWS_GUIDE_URL, CI_DESCRIPTION, LANDING_TAGLINE, LANDING_TITLE, PROJECTS } from "../src/ui/LandingView.ts"
 import { AppRoute } from "../src/ui/routes.ts"
@@ -42,6 +45,31 @@ describe("index.html for crawlers and link previews", () => {
     }
     expect(root).not.toMatch(/href="\/(app|host|cloud|smithersai|api|auth)/)
   })
+
+  it("gives crawlers the mounted page's terminal path, pinned in one place", () => {
+    const page = fill(indexHtml, { ...LOCAL_VALUES, cloudNav: "Waitlist" })
+    expect(page).not.toContain("{{")
+    const section = page.split('class="landing-local"')[1]!.split("</section>")[0]!
+    expect(section).toContain(`<h2 id="local-title">${LOCAL_TITLE}</h2>`)
+    expect(section).toContain(`<p>${LOCAL_SUMMARY}</p>`)
+    expect(section).toContain(`<a href="${LOCAL_GUIDE.href}">${LOCAL_GUIDE.label}</a>`)
+    const steps = section.split("<li>").slice(1)
+    expect(steps).toHaveLength(LOCAL_STEPS.length)
+    for (const [index, { title, command, note }] of LOCAL_STEPS.entries()) {
+      expect(steps[index]).toContain(`<p>${title}</p>`)
+      expect(steps[index]).toContain(`<code>${command}</code>`)
+      expect(steps[index]!.match(/<small>(.*)<\/small>/)?.[1] ?? null).toBe(note)
+    }
+    expect(LOCAL_STEPS[0].command).toMatch(/^npm install -g @smthrs\/cli@\d+\.\d+\.\d+(-rc\.\d+)?$/)
+    expect(indexHtml).not.toContain("@smthrs/cli@")
+    expect(page.indexOf("landing-ci")).toBeLessThan(page.indexOf("landing-local"))
+    expect(page.indexOf("landing-local")).toBeLessThan(page.indexOf("repo-prompt-static"))
+  })
+
+  it("refuses to build a page with a field nobody filled", () => {
+    expect(() => fill(indexHtml, LOCAL_VALUES)).toThrow("Unknown page field cloudNav")
+    expect(() => fill("{{toString}}", {})).toThrow("Unknown page field toString")
+  })
 })
 
 describe("landing page", () => {
@@ -54,7 +82,10 @@ describe("landing page", () => {
         scene
           .resolve(LoadSession, AppMessage.SessionLoaded({ info }))
           .expectMount(CopyPrompt())
+          .expectMount(CopyCommand())
           .expect(HtmlLocator.role("button", { name: "Copy Prompt" })).toExist()
+          .expect(HtmlLocator.role("heading", { name: LOCAL_TITLE })).toExist()
+          .expect(HtmlLocator.role("link", { name: LOCAL_GUIDE.label })).toHaveAttribute("href", LOCAL_GUIDE.href)
           .expect(HtmlLocator.role("heading", { name: "Smithers" })).toExist()
           .expect(HtmlLocator.role("main")).toHaveText(containing(CI_DESCRIPTION))
           .expect(HtmlLocator.role("link", { name: `Featured Smithers CI ${CI_DESCRIPTION} Explore Smithers CI` })).toHaveAttribute("href", CI_URL)
@@ -62,6 +93,11 @@ describe("landing page", () => {
           .expect(HtmlLocator.role("link", { name: "Open a sandbox" })).toBeAbsent()
           .expect(HtmlLocator.role("link", { name: "Sign in with GitHub" })).toBeAbsent()
           .expectNone()
+        for (const { title, command, copies } of LOCAL_STEPS) {
+          scene.expect(HtmlLocator.role("main")).toHaveText(containing(title))
+            .expect(HtmlLocator.role("main")).toHaveText(containing(command))
+            .expect(HtmlLocator.role("button", { name: `Copy ${copies}` })).toExist()
+        }
         for (const { name, href, description } of PROJECTS) {
           scene.expect(HtmlLocator.role("link", { name: name + " " + description })).toHaveAttribute("href", href)
         }

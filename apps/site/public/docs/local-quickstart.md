@@ -1,8 +1,80 @@
 # Run agents on your Mac
 
-> Hands-on tutorial: install smthrs, let a coding agent build and test a feature on your Codex subscription, inspect the diff, and push it yourself.
+> Install smthrs and open a coding agent in your repository, then build, test and push a feature with a durable flow on your Codex subscription.
 
 This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux quickstart](https://smithers.sh/docs/quickstart/) on a Linux VM or runner with working bubblewrap. The [Mac team host](https://smithers.sh/docs/self-host/) is still planned.
+
+## Start in your terminal
+
+On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+```
+
+Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+
+### With npm
+
+Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
+
+```sh
+npm install -g @smthrs/cli@1.0.0-rc.29
+```
+
+### Connect a model
+
+Smithers uses a login or key you already have. Set up one of these in the shell where you will start the agent.
+
+| Account | Set up | What Smithers does |
+| --- | --- | --- |
+| ChatGPT subscription through Codex | Run `codex login`, then `export SMITHERS_OPENAI_AUTH=chatgpt` | Uses the Codex login only after you set this variable. Signing in to Codex is not enough. |
+| Claude subscription through Claude Code | Run `claude auth login` and leave `ANTHROPIC_API_KEY` unset | Finds the login without another setting. |
+| Provider API key | Set the provider's variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Bills that key for each model call. |
+
+### Open your repository
+
+```sh
+cd path/to/your/repo
+smthrs tui
+```
+
+The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+
+If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
+
+### Ask for something you can check
+
+```text
+Find an untested edge case, add a test for it, then run the tests and show me the result.
+```
+
+Read the diff and run the tests yourself before you commit.
+
+### Unreleased: start with `smthrs`
+
+The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+
+```sh
+cd path/to/your/repo
+smthrs
+```
+
+The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+
+If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
+
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+
+Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+
+To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
+
+## Build a durable coding flow
+
+The rest of this guide runs a coding agent as a flow you can inspect and resume. It does not use the terminal agent.
 
 Suppose you want a coding agent to implement a real function with unit tests in a local repository, using your existing Codex subscription instead of juggling API keys, and without ever letting the agent touch `git push` or move `main`.
 

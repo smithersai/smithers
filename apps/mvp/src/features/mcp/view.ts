@@ -143,7 +143,19 @@ const returnsToOf = (redirectUri: string): string => {
 
 /** The consent screen for `details`: who asks, as whom, on what, and what the role allows and never allows. */
 export const consentView = (details: McpConsentDetails): ConsentView => {
-  const permissions = mcpPermissionsFor(details.effectiveRole, details.scopes)
+  // A deployment role says nothing about the person's role on other repositories.
+  const permissions = details.repoScope === null ? {
+    roleLabel: "Varies by repository",
+    allowed: [
+      ...(details.scopes.includes("mcp:read") ? ["Read files, issues, pull requests and workflows you can access"] : []),
+      ...(details.scopes.includes("mcp:write") ? [
+        "Open issues and comment where permitted",
+        "Members can start manual workflows and retry eligible TODOs",
+        "Maintainers can also post live work links and update the Plan Tree",
+      ] : []),
+    ],
+    blocked: ["Merge pull requests, approve human gates, commit TODOs or manage repository secrets (person-only)"],
+  } : mcpPermissionsFor(details.effectiveRole, details.scopes)
   const repoScope = repoScopeLabel(details.repoScope)
   const scopes = scopeLabels(details.scopes)
   const actor = `${ACTING_AS} ${mcpAgentLabel(details.login)}`

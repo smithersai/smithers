@@ -475,8 +475,11 @@ export const relativePath = (root: string | undefined, path: string): string | u
   // Keep literal backslashes in POSIX names. Drive and UNC paths can
   // mix native and portable separators, including at the root boundary.
   const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(root)
-  const directory = windows ? root.replaceAll("\\", "/") : root
-  const file = windows ? path.replaceAll("\\", "/") : path
+  // Drive letters are case-insensitive even when directory names are not.
+  const portable = (value: string) =>
+    windows ? value.replaceAll("\\", "/").replace(/^[a-z]:/, (drive) => drive.toUpperCase()) : value
+  const directory = portable(root)
+  const file = portable(path)
   const base = directory.endsWith("/") ? directory : `${directory}/`
   if (!file.startsWith(base)) return undefined
   const relative = file.slice(base.length)

@@ -530,7 +530,8 @@ const makeWorkerEffect = Effect.fnUntraced(
         Layer.mergeAll(
           execution.handle.toLayer(({ payload }) =>
             Effect.gen(function*() {
-              const exit = yield* Effect.exit(f(payload))
+              // Construct the handler effect inside the same boundary as its execution.
+              const exit = yield* Effect.exit(Effect.suspend(() => f(payload)))
               if (Exit.isSuccess(exit)) return exit
               const [interrupts, reasons] = Arr.partition(
                 exit.cause.reasons,

@@ -10,6 +10,7 @@
 import * as Digest from "@smthrs/core/Digest"
 import type * as CoreMarkdown from "@smthrs/core/Markdown"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import {
   BodyRefMarkdown,
@@ -23,6 +24,7 @@ import {
   type FlowDescriptor as FlowDescriptorType,
   ModelSelection,
   Placement,
+  type PromptInput,
   type Provenance,
   SandboxProvider,
   type SandboxSelection,
@@ -65,6 +67,148 @@ export const Output = Schema.String
  * @since 0.1.0
  */
 export type Output = typeof Output.Type
+
+/**
+ * What a frontmatter `metadata` key that declares an input starts with. The
+ * rest of the key is the input's name, and the value is its default:
+ *
+ * ```yaml
+ * metadata:
+ *   smithers.input.file: src/math.js
+ *   smithers.input.check: npm test
+ * ```
+ *
+ * A flow that declares inputs has every `[args.<name>]` in its body replaced by
+ * that input's text. A flow that declares none is rendered as it always was.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const inputKey = "smithers.input."
+
+const inputName = /^[a-z][a-z0-9_-]{0,31}$/
+
+/**
+ * Whether an input may have this name. `args` is taken: it carries them all.
+ *
+ * @category predicates
+ * @since 1.0.0
+ */
+export const isInputName = (name: string): boolean => name !== "args" && inputName.test(name)
+
+/**
+ * Where a body says an input's text goes.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const inputPlaceholder = (name: string): string => `[args.${name}]`
+
+/** Every placeholder, whether or not its name is one a flow could declare. */
+const placeholders = /\[args\.([^\]\s]*)\]/g
+
+/** Reads the declared inputs, and the keys that meant to declare one and cannot. */
+const declaredInputs = (fields: { readonly [key: string]: unknown }): {
+  readonly inputs: ReadonlyArray<PromptInput>
+  readonly malformed: ReadonlyArray<string>
+} => {
+  const { metadata } = fields
+  const entries = typeof metadata === "object" && metadata !== null && !Array.isArray(metadata)
+    ? Object.entries(metadata)
+    : []
+  const inputs: Array<PromptInput> = []
+  const malformed: Array<string> = []
+  for (const [key, value] of entries) {
+    if (!key.startsWith(inputKey)) continue
+    const name = key.slice(inputKey.length)
+    if (isInputName(name) && typeof value === "string") inputs.push({ name, default: value })
+    else malformed.push(key)
+  }
+  return { inputs, malformed }
+}
+
+/**
+ * The inputs a discovered flow declares, in order, read from its frontmatter.
+ *
+ * @category getters
+ * @since 1.0.0
+ */
+export const inputsOf = (
+  descriptor: { readonly frontmatter: { readonly [key: string]: unknown } }
+): ReadonlyArray<PromptInput> => declaredInputs(descriptor.frontmatter).inputs
+
+/** Text by input name: how `args` carries more than one input. */
+const InputValues = Schema.Record(Schema.String, Schema.String)
+const decodeValues = Schema.decodeUnknownOption(InputValues)
+const decodeArgs = Schema.decodeUnknownOption(Schema.fromJsonString(InputValues))
+
+/**
+ * Text by input name, when `args` carries it as a JSON object, or `undefined`
+ * for any other text.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const readArgs = (args: string): Readonly<Record<string, string>> | undefined =>
+  Option.getOrUndefined(decodeArgs(args))
+
+/**
+ * Writes text by input name as the one `args` string a markdown flow takes.
+ *
+ * @category conversions
+ * @since 1.0.0
+ */
+export const writeArgs = (values: Readonly<Record<string, string>>): string => JSON.stringify(values)
+
+/** What a launch gives by input name. `undefined` when it cannot be read as that. */
+const givenTo = (
+  inputs: ReadonlyArray<PromptInput>,
+  input: unknown
+): Readonly<Record<string, string>> | undefined => {
+  const given = Option.getOrUndefined(decodeValues(input ?? {}))
+  if (given === undefined || Object.keys(given).length !== 1 || !Object.hasOwn(given, "args")) return given
+  const args = given.args!
+  if (args.trim() === "") return {}
+  return args.trimStart().startsWith("{") ? readArgs(args) : { [inputs[0]!.name]: args }
+}
+
+/**
+ * Fills a body's placeholders with one launch's text, or says why it cannot.
+ *
+ * A body that declares no input is returned as it is. For one that does, the
+ * launch gives text by input name, as the input object itself or as a JSON
+ * object in `args`. Any other `args` text is the first input. An input that is
+ * left out, or blank, has its default.
+ *
+ * The body is read once, so text that looks like a placeholder is never
+ * replaced again, and nothing in it is evaluated. A refusal names the flow's
+ * inputs and never repeats what the launch gave, which may be private.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const fillInputs = (body: FlowBodyPrompt, input: unknown): Result.Result<FlowBodyPrompt, string> => {
+  const { baseDirectory, inputs = [], text } = body
+  if (inputs.length === 0) return Result.succeed(body)
+  const given = givenTo(inputs, input)
+  if (given === undefined || !Object.keys(given).every((name) => inputs.some((declared) => declared.name === name))) {
+    return Result.fail(
+      `This flow's inputs are ${inputs.map(({ name }) => name).join(", ")}. Give them as text by name, such as ${
+        writeArgs({ [inputs[0]!.name]: "text" })
+      }`
+    )
+  }
+  const values = new Map(inputs.map(({ default: usual, name }) => {
+    const value = Object.hasOwn(given, name) ? given[name]! : ""
+    return [name, value.trim() === "" ? usual : value]
+  }))
+  const undeclared = [...text.matchAll(placeholders)].find(([, name]) => !values.has(name!))
+  return undeclared === undefined
+    ? Result.succeed(
+      new FlowBodyPrompt({ text: text.replace(placeholders, (_, name: string) => values.get(name)!), baseDirectory })
+    )
+    : Result.fail(`This flow's instructions say ${undeclared[0]}, an input it does not declare`)
+}
 
 /**
  * Parameters used to derive a descriptor from already-read markdown text.
@@ -149,6 +293,19 @@ export const fromMarkdown = (options: FromMarkdownOptions): FromMarkdownResult =
   }
 
   validateStandardFields(fields, options.path, warnings)
+  // Without its inputs, the flow would hand a model its raw placeholders.
+  const { malformed } = declaredInputs(fields)
+  if (malformed.length > 0) {
+    warnings.push({
+      code: "invalid_metadata",
+      path: options.path,
+      name,
+      message: `Frontmatter metadata cannot declare ${malformed.join(", ")}; ` +
+        `an input is ${inputKey}<name>, with a lowercase name other than args and its default as text; ` +
+        "the flow is not discovered"
+    })
+    return { descriptor: Option.none(), warnings }
+  }
   const flows = deriveFlows(fields, options.path, warnings)
   const delegation = flows.length === 0 ? undefined : unprojectableDelegation()
   const capabilities = deriveCapabilities(
@@ -237,19 +394,25 @@ export const fromMarkdown = (options: FromMarkdownOptions): FromMarkdownResult =
 }
 
 /**
- * Loads a markdown prompt body after discovery, removing only leading frontmatter.
+ * Loads a markdown prompt body after discovery, removing only leading
+ * frontmatter and keeping the inputs it declares.
  *
  * @category constructors
  * @since 0.1.0
  */
-export const loadBody = (text: string, baseDirectory: string): FlowBodyPrompt =>
-  new FlowBodyPrompt({
+export const loadBody = (text: string, baseDirectory: string): FlowBodyPrompt => {
+  const { inputs } = declaredInputs(Frontmatter.parse({ text, path: baseDirectory }).fields)
+  return new FlowBodyPrompt({
     text: Frontmatter.split(text).body,
-    baseDirectory
+    baseDirectory,
+    ...(inputs.length === 0 ? {} : { inputs })
   })
+}
 
 /**
  * Renders decoded markdown-flow arguments using the compatible skill convention.
+ *
+ * Declared inputs are not filled here: pass what {@link fillInputs} returns.
  *
  * @category rendering
  * @since 0.1.0

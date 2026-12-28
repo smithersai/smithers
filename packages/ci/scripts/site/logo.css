@@ -1,0 +1,7 @@
+/* Keep a quarter of the 34px symbol clear on each side. */
+.logo {
+  display: inline-flex; align-items: center; gap: 10px; min-height: var(--target);
+  text-decoration: none; color: var(--ink)
+}
+.logo b { font: 720 21px/1 var(--sans); letter-spacing: -.045em }
+.logo .product-symbol { display: block; width: 34px; height: 34px; flex: none }

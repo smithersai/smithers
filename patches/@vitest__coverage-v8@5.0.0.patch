@@ -1,8 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index 1a4f7dcf0c89e6f5de8b7a27d2faacb7ffbbd3e8..7092da887c33ddfd80d726f1df18812ed16fc4aa 100644
+index 1a4f7dcf0c89e6f5de8b7a27d2faacb7ffbbd3e8..2a99efc41bb07a19c3034f35ede468ce64d3900b 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -4,11 +4,108 @@ import { existsSync } from 'node:fs';
+@@ -4,11 +4,117 @@ import { existsSync } from 'node:fs';
  import { readdir, readFile, rm } from 'node:fs/promises';
  import inspector from 'node:inspector/promises';
  import { resolve } from 'node:path';
@@ -94,15 +94,24 @@ index 1a4f7dcf0c89e6f5de8b7a27d2faacb7ffbbd3e8..7092da887c33ddfd80d726f1df18812e
 +}
 +
 +// A child can still be flushing NODE_V8_COVERAGE when its worker finishes.
-+// Retry incomplete JSON for at most 1.275s of backoff. Never count a partial
-+// record or discard the inputs to a failed collection.
++// Give a file that grew during the first 1.275s one more backoff window.
++// Bound the wait at 2.55s even if the writer never finishes.
++// A stalled or truncated report must still fail without losing any inputs.
 +async function readChildCoverage(path) {
++	let firstLength;
++	let extended = false;
 +	for (let delay = 5; ; delay *= 2) {
 +		const content = await readFile(path, "utf8");
++		firstLength ??= content.length;
 +		try {
 +			return JSON.parse(content);
 +		} catch (error) {
-+			if (!(error instanceof SyntaxError) || delay > 640) throw error;
++			if (!(error instanceof SyntaxError)) throw error;
++			if (delay > 640) {
++				if (extended || content.length <= firstLength) throw error;
++				extended = true;
++				delay = 5;
++			}
 +			await new Promise((resolve) => setTimeout(resolve, delay));
 +		}
 +	}
@@ -111,7 +120,7 @@ index 1a4f7dcf0c89e6f5de8b7a27d2faacb7ffbbd3e8..7092da887c33ddfd80d726f1df18812e
  let enabled = false;
  const mod = {
  	extendedContextCoverageDir: undefined,
-@@ -44,32 +141,71 @@ const mod = {
+@@ -44,32 +150,71 @@ const mod = {
  		// Reduce amount of data sent over rpc by doing some early result filtering
  		for (const entry of coverage.result) {
  			if (filterResult(entry)) {

@@ -222,6 +222,9 @@ describe("setup selections across jobs", () => {
         environ: job([{ ...php, env: { flag: "true" } }]),
         bad: job([matrix], { php: ["8.3", "invalid"] }),
         absent: job([matrix]),
+        missingCell: job([matrix], { include: [{ php: "8.3" }, { other: "8.4" }] }),
+        emptyCell: job([matrix], { php: ["8.3", ""] }),
+        objectCell: job([matrix], { php: [{ version: "8.3" }] }),
         mismatched: job([{ uses: beam.uses, with: { "otp-version": "26", "elixir-version": "1.17-otp-27" } }])
       }).jobs
     ).toEqual([])
@@ -276,6 +279,21 @@ describe("runner setup boundaries", () => {
     expect(versions.sort()).toEqual([["8.2"], ["8.3"]])
   })
 
+  it("rejects ambiguous or nonnumeric setup leg IDs", () => {
+    const inventory = select({ build: job([php]), test: job([beam]) })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const [first, second] = plan.success.legs
+    assert(first && second)
+    for (const id of [first.id, "0", "1a"]) {
+      const legs = [first, { ...second, id }]
+      expect(renderFiles(inventory, { ...plan.success, legs }, {}, () => plan)).toMatchObject({
+        _tag: "Failure",
+        failure: { code: "unsupported", message: "Invalid runner setup in the plan." }
+      })
+    }
+  })
+
   it("rejects invalid direct plans before rendering setup", () => {
     const inventory = imported([beam])
     const plan = planSteps(inventory)
@@ -288,6 +306,10 @@ describe("runner setup boundaries", () => {
       const toolchains of [
         [otp, { ...elixir, version: "1.17-otp-26" }],
         [otp, missing],
+        [{ ...otp, phpComposer: true as const }],
+        [{ ...otp, version: "${{ matrix.otp }}" }],
+        [{ ...otp, action: php.uses }],
+        [{ ...otp, name: "node" }],
         [otp, { ...otp, version: "bad" }],
         [otp, elixir, elixir],
         [{ name: "php", source: ".tool-versions", version: "8.2" }, {

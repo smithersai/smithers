@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { Terminal as XTerminal } from "@xterm/xterm";
+import type { ITerminalAddon, Terminal as XTerminal } from "@xterm/xterm";
 import { paper } from "./theme-test-utils";
 import { Terminal, terminalThemeFor, type TerminalError, type TerminalWriter } from "../src/adapters/terminal";
 
@@ -16,6 +16,7 @@ import { Terminal, terminalThemeFor, type TerminalError, type TerminalWriter } f
 const STYLE_ATTR = "data-smithers-ui-terminal";
 const originalMatchMedia = window.matchMedia;
 const originalMutationObserver = globalThis.MutationObserver;
+const originalResizeObserver = globalThis.ResizeObserver;
 
 let container: HTMLElement | undefined;
 let root: Root | undefined;
@@ -33,6 +34,7 @@ afterEach(async () => {
   document.documentElement.removeAttribute("data-palette");
   window.matchMedia = originalMatchMedia;
   globalThis.MutationObserver = originalMutationObserver;
+  globalThis.ResizeObserver = originalResizeObserver;
 });
 
 async function render(element: ReactElement): Promise<void> {
@@ -231,7 +233,119 @@ describe("<Terminal> headless rendering", () => {
   });
 });
 
+describe("<Terminal> sizing", () => {
+  // happy-dom has no layout. Supply measurements to xterm's real buffer.
+  async function sizingModules(fit: (display: XTerminal) => void) {
+    const { Terminal: Xterm } = await import("@xterm/xterm");
+    const { FitAddon } = await import("@xterm/addon-fit");
+    let display: XTerminal;
+    class HeadlessTerminal extends Xterm {
+      override open() {
+        display = this;
+      }
+    }
+    class TestFit extends FitAddon {
+      override fit() {
+        fit(display);
+      }
+    }
+    return { Terminal: HeadlessTerminal, FitAddon: TestFit };
+  }
+
+  test("reports the fitted dimensions before ready without a ResizeObserver", async () => {
+    Reflect.set(globalThis, "ResizeObserver", undefined);
+    expect(typeof ResizeObserver).toBe("undefined");
+    const events: Array<{ cols: number; rows: number } | "ready"> = [];
+    await render(
+      <Terminal
+        loadModules={() => sizingModules((display) => display.resize(113, 37))}
+        onResize={(size) => events.push(size)}
+        onReady={() => events.push("ready")}
+      />,
+    );
+    await waitFor(() => events.includes("ready"));
+    expect(events).toEqual([{ cols: 113, rows: 37 }, "ready"]);
+  });
+
+  test("a failed fit skips stale dimensions until the next observed resize", async () => {
+    let resize: (() => void) | undefined;
+    globalThis.ResizeObserver = class {
+      private readonly report: ResizeObserverCallback;
+      constructor(report: ResizeObserverCallback) {
+        this.report = report;
+      }
+      observe() {
+        resize = () => this.report([], this);
+      }
+      unobserve() {}
+      disconnect() {
+        resize = undefined;
+      }
+    };
+    const sizes: Array<{ cols: number; rows: number }> = [];
+    let measurable = false;
+    const loadModules = () =>
+      sizingModules((display) => {
+        if (!measurable) throw new Error("no layout");
+        display.resize(92, 28);
+      });
+    await render(<Terminal loadModules={loadModules} onResize={(size) => sizes.push(size)} />);
+    const notify = await waitFor(() => resize);
+    notify();
+    expect(sizes).toEqual([]);
+    measurable = true;
+    notify();
+    expect(sizes).toEqual([{ cols: 92, rows: 28 }]);
+  });
+});
+
 describe("<Terminal> startup failure", () => {
+  for (const stage of ["loadAddon", "open"]) {
+    test(`a failure in ${stage} shows an alert and disposes the unopened emulator once`, async () => {
+      const { Terminal: Xterm } = await import("@xterm/xterm");
+      const { FitAddon } = await import("@xterm/addon-fit");
+      const cause = new Error(`${stage} failed`);
+      const errors: TerminalError[] = [];
+      const events: string[] = [];
+      class FailingTerminal extends Xterm {
+        override loadAddon(addon: ITerminalAddon) {
+          if (stage === "loadAddon") throw cause;
+          super.loadAddon(addon);
+        }
+        override open(host: HTMLElement) {
+          host.textContent = "partial screen";
+          throw cause;
+        }
+        override writeln() {
+          events.push("writeln");
+        }
+        override dispose() {
+          events.push("dispose");
+          super.dispose();
+        }
+      }
+      await render(
+        <Terminal
+          loadModules={async () => ({ Terminal: FailingTerminal, FitAddon })}
+          onReady={() => events.push("ready")}
+          onError={(error) => {
+            if ("code" in error) errors.push(error);
+          }}
+        />,
+      );
+      await waitFor(() => errors.length > 0);
+      expect(errors).toEqual([{ code: "terminal-start-failed", cause }]);
+      expect(container!.querySelector('[data-slot="terminal"]')?.getAttribute("data-state")).toBe("failed");
+      expect(container!.querySelector('[role="alert"]')?.textContent).toBe("Terminal failed to start.");
+      expect(container!.querySelector('[data-slot="terminal-screen"]')?.childNodes.length).toBe(0);
+      expect(events).toEqual(["dispose"]);
+      const mounted = root!;
+      await act(async () => mounted.unmount());
+      root = undefined;
+      expect(events).toEqual(["dispose"]);
+    });
+  }
+
   test("a module load failure reports terminal-start-failed and renders a visible alert", async () => {
     const cause = new Error("chunk load failed");
     const errors: TerminalError[] = [];

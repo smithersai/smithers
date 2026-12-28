@@ -1,0 +1,243 @@
+---
+title: "Save a conversation or run as a flow"
+description: "Choose instructions from a terminal chat or use a completed agent run. Review the Markdown flow, test it offline and run it on another input."
+---
+
+When a coding task works, you can repeat it on another file. Use `/save-flow` in chat or `smthrs flow draft` from the shell. If you already have a completed Markdown run, skip to [saving a run](#save-a-completed-run).
+
+These commands require the source version of Smithers. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+
+## Start with a conversation
+
+1. Open `smthrs` in your project. Ask “Fix the addition bug in math.js”. After it finishes, ask “Explain why the test failed before the fix”.
+2. Type `/save-flow`. The latest eligible instruction you typed starts checked. Older chats did not record who sent a message. Those steps start unchecked because a button or agent may have supplied them. Use the arrows and Space to check the first one too. Press Enter.
+3. Name it `fix-addition`. Tab through the fields. Leave `math.js` as the text to change, enter `total.js` as an example and choose read and edit access. Choose command access only if the task needs to run commands. Keep the current model when offered, or let each run choose one. The flow omits account names.
+4. Press Enter. Review the example, access and both files. Your selected words and both input values go into the project. Check them for private details. Esc lets you go back. Press **y** to write the files.
+5. Press **t** to check both inputs offline. Press **r** and enter another filename to start a new run. To remove an unchanged draft from the saved screen, press **u**.
+
+If more than one thing changes between runs, fill in **Also change** and **Changed to** at the end of the form. Each text then becomes [a named input](#change-more-than-one-thing). Pressing **r** shows every input with its current text, so you edit only what differs.
+
+**Before running a flow that edits files**, make sure the project is a Jujutsu workspace. Smithers uses `jj` to take a snapshot before an edit. If you want to enable Jujutsu in a plain directory or a Git checkout, run `jj git init --colocate` at the project root. Chat, saving the files and checking prompts offline do not need this setup.
+
+The flow gives one agent the selected instructions in order. It leaves out replies, tool results and earlier approvals. Make sure the steps make sense without the rest of the conversation. The offline check verifies the task text. Only a real run can show whether a model solves the task.
+
+### From the shell
+
+Use `/conversation` in the chat to find its file. Set `conversation` to the file path. From the same project, list the eligible instructions, then use the numbers in that list. This example assumes an OpenAI API key and two eligible instructions.
+
+```sh
+smthrs flow draft "$conversation"
+smthrs flow draft "$conversation" --name fix-addition --instructions 1,2 \
+  --vary math.js --example total.js --access edit --model openai:gpt-4o-mini
+```
+
+The access options are `read`, `edit` and `run`. Each includes the preceding permissions. Choose a configured `provider:model` without an account suffix. Omitting `--model` uses normal flow routing, which may require another provider.
+
+Review the proposal. Repeat the second command with `--digest` and the printed digest to write the exact files. Changing a choice requires a new review. Then try the saved flow.
+
+```sh
+smthrs flow test fix-addition
+smthrs flow start fix-addition --data '{"args":"other.js"}' --wait
+```
+
+### Change more than one thing
+
+Repeat `--vary` for each text that changes. Give one `--example` and one `--as` name for each, in the same order. Without `--as`, each input is named after its text, such as `math-js`. This example assumes you asked “Fix the addition bug in math.js, then run npm test”.
+
+```sh
+smthrs flow draft "$conversation" --name fix-file --instructions 1 --access run --model openai:gpt-4o-mini \
+  --vary math.js --example total.js --as file \
+  --vary "npm test" --example "npm run check" --as check
+```
+
+The proposal holds your sentence with each text replaced by its input. The old text becomes the default.
+
+```md
+---
+description: "Fix the addition bug in [args.file], then run [args.check] (draft from a conversation)"
+model: "openai:gpt-4o-mini"
+capabilities: ["fs:read:**","fs:write:**","proc:spawn:*"]
+metadata: {"smithers.input.file":"math.js","smithers.input.check":"npm test"}
+disable-model-invocation: true
+---
+
+Fix the addition bug in [args.file], then run [args.check]
+```
+
+Start it with text by name. An input you leave out, or leave blank, has its default.
+
+```sh
+smthrs flow start fix-file --data '{"file":"other.js"}' --wait
+```
+
+The agent gets “Fix the addition bug in other.js, then run npm test”. Smithers puts each text in place once and evaluates nothing in it. It refuses a name the flow does not declare before it asks for approval. `smthrs flow test fix-file` checks every input changed, the first one changed with the others at their defaults, and the original text. It also lists each input and its default.
+
+You can declare inputs in any Markdown flow by hand. Add `smithers.input.<name>` keys to `metadata` and write `[args.<name>]` in the instructions. A flow without these keys works as before. If you open such a flow as an agent tab in `smthrs`, the agent reads the defaults with the instructions and takes other values from your messages.
+
+## Save a completed run
+
+`smthrs flow save` turns one completed agent run into a Markdown flow. The flow keeps the task and replaces the part you name with an input called `args`. It writes nothing until you accept the digest of the files you reviewed.
+
+```text
+completed run
+      |  flow save            show the files and a digest, write nothing
+      v
+   proposal
+      |  flow save --digest   write exactly those files
+      v
+.smithers/flows/<name>/
+      |  flow test            check two inputs offline, no model
+      |  flow start           new run, new plan, new input
+      v
+   new run
+```
+
+## Produce a run you can save
+
+Skip this step if you already have a completed run of a Markdown flow. Otherwise create `.smithers/flows/summarize/flow.mdx`:
+
+```md
+---
+description: Summarize a test result.
+model: openai:gpt-4o-mini
+capabilities: []
+---
+
+Summarize the arguments in one sentence.
+```
+
+Run it. This calls the model you name, so [configure its credential](./reference/cli/README.md) first:
+
+```bash
+smthrs flow start summarize --data '{"args":"Three tests passed"}' --wait
+```
+
+When the run completes, the terminal lists a `flow save` command under `Next`. Run it as printed to see a proposal. The terminal lists it only when that command would propose a flow. To find an earlier run, use `smthrs runs list --status completed`, then `smthrs runs show <run-id>`.
+
+## Review the proposal
+
+Name the flow:
+
+```bash
+smthrs flow save <run-id> --name test-summary
+```
+
+The run's `args` becomes the part that changes. To change only part of it, copy that text into `--vary`:
+
+```bash
+smthrs flow save <run-id> --name test-summary --vary "Three tests passed"
+```
+
+You must pass `--vary` when the run had any input besides `args`, or when the flow's instructions also contain the `args` text. Without it, the command refuses and prints the task so you can copy from it.
+
+The proposal shows the input, the capabilities, the source run, the digest and every file in full. For the run above, `flow.mdx` is:
+
+```md
+---
+description: "Summarize a test result. (saved from summarize)"
+capabilities: []
+model: "openai:gpt-4o-mini"
+disable-model-invocation: true
+---
+
+Summarize the arguments in one sentence.
+
+# Task
+
+Where the instructions above mention arguments, they mean this task.
+
+[args]
+
+# Input
+
+This run's args value replaces [args] everywhere above. If there is no args value, stop and say so.
+```
+
+Read the task and the capabilities. To change the proposal, run the command again with:
+
+| Option | Effect |
+| --- | --- |
+| `--template <text or @file>` | Use your edited task. Write `[args]` where the input goes. |
+| `--capability <pattern>` | Declare fewer capabilities than the original flow. Repeatable. It cannot add one. |
+| `--description <text>` | Set the line `flow list` shows. |
+| `--example <text>` | Set the second input the offline check uses. The default is `another-value`. |
+
+## Accept it
+
+Repeat the command with the digest you reviewed. The proposal prints this command under `Next`:
+
+```bash
+smthrs flow save <run-id> --name test-summary --digest <digest>
+```
+
+Keep every option you passed for the proposal, including `--vary`.
+
+The digest covers the run, the flow name and every byte of both files. If any of them differ, the command writes nothing. It never replaces a file or follows a link.
+
+An agent can propose a save. Accepting one needs a person.
+
+## Check it and run it again
+
+```bash
+smthrs flow test test-summary
+smthrs flow start test-summary --data '{"args":"Two tests failed"}' --wait
+```
+
+`flow start` creates a new run with its own plan and approval. The saved flow holds no answer, transcript, approval or grant from the original run.
+
+## What `flow test` proves
+
+`flow test` finds the saved flow in your project, runs it on the in-memory flow engine with an offline step in place of the agent, and compares the task text with `fixtures/contract.json`.
+
+| Checked | Not checked |
+| --- | --- |
+| The flow is discovered and loads | Whether a model answers well |
+| Each recorded input produces its exact task text | Whether the provider or credential works |
+| The original text is gone from the changed task | Whether the capabilities are enough for the task |
+
+It exits 1 when the task text differs from the contract, and names the case and the first line that differs. If you edit `flow.mdx` on purpose, update the `task` text of each case in `fixtures/contract.json` too.
+
+## Which runs you can save
+
+A run must meet all of these:
+
+- It completed on this machine, and its final answer is recorded.
+- It ran a Markdown flow, not a `flow.ts` or `flow.vibe` module. A scripted demonstration such as `smthrs try` is not an agent run.
+- It is an original run, not a child or a later round of another run.
+- Its approved plan and full input are still recorded, with nothing redacted or cut short.
+- Its flow has not changed since the run.
+
+## Fix a refusal
+
+| Code | What to do |
+| --- | --- |
+| `run_not_found` | Check the ID with `smthrs runs list`, in the same project. |
+| `run_not_saveable` | Read the reason in the message. Usually, run the flow again and save the new run. |
+| `vary_required`, `vary_not_found` | Pass `--vary` with text copied exactly from the task. |
+| `input_name_invalid` | Give each `--as` its own lowercase name of up to 32 letters, digits, `-` or `_`, starting with a letter. `args` is taken. |
+| `already_parameterized` | The flow already takes `[args]` or named inputs. Start it with other input. |
+| `template_without_input` | Add `[args]` to your `--template`. |
+| `input_not_separated` | The second input still contains the first. Change `--example` or `--template`. |
+| `private_text` | Remove the credential, machine path or hidden character. Use `--template` if it is in the task. |
+| `task_too_large` | Shorten the task with `--template`. The limit is 64 KiB. |
+| `capabilities_undeclared` | Name each capability the saved flow needs with `--capability`. If it needs none, add `capabilities: []` to the original flow, run it again, then save the new run. |
+| `capability_not_held` | Name only capabilities the original flow declared. |
+| `flow_exists` | Choose another `--name`. |
+| `unsafe_flow_path` | Make `.smithers/flows` a real directory, not a link. |
+| `digest_mismatch` | The proposal changed. Review it again and use the new digest. |
+| `person_only` | Run the command yourself, outside an agent session. |
+| `flow_contract_missing` | The flow has no `fixtures/contract.json`. `flow save` writes one. |
+| `flow_contract_invalid`, `flow_contract_unreadable` | Restore `fixtures/contract.json` from version control. |
+| `flow_contract_failed` | Repair the flow, or update the contract if you meant the change. |
+
+The credential check matches known shapes. Read both files before you commit or share them.
+
+## Undo it
+
+Delete the flow's directory:
+
+```bash
+rm -r .smithers/flows/test-summary
+```
+
+Past runs and the original flow stay as they were. To give the flow to a teammate instead, [share it as a pack](./packs.md).

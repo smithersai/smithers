@@ -122,22 +122,29 @@ describe("listing results", () => {
     for (const shard of ["aa", "bb"]) {
       for (let index = 0; index < 300; index += 1) await result(root, `${shard}/${shard}${index}.json`, "{}")
     }
-    // The second shard in directory order is swapped only after `entries`
-    // has read the cache directory, which the directory's access time shows.
-    const order = await Fs.readdir(base)
-    const later = order.indexOf("aa") < order.indexOf("bb") ? "bb" : "aa"
-    const stat = await Fs.stat(base)
-    await Fs.utimes(base, new Date(stat.mtimeMs - hour), stat.mtime)
-    const before = (await Fs.stat(base)).atimeMs
-    const listing = CacheAdmin.entries(root, ".flows")
-    for (let poll = 0; poll < 100_000 && (await Fs.stat(base)).atimeMs === before; poll += 1) {
-      // Wait for the listing to read the cache directory.
+    // Trigger the real rename after readdir captured the directory entry,
+    // before the listing checks the current shard path. Polling atime cannot
+    // detect reads on noatime mounts. Never change the Dirent's answer.
+    const original = NodeFs.Dirent.prototype.isDirectory
+    const target = NodePath.join(base, "bb")
+    let swaps = 0
+    NodeFs.Dirent.prototype.isDirectory = function(this: NodeFs.Dirent) {
+      const directory = original.call(this)
+      if (directory && this.parentPath === base && this.name === "bb") {
+        NodeFs.renameSync(target, `${target}-held`)
+        NodeFs.symlinkSync("bb-held", target)
+        swaps++
+      }
+      return directory
     }
-    NodeFs.renameSync(NodePath.join(base, later), NodePath.join(base, `${later}-held`))
-    NodeFs.symlinkSync(`${later}-held`, NodePath.join(base, later))
-    const listed = await listing
-    expect(listed).toHaveLength(300)
-    expect(listed.every((entry) => NodePath.basename(NodePath.dirname(entry.path)) !== later)).toBe(true)
+    try {
+      const listed = await CacheAdmin.entries(root, ".flows")
+      expect(swaps).toBe(1)
+      expect(listed).toHaveLength(300)
+      expect(listed.every((entry) => NodePath.basename(NodePath.dirname(entry.path)) === "aa")).toBe(true)
+    } finally {
+      NodeFs.Dirent.prototype.isDirectory = original
+    }
   })
 })
 

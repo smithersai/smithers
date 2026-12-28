@@ -40,6 +40,16 @@ With hosting access, sign in at [smithers.sh/app](https://smithers.sh/app). Run 
 - **Bring Your Own Agent + Smithers Code Mode MCP** — run any agent inside the sandbox with preinstalled `smithers-mcp`, or attach an external agent to `/api/mcp` (`smithers_search` + `smithers_execute`).
 - **Pairing without showing the credential** — **MCP / CLI** shows the MCP URL and the attach command; **Copy token** and **Copy command** put the bearer token on the clipboard. The token is never rendered and never held in the app model.
 
+## Brand assets
+
+The [brand page](https://smithers.sh/brand) is a standalone Vite entry. Edit
+[the shared SVG artwork](../../packages/smithers/ui/design/logos/README.md)
+first. From this directory, run `node scripts/brand-assets.mjs` with librsvg
+and Info-ZIP installed to refresh the fixed SVGs, transparent PNGs and ZIP.
+The site serves the checked-in exports without either tool. Run
+`pnpm exec playwright test e2e/brand.spec.ts` to check both logo styles,
+the download contents and the brand controls.
+
 ## Cloud access
 
 The [Cloud waitlist](https://ci.smithers.sh/invite) is the default. Only the exact operator setting `SH_CLOUD_SALES=enabled` enables the sales UI and opens the checkout and paid fork routes. Build and deploy the site and ShApi together with the same setting. Unset it and rebuild both to return to the waitlist. This switch does not change existing provider subscriptions or external payment links. The billing service has its own controls and must also permit sales. Review the waitlist canary and public terms before enabling purchases.
@@ -192,6 +202,14 @@ The sandbox uses the two static SFS binaries built with Zig 0.17.1 from [smither
 
 To test a built image, run `apps/sh/scripts/test-terminal-image.sh IMAGE arm64` or use `amd64` for an x86-64 image. The check starts the actual image with networking disabled, verifies the native tools match the requested architecture, and opens the same shell from separate clients. Set `CONTAINER_ENGINE=podman` to use Podman.
 
+## Connect an agent to a repository
+
+Use `smthrs mcp login --origin https://smithers.sh --repo owner/repo`. Review the client, GitHub account, repository, scopes and return address in the browser. Choose **Authorize** or **Cancel**. If the client does not open, use the return link on the same page.
+
+The [repository MCP service](../mvp/docs/features/mcp.md) uses `/owner/repo/mcp`. The site forwards discovery, OAuth and token management to ChatApi through ShApi. ChatApi checks the agent's scope and the person's current role. The terminal's Code Mode tools retain `/api/mcp` and their own pairing credentials.
+
+A missing or unreachable ChatApi binding returns a non-cacheable HTTP 503 with `repository_mcp_unavailable`. Match the request ID to `sh_api.repository_mcp_proxy` and check the `smithers_sh_repository_mcp_requests` counter by outcome. Never copy request headers, OAuth queries or bodies into an incident report.
+
 ## Verify & deploy
 
 ```bash
@@ -206,6 +224,8 @@ pnpm --filter @smthrs/sh deploy       # Pre-deploy E2E -> Alchemy deploy -> Post
 ```
 
 Repository pages may have asset-like names, such as `/mrdoob/three.js`. After checking for a real static file, the site serves the app for a document request to that repository. Missing scripts, styles and other assets return 404. The site records the routing outcome and request ID without the repository name.
+
+Run `pnpm --filter @smthrs/sh run e2e:mcp` with the local Postgres fixture and Chromium. It exercises discovery, registration, both consent choices, token exchange and a repository initialization request through the built site. After deployment, `pnpm --filter @smthrs/sh run e2e:prod --grep "repository MCP discovery"` checks both metadata documents and the public endpoint without requesting a grant.
 
 The signed-out release check visits and reloads a fresh, unapproved repository URL and expects **Request to add repo**. Run it alone with `pnpm --filter @smthrs/sh e2e:prod --grep "first visit and reload"`.
 

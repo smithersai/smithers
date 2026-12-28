@@ -1,11 +1,12 @@
 import { expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 const source = resolve(import.meta.dir, "../src")
 const ask = join(source, "ask.ts")
+const previous = JSON.stringify({ at: 1, event: { _tag: "resolved", text: "前" } }) + "\n"
 
 type Options = {
   prompt?: string
@@ -13,6 +14,7 @@ type Options = {
   defaultSeat?: string | null
   expectedSeat?: string
   record?: boolean
+  existingRecord?: string | undefined
   asyncEvents?: boolean
   approval?: string | { error: string }
   budget?: { error: string }
@@ -75,6 +77,7 @@ function runAsk(
     await import(${JSON.stringify(ask)})
   `
   try {
+    if (options.existingRecord !== undefined) writeFileSync(record, options.existingRecord)
     const result = spawnSync("bun", ["-e", script], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ...(config.record ? { SMITHERS_TUI_RECORD: record } : {}) },
@@ -82,13 +85,12 @@ function runAsk(
     })
     if (result.error) throw Error(`ask child failed: ${result.error.message}\n${result.stderr}`)
     const lines = result.stdout.trimEnd().split("\n").filter(Boolean)
+    const recording = existsSync(record) ? readFileSync(record, "utf8") : undefined
     return {
       ...result,
       output: lines.map((line) => JSON.parse(line) as Record<string, unknown>),
-      recordExists: existsSync(record),
-      recorded: (existsSync(record) ? readFileSync(record, "utf8").trimEnd().split("\n").filter(Boolean) : []).map((
-        line
-      ) =>
+      recording,
+      recorded: (recording ?? "").trimEnd().split("\n").filter(Boolean).map((line) =>
         JSON.parse(line) as {
           at: number
           event: Record<string, unknown>
@@ -125,7 +127,7 @@ it.each([399, 400, 401])("prints the entire %i-character JSON event line", (leng
 it("preserves long Unicode and newlines while recording suppressed model deltas", () => {
   const event = resolved("🔎 line one\n第二行\n" + "🌊".repeat(401))
   const delta = { _tag: "model-delta", text: "full private streaming text" }
-  const result = runAsk([event, delta])
+  const result = runAsk([event, delta], undefined, { existingRecord: previous })
   expect(result.status, result.stderr).toBe(0)
   expect(result.output).toEqual([event, { _tag: "done", answer: "ok" }])
   expect(result.recorded.map(({ event: value }) => value)).toEqual([event, delta])
@@ -148,7 +150,7 @@ it("prints asynchronously arriving events in order without recording when unset"
   const result = runAsk(events, { _tag: "done", answer: "ok" }, { asyncEvents: true, record: false })
   expect(result.status, result.stderr).toBe(0)
   expect(result.output).toEqual([first, second, { _tag: "done", answer: "ok" }])
-  expect(result.recordExists).toBe(false)
+  expect(result.recording).toBeUndefined()
   expect(result.recorded).toEqual([])
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
 }, 7_000)
@@ -158,7 +160,7 @@ it("requires a prompt before detecting models or creating a host", () => {
   expect(result.status).toBe(2)
   expect(result.stdout).toBe("")
   expect(result.stderr).toBe("usage: bun src/ask.ts \"<prompt>\" [seat]\n")
-  expect(result.recordExists).toBe(false)
+  expect(result.recording).toBeUndefined()
 }, 7_000)
 
 it.each([
@@ -174,10 +176,12 @@ it.each([
 it.each([
   { name: "approval", options: { approval: { error: "approval rejected" } }, error: "approval rejected" },
   { name: "budget", options: { budget: { error: "budget rejected" } }, error: "budget rejected" }
-])("rejects an invalid $name before creating a host", ({ options, error }) => {
-  const result = runAsk([], undefined, { ...options, record: false })
-  expect(result.status).toBe(2)
-  expect(result.stdout).toBe("")
-  expect(result.stderr).toBe(`${error}\n`)
-  expect(result.recordExists).toBe(false)
+])("rejects an invalid $name without touching the recording or creating a host", ({ options, error }) => {
+  for (const existingRecord of [previous, undefined]) {
+    const result = runAsk([], undefined, { ...options, existingRecord })
+    expect(result.status).toBe(2)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toBe(`${error}\n`)
+    expect(result.recording).toBe(existingRecord)
+  }
 }, 7_000)

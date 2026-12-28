@@ -1,9 +1,5 @@
 // One punched card per Apron output. Project a flat 212 × 158 drawing
 // onto the same axes for every layer. The caption carries the text alternative.
-export const mark = `<svg width="34" height="36" viewBox="0 0 34 36" aria-hidden="true">
-<path fill="currentColor" d="m0 24 17 9 17-9v4l-17 8L0 28zm0-7 17 9 17-9v4l-17 9L0 21zm0-7 17 9 17-9v4l-17 9L0 14z"/>
-<path fill="var(--signal)" d="m0 8 17-8 17 8-17 8z"/></svg>`
-
 function card(index) {
   const perforations = [6, 152]
     .map((y) =>

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Remote caching now supports directory-only builds with 1,001 to 4,096
+  distinct file contents when they fit in 16 packs of 8 MiB each. Readers
+  verify each file before accepting a hit. Older clients can rebuild locally.
+
 - Linux builds that clean up their own Unix socket after a concurrent bind
   and connection no longer report the socket as a missing input. Earlier or
   overlapping removals still keep the observation in the record.

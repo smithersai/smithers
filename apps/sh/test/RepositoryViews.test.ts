@@ -27,7 +27,7 @@ describe("repository and owner links", () => {
 
   it("retains server and application routes, including reserved owner escapes", () => {
     expect(AppRoute.parse("/roninjin10")).toEqual(Option.some(AppRoute.Owner({ params: { owner: "roninjin10" } })))
-    for (const owner of ["app", "host", "assets", "auth", "docs", "cloud", "pricing", "agents", "api", "ci"]) {
+    for (const owner of ["app", "host", "assets", "auth", "docs", "cloud", "pricing", "agents", "brand", "api", "ci"]) {
       expect(AppRoute.parse(profilePath(owner))).toEqual(Option.some(AppRoute.ReservedProfile({ params: { owner } })))
       expect(Option.getOrUndefined(AppRoute.parse("/" + owner))?._tag).not.toBe("Owner")
     }

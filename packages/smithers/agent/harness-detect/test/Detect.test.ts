@@ -310,7 +310,7 @@ describe("the candidate dirs", () => {
         true
       )
       expect(reads).toEqual([])
-      expect(h.probed).toEqual(names.map((name) => join(bin, name)))
+      expect(h.probed).toEqual([...new Set(names)].map((name) => join(bin, name)))
       const keyed = await detectHarnessesWith({
         ...h,
         env: { PATH: bin, PATHEXT: ".EXE", ANTHROPIC_API_KEY: "fixture" }
@@ -660,6 +660,24 @@ describe("the table", () => {
     })
   })
 
+  test.each([
+    ["darwin", "/Users/u/", "/usr/bin/hermes", "/Users/u/.hermes/auth.json", "~/.hermes/auth.json"],
+    ["win32", "C:\\Users\\u\\", "D:\\tools\\hermes.exe", "C:\\Users\\u\\.hermes\\auth.json", "~\\.hermes\\auth.json"],
+    ["win32", "C:/Users/u", "D:\\tools\\hermes.exe", "C:\\Users\\u\\.hermes\\auth.json", "~\\.hermes\\auth.json"]
+  ])("shortens a credential path below an unnormalized home on %s: %s", async (platform, home, binary, file, label) => {
+    const [row] = await detectHarnessesWith(
+      host({
+        platform,
+        home,
+        binaries: [binary],
+        env: platform === "win32" ? { PATH: "D:\\tools" } : {},
+        files: { [file]: JSON.stringify({ token: "fixture" }) }
+      }),
+      ["hermes"]
+    )
+    expect(row).toMatchObject({ status: "signed-in", account: { label } })
+  })
+
   test("covers every contract id in order with an interactive launch", () => {
     expect(DETECTORS.map((detector) => detector.id)).toEqual([...HARNESS_IDS])
     for (const detector of DETECTORS) {
@@ -942,6 +960,14 @@ describe("the table", () => {
       .toMatchObject({ status: "api-key", account: { label: "AMP_API_KEY" } })
     expect(await ampOf({ files: { "/Users/u/.config/amp/secrets.json": JSON.stringify({ token: "t" }) } }))
       .toMatchObject({ status: "signed-in", account: { label: "~/.config/amp/secrets.json" } })
+    // The documented order: the variable wins over a stored sign-in.
+    expect(
+      await ampOf({
+        env: { AMP_API_KEY: "k" },
+        files: { "/Users/u/.config/amp/secrets.json": JSON.stringify({ token: "t" }) }
+      })
+    )
+      .toMatchObject({ status: "api-key", account: { label: "AMP_API_KEY" } })
     expect(await ampOf({})).toMatchObject({ status: "binary-only" })
   })
 
@@ -965,6 +991,14 @@ describe("the table", () => {
       })
     ).toMatchObject({ status: "signed-in", account: { label: "/xdg/cursor/auth.json" } })
     expect(await cursorOf({ env: { CURSOR_API_KEY: "ck" } }))
+      .toMatchObject({ status: "api-key", account: { label: "CURSOR_API_KEY" } })
+    // The documented order: the variable wins over a stored sign-in.
+    expect(
+      await cursorOf({
+        env: { CURSOR_API_KEY: "k" },
+        files: { "/Users/u/.cursor/auth.json": JSON.stringify({ token: "t" }) }
+      })
+    )
       .toMatchObject({ status: "api-key", account: { label: "CURSOR_API_KEY" } })
     expect(await cursorOf({})).toMatchObject({ status: "binary-only" })
   })
@@ -1001,6 +1035,18 @@ describe("the table", () => {
     expect(h.probed.sort()).toEqual(["/opt/homebrew/bin/claude", "/opt/homebrew/bin/hermes"])
     expect(all.find((harness) => harness.id === "claude")?.version).toBe("1.2.3")
     expect(all.find((harness) => harness.id === "hermes")?.version).toBeNull()
+  })
+
+  test("rows that share a binary share one version probe", async () => {
+    const binary = "/opt/homebrew/bin/opencode"
+    const h = host({ binaries: [binary], versions: { [binary]: "opencode 1.18.30" } })
+    const rows = (await detectHarnessesWith(h)).filter((row) => row.binary === binary)
+    expect(rows.map((row) => [row.id, row.version])).toEqual([
+      ["opencode", "1.18.30"],
+      ["opencode-kimi", "1.18.30"],
+      ["opencode-cerebras", "1.18.30"]
+    ])
+    expect(h.probed).toEqual([binary])
   })
 })
 

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { paperExamples, paperSample } from "./playground-paper.mjs"
 import { build as bundle } from "esbuild"
 import { join } from "node:path"
-import { asset, illustrations, renderView, layers, sheet } from "./shell.mjs"
+import { asset, brandLink, illustrations, productLogo, renderView, layers, sheet, siteHead } from "./shell.mjs"
 import { bringYourOwnAgent, cloudSection, copyPrompt, editExample, packageExample, promptActions } from "./components.mjs"
 import { comparisons, earlyPercent, repositoryStyles, schedules } from "./measurements.mjs"
 import { inquiry, invitation } from "./inquiry.mjs"
@@ -150,8 +150,8 @@ function shell(h, items) {
   const groups = [...new Set(items.map(item => item.group))]
   return h.div.class("layout").children(
     h.header.children(
-      h.a.class("brand").attr("href", "https://ci.smithers.sh/").attr("aria-label", "Smithers CI").children("{{mark}}", h.b("CI")),
-      h.span("Component playground"), button("share", "Copy link", "link", "Copy link")
+      productLogo(h, "https://ci.smithers.sh/", "Smithers CI"),
+      h.span("Component playground"), brandLink(h), button("share", "Copy link", "link", "Copy link")
     ),
     h.aside.children(
       h.label.class("search").children(icon("search"), h.input.attr("type", "search").attr("placeholder", "Find a component")
@@ -212,9 +212,9 @@ export async function playground(prompt, generated) {
   return `<!doctype html>
 ${generated}
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>Smithers CI · Component playground</title>
-<link rel="canonical" href="https://ci.smithers.sh/playground">
-<style id="fonts">${fonts}</style><style id="tokens">${tokens}</style><style>${asset("playground.css")}</style></head>
+<meta name="robots" content="noindex">
+${siteHead("Component playground", "Preview Smithers CI components in light and dark themes.", "/playground")}
+<style id="fonts">${fonts}</style><style id="tokens">${tokens}</style><style>${styles["logo.css"]}\n${asset("playground.css")}</style></head>
 <body class="lab">${illustrations(html)}
 <noscript>Enable scripting to interact with these examples.</noscript>
 <script type="application/json" id="catalog">${data}</script>

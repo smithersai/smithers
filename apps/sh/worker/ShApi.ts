@@ -71,6 +71,7 @@ import { stopHostedRuntime, wakeHostedRuntime, requireSettledHostedAbsence, sett
 import { verifiedSfsGeneration } from "./SfsStopCheckpoint.ts"
 import { stopBudget, validStopOutcome } from "./SandboxStop.ts"
 import { HostedTerminalSession } from "./HostedTerminal.ts"
+import { forwardRepositoryMcp, isRepositoryMcpRoute } from "./RepositoryMcp.ts"
 import { forwardWaitlistJoin, isWaitlistJoin } from "./WaitlistProxy.ts"
 import { requestIdOf } from "./RequestId.ts"
 import { requestRoute, requestMethod, logRequestOutcome, logRequestFailure, responseStatus } from "./RequestTelemetry.ts"
@@ -2012,6 +2013,12 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
                 return attachRequestId(rateLimitedResponse(verdict.retryAfterSeconds), requestId)
               }
             }
+          }
+
+          // Only public requests reach this point, after sandbox isolation and edge rate limits.
+          if (isRepositoryMcpRoute(url.pathname)) {
+            const upstream = env["CHAT_API"]
+            return HttpServerResponse.raw(yield* forwardRepositoryMcp(request, isAuthFetcher(upstream) ? upstream : undefined))
           }
 
           // Proxy /api/auth/* directly to CHAT_API without a Durable Object hop so all Set-Cookie headers stay intact.

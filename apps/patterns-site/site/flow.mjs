@@ -323,7 +323,14 @@ export function executableProblem(flow) {
 export function skillName(name) {
   const slug = name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-").slice(0, 64).replace(/^-|-$/g, "")
-  return slug || "smithers-flow"
+  if (slug) return slug
+  // A single fallback folder would overwrite unrelated skills. Use the
+  // entire normalized title, including differences beyond the slug limit.
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(name.trim().normalize("NFC"))) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n)
+  }
+  return "smithers-flow-" + hash.toString(36)
 }
 
 // The public @smthrs/triggers Trigger.ManifestRow shape for contributes.triggers.
@@ -380,7 +387,7 @@ function instructions(list, referenced, indent = "") {
     const saved = step.key && referenced.has(step.key)
     lines.push(indent + marker + "**" + name + "**" + (saved ? " — save the result as `" + step.key + "`." : ""))
     switch (kind) {
-      case "agent": write(`Act as ${role}. ${body}`); break
+      case "agent": write(`Act as ${/\.\s|^"/.test(role) ? JSON.stringify(role) : role}. ${body}`); break
       case "tool": write(`Use the authorized ${role} tool. ${body}`); break
       case "approve": write(`Ask a person for approval. ${text} Stop here unless they explicitly approve.`); break
       case "output": write(`Produce this output. ${body}`); break

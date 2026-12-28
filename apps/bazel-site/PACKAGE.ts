@@ -1,5 +1,5 @@
 /**
- * Bazel-audience explainer site (`bazel.smithers.sh`).
+ * Unlisted marketing page for Bazel engineers.
  *
  * The page is one static file, `site/index.html`, served by the `bazel-site`
  * Worker (`alchemy.run.ts`). `links` verifies every local asset, in-page
@@ -9,7 +9,7 @@ import { Smithers } from "@smthrs/targets"
 import { Package as sitePackage } from "../site/PACKAGE.ts"
 
 /**
- * Every link, asset, meta tag, and anchor on bazel.smithers.sh resolves cleanly.
+ * Every link, asset, meta tag, and anchor on the page resolves cleanly.
  *
  * @since 1.0.0
  * @category test

@@ -226,7 +226,7 @@ test("Chat hides program source by default; Ctrl+O and the Cells filter each sho
   await mount(48)
   const original = records()
   // The seeded program ran under a second, so the hint names no time.
-  const program = /Code answer\s*\n\s+ctrl\+o program *\n/
+  const program = /Code answer\s*\n\s+ctrl\+o program · \/save-flow to reuse *\n/
   await visibleRow("Code answer")
   expect(frame()).toMatch(program)
   expect(frame()).not.toContain("sourceOnlyNeedle")

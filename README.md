@@ -15,7 +15,6 @@
   <a href="https://smithers.sh/docs/">Docs</a> ·
   <a href="https://smithers.sh/docs/local-quickstart/">Local Quickstart</a> ·
   <a href="https://ci.smithers.sh">Fast CI</a> ·
-  <a href="https://bazel.smithers.sh">Bazel Guide</a> ·
   <a href="https://smithers.sh/migration/1.0/">0.x to 1.0 Migration</a> ·
   <a href="https://smithers.sh">smithers.sh</a>
 </p>
@@ -28,6 +27,40 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 1. **Plan before running.** `Action.make` declares pure schemas without implementation code. `Flow.make` runs once in memory over inert placeholders (`Plan.Node.bindPlanned`) and builds a step graph you can print before opening a database or spending a token.
 2. **Identify steps by what they read, not where they sit.** Opt-in steps declare an `idempotencyKey`, a hard `fileBoundary`, an `implementationVersion` attested in `toLayer`, and `Action.layerCacheEnvironment`. Downstream keys hash settled upstream output bytes, so appending a step or rerunning an upstream step with identical bytes keeps eligible work instead of restarting from step 1.
+
+## Start in your terminal
+
+On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+```
+
+Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+### With npm and an existing login
+
+Run a coding agent in a repository you already have. You need Node.js 26.15.1 or later and a model login.
+
+```bash
+npm install -g @smthrs/cli@1.0.0-rc.29
+codex login
+export SMITHERS_OPENAI_AUTH=chatgpt
+cd path/to/your/repo
+smthrs tui
+```
+
+The `export` line opts in to your Codex login. With a Claude Code login or a provider API key, skip both Codex lines and [connect that model](https://smithers.sh/docs/local-quickstart/#connect-a-model).
+
+Ask for something you can check:
+
+```text
+Find an untested edge case, add a test for it, then run the tests and show me the result.
+```
+
+The agent edits files and runs commands without asking. Start with `smthrs tui --approve ask` to confirm each one.
+
+To try commands that are not in this release, such as `smthrs -c` and `/save-flow`, see [Unreleased](https://github.com/smithersai/smithers/blob/main/apps/site/docs/app/pages/local-quickstart.md#unreleased-start-with-smthrs).
 
 ## Change a flow and keep the work
 

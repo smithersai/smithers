@@ -35,6 +35,10 @@ jobs:
             assert.deepEqual(JSON.parse(readFileSync(process.argv[1], "utf8")), paperTokens)
           ' "$RUNNER_TEMP/paper/paper.json"
           node --import=vibelang/register --test design/paper.test.mjs
+      - name: Check logos, link previews and slide covers
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs
       - name: Check Bazel, Factory and Starlight branding
         run: |
           node apps/bazel-site/sync-paper.mjs --check

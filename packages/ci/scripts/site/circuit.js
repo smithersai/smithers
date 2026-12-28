@@ -51,10 +51,7 @@ for (const circuit of document.querySelectorAll(".circuit")) {
     signal(input, "var(--accent)", 0)
     play(
       circuit.querySelector(".processor"),
-      {
-        transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"],
-        filter: ["brightness(1)", "brightness(1.6)", "brightness(1)"]
-      },
+      { transform: ["translateY(0)", "translateY(6px)", "translateY(-9px)", "translateY(0)"] },
       400,
       165
     )

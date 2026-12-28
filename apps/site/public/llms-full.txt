@@ -453,6 +453,78 @@ https://smithers.sh/docs/local-quickstart/
 
 This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux quickstart](https://smithers.sh/docs/quickstart/) on a Linux VM or runner with working bubblewrap. The [Mac team host](https://smithers.sh/docs/self-host/) is still planned.
 
+## Start in your terminal
+
+On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+```
+
+Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+
+### With npm
+
+Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
+
+```sh
+npm install -g @smthrs/cli@1.0.0-rc.29
+```
+
+### Connect a model
+
+Smithers uses a login or key you already have. Set up one of these in the shell where you will start the agent.
+
+| Account | Set up | What Smithers does |
+| --- | --- | --- |
+| ChatGPT subscription through Codex | Run `codex login`, then `export SMITHERS_OPENAI_AUTH=chatgpt` | Uses the Codex login only after you set this variable. Signing in to Codex is not enough. |
+| Claude subscription through Claude Code | Run `claude auth login` and leave `ANTHROPIC_API_KEY` unset | Finds the login without another setting. |
+| Provider API key | Set the provider's variable, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | Bills that key for each model call. |
+
+### Open your repository
+
+```sh
+cd path/to/your/repo
+smthrs tui
+```
+
+The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+
+If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
+
+### Ask for something you can check
+
+```text
+Find an untested edge case, add a test for it, then run the tests and show me the result.
+```
+
+Read the diff and run the tests yourself before you commit.
+
+### Unreleased: start with `smthrs`
+
+The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+
+```sh
+cd path/to/your/repo
+smthrs
+```
+
+The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+
+If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
+
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+
+Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+
+To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
+
+## Build a durable coding flow
+
+The rest of this guide runs a coding agent as a flow you can inspect and resume. It does not use the terminal agent.
+
 Suppose you want a coding agent to implement a real function with unit tests in a local repository, using your existing Codex subscription instead of juggling API keys, and without ever letting the agent touch `git push` or move `main`.
 
 That is what we are building in this tutorial. You will create a tiny Node project (`slug`), drop a Smithers coding flow into it, launch a durable run, inspect the working-copy diff, run the tests, and commit the result yourself.
@@ -3940,7 +4012,7 @@ A defect leaving a proxy handler is replaced with this refusal. `code` is `"flow
 - **Type:** `interface ExecutionIdScope { (input: { readonly flow: Flow.Any; readonly operation: "execute" \| "discard" \| "resume" \| "interrupt"; readonly clientValue: string \| undefined; readonly payload: unknown }): string \| undefined }`
 - **Since:** `1.0.0`
 
-The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request with a `Flow.ExecutionIdRequired` defect, because passing the client value through would let a client resume or cancel across the namespace the scope confines it to. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
+The hook that rewrites a caller-supplied execution id before it reaches the engine, so a multi-tenant server namespaces client identity in one place. The server calls it once inside each execute, discard, resume, or interrupt handler. Execute and discard inputs include the decoded flow payload; resume and interrupt inputs use `undefined`, because those requests carry only an execution id. Returning `undefined` for execute or discard selects the flow's idempotency key or ambient execution-id source. Returning `undefined` for resume or interrupt refuses the request before it reaches the engine. The handler wraps the internal `Flow.ExecutionIdRequired` defect in `FlowProxyServer.FlowHandlerDefect`. Without the option, every client value passes through unchanged. An implementation must be pure, must return for every input, and must return a string for every resume and interrupt, and it receives no request-scoped service.
 
 ### `FlowProxyServer.layerHttpApi`
 
@@ -6117,7 +6189,7 @@ https://smithers.sh/docs/reference/api/agent/
 
 > **Related APIs:** [`@smthrs/capability`](/docs/reference/api/capability/) · [`@smthrs/control`](/docs/reference/api/control/) · [`@smthrs/core`](/docs/reference/api/core/) · [`@smthrs/engine-store`](/docs/reference/api/engine-store/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/harness`](/docs/reference/api/harness/) · [`@smthrs/journal`](/docs/reference/api/journal/) · [`@smthrs/kernel`](/docs/reference/api/kernel/) · [`@smthrs/memory`](/docs/reference/api/memory/) · [`@smthrs/model`](/docs/reference/api/model/) · [`@smthrs/notifications`](/docs/reference/api/notifications/) · [`@smthrs/observability`](/docs/reference/api/observability/) · [`@smthrs/plan`](/docs/reference/api/plan/) · [`@smthrs/plugin`](/docs/reference/api/plugin/) · [`@smthrs/registry`](/docs/reference/api/registry/) · [`@smthrs/run-store`](/docs/reference/api/run-store/) · [`@smthrs/std`](/docs/reference/api/std/)
 
-`@smthrs/agent` exports thirty-eight modules from its root entry point, and each is
+`@smthrs/agent` exports forty modules from its root entry point, and each is
 also importable from `@smthrs/agent/<Module>`:
 
 ```ts
@@ -6135,6 +6207,22 @@ flows, actions, and interpreters, see the
 [`@smthrs/flow` reference](/docs/reference/api/flow/). For the cell contract, the controller,
 and the sandbox vocabulary the loop runs on, see the
 [`@smthrs/harness` reference](/docs/reference/api/harness/).
+
+## CodingAgent
+
+`CodingAgent.make(name, options)` defines a typed coding task over the durable
+agent loop. The caller selects a named seat, supplies the host and can observe
+the run. See [Embed a coding agent](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/coding-agent.md) for the host
+layers, event handling and how to rejoin a request by execution ID.
+
+## ChangeRecord
+
+`ChangeRecord.evaluate(attempt, current)` returns a status and a reason for
+one check. It distinguishes `not-run`, `unknown`, `stale`, `failed`, `passed` and
+`reused`. `ChangeRecord.assess(required)` returns a versioned list of those
+verdicts and marks it verified only when every required check has a distinct
+nonempty name and a current success. The empty list stays unverified.
+The [change review guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/change-record.md) explains the input contract.
 
 ## AgentFiles
 
@@ -19469,9 +19557,13 @@ values remain in their existing protected rows; the journal carries digests.
 | `Rebuilt`                 | Counts: `runs`, `clocks`, `deferreds`, `unexplained`.                                                                                                                                                                                                                      |
 | `rebuild`                 | `() => Effect<Rebuilt, FoldIncomplete \| JournalError \| SqlError \| DatabaseError, Journal \| SqlClient \| DurableWriter>`; validates all joins/digests before transactionally replacing clock rows and completion timestamps. Unexplained completion rows remain intact. |
 
-Use `checkpointState` when compacting: a compacted run without its fold checkpoint
-fails with `checkpoint_missing`. `capture` and `rebuild` read the existing
-migrated database and journal; neither creates another store or executes a flow.
+Use `checkpointState` when compacting. A compacted run without its fold checkpoint
+fails with `checkpoint_missing`. Both `capture` and `checkpointState` reject an
+`upTo` below the compaction floor with `JournalError` code `compacted`. Its
+`checkpointSeq` gives the earliest sequence you can capture. At that sequence
+you get the checkpoint's fold. Later captures also include retained entries
+through `upTo`. Both `capture` and `rebuild` read the existing migrated database
+and journal without creating another store or executing a flow.
 
 The runtime’s optional `recordNode(record, { flush: true })` commits a progress
 record before returning. Burndown uses it for per-item landing and release so
@@ -26357,7 +26449,11 @@ with `ConsensusError` (`fence_lost`). A slow or failed renewal is retried: work
 is interrupted with `persistence_failed` only once the lease has gone
 unconfirmed for `heartbeatWriteTolerance`, measured from the last confirmed
 renewal.
-Failure and interruption release the permit. A release that fails is logged
+
+When the caller cancels the work, heartbeats continue through its finalizers.
+Keep cleanup bounded. A finalizer that never finishes can hold the permit as
+long as renewal succeeds. Once the work exits, the strategy stops renewal
+and releases the permit. A release that fails is logged
 as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
@@ -34874,19 +34970,24 @@ is persisted in `row.requeues`; pass the carried `rows` to `round`.
 Each execution of the same round Effect initializes its counts from those
 input rows, without retaining counts from a previous execution.
 `make` passes these rows through `DispatchPayload`, and `layer` forwards them.
-Other failures settle only their own item as `failed`. A worked item enters the landing queue at once: `land`
-runs one item at a time, in the order work finished, while other items still
-work, and a failed landing does not stop the next; without `land`, a worked
-item counts as landed. `release` runs once for every successful claim, as soon
+Other claim, work or landing failures settle only their own item as `failed`.
+Landings start in the order work finished. `landConcurrency` limits concurrent
+landings to one by default. The round starts at most one landing worker per
+selected item. A failed landing does not stop the next.
+
+If `detail` throws after `land` succeeds, the row stays `landed` and
+`release` receives that status with the rendering fault in its detail.
+Without `land`, successful work counts as landed unless `detail` throws,
+in which case the item fails. `release` runs once for every successful claim, as soon
 as the item settles, with its final status. Claim acquisition and registration
 for cleanup form one uninterruptible step; cancellation waits for acquisition
 to finish and releases the acquired claim. Interrupted work settles its item
 `failed` with `work: interrupted` only when the optional `cancelled` member
 answers `true` for a recorded operator cancel; any other interruption, such as
 a child released because its host's lease lapsed, gets a `requeued` row and a
-`requeued` release, and a later round works the item again. A member defect settles only its item as `failed`, including the
-`Fault.of(defect)` class and tag in its detail; siblings continue. This also
-applies to thrown selection, detail, landing, and release callbacks.
+`requeued` release, and a later round works the item again. A member defect
+records the `Fault.of(defect)` class and tag in the item's detail. Siblings
+continue.
 Only typed `Stop({ message })` stops the round; open claims are released.
 A defect containing a `Stop` is still an item defect. Cleanup preserves the
 status and detail of an item that already settled, including one whose release
@@ -34895,7 +34996,7 @@ is still queued. An item without a settled row is released as `failed` with
 claim is released the same way if `cancelled` answers `true`, and otherwise
 with status `requeued` and `round interrupted`. A release failure is appended to the row's detail. A landed item stays `landed` whatever its release fails with; for any other item, a release defect fails it and a typed infra release failure requeues it within `maxRequeues`. Rows keep
 discovery order. `round` fails with `PatternError` before any member runs for a
-blank `key`, a `concurrency` or `slots` that is not a positive safe integer,
+blank `key`, a `concurrency`, `landConcurrency` or `slots` that is not a positive safe integer,
 a negative or fractional `round`, or an item without a unique nonblank string
 `id`. A duplicate id error carries at most the first 64 UTF-16 code units and
 the id's full length.
@@ -40639,6 +40740,11 @@ reported as `layer_failed` with the plugin's name, like any other build failure.
 | `maximumBytes`, `maximumDepth`                   | 16,384 bytes, 32 levels.                                                                                |
 | `budget()`, `Budget`, `maximumInlinedBytes`      | A `{ remaining }` count of inlined bytes several `resolve` calls share: 65,536 bytes.                   |
 
+Only `title` and `description` may appear beside `$ref`. Each overrides the
+definition's text for that use alone. For example,
+`{ "$ref": "#/$defs/Note", "title": "Reply" }` keeps the description from
+`Note`. A non-string label refuses `invalid` at the offending field.
+
 `property` and `at` look in the schema's own `properties` and `items` first,
 then in every `oneOf` and `anyOf` member. When several members declare the
 step, the answer is an `anyOf` of their schemas, so a literal event arg or key
@@ -41116,6 +41222,12 @@ class FlowBodyPrompt {
   readonly _tag: "Prompt"
   readonly text: string
   readonly baseDirectory: string
+  readonly inputs?: ReadonlyArray<PromptInput>
+}
+
+interface PromptInput {
+  readonly name: string
+  readonly default: string
 }
 
 class FlowBodyModule {
@@ -41127,7 +41239,9 @@ const FlowBody: Schema.Union<[typeof FlowBodyPrompt, typeof FlowBodyModule]>
 ```
 
 What `Registry.loadBody` returns. A markdown body arrives as its text with the
-frontmatter removed; a module body arrives as the path to import.
+frontmatter removed; a module body arrives as the path to import. `inputs` holds
+the [inputs the frontmatter declares](#declared-inputs), and is absent when it
+declares none.
 
 ### Descriptor.SchemaRef and its five variants
 
@@ -41390,6 +41504,59 @@ The fixed input and output of every markdown flow. A markdown flow takes one
 string and produces one string, which is why `Descriptor.SchemaRefMarkdownArgs`
 and `SchemaRefMarkdownOutput` are markers rather than locators.
 
+### Declared inputs
+
+```ts
+const inputKey: "smithers.input."
+const isInputName: (name: string) => boolean
+const inputPlaceholder: (name: string) => string
+const inputsOf: (
+  descriptor: { readonly frontmatter: { readonly [key: string]: unknown } }
+) => ReadonlyArray<PromptInput>
+const writeArgs: (values: Readonly<Record<string, string>>) => string
+const readArgs: (args: string) => Readonly<Record<string, string>> | undefined
+const fillInputs: (body: FlowBodyPrompt, input: unknown) => Result.Result<FlowBodyPrompt, string>
+```
+
+A markdown flow can declare several named inputs, each with a default, in its
+frontmatter `metadata`. The body says where each one goes:
+
+```md
+---
+description: Fix a file and check it
+metadata:
+  smithers.input.file: src/math.js
+  smithers.input.check: npm test
+---
+
+Fix [args.file], then run [args.check].
+```
+
+A name has at most 32 characters: a lowercase letter, then lowercase letters,
+digits, `-` and `_`. `args` is not a name, because it carries every input. A
+malformed declaration reports `invalid_metadata` and the flow is not
+discovered.
+
+`fillInputs` replaces every `[args.<name>]` with that input's text and returns
+the filled body. The launch input is text by name, either as the input object
+itself or as a JSON object in `args`, which is what `writeArgs` writes. Any
+other `args` text is the first input:
+
+| Launch input                                | `file`        | `check`    |
+| ------------------------------------------- | ------------- | ---------- |
+| `{}` or `{ "args": "" }`                    | `src/math.js` | `npm test` |
+| `{ "args": "src/tax.js" }`                  | `src/tax.js`  | `npm test` |
+| `{ "file": "src/tax.js", "check": "make" }` | `src/tax.js`  | `make`     |
+| `{ "args": "{\"check\":\"make\"}" }`        | `src/math.js` | `make`     |
+
+An input that is left out or blank has its default. The body is read once, so a
+value that looks like a placeholder stays as given, and nothing is evaluated.
+An unknown name, a value that is not text, malformed JSON, or a placeholder the
+flow does not declare is a failure whose message never repeats the launch input.
+
+A flow that declares no input is not changed: `[args.file]` in its body is
+ordinary text, and `args` is appended as before.
+
 ### MarkdownFlow.fromMarkdown
 
 ```ts
@@ -41421,7 +41588,8 @@ the digest of `text` is used.
 `capabilities` is neither a string array nor a space-separated string (such as
 a mapping or an array containing mappings), or when `model` is an invalid list
 (such as `model: []`). These refusals report `missing_description`,
-`invalid_capabilities`, or `invalid_model`, respectively. An omitted
+`invalid_capabilities`, or `invalid_model`, respectively. A malformed
+[declared input](#declared-inputs) is refused with `invalid_metadata`. An omitted
 `capabilities` key projects wildcard authority; a space-separated string is
 accepted with an `invalid_capabilities` warning. A blank `model` string or a
 `model` mapping is ignored with an `invalid_model` warning, and the flow keeps
@@ -41451,7 +41619,8 @@ const renderPrompt: (
 
 Renders a loaded markdown body for a model, using the compatible skill
 convention: the body, then a fixed block naming where the flow's own files
-live, then the caller's arguments when there are any.
+live, then the caller's arguments when there are any. It does not fill declared
+inputs: pass it what `fillInputs` returns, as `Registry.runPrompt` does.
 
 ```text
 <the body text>
@@ -41583,7 +41752,7 @@ const Registry: Context.Service<Registry, Registry>
 | `get`       | One descriptor, or `RegistryError { code: "not_found" }`.                                                                                                                            |
 | `getOption` | One descriptor as an `Option`. It cannot fail.                                                                                                                                       |
 | `loadBody`  | Returns the body locator or prompt, optionally checking the approved execution identity first. Source bytes are checked against the discovery digest; unmeasured bodies are refused. |
-| `runPrompt` | A markdown body rendered as a prompt. A module flow is `not_prompt_flow`.                                                                                                            |
+| `runPrompt` | A markdown body rendered as a prompt, its declared inputs filled. A module flow is `not_prompt_flow`; `args` that cannot fill the inputs are `invalid_input`.                        |
 | `refresh`   | Rescans every configured source and replaces the snapshot.                                                                                                                           |
 | `warnings`  | Every discovery and collision diagnostic.                                                                                                                                            |
 
@@ -41994,6 +42163,11 @@ rather than the descriptor's own input schema, because a host registers one
 delegate for many descriptors. It carries the two decisions a driver cannot
 re-derive: `placement`, which selects the host a cell is spawned on, and
 `model`, which selects the seat. `ModelSelection` accepts one string or a non-empty ordered list: the first seat is primary and the rest are fallbacks. The order is included in execution identity.
+
+`prompt` is the rendered markdown body, or the empty string for a module flow.
+It does not contain `input`, and inputs the flow declares are still written
+`[args.<name>]`. A delegate that gives the body to a model calls
+`Registry.runPrompt(flow, input)`, which fills them.
 
 `placementOptions` decodes an absent key to `null`, so a journal row written
 before the field existed still decodes on replay. The default applies to
@@ -42527,6 +42701,7 @@ class RegistryError {
     | "body_unavailable"
     | "execution_changed"
     | "not_prompt_flow"
+    | "invalid_input"
     | "invalid_pack"
     | "incompatible_pack"
     | "unreadable_pack_range"
@@ -42545,8 +42720,9 @@ entry.
 Both errors carry `module` and `method`, the operation that raised them, and
 carry the offending `path` as a field rather than only inside the prose message
 whenever the failure is about a file. A `DiscoveryError` always names its source
-root; a `RegistryError` names no path for `not_found`, `system_collision`, and
-`not_prompt_flow`, which are about a name rather than a file. Each code, with
+root; a `RegistryError` names no path for `not_found`, `system_collision`,
+`not_prompt_flow`, and `invalid_input`, which are about a name or an input
+rather than a file. Each code, with
 its fields, its cause, and its fix, is in
 [Troubleshooting](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/registry/docs/troubleshooting.md).
 
@@ -51928,6 +52104,7 @@ For the published preview and its prerequisites, see [Install Smithers](/docs/in
 | [`branch`](#branch) | Branches and machines |
 | [`branches`](#branches) | List branches with presence |
 | [`change`](#change) | Inspect local jj changes |
+| [`code`](#code) | Start Smithers Agent in the terminal |
 | [`cp`](#cp) | Copy files or directories between the local machine and a workspace |
 | [`diff`](#diff) | Show a branch's changes |
 | [`doctor`](#doctor) | Check project discovery, providers, tools, and durable-state compatibility |
@@ -52231,6 +52408,32 @@ smthrs change conflicts <id> [options]
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
 | `--repo`, `-R` | string |  | no | Repository (OWNER/REPO) |
+| `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+## `code`
+
+Start Smithers Agent in the terminal
+
+```text
+smthrs code [directory] [options]
+```
+
+| Argument | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
+
+| Option | Type | Default | Required | Description |
+| --- | --- | --- | --- | --- |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
+| `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
+| `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
+| `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -53339,20 +53542,45 @@ smthrs tui [directory] [options]
 
 | Argument | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `directory` | string |  | no | Working directory; defaults to cwd |
+| `directory` | string |  | no | Working directory (defaults to cwd) |
 
 | Option | Type | Default | Required | Description |
 | --- | --- | --- | --- | --- |
-| `--model`, `-m` | string |  | no | Chat seat as provider:model |
+| `--model`, `-m` | string |  | no | Chat model as provider:model |
 | `--continue`, `-c` | boolean | `false` | no | Continue the latest session in the directory |
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
-| `--approve` | one of `all`, `ask`, `deny` |  | no | Consequential calls: all, ask, or deny |
-| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M; 0 or none disables) |
-| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B; 0 or none disables) |
-| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace: owner/repo/id |
-| `--environment` | string |  | no | Run the TUI app in a saved execution environment |
+| `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
+| `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
+| `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
+| `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
+| `--environment` | string |  | no | Run in a saved execution environment |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
+
+### Smithers Agent
+
+At an interactive terminal, run `smthrs` to start coding in the current
+directory. Use `smthrs -c` to continue or `smthrs -r` to pick a session.
+If no model is available, follow the sign-in menu. After a successful turn,
+use [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) to reuse your instructions.
+These shortcuts require the source version. Pipes and CI still get help.
+
+`smthrs code [directory]` opens Smithers Agent in the current directory or the
+one you name. It asks before consequential calls. Use `-p` to give it a prompt
+and print one answer. Print mode denies consequential calls by default.
+An explicit `--approve` overrides these defaults. Only interactive sessions
+accept `--approve ask`.
+
+```sh
+smthrs code
+smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --record
+```
+
+`--record` prints the latest session's change record for that directory as
+JSON without calling a model. Both commands support the same flags, including
+`--environment`. `smthrs tui` keeps its existing approval settings.
 
 ### Token budgets
 
@@ -53572,15 +53800,17 @@ Ten procedures govern run execution and operator intervention:
 | **Approvals** | `Approve`, `Deny` | `Receipt` |
 | **Steering** | `Steer` (durable message), `Signal` (named wait delivery) | `Receipt` |
 
-There is no `Pause` procedure and no memory procedure on `ControlRpcs`; memory is operated through [`smthrs memory`](/docs/reference/cli/memory/).
+`ControlRpcs` has no `Pause` or memory procedure. Use [`@smthrs/memory`](/docs/reference/api/memory/) to store and recall facts across runs.
 
 ### `GatewayRpcs` (`/projections`, `/projections/ws`)
 
-Seven read-only projections folded from the control event stream, plus one approval transport mutation:
+Use `Projection.Snapshot` to read a projection and `Projection.Subscribe` to follow changes.
+The `flow-durations` selector takes a `flowId` and reports measured node durations across that flow’s most recent finished runs.
+See the [gateway selectors](/docs/reference/api/gateway/#selectors) for each request shape.
 
 | Kind | Names | Behavior |
 | --- | --- | --- |
-| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output` | Never claim a run and never write state |
+| **Read models** | `workspace-runs`, `run-summary`, `run-events`, `transcript`, `run-tree`, `approvals`, `node-output`, `flow-durations` | Never claim a run and never write state |
 | **Stream frames** (`Projection.Subscribe`) | `SnapshotStartFrame`, `RowFrame`, `SnapshotEndFrame`, `DeltaFrame`, `HeartbeatFrame` | Distinguishes initial snapshots from live deltas over WebSocket |
 | **Mutation** | `Approval.Submit` | Transport form of Control's approve, deny, and answer commands; adds no new error cases |
 

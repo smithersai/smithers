@@ -486,7 +486,7 @@ prove("ci projection: a receipt alone decides the verdict at any time and partia
         (= shown (and hasRows (distinct status 2))))`)
 
 // ---------------------------------------------------------------------------
-// 8. Canary scheduling and freshness (src/canary/runner.ts, cli.ts, probes.ts).
+// 8. Canary scheduling and freshness (src/canary/runner.ts, tls.ts, probes.ts).
 // ---------------------------------------------------------------------------
 const runner = source("src/canary/runner.ts")
 const poolLength = runner.pick("worker pool", n => ts.isPropertyAssignment(n) && n.name.getText() === "length" &&
@@ -501,16 +501,16 @@ prove("canary pool: at least one worker runs, never more than the limit or the w
       (=> (and (>= limit 1) (>= items limit)) (= workers limit))
       (=> (<= limit 0) (= workers 1)))`)
 
-const cli = source("src/canary/cli.ts")
-const certOk = cli.pick("ok: daysRemaining >= 0", n => ts.isPropertyAssignment(n) && n.name.getText() === "ok" &&
+const tls = source("src/canary/tls.ts")
+const certOk = tls.pick("ok: daysRemaining >= 0", n => ts.isPropertyAssignment(n) && n.name.getText() === "ok" &&
   n.initializer.getText() === "daysRemaining >= 0")[0].initializer
-const certError = cli.pick("expired certificate error", n => ts.isConditionalExpression(n) && n.condition.getText() === "daysRemaining < 0")[0]
+const certError = tls.pick("expired certificate error", n => ts.isConditionalExpression(n) && n.condition.getText() === "daysRemaining < 0")[0]
 assert(certError.whenTrue.getText().includes("TLS certificate expired") && certError.whenFalse.getText() === "{}",
-  "cli.ts: only an expired certificate reports an error")
+  "tls.ts: only an expired certificate reports an error")
 const daysEnv = { expiresAt: I("expires"), "Date.now()": I("now"), daysRemaining: I("days") }
 prove("canary tls: a certificate passes exactly until its expiry instant and reports whole days remaining, rounded down", [
   ints("expires now"),
-  def("days", translate(cli.init("daysRemaining"), daysEnv)),
+  def("days", translate(tls.init("daysRemaining"), daysEnv)),
   def("ok", translate(certOk, daysEnv)),
   def("hasError", translate(certError.condition, daysEnv)),
 ], "(and (<= 0 now 4000000000000) (<= 0 expires 8000000000000))",

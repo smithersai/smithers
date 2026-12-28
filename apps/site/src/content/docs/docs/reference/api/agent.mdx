@@ -10,7 +10,7 @@ editUrl: "https://github.com/smithersai/smithers/edit/main/packages/smithers/age
 
 > **Related APIs:** [`@smthrs/capability`](/docs/reference/api/capability/) · [`@smthrs/control`](/docs/reference/api/control/) · [`@smthrs/core`](/docs/reference/api/core/) · [`@smthrs/engine-store`](/docs/reference/api/engine-store/) · [`@smthrs/flow`](/docs/reference/api/flow/) · [`@smthrs/harness`](/docs/reference/api/harness/) · [`@smthrs/journal`](/docs/reference/api/journal/) · [`@smthrs/kernel`](/docs/reference/api/kernel/) · [`@smthrs/memory`](/docs/reference/api/memory/) · [`@smthrs/model`](/docs/reference/api/model/) · [`@smthrs/notifications`](/docs/reference/api/notifications/) · [`@smthrs/observability`](/docs/reference/api/observability/) · [`@smthrs/plan`](/docs/reference/api/plan/) · [`@smthrs/plugin`](/docs/reference/api/plugin/) · [`@smthrs/registry`](/docs/reference/api/registry/) · [`@smthrs/run-store`](/docs/reference/api/run-store/) · [`@smthrs/std`](/docs/reference/api/std/)
 
-`@smthrs/agent` exports thirty-eight modules from its root entry point, and each is
+`@smthrs/agent` exports forty modules from its root entry point, and each is
 also importable from `@smthrs/agent/<Module>`:
 
 ```ts
@@ -28,6 +28,22 @@ flows, actions, and interpreters, see the
 [`@smthrs/flow` reference](/docs/reference/api/flow/). For the cell contract, the controller,
 and the sandbox vocabulary the loop runs on, see the
 [`@smthrs/harness` reference](/docs/reference/api/harness/).
+
+## CodingAgent
+
+`CodingAgent.make(name, options)` defines a typed coding task over the durable
+agent loop. The caller selects a named seat, supplies the host and can observe
+the run. See [Embed a coding agent](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/coding-agent.md) for the host
+layers, event handling and how to rejoin a request by execution ID.
+
+## ChangeRecord
+
+`ChangeRecord.evaluate(attempt, current)` returns a status and a reason for
+one check. It distinguishes `not-run`, `unknown`, `stale`, `failed`, `passed` and
+`reused`. `ChangeRecord.assess(required)` returns a versioned list of those
+verdicts and marks it verified only when every required check has a distinct
+nonempty name and a current success. The empty list stays unverified.
+The [change review guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/guides/change-record.md) explains the input contract.
 
 ## AgentFiles
 

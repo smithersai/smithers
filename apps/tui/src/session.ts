@@ -55,6 +55,17 @@ export interface FlowCommand {
   readonly at: number
 }
 
+/**
+ * Who sent a prompt: a person from the composer, or a button, key or view whose
+ * words no person typed. Absent only in files from before both were recorded.
+ */
+export type By = "user" | "action"
+
+/** A waiting follow-up. */
+export interface Queued extends PromptQueue.Prompt {
+  readonly by?: By
+}
+
 export type Record =
   | { readonly type: "caption"; readonly prose: string }
   /** A worker's card is placed here and drawn in its own file's `card` record. */
@@ -105,7 +116,14 @@ export type Record =
     readonly parent?: string
   }
   | { readonly type: "name"; readonly name: string }
-  | { readonly type: "user"; readonly at: number; readonly text: string; readonly steered?: boolean }
+  /** `/save-flow` offers a `user` prompt, never an `action`'s, and marks one without `by` as unconfirmed. */
+  | {
+    readonly type: "user"
+    readonly at: number
+    readonly text: string
+    readonly steered?: boolean
+    readonly by?: By
+  }
   /** A row drawn as it happened: a wrapped harness's own `⏺`/`•` rows. */
   | { readonly type: "note"; readonly at: number; readonly text: string }
   /** The ledger selected a stand-in before execution; no provider failure occurred in this run. */
@@ -135,7 +153,7 @@ export type Record =
   }
   | { readonly type: "shell"; readonly at: number; readonly result: Shell.Result; readonly excluded: boolean }
   /** An Alt+Enter follow-up admitted to this conversation's FIFO queue. */
-  | { readonly type: "queued"; readonly at: number; readonly prompt: PromptQueue.Prompt }
+  | { readonly type: "queued"; readonly at: number; readonly prompt: Queued }
   /** A follow-up left the queue: its turn started, or it went back to the editor. */
   | { readonly type: "dequeued"; readonly at: number; readonly id: string; readonly reason: "started" | "restored" }
   /** `/compact`: the model no longer receives the oldest `dropped` context entries. */
@@ -812,7 +830,7 @@ export const restore = (records: ReadonlyArray<Record>): {
   readonly entries: Array<Context.Entry>
   readonly prompts: Array<string>
   /** Follow-ups still waiting for a turn, oldest first. */
-  readonly queued: ReadonlyArray<PromptQueue.Prompt>
+  readonly queued: ReadonlyArray<Queued>
   readonly name: string | undefined
 } => {
   const panels = new Map<string, Panels.Panel>()
@@ -825,7 +843,7 @@ export const restore = (records: ReadonlyArray<Record>): {
   let transcript = Transcript.empty
   const entries: Array<Context.Entry> = []
   const prompts: Array<string> = []
-  let queued: ReadonlyArray<PromptQueue.Prompt> = []
+  let queued: ReadonlyArray<Queued> = []
   let name: string | undefined
   for (const record of records) {
     switch (record.type) {

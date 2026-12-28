@@ -2,24 +2,17 @@
 [hidden] { display: none !important }
 .lab { margin: 0; font: 14px/1.5 var(--sans); letter-spacing: -.012em; background: var(--paper); color: var(--ink) }
 .layout { display: grid; grid-template-columns: 246px minmax(0,1fr); grid-template-rows: 64px 1fr; min-height: 100dvh }
-header, .brand, .toolbar, .devices, .usage > div, nav a, .search, button { display: flex; align-items: center }
+header, .toolbar, .devices, .usage > div, nav a, .search, button { display: flex; align-items: center }
 header { grid-column: 1/-1; border-bottom: 1px solid var(--line); padding: 0 28px; gap: 22px; font-weight: 530 }
-.brand { color: inherit; gap: 9px; text-decoration: none }
-.brand svg { width: 95px; fill: currentColor }
-.brand b { font: 700 20px/1 var(--sans); letter-spacing: -.045em }
-.brand:has(.product-symbol) svg:not(.product-symbol) { display: none }
-.brand:has(.product-symbol) .product-symbol { width: 34px; height: 34px; flex: none; fill: #ffda31 }
-@media (prefers-color-scheme: dark) {
-  .brand .product-symbol { filter: drop-shadow(0 0 1px #fff9) }
-}
+header a:not(.logo) { margin-left: auto; line-height: var(--target); color: var(--muted); text-decoration: none }
+header a:not(.logo):hover { color: var(--accent); text-decoration: underline; text-underline-offset: 4px }
 header > span { color: var(--muted) }
 button, input, select { font: inherit; color: inherit; letter-spacing: inherit }
 button, select { border: 1px solid transparent; border-radius: var(--r-1); cursor: pointer; min-height: 34px; background: transparent; gap: 7px; padding: 6px 9px; font-size: 13px; font-weight: 500 }
 button:hover, nav a:hover { background: var(--wash); color: var(--ink) }
 select, #share { border-color: var(--line); background: var(--surface) }
 select:hover, #share:hover { border-color: var(--rule) }
-#share { margin-left: auto }
-svg:not(.brand svg) { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.65; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0 }
+svg:not(.product-symbol) { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.65; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0 }
 aside { border-right: 1px solid var(--line); padding: 24px 16px }
 .search { color: var(--muted); padding: 0 10px; gap: 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--wash); height: 38px }
 .search:focus-within { outline: 2px solid var(--focus) }

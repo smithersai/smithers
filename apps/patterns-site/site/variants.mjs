@@ -18,6 +18,10 @@ function readShelf() {
   return stored
 }
 
+function writeShelf(active, items) {
+  localStorage.setItem(key, JSON.stringify({ active, items }))
+}
+
 export function variantsFor(flow, restored) {
   let context = originFor(flow, !restored)
   let items = []
@@ -31,7 +35,21 @@ export function variantsFor(flow, restored) {
     // Draft recovery still works when the separate variants store is unavailable.
   }
 
-  const current = () => items.find(item => item.id === context.currentId && item.family === context.family)
+  // Undo restores the original context. Keep its last opened or saved version
+  // separate from the latest list so browsing another tab’s edits never
+  // authorizes overwriting them.
+  const versions = new WeakMap()
+  function track(next, row) {
+    if (row) versions.set(next, row)
+    return next
+  }
+  track(context, items.find(item => item.id === context.currentId && item.family === context.family))
+
+  function latestItems() {
+    try { return readShelf().items } catch { return items }
+  }
+
+  const current = () => versions.get(context)
   function summary(flow) {
     const item = current()
     return {
@@ -43,10 +61,10 @@ export function variantsFor(flow, restored) {
     }
   }
 
-  function commit(next, rows) {
-    localStorage.setItem(key, JSON.stringify({ active: next, items: rows }))
+  function commit(next, rows, version) {
+    writeShelf(next, rows)
     items = rows
-    context = next
+    context = track(next, version)
   }
 
   function save(flow, fork, name, automatic = false) {
@@ -57,6 +75,12 @@ export function variantsFor(flow, restored) {
     if (previous && !fork) {
       const latest = rows.find(item => item.id === previous.id)
       if (latest?.raw !== previous.raw || latest.name !== previous.name || latest.automatic !== previous.automatic) {
+        if (automatic) {
+          // The working draft was stored independently. Detach it so a reload
+          // cannot turn the next keystroke into an overwrite of the newer copy.
+          commit({ ...context, currentId: null }, rows)
+          return false
+        }
         throw new Error("This variant changed in another tab. Fork a new variant to keep your edits.")
       }
     }
@@ -75,41 +99,49 @@ export function variantsFor(flow, restored) {
     name = name.trim()
     if (occupied(name)) throw new Error("Choose a different name for this variant.")
     const origin = !context.builtIn && !previous ? flow.name.trim() || context.origin : context.origin
-    const next = { ...context, origin, builtIn: false, currentId: id }
+    const next = previous && !fork ? context : { ...context, origin, builtIn: false, currentId: id }
     const row = { id, name, parentId, family: next.family, origin: next.origin, raw, automatic }
-    commit(next, [row, ...rows.filter(item => item.id !== id)])
+    commit(next, [row, ...rows.filter(item => item.id !== id)], row)
     return name
   }
 
   // The working draft is autosaved independently. Once a version is explicitly
   // saved, further edits can be forked without overwriting that saved version.
   function remember(flow, edited) {
-    if (edited && (context.builtIn || current()?.automatic)) return save(flow, false, undefined, true)
+    if (edited && (context.builtIn || current()?.automatic)) {
+      if (!save(flow, false, undefined, true)) {
+        return "This variant changed in another tab. Draft saved. Fork a new variant to keep both versions."
+      }
+      return
+    }
     const shelf = readShelf()
     if (shelf.active?.family !== context.family || shelf.active?.currentId !== context.currentId) {
-      commit(context, shelf.items)
+      writeShelf(context, shelf.items)
     }
   }
 
   function open(id, local = false) {
-    const row = items.find(item => item.id === id && (local || item.family === context.family))
+    const rows = local ? latestItems() : items
+    const row = rows.find(item => item.id === id && (local || item.family === context.family))
     if (!row) throw new Error("Choose a saved variant of the current workflow.")
+    const flow = readDraft(row.raw)
+    items = rows
     return {
-      flow: readDraft(row.raw),
-      context: { origin: row.origin, family: row.family, currentId: row.id, builtIn: false }
+      flow,
+      context: track({ origin: row.origin, family: row.family, currentId: row.id, builtIn: false }, row)
     }
   }
 
   function panel(flow) {
     const active = current()
     const families = new Map()
-    for (const item of items) {
+    for (const item of latestItems()) {
       if (!families.has(item.family)) families.set(item.family, [])
       families.get(item.family).push(item)
     }
     const names = [...families.values()].map(rows =>
       `<optgroup label="${esc(rows[0].origin)}">${rows.map(item =>
-        `<option value="${esc(item.id)}">${esc(item.name)}${active === item ? " (current)" : ""}</option>`
+        `<option value="${esc(item.id)}">${esc(item.name)}${active?.id === item.id ? " (current)" : ""}</option>`
       ).join("")}</optgroup>`
     ).join("")
     const hint = context.builtIn ? "Built-in · Edits create your own variant." :

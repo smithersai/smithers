@@ -10,19 +10,18 @@ that runs for months cannot carry all of it from round to round. What it
 carries is `s.pruned`: the changes that have not ended, and no landings. How
 each change ended goes to a record outside the state.
 
-This file proves that forgetting changes nothing the queue does. Nothing
-`step` or `plan` reads looks at an ended change or a landing, so:
+This file shows when the pruned queue agrees with the full queue.
 
-* `pruned_plan`: the pruned state plans the same decision;
-* `pruned_step`: one event on the pruned state gives the pruning of that event
-  on the full state;
-* `pruned_run`, `pruned_settle`: so do a whole trace and the policy's
-  settling, for the queue that prunes after every event (`runPruned`,
-  `settlePruned`), which is what the driver does.
+* `pruned_plan` gives the same decision on both states.
+* `pruned_step` gives the same pruned result for a fresh event on either
+  state when change ids are distinct.
+* `pruned_run` and `pruned_settle` extend this agreement to fresh traces
+  and policy decisions when the driver prunes after each event.
 
 One rule is needed: **a change id is never used again** (`Event.fresh`). `step`
 refuses an `enqueue` or a `foreign` commit for an id the state holds, and the
-pruned state no longer holds the id of a change that ended.
+pruned state no longer holds the id of a change that ended. In particular,
+replaying a `foreign` event after pruning can append the same part again.
 -/
 
 namespace MergeQueue
@@ -517,7 +516,7 @@ theorem pruned_settle (cfg : Config) (fuel : Nat) {s : State} (reach : Reachable
       simpa [here] using ih (Reachable.step e reach)
 
 /-- **One round of the pruned queue is the pruning of that round of the full
-queue**: fold the events the world reported, then let the policy settle. -/
+queue** when the reported events form a fresh trace. -/
 theorem pruned_round (cfg : Config) (fuel : Nat) {s : State} (reach : Reachable cfg s) (events : List Event)
     (fresh : freshTrace cfg s events) :
     settlePruned cfg fuel (runPruned cfg s.pruned events) = (settle cfg fuel (run cfg s events)).pruned := by

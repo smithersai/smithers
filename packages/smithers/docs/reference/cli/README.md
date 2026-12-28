@@ -24,7 +24,11 @@ run-kind targets; `flow start` starts durable flows.
 | `affected <verb> [patterns...]` | Select changed targets and dependents; `--list` previews selection. |
 | `watch <verb> [patterns...]` | Replan and rerun after workspace changes; `--once` runs one cycle. |
 | `explain <label>` | Show the planned key and local cache state without running the target. |
+| `code [directory]` | Start Smithers Agent in the terminal. `-c` continues the latest session in the directory and `-r` picks one. |
+| `try` | Repair a labeled practice bug in a scratch directory, with no account or project. See [First run, saved flows and packs](#first-run-saved-flows-and-packs). |
 | `flow list/show/plan/start/execute` | Discover flows, compile plans, start flows, or execute approved payloads. |
+| `flow draft/save/test` | [Save a terminal conversation or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, or check a saved flow offline. |
+| `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
 | `approvals list/approve/deny/grant` | Inspect pending decisions, answer them, or grant a build target's revision. |
@@ -87,6 +91,53 @@ Flow listings preserve distinct discovery warnings from every control-plane page
 JSON includes `warnings` only when discovery reported any.
 History, memory, triggers, credentials,
 integrations, evaluations, and local maintenance reject remote access.
+
+## First run, saved flows and packs
+
+These commands are not in the published CLI yet. Run them from a [source checkout](#running-a-checkouts-flow).
+They work on this machine only; `flow draft`, `flow save`, `flow test` and `pack` refuse a remote control plane.
+
+| Command | Purpose |
+| --- | --- |
+| `try` | Show a failing check, one scripted edit and a passing recheck in a temporary directory. It calls no model. |
+| `flow draft <conversation.jsonl>` | List eligible instructions from a local terminal chat. Use `/conversation` to find the file. |
+| `flow draft <conversation.jsonl> --name <flow> --instructions 1,2 --vary <text> --access edit [--example <value>] [--model <provider:model>]` | Review a draft with read, edit or run access. Repeat with `--digest <digest>` to save the reviewed files. |
+| `flow save <run> --name <flow> [--vary <text>]` | Propose a flow from a completed run. Prints the files and their digest, and writes nothing. |
+| `flow save <run> --name <flow> [--vary <text>] --digest <digest>` | Write exactly the proposal you reviewed. |
+| `flow test <flow>` | Compare the task a saved flow hands an agent with its `fixtures/contract.json`. It calls no model. |
+| `pack list` | List built-in packs and the ones this project keeps. |
+| `pack inspect <pack>` | Show a pack's flows, requested capabilities, files, compatibility and digest. |
+| `pack try <pack> [--flow <flow>] [--data <json>]` | Render its prompt. Keeps nothing and calls no model. |
+| `pack keep <pack> [--digest <digest>]` | Keep the reviewed bytes in `.smithers/packs/`. A person confirms, or names the digest. |
+| `pack share <flow> --output <file> [--with <flow>] [--name <name>] [--pack-version <version>]` | Write project flows to one new local file. |
+| `pack remove <name>` | Delete a kept pack. Refuses one that was edited. |
+
+`<pack>` is a name from `pack list` or the path of a pack file. [Share a flow as a pack](../../packs.md) is the guide.
+
+`flow save` accepts a completed local run of a Markdown flow (`.smithers/flows/<name>/flow.mdx`).
+`--vary` is text from that run's task, and becomes the saved flow's `args` input. It defaults to the run's `args`;
+it is required when the run had other input, or when the flow's instructions also contain that text:
+
+```bash
+smthrs flow save <run-id> --name triage --vary "The page is blank"
+smthrs flow save <run-id> --name triage --vary "The page is blank" --digest <digest>
+smthrs flow test triage
+smthrs flow start triage --data '{"args":"Login fails on Safari"}'
+```
+
+`--example` sets the second input the offline check uses, `--description` the line `flow list` shows, and
+`--template` an edited task (text or `@file`) that says `[args]` where the input goes. Repeat `--capability` to
+declare fewer capabilities than the original flow. Delete `.smithers/flows/<name>/` to undo a save.
+
+### Read runs from Pi
+
+```bash
+SMITHERS_MCP_PROFILE=pi smthrs --mcp
+```
+
+This serves two read-only tools over this project's local runs, and nothing that starts, changes or approves one:
+`runs_list`, and `runs_handoff` for one exact run ID. Register it with the variable in the server's environment; see
+[Wire the MCP server](../../guides/wire-the-mcp-server.md).
 
 ## Backend commands
 
@@ -477,6 +528,15 @@ step result on the child: it replays the edited value and runs every step after
 the frame again, while the parent keeps its own result.
 SQLite read-only statements wait at most one second for a peer lock before failing; observing opens do not migrate or acquire a writer lock.
 
+**Interrupted writes.** Check each effect at its destination before resuming
+or retrying. The current implementation refuses a retry if a scheduled action
+has no recorded outcome, even when `--from` selects a completed sibling.
+Version 1.0.0-rc.29 lacks this protection for cancelled parallel runs.
+Retrying one sibling there can repeat all the writes. On that version, a
+failed resume can also mark an irreversible action non-retryable while
+retrying from an earlier step still repeats the write. Stop at the refusal
+and check the destination.
+
 `runs retry <run> [--from <step>] [--wait]` retries a settled code-flow run
 from one of its steps as a new run. It is a retry, not a history fork: the
 source run is left as it was. The new run executes the same flow with the same
@@ -495,7 +555,9 @@ starts a new run.
 
 `runs show` reports confirmed lease lapses in `warnings`, with the execution,
 unconfirmed duration, and recorded time. A `lease-reconfirmed` warning keeps
-the run’s recorded status; only a released run requires resume.
+the run’s recorded status. A stopped local worker can also leave a run marked
+`running`. Verify that the worker has exited and that unfinished actions can
+safely repeat before resuming. Recheck the run and the destination afterward.
 
 A run records the execution digest of the flow that started it and the engine
 version, both shown by `runs show`. A round or fork without its own record

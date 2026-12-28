@@ -2479,7 +2479,7 @@ const visit = async (
     // read record under the separate observed key. A confined test keys only
     // the given variables it could read.
     env = {
-      ...(payload.env as Record<string, string>),
+      ...payload.env,
       ...Exec.inheritedValues([
         ...(shellAttrs.inheritEnv ?? []),
         ...observedVariables,
@@ -2496,7 +2496,7 @@ const visit = async (
       )
     }
     const resolved = await resolveCommand(
-      payload.argv as ReadonlyArray<string>,
+      payload.argv,
       (shellAttrs.bin as { readonly _tag?: string } | undefined)?._tag === "RuntimeNpx"
         ? shellAttrs.runtimeArgs?.length ?? 0
         : 0
@@ -2622,8 +2622,8 @@ const visit = async (
         env: attrMember(attrs, "env") as Shell.ExecAttrs["env"],
         secrets: attrMember(attrs, "secrets") as Shell.ExecAttrs["secrets"]
       })
-      argv = [...payload.argv] as Array<string>
-      env = { ...(payload.env as Record<string, string>) }
+      argv = [...payload.argv]
+      env = { ...payload.env }
     } else if (emitAttr !== undefined && typeof emitAttr === "object" && emitAttr !== null) {
       const entries: Array<NonNullable<PackageNode["emit"]>[number]> = []
       for (const [name, value] of Object.entries(emitAttr)) {
@@ -2651,7 +2651,7 @@ const visit = async (
           env: attrMember(attrs, "env") as Shell.ExecAttrs["env"],
           secrets: attrMember(attrs, "secrets") as Shell.ExecAttrs["secrets"]
         })
-        env = { ...(payload.env as Record<string, string>) }
+        env = { ...payload.env }
         if (
           typeof bin === "object" && bin !== null &&
           ((bin as { readonly _tag?: unknown })._tag === "GoBin" ||
@@ -2662,7 +2662,7 @@ const visit = async (
             ...env
           }
         }
-        const resolved = await resolveCommand(payload.argv as ReadonlyArray<string>)
+        const resolved = await resolveCommand(payload.argv)
         if (resolved.includes(Shell.targetBinToken) && Target.isTarget(bin)) {
           const executable = targetExecutable(context, bin)
           if ("problem" in executable) noteRefusal(executable.problem)

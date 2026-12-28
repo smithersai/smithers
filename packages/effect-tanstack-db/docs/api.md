@@ -11,6 +11,22 @@ import { Collection, LiveQuery, Migrations, Outbox, Persistence, Query } from "@
 
 ## `Collection`
 
+### `Collection.TelemetryKinds`
+
+Collection logs and metrics use `collection: "unknown"` by default. To group
+them by public kind, provide a small, static list when creating collections.
+
+```ts
+program.pipe(Effect.provideService(Collection.TelemetryKinds, ["notes", "issue-summaries"]))
+```
+
+`Collection.telemetryKind(id)` returns an Effect that selects a registered kind
+from a qualified id. With the list above, `notes:account:room` reports `notes`.
+An unregistered prefix, a missing or empty suffix, or an invalid kind reports
+`unknown`. Public kinds consist of lowercase ASCII words joined by hyphens,
+at most 32 characters total. Keep names, tenant ids and other runtime values
+out of the list. Storage, locks and synchronization still use the original id.
+
 ### `Collection.local`
 
 ```ts
@@ -43,8 +59,7 @@ An in-memory collection whose rows are kept on the device through
 persisted collection without a sync source. Its writes apply at once, then are
 stored; `preload` and `restored` wait for the stored rows. A write the device
 couldn't store rolls back: it is logged as `persisted write failed` at Warn
-level, with `collection`, `operation` and `error` (the error's name, never its
-message), and counted in `Persistence.writeFailures`. A changed
+level, with `collection`, `operation` and `error` (a fixed error category), and counted in `Persistence.writeFailures`. A changed
 `schemaVersion` does what the persistence's `schemaMismatchPolicy` says.
 Without a database (`Persistence.memory`, or one that couldn't open) it is the
 same as `local`.
@@ -84,8 +99,8 @@ network-first initial rendering that waits for no network
 the network's rows follow. `restored` waits for them, and the milliseconds it
 took are recorded in `Persistence.restoreMs`. A restore that fails, so the
 collection starts without its stored rows, is logged as `persisted restore
-failed` at Warn with `collection` (its kind: the id up to its first `:`) and
-`error` (the error's name, never its message), and counted in
+failed` at Warn with `collection` and
+`error` (a fixed error category), and counted in
 `Persistence.restoreFailures`. Without a database, the rows stay in memory.
 
 Each transaction the sync adapter opens reaches TanStack DB's persisted core
@@ -113,8 +128,7 @@ writing, from what the database stored. A writer that stops lets the lock go
 only once the database has stored, or refused, what it committed, so none of
 its commits lands after the next writer's. A source that throws as it starts
 fails the collection (`markError`), as it would alone, logged as `persisted
-sync failed` at Warn level with `collection` (its kind: the id up to its first
-`:`) and `error` (the error's name, never its message), and the program lets
+sync failed` at Warn level with `collection` and `error` (a fixed error category), and the program lets
 the lock go. Each role a program's source takes is counted in
 `Persistence.syncRoles` and logged as `persisted sync role`, with `collection`
 and `role` (`writer` or `watcher`): at Debug for a first role
@@ -439,16 +453,16 @@ effect is absent when there is no database.
 
 ### Metrics and errors
 
-| Export                   | Is                                                                                                                                                                |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable`            | Counter `persistence_unavailable`: times the database couldn't open, so rows stayed in memory.                                                                    |
-| `restoreMs`              | Histogram `persistence_restore_ms`, by `collection` (its kind, the id up to its first `:`): milliseconds from making a persisted collection to its rows restored. |
-| `restoreFailures`        | Counter `persistence_restore_failures`, by `collection` (its kind, the id up to its first `:`): persisted collections whose restore failed.                       |
-| `writeFailures`          | Counter `persistence_write_failures`, by `collection` and `operation`: writes to a persisted collection the device couldn't store.                                |
-| `syncRoles`              | Counter `persistence_sync_roles`, by `collection` and `role` (`writer` or `watcher`): roles a synced collection's source took in this program.                    |
-| `LIST_COLLECTIONS`       | SQL statement `SELECT collection_id FROM collection_registry`, used by `Persistence.collections`.                                                                 |
-| `CollectionsUnreadable`  | `Data.TaggedError` with `cause: unknown`: the stored collection registry could not be read.                                                                       |
-| `PersistenceUnavailable` | `Data.TaggedError` with `cause: unknown`: the database couldn't be opened. `cause` is what the host reported.                                                     |
+| Export                   | Is                                                                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`            | Counter `persistence_unavailable`: times the database couldn't open, so rows stayed in memory.                                                 |
+| `restoreMs`              | Histogram `persistence_restore_ms`, by `collection`: milliseconds from making a persisted collection to its rows restored.                     |
+| `restoreFailures`        | Counter `persistence_restore_failures`, by `collection`: persisted collections whose restore failed.                                           |
+| `writeFailures`          | Counter `persistence_write_failures`, by `collection` and `operation`: writes to a persisted collection the device couldn't store.             |
+| `syncRoles`              | Counter `persistence_sync_roles`, by `collection` and `role` (`writer` or `watcher`): roles a synced collection's source took in this program. |
+| `LIST_COLLECTIONS`       | SQL statement `SELECT collection_id FROM collection_registry`, used by `Persistence.collections`.                                              |
+| `CollectionsUnreadable`  | `Data.TaggedError` with `cause: unknown`: the stored collection registry could not be read.                                                    |
+| `PersistenceUnavailable` | `Data.TaggedError` with `cause: unknown`: the database couldn't be opened. `cause` is what the host reported.                                  |
 
 When `Persistence.layer` cannot open a SQL connection, `persistence unavailable`
 records the SQL reason tag as `reason` and the underlying cause's tag or error
@@ -830,7 +844,7 @@ changes without a new version fails a test. The guide is
 | `migrations`, `rowsKept`, `applyMs`                                        | Counter `device_migrations` by `store` and `outcome`; counter `device_rows_kept` by `store` and `reason`; histogram `device_migrate_ms`.                                                                                                             |
 | `Unmigratable`, `InvalidDeclaration`, `Undeclared`, `MigrationFailed`      | The errors: a migration refused a row; a declaration can't hold; a collection opened undeclared; a statement failed and its collection rolled back.                                                                                                  |
 
-Diagnostic `collection` attributes identify the collection kind (the prefix before `:`), never its repository-qualified storage identity. This applies to writer roles, restore timing and write failures. Storage and coordination continue using the full identity.
+Collection metrics use the public kind selected by `Collection.TelemetryKinds` or `unknown`. This applies to writer roles, restore timing and write failures. Storage and coordination continue using the full identity.
 
 `outbox.admission(name, idempotencyKey)` reads this program's live `Write` receipt. None does not certify absence: a restored write was already durably stored by an earlier program. `transact(name, { idempotencyKey, joinExisting: true }, mutate)` joins a live write of that mutation and key without running `mutate` again. It shares both admission and settlement, including storage refusal. Joining is opt-in; callers allocate a new key for a different operation.
 

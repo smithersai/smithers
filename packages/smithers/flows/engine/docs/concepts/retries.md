@@ -101,6 +101,14 @@ the hook in process, so handles survive suspension. `@smthrs/engine-store`
 persists them across restarts. See
 [Run a compensable action](../guides/compensable-actions.md).
 
+## Retries on another engine
+
+For a [placed action](../guides/place-a-child-on-another-engine.md#place-one-action-instead-of-a-flow),
+declare the retry policy on the action so the holder can retry the body.
+A caller using `Action.retry` sends the same invocation key again. If the
+holder has already recorded a failure, it returns that failure. This also
+lets a caller recover a lost reply without repeating the work.
+
 ## What is not a retry
 
 Two other things bound work, and neither is this decision point:

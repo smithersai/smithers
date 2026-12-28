@@ -32,7 +32,8 @@ const cwd = "packages/smithers/ui/ui-styleguide"
 const check = Smithers.Typecheck({
   srcs: [
     Smithers.glob("//packages/smithers/ui/ui-styleguide/src/**/*.ts"),
-    Smithers.glob("//packages/smithers/ui/ui-styleguide/tests/**/*.ts")
+    Smithers.glob("//packages/smithers/ui/ui-styleguide/tests/**/*.ts"),
+    Smithers.glob("//packages/smithers/ui/ui-styleguide/scripts/**/*.ts")
   ],
   tsconfig: Smithers.file("tsconfig.json"),
   buildMode: false,
@@ -81,6 +82,7 @@ const unitTests = Smithers.NodeTest({
     Smithers.glob("//packages/smithers/ui/ui-styleguide/tests/**/*.ts"),
     Smithers.glob("//packages/smithers/ui/ui-styleguide/docs/**/*.md"),
     Smithers.file("//packages/smithers/ui/ui-styleguide/README.md"),
+    Smithers.file("//packages/smithers/ui/ui-styleguide/src/README.md"),
     Smithers.file("//packages/smithers/ui/ui-styleguide/bunfig.toml"),
     Smithers.glob("//packages/smithers/ui/ui-styleguide/scripts/**/*.ts"),
     Smithers.file("//pnpm-lock.yaml")

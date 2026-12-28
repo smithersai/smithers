@@ -60,6 +60,7 @@ export type Act =
   | "monitor"
   | "resume"
   | "retry"
+  | "save"
   | "search"
   | "session"
   | "sessions"
@@ -82,6 +83,7 @@ const unknownSentence: Readonly<Record<Act, string>> = {
   monitor: "The monitor stopped.",
   resume: "That conversation could not be opened.",
   retry: "The retry could not start.",
+  save: "The flow was not saved.",
   search: "Text search could not run.",
   session: "The conversation was not saved.",
   sessions: "Saved conversations could not be listed.",
@@ -128,6 +130,8 @@ const flow = (failure: FlowError): UserFailureCopy => {
       return copy("user", `${name === undefined ? "No such flow" : `No flow named ${name}`}; /flows lists them.`)
     case "unloaded":
       return copy("user", `Restart to load ${name ?? "the flow"}.`)
+    case "busy":
+      return copy("user", `Other flows are running; run ${name ?? "the flow"} when they finish.`)
     case "refused":
       return copy("user", `${name ?? "That flow"} cannot start here.`)
     case "denied":
@@ -173,6 +177,31 @@ const judge: Readonly<Record<Extract<MonitorFailure, { _tag: "JevFailed" }>["cod
   invalid_question: "Jev could not take this question."
 }
 
+/** `/save-flow`'s refusals, by the code `smthrs flow draft` and `smthrs flow test` give them. */
+const saving: Readonly<Record<string, string>> = {
+  conversation_not_found: "Nothing to save yet.",
+  conversation_damaged: "This conversation is damaged, so no flow can come from it.",
+  conversation_elsewhere: "This conversation belongs to another folder.",
+  vary_required: "Say what text changes.",
+  vary_not_found: "The chosen steps do not say that text.",
+  input_not_separated: "Use longer changing text, or an example without it.",
+  private_text: "That text holds a credential, a private path or a hidden character.",
+  model_not_portable: "A flow cannot name this model; let each run choose.",
+  task_too_large: "Those steps are too long for one flow.",
+  flow_exists: "That name is taken.",
+  digest_mismatch: "The draft changed; review it again.",
+  person_only: "Only a person can save a flow.",
+  unsafe_flow_path: ".smithers/flows leads outside this project.",
+  flow_not_written: "The flow was not written.",
+  flow_changed: "The flow changed since, so it was kept.",
+  flow_not_removed: "The flow was not removed.",
+  flow_not_found: "That flow is gone.",
+  flow_contract_missing: "The flow's fixture is gone.",
+  flow_contract_unreadable: "The flow's fixture could not be read.",
+  flow_contract_invalid: "The flow's fixture is not valid.",
+  flow_contract_failed: "The flow no longer matches its fixture."
+}
+
 const grant: Readonly<Record<Permission.GrantStoreError["code"], UserFailureCopy>> = {
   duplicate_request: copy("user", "That request was already answered."),
   request_not_found: copy("user", "That request is gone; it was answered or withdrawn."),
@@ -189,7 +218,11 @@ const search: Readonly<Record<SearchFailed["reason"], UserFailureCopy>> = {
 }
 
 export const registry: UserFailureRegistry<Known> = {
-  "/cli/Refused": (failure) => copy(failure.fault, unknownSentence.command),
+  "/cli/Refused": (failure) =>
+    copy(
+      failure.fault,
+      Object.hasOwn(saving, failure.code) ? saving[failure.code]! : unknownSentence.command
+    ),
   "@smthrs/capability/GrantStoreError": (failure) => grant[failure.code],
   AgentError: agent,
   AgentDepthExceeded: copy("user", "Workers can delegate three levels deep."),

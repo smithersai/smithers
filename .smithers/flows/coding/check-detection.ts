@@ -68,7 +68,8 @@ export const checkCommands = (tree: Tree): ReadonlyArray<CheckCommand> => {
   }
   const makefile = read(tree, "Makefile") ?? ""
   for (const kind of ["test", "lint", "build"] as const) {
-    if (new RegExp(`^${kind}\\s*:`, "m").test(makefile)) add(kind, ["make", kind], "Makefile")
+    // Match single- and double-colon rules, excluding :=, ::= and :::= assignments.
+    if (new RegExp(`^${kind}\\s*:(?!:*=)`, "m").test(makefile)) add(kind, ["make", kind], "Makefile")
   }
   if (has(tree, "Cargo.toml")) {
     add("test", ["cargo", "test", "--quiet"], "Cargo.toml")
@@ -80,8 +81,7 @@ export const checkCommands = (tree: Tree): ReadonlyArray<CheckCommand> => {
     add("lint", ["go", "vet", "./..."], "go.mod")
     add("build", ["go", "build", "./..."], "go.mod")
   }
-  if (has(tree, "pyproject.toml") || has(tree, "setup.py") || has(tree, "pytest.ini")) {
-    add("test", ["python3", "-m", "pytest", "-q"], has(tree, "pyproject.toml") ? "pyproject.toml" : "setup.py")
-  }
+  const python = ["pyproject.toml", "setup.py", "pytest.ini"].find((path) => has(tree, path))
+  if (python !== undefined) add("test", ["python3", "-m", "pytest", "-q"], python)
   return commands
 }

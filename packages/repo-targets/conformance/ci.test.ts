@@ -172,7 +172,15 @@ describe("ci conformance", () => {
       const manifest = JSON.parse(readFileSync(join(packagesDir, name, "package.json"), "utf8")) as {
         readonly scripts?: Record<string, string>
       }
-      assert.match((manifest.scripts?.test)!, /^vitest(?: run)?$/, `packages/${name}/package.json scripts.test`)
+      // The migration notice tests the installed ESM and CommonJS entries.
+      // Require a fresh build and an unfiltered suite even if dist/ already exists.
+      if (name === "smthrs-deprecation") {
+        assert.equal(manifest.scripts?.build, "node scripts/build.mjs")
+        assert.equal(manifest.scripts?.test, "node scripts/build.mjs && vitest")
+        assert.equal(manifest.scripts?.coverage, "node scripts/build.mjs && vitest --coverage")
+      } else {
+        assert.match((manifest.scripts?.test)!, /^vitest(?: run)?$/, `packages/${name}/package.json scripts.test`)
+      }
     })
   }
 
@@ -544,11 +552,18 @@ describe("ci conformance", () => {
     assert.ok(Object.hasOwn(ci.on, "pull_request"))
     for (const [id, job] of Object.entries(ci.jobs)) {
       assert.equal(job.if, undefined, `${id} must run on pushes and pull requests`)
+      const remembersAttempts = ["test", "scripts", "apps-e2e"].includes(id)
       const attempts = job.steps.filter((step) => step.name?.endsWith("attempt times"))
-      if (id === "test" || id === "scripts") {
+      if (remembersAttempts) {
         assert.deepEqual(attempts.map((step) => step.name), [
           "Restore attempt times", "Apply attempt times", "Collect attempt times", "Save attempt times"
         ])
+        const checks = job.steps.filter((step) => step.run?.startsWith("pnpm exec smthrs "))
+        assert.ok(checks.length > 0)
+        for (const check of checks) {
+          assert.ok(job.steps.indexOf(attempts[1]!) < job.steps.indexOf(check))
+          assert.ok(job.steps.indexOf(check) < job.steps.indexOf(attempts[2]!))
+        }
         const partition = id === "test" ? "${{ matrix.shard }}" : "single"
         const prefix = "smthrs-attempts-v1-${{ github.job }}-" + partition + "-"
         assert.equal(attempts[0]?.with?.["restore-keys"], prefix)
@@ -560,7 +575,7 @@ describe("ci conformance", () => {
         const artifact = /^(?:Collect|Upload) (?:ci-test-tier-evidence|apps-e2e-artifacts|apps-browser-[123]-artifacts|smthrs results)$/.test(step.name ?? "")
         // A gate runs after an earlier red gate, never after failed setup (#2071).
         const gate = step.run?.startsWith("pnpm exec smthrs ") === true
-        const attempt = (id === "test" || id === "scripts") &&
+        const attempt = remembersAttempts &&
           /^(?:Restore|Apply|Collect|Save) attempt times$/.test(step.name ?? "")
         if (attempt) {
           const branch = "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"

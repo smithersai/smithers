@@ -342,7 +342,7 @@ const decodeEntities = (text: string): string =>
 /** Whitespace collapsed, at most `max` UTF-16 code units, cut between code points with an ellipsis; nothing when empty. */
 const clean = (text: string | undefined, max: number): string | undefined => {
   if (text === undefined) return undefined
-  const collapsed = decodeEntities(text).replace(/\s+/g, " ").trim()
+  const collapsed = text.replace(/\s+/g, " ").trim()
   if (collapsed.length === 0) return undefined
   if (collapsed.length <= max) return collapsed
   let kept = ""
@@ -362,6 +362,16 @@ const attributesOf = (source: string): Map<string, string> => {
     if (!attributes.has(name)) attributes.set(name, decodeEntities(match[2] ?? match[3] ?? match[4] ?? ""))
   }
   return attributes
+}
+
+/** Skip complete quoted values. Each candidate scans at most to the next matching quote. */
+const metaEnd = (html: string, start: number): number => {
+  const token = /=\s*(?:"[^"]*"|'[^']*')(?=\s|\/?>|$)|>/g
+  token.lastIndex = start
+  for (let match = token.exec(html); match !== null; match = token.exec(html)) {
+    if (match[0] === ">") return match.index
+  }
+  return -1
 }
 
 /** Elements whose contents are not markup: skipped whole, so a `<meta>` inside a script is never read. */
@@ -397,7 +407,7 @@ const iconUrl = (href: string, base: URL): string | undefined => {
  *   `https:` page with neither has `/favicon.ico`. Only an `https:` icon is
  *   kept.
  *
- * Text is decoded, whitespace collapsed, and cut to {@link MAX_TITLE} and
+ * Text is decoded once, whitespace collapsed, and cut to {@link MAX_TITLE} and
  * {@link MAX_DESCRIPTION} UTF-16 code units without splitting a code point.
  * The scan is linear in the input.
  *
@@ -425,17 +435,17 @@ export const preview = (html: string, pageUrl: string): Preview => {
       cursor = open + 1
       continue
     }
-    // Every scan for `>` starts past the last one, so the whole pass stays linear.
-    const close = html.indexOf(">", open + 1)
+    const closingTag = html[open + 1] === "/"
+    const close = name === "meta" && !closingTag ? metaEnd(html, open + 1 + name.length) : html.indexOf(">", open + 1)
     if (close === -1) break
-    if (html[open + 1] === "/" ? name === "head" : name === "body") break
+    if (closingTag ? name === "head" : name === "body") break
     cursor = close + 1
-    if (html[open + 1] === "/") continue
+    if (closingTag) continue
     if (name === "title" || RAW_TEXT.has(name)) {
       const closing = new RegExp(`</${name}`, "gi")
       closing.lastIndex = cursor
       const end = closing.exec(html)?.index ?? -1
-      if (name === "title") title ??= html.slice(cursor, end === -1 ? html.length : end)
+      if (name === "title") title ??= decodeEntities(html.slice(cursor, end === -1 ? html.length : end))
       if (end === -1) break
       cursor = end
       continue

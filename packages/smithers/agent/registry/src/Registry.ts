@@ -501,16 +501,20 @@ const fromRef = (
     // Looked up here so an unknown flow names the method the caller invoked
     // rather than the `loadBody` this delegates the body read to.
     yield* lookup(name, "runPrompt")
-    return yield* Effect.flatMap(loadBody(name), (body) =>
-      body._tag === "Prompt"
-        ? Effect.succeed(MarkdownFlow.renderPrompt(body, input))
-        : Effect.fail(
-          registryError({
-            code: "not_prompt_flow",
-            method: "runPrompt",
-            description: `flow "${name}" is module-backed and cannot be rendered as a markdown prompt`
-          })
-        ))
+    const body = yield* loadBody(name)
+    if (body._tag !== "Prompt") {
+      return yield* registryError({
+        code: "not_prompt_flow",
+        method: "runPrompt",
+        description: `flow "${name}" is module-backed and cannot be rendered as a markdown prompt`
+      })
+    }
+    if (body.inputs === undefined) return MarkdownFlow.renderPrompt(body, input)
+    const filled = MarkdownFlow.fillInputs(body, input)
+    if (Result.isFailure(filled)) {
+      return yield* registryError({ code: "invalid_input", method: "runPrompt", description: filled.failure })
+    }
+    return MarkdownFlow.renderPrompt(filled.success, { args: "" })
   })
 
   return Registry.of({

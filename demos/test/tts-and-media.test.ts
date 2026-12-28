@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
-import { formatWebVtt } from "../harness/media.ts"
+import { captionOverlayHtml, formatWebVtt } from "../harness/media.ts"
 import {
   alignNarrationTimeline,
   estimateSpeakingSeconds,
@@ -11,6 +11,7 @@ import {
   synthesizeNarration,
   ttsCacheKey
 } from "../harness/tts.ts"
+import { assertBranded } from "./brand.ts"
 
 describe("TTS engine & narration timeline alignment", () => {
   it("selects OpenAI when API key is present, macOS say on darwin, and silent on headless linux", () => {
@@ -86,6 +87,20 @@ describe("TTS engine & narration timeline alignment", () => {
       }
     ])
     assert.match(vtt, /^WEBVTT\n\nintro\n00:00:00\.500 --> 00:00:04\.250\nSmithers CI statically inspects workflows\./)
+  })
+
+  it("frames captions with the Smithers mark, palette and embedded fonts, and escapes narration", () => {
+    const html = captionOverlayHtml({
+      title: "Reuse <checks>",
+      lane: "ci",
+      category: "cli",
+      captionText: "A & B",
+      progressRatio: 0.5
+    })
+    assertBranded(html)
+    assert.ok(html.includes("Reuse &lt;checks&gt;"))
+    assert.ok(html.includes("A &amp; B"))
+    assert.match(html, /width: 50%/)
   })
 
   it("synthesizes silent fallback clips and hits the disk cache on second run", async () => {

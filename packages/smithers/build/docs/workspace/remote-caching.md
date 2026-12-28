@@ -244,6 +244,21 @@ across unique whole files; entries that exceed a bound stay local. A reader
 checks aggregate index sizes before assembling large files. Complete legacy
 local results remain usable above the remote limits.
 
+When a build declares only directories and captures 1,001 to 4,096 distinct
+file contents, Smithers can transfer the tree in up to 16 packs of 8 MiB
+each. The 1,000-reference cap still applies. Each pack counts as one direct
+artifact and each file must fit in a single pack with its four-byte length.
+A larger tree or a file that cannot fit keeps the build local.
+
+The remote output's `treePacksV1` lists pack digests in transfer order.
+Each pack holds consecutive files in ascending SHA-256 order, prefixed by
+their unsigned big-endian byte lengths. Repeated content travels once.
+Paths and executable bits stay in the original manifests. Readers verify
+the pack and each file against its original digest before reporting a hit.
+Missing or corrupt bytes cause a miss. Earlier clients that cannot restore
+the packed entry can still build from source. The representation for smaller
+trees, standalone files and large chunked files is unchanged.
+
 A cache handle runs its CAS exchanges concurrently across targets, through one
 shared admission bound. The client can reuse a recent concurrency estimate
 and backs off on throttling. A restore fetches an entry's missing files, indexes, and chunks

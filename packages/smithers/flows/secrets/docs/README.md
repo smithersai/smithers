@@ -59,8 +59,9 @@ use a credential against the hosts it was meant for, and can't read it.
   immediately, without reading a body. For other `Egress.execute` answers,
   consume or drain `body` even when only the status or headers are needed.
   Successful answers log at Info as `forwarded`; a guest's interrupted
-  download logs at Info as `cancelled`. A host's broken body logs at Warn as
-  `broken`.
+  download logs at Info as `cancelled`. A request interrupted before the host
+  answers also logs as `cancelled`, without a status. A host's broken body logs
+  at Warn as `broken`.
 
 ## What it doesn't do
 

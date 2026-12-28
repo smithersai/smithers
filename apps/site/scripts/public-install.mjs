@@ -20,7 +20,8 @@ const paths = [
   "packages/ci/{README.md,docs/**/*.md,docs/splash/index.html,scripts/npm-readme.md,scripts/site/*.{svg,md}}",
   "packages/ci/test/package/registry.test.ts", "packages/ci/evals/customer-onboarding/{prompt,runner}.ts",
   ".smithers/flows/evals/customer-onboarding/runtime.ts",
-  "packages/smithers/{README.md,docs/{README,installation,guides/change-code}.md}",
+  "packages/smithers/{README.md,docs/{README,installation,terminal-install,guides/change-code}.md}",
+  "packages/smithers/scripts/install-terminal.sh",
   "packages/smithers/flows/docs/{README,installation,quickstart,concepts/how-it-works}.md",
   "packages/smithers/flows/docs/guides/*.md"
 ]

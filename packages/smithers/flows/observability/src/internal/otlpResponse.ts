@@ -1,4 +1,9 @@
-/** OTLP collector acknowledgements and transport-local diagnostics. */
+/**
+ * OTLP collector acknowledgements and transport-local diagnostics.
+ *
+ * @since 1.0.0
+ */
+
 import { Clock } from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
@@ -11,7 +16,12 @@ import { readText, rejectedKey, signalOf } from "./otlpJson.ts"
 const diagnosticIntervalMillis = 60_000
 const maxResponseBytes = 8 * 1024
 
-/** Why a batch, or a record in it, never reached the collector. */
+/**
+ * Why the exporter reports a lost batch or record.
+ *
+ * @category models
+ * @since 1.0.0
+ */
 export type LossReason = "oversized" | "stalled" | "saturated" | "transform" | "refused" | "failed"
 
 /**
@@ -37,6 +47,12 @@ const withoutBody = (response: HttpClientResponse.HttpClientResponse): HttpClien
   return HttpClientResponse.fromWeb(response.request, answer)
 }
 
+/**
+ * Checks HTTP success only. A successful response can still report rejected records.
+ *
+ * @category predicates
+ * @since 1.0.0
+ */
 export const accepted = (answer: HttpClientResponse.HttpClientResponse) => answer.status >= 200 && answer.status < 300
 
 // OTLP int64 fields can be JSON numbers or decimal strings. Ignore the
@@ -53,6 +69,13 @@ const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
   }))
 })))
 
+/**
+ * Creates response inspection and loss reporting for one exporter. Counters
+ * include every loss, even when repeated warnings are rate limited.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
 export const make = (limit: number) =>
   Effect.gen(function*() {
     const clock = yield* Clock

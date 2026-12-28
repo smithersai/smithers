@@ -30,7 +30,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, sep } from "node:path"
-import { fileURLToPath } from "node:url"
+import ts from "typescript"
 
 import { isMain, libraryPackages, repoRoot } from "../scripts/workspace-packages.mjs"
 
@@ -38,13 +38,6 @@ import { isMain, libraryPackages, repoRoot } from "../scripts/workspace-packages
 export const guardedGroups = new Set(["engine", "agent", "tooling"])
 
 export const notesPath = join(repoRoot, "packages/repo-targets/contracts", "test-pins.md")
-
-/**
- * Suites that spell skip forms as string fixtures: this guard's own, and the fault-case audit, which feeds
- * `it.skip("x", fn)` and its kin to its marker reader. Their fixtures are not pins.
- */
-const fixtureSuites = new Set(["./check-test-pins.test.mjs", "./fault-skips.test.mjs"]
-  .map((suite) => fileURLToPath(new URL(suite, import.meta.url))))
 
 /**
  * Matches an outright pin's modifier, and a `.each(` table call after it.
@@ -319,15 +312,43 @@ const testFilesUnder = (directory, collected = [], root = directory) => {
 }
 
 /**
+ * A test can write a whole second test program as a fixture. Ignore matches
+ * inside its literal text, but keep checking expressions in template spans.
+ * Parse only files with a candidate. On non-TS syntax keep the conservative
+ * text scan so a parse error cannot hide a real pin.
+ */
+const quotedRanges = (source, file) => {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false)
+  const ranges = []
+  if (!tree.parseDiagnostics.length) {
+    const visit = (node) => {
+      if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) {
+        ranges.push([node.getStart(tree), node.end])
+      } else {
+        ts.forEachChild(node, visit)
+      }
+    }
+    visit(tree)
+  }
+  return ranges
+}
+
+/**
  * Every pin in `source`, as `{ form, title, line }`.
  *
  * Exported so the unit test can drive it against fixtures rather than against
  * whatever the tree happens to contain.
  */
-export const findPins = (source, supplied = new Set()) => {
+export const findPins = (source, supplied = new Set(), file = "test.ts") => {
+  let ranges
+  const inCode = ({ index }) => {
+    ranges ??= quotedRanges(source, file)
+    return !ranges.some(([start, end]) => start <= index && index < end)
+  }
   const lineOf = (index) => source.slice(0, index).split("\n").length
   const pins = []
   for (const match of source.matchAll(pinPattern)) {
+    if (!inCode(match)) continue
     let open = nextCall(source, match.index + match[0].length - (match[2] === undefined ? 0 : 1))
     if (open !== undefined && match[2] !== undefined) {
       const table = readParenthesized(source, open)
@@ -338,9 +359,11 @@ export const findPins = (source, supplied = new Set()) => {
     pins.push({ form: match[2] === undefined ? match[1] : `${match[1]}.each`, title, line: lineOf(match.index) })
   }
   for (const match of source.matchAll(optionsPinPattern)) {
+    if (!inCode(match)) continue
     pins.push({ form: `{ ${match[3]} }`, title: match[2], line: lineOf(match.index) })
   }
   for (const match of source.matchAll(conditionalStartPattern)) {
+    if (!inCode(match)) continue
     const openIndex = match.index + match[0].length - 1
     const condition = readParenthesized(source, openIndex)
     if (condition === undefined) continue
@@ -357,14 +380,15 @@ export const findPins = (source, supplied = new Set()) => {
     })
   }
   for (const match of source.matchAll(contextSkipPattern)) {
+    if (!inCode(match)) continue
     const guard = optInGuard(source, match.index, supplied)
     if (guard === undefined) continue
     // The enclosing test is the last one opened before the skip, unless a
     // function declaration starts after it: then the skip is in that shared
     // helper, and every test that calls it is off.
     const before = source.slice(0, match.index)
-    const opened = [...before.matchAll(testTitlePattern)].at(-1)
-    const helper = [...before.matchAll(helperPattern)].at(-1)
+    const opened = [...before.matchAll(testTitlePattern)].findLast(inCode)
+    const helper = [...before.matchAll(helperPattern)].findLast(inCode)
     const title = helper !== undefined && (opened === undefined || helper.index > opened.index)
       ? helper[1] ?? helper[2]
       : opened?.[2]
@@ -429,8 +453,7 @@ export const undocumentedPins = (notes = readFileSync(notesPath, "utf8"), packag
     const packageName = relative(join(repoRoot, "packages"), packageDirectory).replaceAll("\\", "/")
     const supplied = suppliedEnv(packageDirectory)
     for (const file of testFilesUnder(packageDirectory)) {
-      if (fixtureSuites.has(file)) continue
-      for (const pin of findPins(readFileSync(file, "utf8"), supplied)) {
+      for (const pin of findPins(readFileSync(file, "utf8"), supplied, file)) {
         if (documented.has(`${packageName}\u0000${pin.title}`)) continue
         unexplained.push({ ...pin, file: relative(repoRoot, file) })
       }

@@ -2,16 +2,16 @@
 
 Directly exercised historical revisions:
 
-| Revision | Exercised boundary |
-| --- | --- |
+| Revision                                           | Exercised boundary                                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `900e6bbf20c15092e980fbc8e30bc6488d66be72` (#4438) | Bounded production history, UTF-8 paging, generation evidence, SQLite transport close/reopen |
-| `549ae341f74e63cd98352a202709c09748d898c1` | Immutable prefix replay, structural sharing, compiled ordering comparison |
-| `c5f34c0eebc71f5694904071641b452b9a9a6065` | Strict history reader count/byte boundaries |
-| `674dfc6eecca2d22b14617ae2d35d1be1cd1081e` | NUL identifier admission versus native SQLite length |
-| `7b125be79ef64038b49fea4e169066c3d2f935df` | Identifier and sequence boundaries, exhaustive isolated-surrogate refusal |
-| `6949bb624eb97803645893b5159e6cb78540875a` | Conflicting event identities at one replay coordinate |
-| `85b36da1d425aa825bde5301fe947889196eb4cf` | Empty/stalled continuation refusal |
-| `4cf7ab0b46350f651554978c24d903afbfdaf0b6` | Replay read cap charged before lineage filtering |
+| `549ae341f74e63cd98352a202709c09748d898c1`         | Immutable prefix replay, structural sharing, compiled ordering comparison                    |
+| `c5f34c0eebc71f5694904071641b452b9a9a6065`         | Strict history reader count/byte boundaries                                                  |
+| `674dfc6eecca2d22b14617ae2d35d1be1cd1081e`         | NUL identifier admission versus native SQLite length                                         |
+| `7b125be79ef64038b49fea4e169066c3d2f935df`         | Identifier and sequence boundaries, exhaustive isolated-surrogate refusal                    |
+| `6949bb624eb97803645893b5159e6cb78540875a`         | Conflicting event identities at one replay coordinate                                        |
+| `85b36da1d425aa825bde5301fe947889196eb4cf`         | Empty/stalled continuation refusal                                                           |
+| `4cf7ab0b46350f651554978c24d903afbfdaf0b6`         | Replay read cap charged before lineage filtering                                             |
 
 These are boundary claims, not complete coverage of every change in these revisions. Diagnostic cases additionally relate to `a903d2ce81dfd790fd8a788a41970573838db6ab` and `4fe3f07241171aab2f7e1d2c3388250899c8b2d4`.
 

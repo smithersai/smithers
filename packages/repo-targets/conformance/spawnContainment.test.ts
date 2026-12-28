@@ -126,6 +126,14 @@ describe("child-process containment conformance", () => {
       + "drives a scripted host. No durable process ledger or hard-kill recovery guarantee."
     ],
     [
+      "smithers/src/Try.ts",
+      "`smthrs try`: the practice repair's check, outside a durable flow. It runs this process's "
+      + "own executable on the exercise's own check file in a scratch directory: fixed arguments, no "
+      + "shell, no inherited environment except SystemRoot, a timeout, and cancellation that waits for "
+      + "the child's exit before the directory is removed. TryProcess.test.ts drives real processes. "
+      + "No durable process ledger or hard-kill recovery guarantee."
+    ],
+    [
       "smithers/src/Providers.ts",
       "Claude Code seat detection runs the installed `claude auth status` from PATH to "
       + "read its sign-in: fixed arguments, no shell, a 15-second timeout, memoized per "

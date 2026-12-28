@@ -1132,7 +1132,7 @@ describe("packages/ci Wave-8 Confine, Disk, Stall, Job, History, Kept, CLI & Gen
           })
 
           const job2 = makeJob("test", {
-            runsOn: sample.winOnly ? "windows-latest" : "ubuntu-24.04",
+            runsOn: sample.winOnly ? "windows-latest" : "ubuntu-latest",
             needs: ["build"],
             steps: [
               {
@@ -1164,7 +1164,18 @@ describe("packages/ci Wave-8 Confine, Disk, Stall, Job, History, Kept, CLI & Gen
             expect(Exit.isFailure(genRes)).toBe(true)
           } else {
             expect(Exit.isSuccess(genRes)).toBe(true)
+            // A dependency cannot span two distinct Linux runner labels, even on the same OS.
+            const split = ciOf({ ...inv, jobs: [job1, { ...job2, runsOn: "ubuntu-24.04" }] })
+            const refused = GenerateSteps.planSteps(split)
+            expect(Result.isFailure(refused)).toBe(true)
+            if (Result.isFailure(refused)) {
+              expect(refused.failure.code).toBe("unsupported")
+              expect(refused.failure.message).toContain("test needs every variant of build")
+            }
+            expect(Exit.isFailure(await Effect.runPromiseExit(Generate.files(split)))).toBe(true)
+
             const planRes = GenerateSteps.planSteps(ciOf(inv))
+            expect(Result.isSuccess(planRes)).toBe(true)
             if (Result.isSuccess(planRes)) {
               const runs = GenerateKept.keptRuns(inv.jobs, planRes.success)
               const notes = GenerateKept.keptNotes(inv.jobs, planRes.success)
@@ -1204,7 +1215,11 @@ describe("packages/ci Wave-8 Confine, Disk, Stall, Job, History, Kept, CLI & Gen
                 makeJob("c", { needs: ["a"] })
               ])
             ))
-            expect(Result.isSuccess(r)).toBe(true)
+            expect(Result.isFailure(r)).toBe(true)
+            if (Result.isFailure(r)) {
+              expect(r.failure.code).toBe("unsupported")
+              expect(r.failure.message).toContain("b needs every variant of a")
+            }
           }
         },
         { executions: Math.min(executions, 40), seed: seed + 3 }

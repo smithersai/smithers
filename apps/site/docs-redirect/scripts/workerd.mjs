@@ -18,7 +18,14 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 try {
   const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/flows"
   const flows = "https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs"
+  const agent = await runtime.dispatchFetch("https://agent.smithers.sh/", { redirect: "manual" })
+  assert.equal(agent.status, 200)
+  assert.match(await agent.text(), /<title>Smithers Agent/)
+  const example = await runtime.dispatchFetch("https://agent.smithers.sh/agent.mjs")
+  assert.match(example.headers.get("content-type"), /^text\/javascript/)
+  assert.match(await example.text(), /function verify/)
   for (const [url, location] of [
+    ["https://agent.smithers.sh/quickstart/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/docs/quickstart.md"],
     ["https://flow.smithers.sh/", `${docs}/flow/docs`],
     ["https://engine.smithers.sh/concepts/retries/", "https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/engine/docs/concepts/retries.md"],
     ["https://smithers-patterns.smithers.sh/", `${docs}/patterns/docs`],

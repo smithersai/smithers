@@ -8,7 +8,6 @@
     ["factory", "Factory", "Explore a build", "https://factory.smithers.sh/", "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5", "warning"],
     ["ci", "CI", "Run affected checks", "https://ci.smithers.sh/", "M3 12l6 6L21 6M3 5h6M3 21h18", "success"],
     ["agents", "Agents", "Configure an agent", "https://smithers.sh/agents", "M12 3v4M5 7h14v13H5zM2 11v5m20-5v5M9 12v2m6-2v2", "success"],
-    ["bazel", "Bazel", "Map build concepts", "https://bazel.smithers.sh/", "M12 2l10 6v9l-10 5-10-5V8zM2 8l10 5 10-5M12 13v9", "ran"],
     ["cloud", "Cloud", "Cloud and local CI", "https://smithers.sh/pricing", "M7 18h11a4 4 0 0 0 0-8 7 7 0 0 0-13-1 4.6 4.6 0 0 0 2 9z", "success"],
     ["vibe", "VibeLang", "Try the playground", "https://vibelang.sh/play", "M2 12h3l3-8 4 16 4-16 3 8h3", "run"],
     ["docs", "Docs", "Guides and reference", "https://smithers.sh/docs/", "M12 6Q6 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14", "brand"],

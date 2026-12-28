@@ -51,6 +51,7 @@ export * as Plan from "./contract/Plan.vibe"
  * @since 0.1.0
  */
 export * as ReplayReport from "./contract/ReplayReport.vibe"
+export { recommendationOf } from "./report/Timing.ts"
 
 /**
  * Contract 1: the record of one run.

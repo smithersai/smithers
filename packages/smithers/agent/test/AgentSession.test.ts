@@ -43,6 +43,7 @@ import { NodeRuntime } from "@smthrs/platform-node"
 import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Executable from "@smthrs/registry/Executable"
+import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import * as Registry from "@smthrs/registry/Registry"
 import { RunStore } from "@smthrs/run-store"
 import type * as Fixture from "@smthrs/testing/Fixture"
@@ -932,6 +933,31 @@ const unansweredAsk = () => {
   )
   return { answers, catalog, registration }
 }
+
+/**
+ * Waits in real time, as a durable clock does, for a run to reach one of
+ * `statuses`, and says which.
+ *
+ * The deadlines its cases set are wall-clock deadlines, so the wait is one
+ * too. Its bound is the case's own timeout, not a guess at the host's speed:
+ * a loaded host took 26 s to reach a park, and a run that the deadline ends
+ * first still has to settle before the case can read it.
+ */
+const awaitStatusFor = (
+  runtime: ControlRuntime.Service,
+  runId: string,
+  statuses: ReadonlyArray<ControlSchema.RunStatus>
+) =>
+  Effect.gen(function*() {
+    for (let attempt = 0; attempt < 2_500; attempt++) {
+      const status = (yield* runtime.getRun(runId)).status
+      if (statuses.includes(status)) return status
+      yield* Effect.sleep("20 millis")
+    }
+    return yield* Effect.die(
+      `run ${runId} never reached ${statuses.join(" or ")} (still ${(yield* runtime.getRun(runId)).status})`
+    )
+  })
 
 describe("AgentSession", () => {
   it("preserves refusal scope and leaves live seat selection out of durable ordinals", () => {
@@ -2855,31 +2881,6 @@ ctx.done(JSON.stringify(decision))`
     // measured there, admission took 7 s and reaching the park 26 s.
   }, 120_000)
 
-  /**
-   * Waits in real time, as a durable clock does, for a run to reach one of
-   * `statuses`, and says which.
-   *
-   * The deadlines below are wall-clock deadlines, so the wait is one too. Its
-   * bound is the case's own timeout, not a guess at the host's speed: the
-   * loaded host measured above took 26 s to reach a park, and a run that the
-   * deadline ends first still has to settle before the case can read it.
-   */
-  const awaitStatusFor = (
-    runtime: ControlRuntime.Service,
-    runId: string,
-    statuses: ReadonlyArray<ControlSchema.RunStatus>
-  ) =>
-    Effect.gen(function*() {
-      for (let attempt = 0; attempt < 2_500; attempt++) {
-        const status = (yield* runtime.getRun(runId)).status
-        if (statuses.includes(status)) return status
-        yield* Effect.sleep("20 millis")
-      }
-      return yield* Effect.die(
-        `run ${runId} never reached ${statuses.join(" or ")} (still ${(yield* runtime.getRun(runId)).status})`
-      )
-    })
-
   /** Launches `flowId` under an approved deadline of `deadline` milliseconds. */
   const launchWithDeadline = (flowId: string, input: unknown, deadline: number, key: string) =>
     Effect.gen(function*() {
@@ -3195,6 +3196,71 @@ ctx.done(JSON.stringify(decision))`
 
     expect(entries.length).toBe(1)
     expect(entries[0]!.payload).toMatchObject({ fields: ["args"], arguments: "## args\n\ns16-marker" })
+  })
+
+  it("puts a flow's declared inputs in its instructions, and refuses input it cannot read before any model call", async () => {
+    const requests: Array<ModelRequest.ModelRequest> = []
+    const recording = Model.make({
+      stream: (request) =>
+        Stream.suspend(() => {
+          requests.push(request)
+          return Stream.fail(new ModelError.ModelError({ code: "authentication", message: "no credential" }))
+        })
+    })
+    const body = MarkdownFlow.loadBody(
+      "---\nmetadata:\n  smithers.input.file: src/math.js\n  smithers.input.check: npm test\n---\n" +
+        "Fix [args.file], then run [args.check].",
+      "/flows/agents/notes"
+    )
+    const start = (args: string) =>
+      Effect.runPromise(
+        Effect.gen(function*() {
+          const gate = yield* Deferred.make<void>()
+          return yield* Effect.gen(function*() {
+            const control = yield* Control.Control
+            const journal = yield* Journal.Journal
+            const card = yield* control.plan({ flowId: "agents/notes", input: { args } })
+            yield* control.approve(card.approval)
+            const receipt = yield* control.run({
+              _tag: "Plan",
+              planId: card.planId,
+              digest: card.digest,
+              envelope: card.envelope,
+              idempotencyKey: `run:inputs:${card.planId}`
+            })
+            if (receipt._tag !== "Accepted" || receipt.runId === undefined) {
+              return yield* Effect.die("expected an accepted run")
+            }
+            yield* control.watch({ runId: receipt.runId }).pipe(
+              Stream.filter((event) => event.kind === "control.run.failed"),
+              Stream.take(1),
+              Stream.runDrain
+            )
+            yield* journal.flush
+            return (yield* journal.entries({ runId: JournalEvent.RunId.make(receipt.runId), limit: 200 })).entries
+          }).pipe(Effect.provide(stack({
+            resolve: seat(recording),
+            notes: [],
+            gate,
+            bare: true,
+            registry: { ...registryService, loadBody: () => Effect.succeed(body) }
+          })))
+        }).pipe(Effect.scoped)
+      )
+
+    const entries = await start("{\"file\":\"src/tax.js\"}")
+    const prose = JSON.stringify(requests)
+    expect(prose).toContain("Fix src/tax.js, then run npm test.")
+    expect(prose).not.toContain("[args.")
+    expect(prose).not.toContain("src/math.js")
+    expect(prose).not.toContain("# Arguments")
+    expect(entries.find((entry) => entry.eventType === "control.agent.prompt-rendered")?.payload)
+      .toMatchObject({ fields: ["file", "check"], arguments: "## args\n\n{\"file\":\"src/tax.js\"}" })
+
+    requests.length = 0
+    const refused = await start("{\"file\":")
+    expect(requests).toEqual([])
+    expect(JSON.stringify(refused)).toContain("This flow's inputs are file, check.")
   })
 
   it.each(
@@ -3956,6 +4022,91 @@ ctx.done("approved=" + decision.approved)`
     expect(typed("control.agent.turn-opened").length).toBeGreaterThanOrEqual(2)
     expect(typed("control.agent.model-settled")).toHaveLength(2)
     expect(new Set(trail.map((entry) => `${entry.sourceId}/${entry.sourceSeq}`)).size).toBe(trail.length)
+  })
+
+  it("fails a resumed run whose child lost its answering fallback, and buys no second answer", {
+    timeout: 60_000
+  }, async () => {
+    const chained = new Descriptor.FlowDescriptor({
+      ...worker,
+      model: Option.some(["anthropic:child-first", "anthropic:child-second"])
+    })
+    const asked = { parent: [] as Array<ModelRequest.ModelRequest>, child: [] as Array<ModelRequest.ModelRequest> }
+    const answers = twoRuns({
+      parent: [`const answer = await ctx.call("worker", { args: "in the log" })
+console.log("child said " + JSON.stringify(answer))`, `ctx.done("carried on")`],
+      child: [`const saved = await ctx.call("note/save", { text: "from the child" })
+ctx.done("saved " + saved.saved)`]
+    }, asked)
+    const called: Array<string> = []
+    const missing = new Set<string>()
+    const notes: Array<string> = []
+    const run = await Effect.runPromise(
+      Effect.gen(function*() {
+        const gate = yield* Deferred.make<void>()
+        const toolStarted = yield* Deferred.make<void>()
+        return yield* Effect.gen(function*() {
+          const control = yield* Control.Control
+          const runtime = yield* ControlRuntime.ControlRuntime
+          const runs = yield* RunStore.RunStore
+          const journal = yield* Journal.Journal
+          const card = yield* control.plan({ flowId: "agents/notes", input: {} })
+          yield* control.approve(card.approval)
+          const receipt = yield* control.run({
+            _tag: "Plan",
+            planId: card.planId,
+            digest: card.digest,
+            envelope: card.envelope,
+            idempotencyKey: "run:lost-child-seat"
+          })
+          if (receipt._tag !== "Accepted" || receipt.runId === undefined) {
+            return yield* Effect.die("expected an accepted run")
+          }
+          const runId = receipt.runId
+          // The child's answer is recorded and its cell is inside the tool.
+          yield* Deferred.await(toolStarted)
+          yield* control.pause({ runId, idempotencyKey: "pause:lost-child-seat", reason: "lunch" })
+          missing.add("anthropic:child-second")
+          yield* Deferred.succeed(gate, void 0)
+          for (let attempt = 0; attempt < 2_000 && (yield* runs.get(runId)).owner !== null; attempt++) {
+            yield* Effect.sleep("1 millis")
+          }
+          yield* control.resume({ runId, idempotencyKey: "resume:lost-child-seat" })
+          const status = yield* awaitStatusFor(runtime, runId, ["completed", "failed"])
+          yield* journal.flush
+          const page = yield* journal.entries({ runId: JournalEvent.RunId.make(runId), limit: 10_000 })
+          return { status, trail: page.entries }
+        }).pipe(Effect.provide(stack({
+          resolve: (id) =>
+            missing.has(id)
+              ? Effect.fail(new Seat.SeatUnresolved({ seat: id, message: `${id} has no credential` }))
+              : Effect.map(
+                seat(Model.make({
+                  stream: (request) =>
+                    Stream.suspend(() => {
+                      called.push(id)
+                      return id === "anthropic:child-first" ? Stream.fail(outOfCredit) : answers.stream(request)
+                    })
+                }))(id),
+                (made) => Seat.make({ ...made, modelId: Seat.modelIdOf(id) })
+              ),
+          notes,
+          gate,
+          toolStarted,
+          registry: Registry.makeNoop({
+            ...registry,
+            visible: () => Effect.succeed([chained]),
+            getOption: (name) => name === chained.name ? Effect.succeed(Option.some(chained)) : registry.getOption(name)
+          }),
+          markdownChildren: true
+        })))
+      }).pipe(Effect.scoped)
+    )
+
+    expect(called).toEqual(["anthropic:test-model", "anthropic:child-first", "anthropic:child-second"])
+    expect(notes).toEqual([])
+    expect(failureOf(run.trail)).toContain("anthropic:child-second has no credential")
+    expect(failureOf(run.trail)).toContain("SeatUnresolved")
   })
 })
 

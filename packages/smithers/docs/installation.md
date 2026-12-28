@@ -7,6 +7,10 @@ sidebar:
 
 ## Install the CLI
 
+For a first coding session on macOS or Linux, [install the terminal with one command](./terminal-install.md). It can download a private copy of Node and asks before edits and commands.
+
+### Install with npm
+
 Install the pinned release candidate of `@smthrs/cli` to get the `smthrs` command. Keep the version in the command. The older `0.35.0` package has no CLI executable.
 
 **Prerequisites:**

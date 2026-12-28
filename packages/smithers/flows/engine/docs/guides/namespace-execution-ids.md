@@ -59,7 +59,8 @@ Returning `undefined` means two different things:
   UUID and does not reattach to earlier work.
 - For resume and interrupt, it is a refusal. The server raises
   `Flow.ExecutionIdRequired` as a defect before resuming or interrupting a run.
-  Substituting the client's value would bypass the server-owned namespace.
+  Both handlers wrap that defect in `FlowProxyServer.FlowHandlerDefect`.
+  The original error name appears in the diagnostic.
 
 So a scope must return a string for every resume and interrupt. Without the
 option, every client value passes through unchanged.

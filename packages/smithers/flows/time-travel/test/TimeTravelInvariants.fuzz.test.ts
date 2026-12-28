@@ -21,6 +21,7 @@ import * as Migrations from "../src/Migrations.ts"
 import * as SqlTimeTravelStore from "../src/SqlTimeTravelStore.ts"
 import { TimeTravel } from "../src/TimeTravel.ts"
 import { TimeTravelStore } from "../src/TimeTravelStore.ts"
+import { row } from "./MemoryHarness.ts"
 
 const baseExecutions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFFECT_FUZZ ? "500" : "100"))
 const pureExecutions = Math.max(25, Math.min(baseExecutions, 150))
@@ -196,11 +197,15 @@ it("keeps per-branch history, copied snapshot anchors and archived generations i
           const archive: Array<{ runId: string; seq: number; payload: unknown; generation: number }> = []
           const prefix = ["snapshot", "fork", "append", "rewind"] as const
           const script = [...prefix.map((kind) => ({ kind, lane: 0, cursor: 0, value: "prefix" })), ...commands]
+          let rewinding = false
           const store = MemoryStore.make({
-            runOwners: new Map([["root", owner]]),
+            runs: RunStore.makeNoop({
+              get: (runId) => Effect.succeed(row({ runId, owner: rewinding && runId === "root" ? owner : null }))
+            }),
             records: [{ runId: "root", seq: 0, eventId: "root-0", lineageId, payload: { value: "root" } }]
           })
           for (const [index, op] of script.entries()) {
+            rewinding = op.kind === "rewind"
             const names = [...model.keys()]
             const runId = names[op.lane % names.length]!
             const branch = model.get(runId)!

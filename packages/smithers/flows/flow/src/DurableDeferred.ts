@@ -310,8 +310,17 @@ export const raceAll = <
     if (Option.isSome(exit)) {
       return yield* replayExit(instance, exit.value)
     }
+    // A parked branch can still win on a later drive. Observe each exit before
+    // raceAll combines causes, so a failure mixed with its own cleanup interrupt
+    // still counts as a failure. A success always wins, even after a suspension.
+    let parked = false
+    const contenders = Arr.map(options.effects, (effect) =>
+      Effect.onExit(effect, (result) => {
+        if (instance.suspended && Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)) parked = true
+        return Effect.void
+      }))
     return yield* into(
-      Effect.raceAll(options.effects),
+      Effect.catchCause(Effect.raceAll(contenders), (cause) => parked ? Effect.interrupt : Effect.failCause(cause)),
       deferred
     )
   })

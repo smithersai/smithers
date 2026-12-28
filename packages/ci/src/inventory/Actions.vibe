@@ -96,7 +96,7 @@ export const checkoutProblems = (
   return problems
 }
 
-// The shared checkout leaves history settings at their defaults and explicitly disables credential persistence.
+// Defaults for a shallow checkout. A full checkout also fetches all tags.
 const generatedCheckout = { "fetch-depth": "1", "fetch-tags": "false", "persist-credentials": "false" }
 
 /**
@@ -106,11 +106,12 @@ const generatedCheckout = { "fetch-depth": "1", "fetch-tags": "false", "persist-
  * @category accessors
  * @since 0.1.0
  */
-export const checkoutNotes = (inputs: unknown): ReadonlyArray<string> => {
+export const checkoutNotes = (inputs: unknown, fullHistory = false): ReadonlyArray<string> => {
   const normalized = actionInputs(inputs)
   const notes: Array<string> = []
   for (const [name, setting] of Object.entries(generatedCheckout)) {
     const input = normalized[name]
+    if (fullHistory && (name === "fetch-depth" || name === "fetch-tags")) continue
     if (input !== undefined && asScalar(input)?.trim().toLowerCase() !== setting) {
       const verb = name === "persist-credentials" ? "set to" : "left at"
       notes.push(`${name} is ${verb} ${setting} by the generated checkout`)

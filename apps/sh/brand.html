@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Brand assets · Smithers</title>
+  <meta name="description" content="Download Smithers logos in SVG and PNG for light and dark backgrounds. Find the brand colors, typefaces and logo usage guidelines.">
+  <link rel="canonical" href="https://smithers.sh/brand">
+  <meta property="og:title" content="Smithers brand assets">
+  <meta property="og:image" content="https://smithers.sh/brand-assets/smithers-brand.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Smithers brand assets">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-brand.png">
+  <meta name="twitter:image:alt" content="Smithers brand assets">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/ui/brand.css">
+  <script type="module" src="../../packages/smithers/ui/design/product-menu.js"></script>
+  <script type="module" src="/src/ui/brand.ts"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="download" viewBox="0 0 20 20">
+      <path d="M10 2v10m-4-4 4 4 4-4M3 12v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/>
+    </symbol>
+  </svg>
+  <header>
+    <a href="/" class="product-name"><img src="/icon.svg" width="34" height="34" alt="">Smithers</a>
+    <smithers-products current="home"></smithers-products>
+    <nav aria-label="On this page">
+      <a href="#logos">Logos</a>
+      <a href="#colors">Colors</a>
+      <a href="#typography">Typography</a>
+      <a href="#usage">Usage</a>
+    </nav>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Brand assets</h1>
+      <a class="kit" href="/brand-assets/smithers-logos.zip" download>
+        <svg aria-hidden="true"><use href="#download"/></svg>Download all logos <span>ZIP</span>
+      </a>
+    </div>
+    <section id="logos" aria-labelledby="logos-heading">
+      <div class="row">
+        <div>
+          <h2 id="logos-heading">Logos</h2>
+          <p>Choose the version that matches your background. All files are transparent.</p>
+        </div>
+        <fieldset>
+          <legend class="sr-only">Logo style</legend>
+          <label><input type="radio" name="style" value="wordmark" checked>Wordmark</label>
+          <label><input type="radio" name="style" value="symbol">Symbol</label>
+        </fieldset>
+      </div>
+      <div class="boards">{{logos}}</div>
+      <p class="sizes">SVG scales to any size. PNG · <span class="wordmark">1680 × 432</span><span class="symbol">1024 × 1024</span> px.</p>
+    </section>
+    <section id="colors" aria-labelledby="colors-heading">
+      <h2 id="colors-heading">Colors</h2>
+      <p>Violet and lavender are the primary logo colors. Signal yellow marks the center of the secondary S.</p>
+      <div class="palette">
+        <button style="--color:#6146CA"><strong>Violet</strong><code>#6146CA</code></button>
+        <button style="--color:#BDAAFF"><strong>Lavender</strong><code>#BDAAFF</code></button>
+        <button style="--color:#FFDC3D"><strong>Signal</strong><code>#FFDC3D</code></button>
+        <button style="--color:#181929"><strong>Ink</strong><code>#181929</code></button>
+        <button style="--color:#F5F4FF"><strong>Reverse</strong><code>#F5F4FF</code></button>
+        <button style="--color:#141521"><strong>Night</strong><code>#141521</code></button>
+        <button style="--color:#F8F9FC"><strong>Wash</strong><code>#F8F9FC</code></button>
+        <button style="--color:#FFFFFF"><strong>Paper</strong><code>#FFFFFF</code></button>
+      </div>
+      <p class="help" role="status"></p>
+    </section>
+    <section id="typography" aria-labelledby="type-heading">
+      <h2 id="type-heading">Typography</h2>
+      <p>Try your own text in either typeface.</p>
+      <div class="specimens">
+        <div>
+          <label for="sans">Geist</label>
+          <input id="sans" value="Build with Smithers" spellcheck="false">
+          <p>Use Geist for headings, body copy and interface labels.</p>
+          <a href="https://fonts.google.com/specimen/Geist">Get Geist <span aria-hidden="true">↗</span></a>
+        </div>
+        <div>
+          <label for="mono">Geist Mono</label>
+          <input id="mono" value="smithers.sh" spellcheck="false">
+          <p>Use Geist Mono for code, commands and technical values.</p>
+          <a href="https://fonts.google.com/specimen/Geist+Mono">Get Geist Mono <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+    <section id="usage" aria-labelledby="usage-heading">
+      <h2 id="usage-heading">Logo usage</h2>
+      <p>Our symbol is called Double Take. Its two notches echo the tabs and sockets in Smithers Flows.</p>
+      <div class="rules">
+        <div>
+          <div class="example clear" aria-hidden="true"><img src="/brand-assets/smithers-symbol-primary-light.svg" width="80" height="80" alt=""></div>
+          <h3>Give the S room</h3>
+          <p>Allow a quarter of the symbol’s width around the logo. Keep the original proportions, spacing and lettering.</p>
+        </div>
+        <div>
+          <div class="example small" aria-hidden="true">
+            <span><img src="/brand-assets/smithers-compact-primary-light.svg" width="16" height="16" alt="">16 px</span>
+            <span><img src="/brand-assets/smithers-compact-primary-light.svg" width="24" height="24" alt="">24 px</span>
+            <span><img src="/brand-assets/smithers-symbol-primary-light.svg" width="48" height="48" alt="">48 px</span>
+          </div>
+          <h3>Use the compact S at small sizes</h3>
+          <p>At 16–24 px, use the compact SVGs in the ZIP. Above 24 px, use the standard symbol. Use the wordmark when space allows.</p>
+        </div>
+        <div>
+          <div class="example pair" aria-hidden="true">
+            <img src="/brand-assets/smithers-symbol-secondary-light.svg" width="64" height="64" alt="">
+            <img src="/brand-assets/smithers-symbol-secondary-dark.svg" width="64" height="64" alt="">
+          </div>
+          <h3>Keep the colors intact</h3>
+          <p>Use the primary logo, Agent, by default. Choose Signal, the secondary logo, when the yellow bar can stand out. Avoid busy backgrounds, shadows and recoloring.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer><a href="/">Smithers</a><a href="#top">Back to top ↑</a></footer>
+</body>
+</html>

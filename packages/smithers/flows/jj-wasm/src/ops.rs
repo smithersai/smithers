@@ -1,6 +1,6 @@
 //! The flows `Jj` contract ops implemented over jj-lib.
 //!
-//! Semantics mirror `NodeJj` (`packages/jj/src/node/NodeJj.ts`), which shells
+//! Semantics mirror `NodeJj` (`packages/smithers/flows/jj/src/node/NodeJj.ts`), which shells
 //! out to the `jj` CLI; each function here is the jj-lib equivalent of the
 //! CLI invocation the Node layer performs. Repos use jj's `SimpleBackend`
 //! (`jj debug init-simple` compatible) — git interop is out of scope.

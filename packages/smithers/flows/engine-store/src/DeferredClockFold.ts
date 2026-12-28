@@ -397,8 +397,8 @@ const floorOf = (sql: SqlClient.SqlClient, runId: string) =>
   `.pipe(Effect.map((rows) => rows[0]))
 
 /**
- * Folds one run: its floor checkpoint's fold, if it was compacted, then every
- * entry above the floor, up to and including `upTo` when given.
+ * Fold only the retained suffix. Before the floor the checkpoint already
+ * includes future entries, so the requested state cannot be reconstructed.
  */
 const foldRun = (runId: string, upTo?: number | undefined) =>
   Effect.gen(function*() {
@@ -406,6 +406,16 @@ const foldRun = (runId: string, upTo?: number | undefined) =>
     const sql = yield* SqlClient.SqlClient
     const floor = yield* floorOf(sql, runId)
     if (floor === undefined) return yield* foldEntries(journal, runId, initial, undefined, upTo)
+    const checkpointSeq = Number(floor.seq) as JournalEvent.Seq
+    if (upTo !== undefined && upTo < checkpointSeq) {
+      return yield* Effect.fail(
+        new Journal.JournalError({
+          code: "compacted",
+          message: `run ${runId} cannot be captured at sequence ${upTo} below its compaction floor ${checkpointSeq}`,
+          checkpointSeq
+        })
+      )
+    }
     const kept = fromCheckpoint(JSON.parse(floor.state_json) as unknown)
     if (Option.isNone(kept)) {
       return yield* Effect.fail(
@@ -416,7 +426,7 @@ const foldRun = (runId: string, upTo?: number | undefined) =>
         })
       )
     }
-    return yield* foldEntries(journal, runId, kept.value, Number(floor.seq) as JournalEvent.Seq, upTo)
+    return yield* foldEntries(journal, runId, kept.value, checkpointSeq, upTo)
   })
 
 /**

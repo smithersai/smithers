@@ -869,6 +869,23 @@ test("the published quickstart installs the verified runtime and every package i
   }
 })
 
+test("the quickstart refuses a global pnpm that ignores the project version before installation", {
+  skip: process.platform === "win32"
+}, async () => {
+  const directory = mkdtempSync(join(tmpdir(), "quickstart-wrong-pnpm-"))
+  const path = process.env.PATH
+  try {
+    // Simulate a global pnpm with version switching disabled. No install may run.
+    writeFileSync(join(directory, "pnpm"), '#!/bin/sh\n[ "$1" = "--version" ] || exit 17\necho "0.0.1"\n', { mode: 0o755 })
+    process.env.PATH = directory + delimiter + path
+    await assert.rejects(runQuickstartConsumer("pnpm"), /quickstart requires pnpm@.+ but ran pnpm@0\.0\.1/)
+  } finally {
+    if (path === undefined) delete process.env.PATH
+    else process.env.PATH = path
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test("pnpm's ignored build scripts reduce to package names, without versions", () => {
   const output = [
     "+ @smthrs/flows 1.0.0-rc.6",

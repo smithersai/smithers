@@ -31,7 +31,7 @@ const makeHealthyFetch = (nowMs: number): CanaryFetch => {
 
     if (host === "ci.smithers.sh") {
       if (path === "/") {
-        return makeResponse(200, "<html><head><title>Smithers CI · Fail fast</title></head><body><main>Smithers CI npx smithers-ci@1.0.0-rc.25 --commits 10</main></body></html>")
+        return makeResponse(200, "<html><head><title>Smithers CI · Fail fast</title></head><body><main>Smithers CI <code><span>npx</span> <span>--yes</span> <span>smithers-ci@1.0.0-rc.25</span> <span>inventory</span></code></main></body></html>")
       }
       if (path === "/pricing") {
         return makeResponse(200, "<html><head><title>Smithers CI · Local and Cloud access</title></head><body>Local and self-hosted Smithers CI are free. Cloud is an invite-only private alpha. <a href=\"/invite\">Request an invite</a> to join the private waitlist. Joining the waitlist does not grant access.</body></html>")
@@ -116,7 +116,8 @@ const makeHealthyFetch = (nowMs: number): CanaryFetch => {
       return makeResponse(200, '<title>Smithers Flows</title><main id="canvas"></main><script src="./studio.mjs"></script>')
     }
     if (url === "https://flows.smithers.sh/docs/") return makeResponse(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/docs" })
-    if (host === "agent.smithers.sh") return makeResponse(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs" })
+    if (url === "https://agent.smithers.sh/") return makeResponse(200, '<title>Smithers Agent</title><main><code id="start">npx --yes smthrs@1.0.0-rc.29 tui --approve ask</code></main>')
+    if (url === "https://agent.smithers.sh/docs/") return makeResponse(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs" })
     if (host === "cli.smithers.sh") return makeResponse(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/docs" })
     if (host === "core.smithers.sh") return makeResponse(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/core/docs" })
 
@@ -363,8 +364,8 @@ describe("CanaryRunner", () => {
     expect(report.probes[0]?.durationMs).toBe(750)
   })
 
-  it("checks the Flows editor and its docs redirect independently", async () => {
-    const probes = DEFAULT_CANARY_PROBES.filter((probe) => probe.id === "homepage:flows" || probe.id === "docs-redirect:flows")
+  it.each(["flows", "agent"])("checks the %s homepage and its docs redirect independently", async (slug) => {
+    const probes = DEFAULT_CANARY_PROBES.filter((probe) => probe.id === `homepage:${slug}` || probe.id === `docs-redirect:${slug}`)
     const healthy = makeHealthyFetch(Date.now())
     expect(probes).toHaveLength(2)
     for (const broken of probes) {
@@ -468,6 +469,33 @@ describe("CanaryRunner", () => {
     expect(report.probes.find((p) => p.id === "npm:smthrs-build-cli-latest")?.failureKind).toBe("npm_contract")
     expect(report.probes.find((p) => p.id === "npm:smthrs-cli-next")?.ok).toBe(true)
     expect(report.probes.find((p) => p.id === "npm:homepage-pinned-cli")?.ok).toBe(true)
+  })
+
+  it.each([
+    "<script>const spec='smithers-ci@1.0.0-rc.25'</script>",
+    "<code>npx --yes smithers-ci@next inventory</code>",
+    "<code>npx --yes smithers-ci@1.0.0-rc.25 inventory-extra</code>",
+  ])("rejects a missing or invalid inventory command: %s", async (html) => {
+    const report = await runCanarySuite({
+      probes: DEFAULT_CANARY_PROBES.filter((probe) => probe.id === "npm:homepage-pinned-cli"),
+      fetch: async () => makeResponse(200, html),
+    })
+    expect(report.probes[0]?.failureKind).toBe("content_mismatch")
+  })
+
+  it("checks the visible pin even when a different command appears in comments or scripts", async () => {
+    const hidden = "<code>npx --yes smithers-ci@1.0.0-rc.25 inventory</code>"
+    const page = `<!--${hidden}--><script>const old='${hidden}'</script>${hidden.replace("rc.25", "rc.29")}`
+    const healthy = makeHealthyFetch(Date.now())
+    const report = await runCanarySuite({
+      probeIds: ["npm:homepage-pinned-cli"],
+      fetch: async (url, init) => {
+        if (url === "https://ci.smithers.sh/") return makeResponse(200, page)
+        if (url.endsWith("/1.0.0-rc.29")) return makeResponse(404, "")
+        return healthy(url, init)
+      },
+    })
+    expect(report.probes[0]).toMatchObject({ status: 404, failureKind: "npm_contract" })
   })
 
   it("enforces TLS certificate days-remaining thresholds", async () => {

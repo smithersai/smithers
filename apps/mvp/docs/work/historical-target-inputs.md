@@ -13,3 +13,7 @@ Check ignore precedence, directory walk costs and timeout propagation against hi
 Check the ESLint source and config paths in nested workspaces. Exercise the interpreter selected for Bash and POSIX scripts.
 
 Measure digest read buffers, repeated file lookups, directory resolution and retry behavior.
+
+Verify directory yield boundaries and the extra files a Bun suite declares.
+
+Check the keys and suggestions shown for invalid target declarations.

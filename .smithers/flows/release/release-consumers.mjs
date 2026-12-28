@@ -783,11 +783,15 @@ export const runQuickstartConsumer = async (
     // release back for 24 hours, so the line names the exact version.
     const packages = manager === "npm" ? quickstart.packages : quickstart.pnpmPackages
     const installed = [manager, manager === "npm" ? "install" : "add", ...packages]
+    let managerVersion
     for (const command of quickstart.commands) {
       if (command !== quickstart.install) {
         await successful("sh", ["-c", command], consumer)
         continue
       }
+      // pnpm only sees the project's pin after the guide has created it.
+      if (manager === "pnpm") await successful("npm", ["pkg", "set", "packageManager=" + releasePackageManager], consumer)
+      managerVersion = (await successful(manager, ["--version"], consumer)).output.trim()
       if (manager === "npm") {
         await successful(manager, [
           ...installed.slice(1),
@@ -798,10 +802,12 @@ export const runQuickstartConsumer = async (
         ], consumer)
         continue
       }
+      const [expected] = releasePackageManager.split("+")
+      const actual = "pnpm@" + managerVersion
+      assert.equal(actual, expected, "The quickstart requires " + expected + " but ran " + actual)
       // pnpm runs as the page says: `pnpm add`, then `pnpm approve-builds` for
       // exactly the packages pnpm held back. A new dependency with an install
       // script fails here until the page names it.
-      await successful("npm", ["pkg", "set", "packageManager=" + releasePackageManager], consumer)
       const flags = consumerCacheFlags(manager, repoRoot, { offline: false })
       const added = await consumerCommand(manager, [...installed.slice(1), ...flags], consumer)
       const ignored = pnpmIgnoredBuilds(added.output)
@@ -817,8 +823,6 @@ export const runQuickstartConsumer = async (
       await successful(manager, ["approve-builds", ...quickstart.approveBuilds], consumer)
       await successful(manager, ["install", ...flags], consumer)
     }
-    // pnpm honors packageManager after the guide has created its project.
-    const managerVersion = (await successful(manager, ["--version"], consumer)).output.trim()
     const declared = Object.keys(JSON.parse(await readFile(join(consumer, "package.json"), "utf8")).dependencies).sort()
     const named = packages.map(specName).sort()
     assert.deepEqual(declared, named, "the project declares exactly the packages on the install line")

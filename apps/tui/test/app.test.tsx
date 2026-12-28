@@ -283,9 +283,17 @@ test("prompt is persisted while its turn remains unresolved and composer still a
   expect(
     records().filter((record) => record.type === "user").map((record) => ({
       text: record.text,
-      steered: record.steered ?? false
+      steered: record.steered ?? false,
+      by: record.by
     }))
-  ).toEqual([{ text: "Fix the build", steered: false }, { text: "Check types too", steered: true }])
+  ).toEqual([
+    { text: "Fix the build", steered: false, by: "user" },
+    { text: "Check types too", steered: true, by: "user" }
+  ])
+  // No boundary took the steer, so it starts the next turn, still as the person's.
+  await settle(0, { _tag: "done", answer: "Built" })
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Fix the build", "Check types too"])
+  expect(records().findLast((record) => record.type === "user")).toMatchObject({ text: "Check types too", by: "user" })
 })
 
 test("failed turn remains visible and the next submitted prompt can recover", async () => {
@@ -320,10 +328,10 @@ test("distinct admissions of identical prompts persist separately and start in F
   expect(turns).toHaveLength(1)
   expect(turns[0]?.settled).toBe(false)
   const queued = records().filter((record) => record.type === "queued")
-  expect(queued.map((record) => ({ text: record.prompt.text, scope: record.prompt.scope }))).toEqual([
-    { text: "Second", scope: "chat" },
-    { text: "Second", scope: "chat" },
-    { text: "Third", scope: "chat" }
+  expect(queued.map(({ prompt: { by, scope, text } }) => ({ text, scope, by }))).toEqual([
+    { text: "Second", scope: "chat", by: "user" },
+    { text: "Second", scope: "chat", by: "user" },
+    { text: "Third", scope: "chat", by: "user" }
   ])
   expect(new Set(queued.map((record) => record.prompt.id)).size).toBe(3)
   expect(await draw()).toContain("Follow-up:")
@@ -347,6 +355,25 @@ test("distinct admissions of identical prompts persist separately and start in F
   expect(
     records().filter((record) => record.type === "dequeued").map((record) => ({ id: record.id, reason: record.reason }))
   ).toEqual(queued.map((record) => ({ id: record.prompt.id, reason: "started" })))
+  expect(records().filter((record) => record.type === "user").map((record) => record.by))
+    .toEqual(["user", "user", "user", "user"])
+})
+
+test("a follow-up an older version queued starts its turn without claiming who sent it", async () => {
+  const saved = Session.create(cwd)
+  saved.append({ type: "user", at: 1, text: "Earlier" })
+  saved.append({ type: "outcome", at: 2, prompt: "Earlier", outcome: { _tag: "done", answer: "Earlier done" } })
+  saved.append({ type: "queued", at: 3, prompt: { id: "old", text: "Old follow-up", scope: "chat" } })
+  await mount({ resume: saved.file })
+  await type("Go on")
+  await enter()
+  await settle(0, { _tag: "done", answer: "Went on" })
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Go on", "Old follow-up"])
+  const [earlier, typed, old] = records().filter((record) => record.type === "user")
+  expect(earlier).not.toHaveProperty("by")
+  expect(typed).toMatchObject({ text: "Go on", by: "user" })
+  expect(old).toMatchObject({ text: "Old follow-up" })
+  expect(old).not.toHaveProperty("by")
 })
 
 test("resuming keeps durable history without replaying a completed prompt", async () => {

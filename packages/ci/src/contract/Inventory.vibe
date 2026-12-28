@@ -221,6 +221,8 @@ export const Job = Schema.Struct({
   steps: Schema.Array(Step),
   unsupported: Schema.Array(Unsupported),
   runsOn: Schema.optionalKey(Schema.String),
+  /** The job's only checkout explicitly fetches all history before any command runs. */
+  fullHistory: Schema.optionalKey(Schema.Literal(true)),
   generated: Schema.optionalKey(Schema.Boolean),
   // A partial trial filter keeps the excluded identities so a replay report can still name them.
   omittedVariants: Schema.optionalKey(Schema.Array(Schema.Record(Schema.String, Schema.String))),

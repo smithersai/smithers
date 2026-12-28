@@ -343,6 +343,23 @@ export const BodyRef = Schema.Union([BodyRefMarkdown, BodyRefModule])
 export type BodyRef = typeof BodyRef.Type
 
 /**
+ * One named input a markdown flow declares, and the text a run uses when it
+ * gives none.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export const PromptInput = Schema.Struct({ name: Schema.String, default: Schema.String })
+
+/**
+ * One named input a markdown flow declares.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type PromptInput = typeof PromptInput.Type
+
+/**
  * A loaded markdown prompt body.
  *
  * @category models
@@ -350,7 +367,9 @@ export type BodyRef = typeof BodyRef.Type
  */
 export class FlowBodyPrompt extends Schema.TaggedClass<FlowBodyPrompt>("flows/registry/FlowBody/Prompt")("Prompt", {
   text: Schema.String,
-  baseDirectory: Schema.String
+  baseDirectory: Schema.String,
+  /** The inputs the frontmatter declares, in order. Absent when it declares none. */
+  inputs: Schema.optionalKey(Schema.Array(PromptInput))
 }) {}
 
 /**

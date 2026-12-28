@@ -35,7 +35,10 @@ describe("PlanDiff input attribution", () => {
       const projected = yield* build("fetch", "v1", "same", "author")
       const changed = yield* build("fetch", "v1", "different")
       expect(PlanDiff.diff(before, projected).rekeyed).toMatchObject([{ id: "report", changed: ["input[0]"] }])
-      expect(PlanDiff.diff(before, changed).rekeyed).toMatchObject([{ id: "report", changed: ["input[0]", "input[1]"] }])
+      expect(PlanDiff.diff(before, changed).rekeyed).toMatchObject([{
+        id: "report",
+        changed: ["input[0]", "input[1]"]
+      }])
     }))
 
   it.effect("retains the declaration when partial plans lack the upstream nodes", () =>

@@ -69,7 +69,7 @@ describe("Canary Cloudflare Worker & Alchemy Infrastructure", () => {
           : mockResp(502, "<html><title>502 Server Error</title></html>")
       }
       if (url === "https://ci.smithers.sh/") {
-        return mockResp(200, "<html><title>Smithers CI</title><main>Smithers CI smithers-ci@1.0.0-rc.25 --commits 10</main></html>")
+        return mockResp(200, "<html><title>Smithers CI</title><main>Smithers CI <code>npx --yes smithers-ci@1.0.0-rc.25 inventory</code></main></html>")
       }
       if (url === "https://smithers.sh/") {
         return mockResp(200, "<html><title>Smithers</title><main>Smithers CI</main></html>")
@@ -134,7 +134,8 @@ describe("Canary Cloudflare Worker & Alchemy Infrastructure", () => {
         return mockResp(200, '<title>Smithers Flows</title><main id="canvas"></main><script src="./studio.mjs"></script>')
       }
       if (url === "https://flows.smithers.sh/docs/") return mockResp(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/docs" })
-      if (url.startsWith("https://agent.smithers.sh/")) return mockResp(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs" })
+      if (url === "https://agent.smithers.sh/") return mockResp(200, '<title>Smithers Agent</title><main><code id="start">npx --yes smthrs@1.0.0-rc.29 tui --approve ask</code></main>')
+      if (url === "https://agent.smithers.sh/docs/") return mockResp(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs" })
       if (url.startsWith("https://cli.smithers.sh/")) return mockResp(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/docs" })
       if (url.startsWith("https://core.smithers.sh/")) return mockResp(301, "", { location: "https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/core/docs" })
       const probe = DEFAULT_CANARY_PROBES.find((p) => p.url === url); const titleMarker = probe?.mustContain?.[0]?.replace(/^<title>/, "") ?? "Smithers"; const markers = (probe?.mustContain ?? []).join(" "); return mockResp(200, "<html><title>" + titleMarker + " | Smithers</title><body>" + markers + "</body></html>")

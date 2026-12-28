@@ -11,8 +11,7 @@ The queue cannot get stuck and cannot loop.
 * `budget_*`: every landing, blame, fix answer, verdict and withdrawal strictly
   lowers a number that no other event raises except a new change arriving. So
   fix loops end, and so does the life of every change.
-* `bisection_narrows`: a bisection run is strictly between the longest prefix
-  not known to fail and the shortest prefix known to fail.
+* `bisection_narrows` bounds the next split inside the failing gap.
 -/
 
 namespace MergeQueue
@@ -570,10 +569,9 @@ theorem quiet_means_done {cfg : Config} {s : State} (checks : cfg.required ≠ [
 
 /-! ## Bisection narrows -/
 
-/-- **Bisection narrows.** When the first `m` ready changes are known to fail
-together, the next run tests a prefix strictly longer than the longest prefix
-not known to fail and strictly shorter than `m`. Each bisection run cuts the
-gap, so a failing batch reaches a single suspect. -/
+/-- **Bisection narrows.** If the shortest failed prefix has length `m` and
+`nextStart` chooses a count, it lies strictly between the longest unfailed
+prefix below `m` (zero if none) and `m`. -/
 theorem bisection_narrows {cfg : Config} {s : State} {m count : Nat} (known : s.shortestFailed = some m)
     (next : s.nextStart cfg = some count) : s.longestUnfailed m < count ∧ count < m := by
   unfold State.nextStart at next

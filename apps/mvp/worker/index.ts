@@ -2,10 +2,9 @@
 // domain's `/` to its repository page.
 import { DOMAIN_RESOLVE_ROUTE } from "../src/features/domains/contract.ts"
 import {
-  MCP_OAUTH_AUTH_SERVER_ROUTE,
-  MCP_OAUTH_PROTECTED_RESOURCE_ROUTE,
+  isMcpDiscoveryPath,
   parsePublicRepoMcpPath,
-  repoMcpRoute,
+  publicRepoMcpApiPath,
 } from "../src/features/mcp/contract.ts"
 import { DOCS_SITE_FOLDERS } from "../src/pwa.ts"
 import { aliasLocation } from "./aliases.ts"
@@ -113,17 +112,10 @@ export default {
       if (cachedAbout !== undefined) return cachedAbout
       return env.CHAT_API.fetch(request)
     }
-    if (
-      url.pathname === MCP_OAUTH_PROTECTED_RESOURCE_ROUTE ||
-      url.pathname.startsWith(`${MCP_OAUTH_PROTECTED_RESOURCE_ROUTE}/`) ||
-      url.pathname === MCP_OAUTH_AUTH_SERVER_ROUTE ||
-      url.pathname.startsWith(`${MCP_OAUTH_AUTH_SERVER_ROUTE}/`)
-    ) {
-      return env.CHAT_API.fetch(request)
-    }
+    if (isMcpDiscoveryPath(url.pathname)) return env.CHAT_API.fetch(request)
     const repository = parsePublicRepoMcpPath(url.pathname)
     if (repository !== null) {
-      url.pathname = repoMcpRoute(repository.owner, repository.name)
+      url.pathname = publicRepoMcpApiPath(repository)
       return env.CHAT_API.fetch(new Request(url.toString(), request))
     }
     const alias = aliasLocation(env.APP_ALIASES, url)

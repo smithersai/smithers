@@ -138,7 +138,7 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
               if (compat !== 3) {
                 return Result.isFailure(res)
               }
-              return Result.isSuccess(res) && res.success === true && closed >= 0
+              return Result.isSuccess(res) && res.success === true && closed === 1
             })
           ),
         { seed: seed + 1, executions }
@@ -178,16 +178,20 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
     expect(Result.isFailure(brokenRes.dialogErr)).toBe(true)
 
     // Cover faulty setNavigationRules, close, invalid URL in openExternal, and throwing openExternal
+    let windows = 0
+    const closed: Array<number> = []
     const brokenMethodsNative = {
       SMITHERS_BUN14_COMPAT: 3,
       PATHS: { RESOURCES_FOLDER: "/res" },
       BrowserWindow: class {
+        readonly id = ++windows
         webview = {
           setNavigationRules: () => {
-            throw new Error("rules-failed")
+            if (this.id === 1) throw new Error("rules-failed")
           }
         }
         close() {
+          closed.push(this.id)
           throw new Error("close-failed")
         }
       },
@@ -207,6 +211,10 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
           Effect.gen(function*() {
             const win = yield* BunDesktop.DesktopWindow
             const rulesErr = yield* win.open("https://app.smithers.sh/home").pipe(Effect.result)
+            expect(closed).toEqual([1])
+            // A successfully configured window still reports a close defect at scope exit.
+            yield* win.open("https://app.smithers.sh/home")
+            expect(closed).toEqual([1])
             const badUrlErr = yield* win.openExternal("not a url").pipe(Effect.result)
             const extThrowErr = yield* win.openExternal("https://app.smithers.sh/home").pipe(Effect.result)
             observedResults = {
@@ -219,6 +227,7 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
       )
     )
     expect(observedResults).toEqual({ rulesErr: true, badUrlErr: true, extThrowErr: true })
+    expect(closed).toEqual([1, 2])
     expect(Exit.isFailure(methodExit)).toBe(true)
   })
 

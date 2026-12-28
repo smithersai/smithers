@@ -554,6 +554,9 @@ describe("the speedup, on any report", () => {
     const speed = baseline / normal
     const said = Format.speedup(speed)
     const slower = speed < 1
+    if (said.startsWith("1.0× ")) {
+      return !page.includes('class="hero"') && !linesOf(written).some((line) => headline.test(line))
+    }
     return page.split(`<p class="hero">${said}</p>`).length === 2 && page.split("class=\"hero\"").length === 2 &&
       linesOf(written).includes(`${said} ${Format.coverage(report)}`.trimEnd()) &&
       said.endsWith(slower ? " slower" : " faster") &&

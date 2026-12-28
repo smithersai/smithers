@@ -96,6 +96,14 @@ describe("quickstart report", () => {
     commits
   }
 
+  it("verifies live check support in the workspace before adding the workflow step", () => {
+    const live = guide.split("## Report a live check on GitHub")[1]?.split("\n##")[0]
+    const beforeStep = live?.split("```yaml")[0]?.replace(/\s+/g, " ")
+    expect(beforeStep).toContain("version of Smithers CI that supports `smithers-ci check`")
+    expect(beforeStep).toContain("`pnpm exec smithers-ci check --help`")
+    expect(live).toContain("run: pnpm exec smithers-ci check --fast")
+  })
+
   it("saves each launcher's output privately and counts only the ten measured pairs", () => {
     expect(guide.match(/report=\$\(mktemp \/tmp\/smithers-ci\.XXXXXXXX\) &&\n  .+ --commits 10 --json > "\$report"/g))
       .toHaveLength(3)
@@ -177,6 +185,26 @@ describe("quickstart report", () => {
 
 describe("command reference", () => {
   const reference = read("docs/reference/cli.md")
+
+  it("explains when replay keeps a cache snapshot", () => {
+    const paragraph = reference.split(/\n\n/).find((text) => text.startsWith("Before each measured commit"))
+    const policy = paragraph?.replace(/\s+/g, " ")
+    expect(policy).toContain("Selecting `--variant` or `--targets` keeps the snapshot")
+    expect(policy).toContain("a single `--job` without a shared cache")
+    expect(policy).not.toContain("with `--no-apply-check`")
+  })
+
+  it("lists the predictive subcommands, check flags and ways to disable prioritization", () => {
+    const cli = read(new URL("../src/predictive/Cli.vibe", import.meta.url))
+    const commands = /smithers-ci predict <([^>]+)>/.exec(cli)?.[1]?.split("|")
+    expect(table(reference, "Predictive subcommands").map(([name]) => code(name!))).toEqual(commands)
+    const checks = reference.split("## Predictive checks in a trusted workspace")[1]?.split("\n## ")[0]
+    for (const flag of ["--shadow", "--predict", "--stage", "--json", "--no-cache"]) {
+      expect(checks).toContain(flag)
+    }
+    expect(checks).toContain("SMITHERS_PREDICTIVE_CI=off")
+    expect(checks).toContain("SMITHERS_CI_PREDICTIVE_OFF=1")
+  })
 
   it("documents exactly the commands, flags, defaults, exit codes and variables of contract 7", () => {
     expect(documented(reference)).toEqual(contract)
@@ -424,7 +452,7 @@ describe("every docs page", () => {
         expect(copy).toContain(`npm view smithers-ci@${pin} version engines.node --json`)
       } else {
         expect(copy).toContain(`spec=smithers-ci@${pin}`)
-        expect(copy).toContain('npm view "$spec" version engines.node bin.smithers-ci --json')
+        expect(copy).toContain("npm view \"$spec\" version engines.node bin.smithers-ci --json")
       }
       expect([...copy.matchAll(/smithers-ci@([^\s")]+)/g)].map((match) => match[1]))
         .toEqual([pin, "$preview"])

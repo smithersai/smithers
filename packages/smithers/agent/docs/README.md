@@ -135,6 +135,9 @@ Every export of every namespace, with signatures and errors, is on the
 
 ## Where to go next
 
+- [Review a change](./guides/change-record.md) in the terminal or evaluate check evidence with TypeScript.
+- [Embed a coding agent](./guides/coding-agent.md) and observe its work from an application.
+
 - [Installation](./installation.md): requirements, import forms, and the
   packages a real composition adds.
 - [Quickstart](./quickstart.md): run a typed model-backed step end to end with

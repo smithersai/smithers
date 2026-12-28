@@ -23,6 +23,8 @@ export type Source = {
   readonly owner: string
   readonly url: string
   readonly ttlMs: number
+  /** Limit live and persisted observations to one host-selected identity. */
+  readonly expectedSubject?: string
   readonly read: (signal: AbortSignal) => Promise<Receipt>
   readonly next?: string
 }
@@ -110,6 +112,7 @@ function validate(options: Options, sources: ReadonlyMap<string, Source>, timeou
     if (
       !validKey(source.id) || !plain(source.label, 120) || !plain(source.owner, 120) ||
       !Number.isSafeInteger(source.ttlMs) || source.ttlMs < 1 || link.protocol !== "https:" ||
+      (source.expectedSubject !== undefined && !plain(source.expectedSubject, 160)) ||
       link.username || link.password || link.search || (source.next !== undefined && !plain(source.next, 240))
     ) {
       throw new TypeError("Invalid evidence source")
@@ -283,15 +286,19 @@ export function createReader(options: Options) {
   const invalidated = new Set<string>()
   // An external store without persisted refresh failures is historical evidence only.
   const reusable = !options.history || Boolean(history.blocked && history.markIssue)
+  function accepts(source: Source, receipt: Receipt | undefined): receipt is Receipt {
+    return validReceipt(receipt, now()) &&
+      (source.expectedSubject === undefined || source.expectedSubject === receipt.subject)
+  }
   function previous(id: string) {
     const receipt = history.last(id)
-    return validReceipt(receipt, now()) ? receipt : undefined
+    return accepts(sources.get(id)!, receipt) ? receipt : undefined
   }
   async function load(source: Source): Promise<Observation> {
     const result = await bounded(source, timeoutMs)
     const last = previous(source.id)
     const next = result.receipt!
-    const issue = result.issue ?? (!validReceipt(next, now()) ?
+    const issue = result.issue ?? (!accepts(source, next) ?
       "invalid"
       : last && last.at > next.at ?
       "older"

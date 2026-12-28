@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { personLane } from "./internal/person";
 import { useInjectUiCss } from "./styles";
 
@@ -96,7 +96,8 @@ function follow(field: Field, outer: HTMLElement, mirror: HTMLElement): void {
   const style = field.ownerDocument.defaultView!.getComputedStyle(field);
   for (const property of MIRRORED) mirror.style.setProperty(property, style.getPropertyValue(property));
   const single = field instanceof HTMLInputElement;
-  mirror.style.whiteSpace = single ? "pre" : "pre-wrap";
+  const noWrap = single || field.getAttribute("wrap")?.toLowerCase() === "off" || style.whiteSpace === "pre";
+  mirror.style.whiteSpace = noWrap ? "pre" : "pre-wrap";
   const borderX = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
   mirror.style.width = `${field.clientWidth + (borderX || 0)}px`;
   if (single) {
@@ -175,17 +176,21 @@ export function CollaboratorCarets({ field, value, collaborators }: Collaborator
   useInjectUiCss();
   const outer = useRef<HTMLDivElement>(null);
   const mirror = useRef<HTMLDivElement>(null);
-  const layout = () => {
-    if (field.current !== null && outer.current !== null && mirror.current !== null) {
-      follow(field.current, outer.current, mirror.current);
-    }
-  };
-  useLayoutEffect(layout);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = field.current;
-    if (element === null) return;
+    const overlay = outer.current;
+    const content = mirror.current;
+    if (element === null || overlay === null || content === null) return;
+    const layout = () => follow(element, overlay, content);
+    layout();
+    // Dragging the resize handle or changing the container can reflow text without a render.
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(layout);
+    observer?.observe(element);
     element.addEventListener("scroll", layout);
-    return () => element.removeEventListener("scroll", layout);
+    return () => {
+      observer?.disconnect();
+      element.removeEventListener("scroll", layout);
+    };
   });
   if (collaborators.length === 0) return null;
   return (

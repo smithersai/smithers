@@ -81,10 +81,10 @@ def Status.isTerminal : Status → Bool
 
 structure Change where
   id : ChangeId
-  /-- Higher lands first. -/
+  /-- Higher priority comes first in the ready list. -/
   priority : Nat
-  /-- Arrival order; breaks priority ties. A fix takes a new one, so a fixed
-  change queues behind the runs already in flight. -/
+  /-- Arrival number breaks priority ties. A fix takes a new number and
+  queues behind ready changes of the same priority. -/
   seq : Nat
   /-- Bumped by every fix. -/
   rev : Nat
@@ -100,7 +100,7 @@ structure Run where
   id : RunId
   /-- The target's tree when the run started. -/
   base : Tree
-  /-- The parts under test, in landing order. -/
+  /-- The parts under test, in the order applied to the base. -/
   batch : List Part
   /-- Check results in arrival order. The first result for a check stands. -/
   results : List (CheckId × Verdict)
@@ -129,7 +129,8 @@ structure Config where
   required : List CheckId
   /-- Fix attempts a change may use before it is unmergeable. -/
   maxAttempts : Nat
-  /-- Most changes tested together in one new batch. -/
+  /-- Limit on how far speculation extends a tested prefix, with zero
+  treated as one. -/
   maxBatch : Nat
   /-- Most undecided runs at once. -/
   maxRuns : Nat
@@ -144,7 +145,7 @@ from this value alone. -/
 structure State where
   /-- The target branch's tree. -/
   main : Tree
-  /-- Every change ever enqueued, in arrival order. Never shrinks. -/
+  /-- Every change in its original insertion order. Never shrinks. -/
   changes : List Change
   runs : List Run
   nextRun : RunId

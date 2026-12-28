@@ -24,6 +24,7 @@ export type Patch = Changes.Patch & { readonly undone?: true }
 export interface Call {
   readonly identity?: string
   readonly patches?: ReadonlyArray<Patch>
+  readonly inputs?: Changes.Receipt["inputs"]
   readonly flow: string
   readonly subject: string
   /** `stopped`: a person stopped the turn while the call ran. */
@@ -96,7 +97,7 @@ export type Item =
       /** A person stopped the turn: it ended, and nothing failed. */
       readonly stopped?: true
     }
-    | { readonly kind: "note"; readonly id: string; readonly text: string }
+    | { readonly kind: "note"; readonly id: string; readonly text: string; readonly undoPaths?: ReadonlyArray<string> }
     /** A panel published with `placement: "card"`: one item per panel id, updated in place. */
     | { readonly kind: "card"; readonly id: string; readonly panel: Panels.Panel }
     /**
@@ -744,7 +745,13 @@ export const patched = (transcript: Transcript, receipt: Changes.Receipt): Trans
       ? item
       : ({
         ...item,
-        calls: item.calls.map((call) => call.identity !== receipt.call ? call : ({ ...call, patches: receipt.patches }))
+        calls: item.calls.map((call) =>
+          call.identity !== receipt.call ? call : ({
+            ...call,
+            patches: receipt.patches,
+            ...(receipt.inputs === undefined ? {} : { inputs: receipt.inputs })
+          })
+        )
       })
   )
 })
@@ -760,7 +767,7 @@ export const undone = (
   at: number
 ): Transcript => {
   const reversed = (call: Call) => call.identity !== undefined && calls.includes(call.identity)
-  return note(
+  return withId(
     {
       ...transcript,
       items: transcript.items.map((item) =>
@@ -779,7 +786,7 @@ export const undone = (
           })
       )
     },
-    `Undid ${paths.join(", ")}`,
+    { kind: "note", text: `Undid ${paths.join(", ")}`, undoPaths: paths },
     at
   )
 }

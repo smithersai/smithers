@@ -177,7 +177,11 @@ export const naming = <E>(failure: E, unavailable: ReadonlyMap<string, string>):
  * Drains one agent run whose fallbacks {@link make} built over `unavailable`.
  *
  * Only the call that failed the run is reported with the fallbacks it could
- * not use: a call that was answered forgets the ones it skipped on the way.
+ * not use: an answered call forgets the ones it skipped on the way.
+ *
+ * A lost fallback stays a defect here. The run that owns the durable step ends
+ * it with {@link failingLost}; a child must not, because its caller would read
+ * the loss as a failed call and buy the answer again.
  *
  * @category destructors
  * @since 1.0.0
@@ -190,7 +194,4 @@ export const outcome = <E, R, E2, R2>(
   agentOutcome(stream, (event) => {
     if (event._tag === "model-settled") unavailable.clear()
     return record(event)
-  }).pipe(
-    failingLost,
-    Effect.mapError((failure) => naming(failure, unavailable))
-  )
+  }).pipe(Effect.mapError((failure) => naming(failure, unavailable)))

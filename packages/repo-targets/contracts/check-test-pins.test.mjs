@@ -436,3 +436,30 @@ test("every local link in the register resolves", () => {
   }
   assert.deepEqual(dead, [])
 })
+
+test("quoted fixture programs are data, even beside real pins and inside templates", () => {
+  const source = [
+    '"test.skip(\'skipped\', () => {})", "test.todo(\'future\', () => {})"',
+    "const sample = 'describe.skipIf(true)(\"example\", fn)'",
+    'const opts = \x60it("fixture", { skip: true }, fn)\x60',
+    'const dynamic = \x60test.todo("example") \x24{it.skip("real expression", fn)}\x60',
+    'const text = "test.skip(\'data\', fn)"; test.skip("real call", fn)',
+    'it("test.todo(\'example\')", () => {})',
+    'if (process.env.ONLY) { const str = "ctx.skip()" }'
+  ].join("\n")
+  assert.deepEqual(findPins(source), [
+    { form: "skip", title: "real expression", line: 4 },
+    { form: "skip", title: "real call", line: 5 }
+  ])
+})
+
+test("a quoted example cannot rename a real context skip or hide a pin in unsupported syntax", () => {
+  const text = [
+    'test("real", (ctx) => {',
+    '  const example = "it(\'sample\', fn)"',
+    '  if (!process.env.ENABLE_REAL) ctx.skip()',
+    '})'
+  ].join("\n")
+  assert.deepEqual(findPins(text).map(({ title, line }) => [title, line]), [["real", 3]])
+  assert.deepEqual(findPins('const = ; test.skip("real", fn)').map(({ title }) => title), ["real"])
+})

@@ -1,5 +1,5 @@
 // Renders the PWA's PNG icons (public/icon-192.png, icon-512.png, icon-maskable-512.png) from public/icon.svg, the
-// shared Factory mark. Run it after icon.svg changes: `node scripts/render-icons.mjs`.
+// shared Double Take mark. Run it after icon.svg changes: `node scripts/render-icons.mjs`.
 import { chromium } from "@playwright/test"
 import { copyFile, readFile } from "node:fs/promises"
 
@@ -9,6 +9,8 @@ const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`
 
 // A maskable icon fills its square and keeps the mark inside the central 80% safe zone.
 const icons = [
+  { file: "../../site/src/docs-assets/favicon.png", size: 32, inset: 0, background: "transparent" },
+  { file: "../../site/src/docs-assets/logo.png", size: 256, inset: 0, background: "transparent" },
   { file: "../../site/public/apple-touch-icon.png", size: 256, inset: 0.16, background: "#f8f9fc" },
   { file: "../../site/public/icon.png", size: 256, inset: 0, background: "transparent" },
   { file: "../../site/public/favicon.png", size: 32, inset: 0, background: "transparent" },

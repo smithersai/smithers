@@ -13,9 +13,11 @@ scope.
 - **Scoped lifetime.** A collection or live query lives exactly as long as the
   scope that made it. When the scope closes it is cleaned up; TanStack DB's
   garbage-collection timer is off. A cleanup that fails is logged as
-  `collection cleanup failed` at Warn level, with `collection` (its id) and
-  `error` (the error's name, never its message) annotations, and never fails
-  the scope.
+  `collection cleanup failed` at Warn level and the scope still closes.
+  The `collection` field defaults to `unknown`. Register public prefixes
+  with [Collection.TelemetryKinds](api.md#collectiontelemetrykinds)
+  to distinguish collection kinds. The `error` field is `SyncCleanupError` for TanStack DB
+  cleanup failures or `Error` for other rejections.
 - **Checked rows.** Every collection takes a `RowSchema`, an Effect `Schema`
   that checks rows without transforming them. TanStack DB validates each insert
   and the merged row of each update with it; `Collection.local` decodes its

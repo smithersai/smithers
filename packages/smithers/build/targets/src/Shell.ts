@@ -527,7 +527,7 @@ const resolveArgs = (args: ReadonlyArray<string | Reference.FlagRef> | undefined
  * @category constructors
  * @since 0.1.0
  */
-export const execPayload = (attrs: ExecAttrs): Exec.CallPayload => {
+export const execPayload = (attrs: ExecAttrs): Pick<Exec.Payload, "cwd" | "argv" | "env" | "timeoutMs"> => {
   if (attrs.bin !== undefined || attrs.bun !== undefined || attrs.shell !== undefined || attrs.script !== undefined) {
     const issue = executableIssue(attrs)
     if (issue !== undefined) throw new TypeError(issue)

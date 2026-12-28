@@ -9,7 +9,6 @@
 }
 @media (min-width: 951px) and (max-width: 1180px) {
   #top .brand span { display: none }
-  #top .connect-label { display: none }
 }
 @media (min-width: 1280px) and (max-width: 1399px) {
   #top .connect-label { display: inline }

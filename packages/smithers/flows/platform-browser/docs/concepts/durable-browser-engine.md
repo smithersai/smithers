@@ -367,6 +367,11 @@ BrowserRuntime.run({
 
 ## Failure boundaries
 
+Closing the engine scope interrupts unanswered requests, including pending
+result polls, and callers waiting on `unavailable`. The `runs` stream ends
+normally. Open a new engine scope before making further requests. Closing a
+tab does not cancel a run that the leader already admitted.
+
 Synchronous worker startup failures reach `BrowserEngine.unavailable` and its
 request errors as `EngineUnavailable`. Runtime import and telemetry setup
 failures send `EngineStopped` to the tab, with only the failure's tag or name.
@@ -377,7 +382,8 @@ ownership before sending the next statement. Closing the tab interrupts this
 work and releases its ownership lock.
 
 Language-server request deadlines cancel the worker's current request and its
-workspace reads, so an unresolved read does not hold later requests. Interrupted
+workspace reads, so an unresolved read does not hold later requests. The tab
+releases each completed read and interrupts active reads on worker failure. Interrupted
 workspace and library loads discard their incomplete cache additions; a later
 request reloads their imports and can finish project-wide references. Malformed
 percent encoding in a file URI makes `pathOf` return `undefined`.
@@ -398,7 +404,9 @@ out; storage refusal returns no snapshot without failing the input handler.
 For private input, pass an owner callback as make's third argument. Unverified
 owners cannot stage or restore a snapshot; a changed owner cannot restore the
 previous owner's input. The owner is part of the receipt, so an old receipt
-cannot clear another owner's newer value.
+cannot clear another owner's newer value. If JSON omits the input, for example
+when `toJSON` returns `undefined`, `stage` returns `undefined` and keeps the
+previous receipt and value.
 
 A worker reopening offline must not fetch its own SQLite modules from the
 network. Bundle the SQLite API, VFS and factory into the worker entry. Load the

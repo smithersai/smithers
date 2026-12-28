@@ -97,6 +97,34 @@ describe("bash capture under git", () => {
     expect(receipts[0]!.patches[0]!.patch).toContain("+edited by the call")
   }, 60_000)
 
+  it("retains a shell diff and input observation when a command fails after a write", async () => {
+    const cwd = repository()
+    const receipts: Array<Changes.Receipt> = []
+    const source = {
+      name: "test",
+      bindings: () =>
+        Effect.succeed([{
+          descriptor: { name: "bash" },
+          run: () =>
+            Effect.sync(() => {
+              writeFileSync(join(cwd, "root.ts"), "saved before failure\n")
+              throw new Error("shell failure")
+            })
+        }])
+    } as unknown as Parameters<typeof Changes.capture>[0]
+    const [binding] = await Effect.runPromise(
+      Changes.capture(source, cwd, (receipt) => receipts.push(receipt)).bindings()
+    )
+    const input = { mode: "hermetic", command: "write", reads: ["root.ts"], writes: ["root.ts"] }
+    const exit = await Effect.runPromiseExit(
+      binding!.run({ flowName: "bash", input, identity: { session: "t", frame: 1, ordinal: 0 } } as never)
+    )
+    expect(exit._tag).toBe("Failure")
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]?.patches[0]?.patch).toContain("+saved before failure")
+    expect(receipts[0]?.inputs).toEqual([{ path: "root.ts", changed: true }])
+  })
+
   it("uses the pre-call index when bash stages its edit", async () => {
     const cwd = repository()
     const receipts = await bash(cwd, () => {

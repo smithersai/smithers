@@ -18,6 +18,7 @@ import * as CanonicalJson from "@smthrs/model/CanonicalJson"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import * as ModelEvent from "@smthrs/model/ModelEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
+import * as Descriptor from "@smthrs/registry/Descriptor"
 import { Effect, Option, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Frame from "../harness/src/internal/frame.ts"
@@ -1455,6 +1456,26 @@ describe("prompt-flow arguments", () => {
       eventType: "control.agent.prompt-rendered",
       payload: { fields: ["args"], arguments: "## args\n\ns16-marker" }
     })
+  })
+
+  it("fills declared inputs in place, and leaves every other body as it was rendered before", () => {
+    const text = "  Fix [args.file], then run [args.check]  "
+    const plain = new Descriptor.FlowBodyPrompt({ text, baseDirectory: "/flows/fix" })
+    const declared = new Descriptor.FlowBodyPrompt({
+      text,
+      baseDirectory: "/flows/fix",
+      inputs: [{ name: "file", default: "a.js" }, { name: "check", default: "npm test" }]
+    })
+    const input = { args: "{\"check\":\"make \"}" }
+
+    expect(Result.getOrThrow(AgentSession.promptBody(plain, input))).toEqual(AgentSession.prompt(text, input))
+    expect(Result.getOrThrow(AgentSession.promptBody(declared, input))).toEqual({
+      // The value ends the task, and keeps its own last space.
+      text: "Fix a.js, then run make ",
+      fields: ["file", "check"],
+      arguments: AgentSession.prompt("", input).arguments
+    })
+    expect(Result.isFailure(AgentSession.promptBody(declared, { args: "{" }))).toBe(true)
   })
 
   it("bounds an argument the size of a file the way every other trail field is bounded", () => {
