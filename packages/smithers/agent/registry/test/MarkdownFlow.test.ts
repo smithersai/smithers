@@ -1188,6 +1188,12 @@ describe("declared inputs", () => {
     expect(filled({}, wrong)).toBe("refused: This flow's instructions say [args.File], an input it does not declare")
   })
 
+  it("fills the placeholder it tells an author to write", () => {
+    const written = new Descriptor.FlowBodyPrompt({ ...body, text: MarkdownFlow.inputPlaceholder("check") })
+    expect(written.text).toBe("[args.check]")
+    expect(filled({ check: "make" }, written)).toBe("make")
+  })
+
   it("leaves a flow that declares no input alone", () => {
     const plain = MarkdownFlow.loadBody("---\ndescription: Fix\n---\nFix [args.file] and [args].", "/flows/fix")
     expect(plain).not.toHaveProperty("inputs")
