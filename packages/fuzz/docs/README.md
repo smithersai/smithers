@@ -144,6 +144,7 @@ A store saves two kinds of entries:
   `formatReport` explain the fallback.
 - **A run that ends while shrinking keeps its best candidate.** When an interruption or an infrastructure error ends the
   run, the smallest failing input so far is saved, marked `unconfirmed`, and its replay token is logged as a warning.
+  The run is over, so the decoded value is not evaluated first: use the token if the fixture passes unexpectedly.
 - **Inputs are a search cache.** They are generator tapes, tied to `revision`. Change `revision` when the Arbitrary
   changes; saved tapes of another revision are skipped and counted in `stats.stale`. A failure without a codec is also
   a tape, and the report says it will not survive a generator change. An unreadable input is skipped and counted in
