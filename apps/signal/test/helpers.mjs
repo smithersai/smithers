@@ -29,7 +29,7 @@ export const bench = (t, sources) => {
       if (page instanceof Error) throw page
       if (typeof page === "number") return { status: page, etag: null, modified: null, body: Buffer.alloc(0) }
       if (page.etag && options.etag === page.etag) return { status: 304, etag: page.etag, modified: null, body: Buffer.alloc(0) }
-      return { status: 200, etag: page.etag ?? null, modified: null, body: Buffer.from(page.body ?? page) }
+      return { status: 200, etag: page.etag ?? null, modified: null, body: Buffer.from(page.body ?? page), url: page.url ?? url, moved: page.moved ?? false }
     }
   }
   const run = async (...args) => {

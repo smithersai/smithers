@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { auditIssue } from "./audit.mjs"
-import { claim, group, LABEL, quoted, renderText, saying, summary, testLine, when } from "./term.mjs"
+import { claim, group, isTroubled, LABEL, quoted, renderText, saying, summary, testLine, when } from "./term.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const FONTS = join(HERE, "../../patterns-site/site/fonts")
@@ -58,16 +58,17 @@ const receipt = (entry, records, label = "Receipt") => {
   return `<details class="receipt"><summary>${label}</summary><dl>
 <div><dt>Read</dt><dd>${time(entry.seen)} UTC</dd></div>${entry.since === null ? "" : `<div><dt>Look before</dt><dd>${time(entry.since)} UTC</dd></div>`}
 ${entry.dated === null ? "" : `<div><dt>Publisher’s date</dt><dd>${time(entry.dated)} UTC</dd></div>`}
-<div><dt>From</dt><dd><a href="${href(look?.source.url ?? entry.url)}">${esc(look?.source.url ?? entry.url)}</a></dd></div>
+<div><dt>From</dt><dd><a href="${href(look?.answered ?? look?.source.url ?? entry.url)}">${esc(look?.answered ?? look?.source.url ?? entry.url)}</a></dd></div>
 <div><dt>${entry.kind === "removed" ? "Listed in" : "Snapshot"}</dt><dd><code>${esc(entry.snapshot)}</code></dd></div>
 ${entry.other === null ? "" : `<div><dt>${entry.kind === "removed" ? "Absent from" : "Previous"}</dt><dd><code>${esc(entry.other)}</code></dd></div>`}</dl></details>`
 }
 
 const troubled = (edition) => {
-  const rows = edition.coverage.filter((c) => c.failures > 0 || c.reset || c.gap).map((c) => `<li><b>${esc(c.name)}</b> ${
+  const rows = edition.coverage.filter(isTroubled).map((c) => `<li><b>${esc(c.name)}</b> ${
     c.failures > 0 ? `${esc(c.error)}. ${c.last === null ? "Never read." : `Last read ${time(c.last)} UTC.`}`
-      : c.reset ? "Replaced or emptied its whole list. Nothing is claimed about any item." : "Turned over between looks. Some items may be missing."}</li>`)
-  return rows.length === 0 ? "" : `<section class="trouble" aria-labelledby="unread"><h2 id="unread">Not fully read</h2><ul>${rows.join("")}</ul></section>`
+      : c.reset ? "Replaced or emptied its whole list. Nothing is claimed about any item."
+      : c.gap ? "Turned over between looks. Some items may be missing." : `The words come from <a href="${href(c.answered)}">${esc(c.answered)}</a>, where ${esc(c.url)} now leads.`}</li>`)
+  return rows.length === 0 ? "" : `<section class="trouble" aria-labelledby="unread"><h2 id="unread">${edition.coverage.some((c) => c.failures > 0 || c.reset || c.gap) ? "Not fully read" : "Read somewhere else"}</h2><ul>${rows.join("")}</ul></section>`
 }
 
 /** A quiet day still leads somewhere: the last edition that had something in it. */

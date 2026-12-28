@@ -231,7 +231,9 @@ export const derive = ({ records, from, to, snapshot, id }) => {
     coverage.push({
       id: source.id, name: source.name, url: source.url, role: source.role,
       looks: here.length, seen: here.filter(good).length, last: lastAt, failures, error, reset, gap,
-      started: current.find(({ look }) => good(look))?.look.at ?? null
+      started: current.find(({ look }) => good(look))?.look.at ?? null,
+      // Set only when another site answered for this address.
+      ...(here.findLast(good)?.answered === undefined ? {} : { answered: here.findLast(good).answered })
     })
   }
   // Within a kind, the watch list's own order decides what comes first, then the date, then the publisher's order.

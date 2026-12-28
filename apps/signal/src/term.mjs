@@ -51,6 +51,9 @@ export const group = ({ entries, picks = [] }) => {
   return { picked, changed: changed.filter((e) => !chosen.has(e.id)), fresh: [...fresh.values()].map((p) => p.tests.length > 1 ? p : { ...p, items: [...p.items, ...p.tests], tests: [] }) }
 }
 
+/** Sources a reader should know something about before trusting the rest. */
+export const isTroubled = (c) => c.failures > 0 || c.reset || c.gap || c.answered !== undefined
+
 export const testLine = (tests) => `${tests.length} test releases, latest ${tests[0].title}`
 
 /** The quote as shown: a mark says when the item goes on after it. */
@@ -81,11 +84,12 @@ export const renderText = (edition, { color = false, width = 80, full = false } 
   const paint = (code, text) => color ? `\u001b[${code}m${text}\u001b[0m` : text
   const out = [`${paint("1", clean(edition.title))}  ${paint("2", edition.id)}`, summary(edition), ""]
   for (const c of edition.corrections ?? []) out.push(...wrap(`Correction, ${c.at.slice(0, 10)}: ${c.text}`, width, "").map((line) => paint("33", line)), "")
-  const troubled = edition.coverage.filter((c) => c.failures > 0 || c.reset || c.gap)
+  const troubled = edition.coverage.filter(isTroubled)
   for (const c of troubled) {
     const why = c.failures > 0
       ? `Not read: ${c.error}. ${c.last === null ? "Never read." : `Last read ${when(c.last)} UTC.`}`
-      : c.reset ? "It replaced or emptied its whole list, so nothing is claimed about any item." : "The feed turned over between looks. Some items may be missing."
+      : c.reset ? "It replaced or emptied its whole list, so nothing is claimed about any item."
+      : c.gap ? "The feed turned over between looks. Some items may be missing." : `The words come from ${c.answered}, where ${c.url} now leads.`
     out.push(...wrap(`${c.name}. ${why}`, width, "").map((line) => paint("31", line)))
   }
   if (troubled.length > 0) out.push("")

@@ -11,7 +11,7 @@
     { "id": "temporal", "name": "Temporal", "kind": "feed", "role": "publisher", "url": "https://github.com/temporalio/temporal/releases.atom" },
     { "id": "langgraph", "name": "LangGraph", "kind": "feed", "role": "publisher", "url": "https://github.com/langchain-ai/langgraph/releases.atom" },
     { "id": "cloudflare-changelog", "name": "Cloudflare", "kind": "feed", "role": "publisher", "url": "https://developers.cloudflare.com/changelog/rss/index.xml" },
-    { "id": "github-changelog", "name": "GitHub", "kind": "feed", "role": "publisher", "url": "https://github.blog/changelog/feed/" },
+    { "id": "github-changelog", "name": "GitHub", "kind": "feed", "role": "publisher", "url": "https://blog.github.com/changelog/feed/" },
     { "id": "openai-news", "name": "OpenAI", "kind": "feed", "role": "publisher", "url": "https://openai.com/news/rss.xml" },
     { "id": "simonwillison", "name": "Simon Willison", "kind": "feed", "role": "publisher", "url": "https://simonwillison.net/atom/everything/" },
     { "id": "anthropic-pricing", "name": "Claude pricing page", "kind": "page", "role": "publisher", "url": "https://platform.claude.com/docs/en/about-claude/pricing" },

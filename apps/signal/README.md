@@ -38,7 +38,7 @@ Edited: OpenAI Codex, 0.181.0-alpha.34
 alias signal="node $PWD/apps/signal/signal.mjs"
 signal add github.com/openai/codex     # a repository's releases
 signal add simonwillison.net           # a site; Signal finds its feed
-signal add https://cursor.com/pricing  # a page; Signal compares its text
+signal add https://claude.com/pricing  # a page; Signal compares its text
 signal
 ```
 
@@ -121,7 +121,9 @@ with 1 when no source could be read. When only some fail it exits with 0 and nam
 ## How it reads
 
 Signal reads each source once per run, over HTTPS, from public addresses only. It sends the server's own `ETag` back,
-so an unchanged source usually costs one empty answer. It follows five redirects and stops at 8 MiB as sent, 32 MiB unpacked, or 20 seconds.
+so an unchanged source usually costs one empty answer. It follows five redirects and says when another site answered. It
+stops at 8 MiB as sent, 32 MiB unpacked, or 20 seconds.
+
 Before each reading of a page it asks `robots.txt`; `signal add` opens the address once to learn what it is. Quotes stop
 at 420 characters, with a mark when the item goes on. Text a publisher struck through is left out.
 

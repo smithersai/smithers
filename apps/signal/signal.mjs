@@ -7,7 +7,7 @@ import { isDeepStrictEqual, parseArgs } from "node:util"
 import { auditIssue } from "./src/audit.mjs"
 import { compare, derive, goneAfter, idsOf, isLook, VERSION } from "./src/edition.mjs"
 import { parseSource } from "./src/feed.mjs"
-import { get, getPage } from "./src/net.mjs"
+import { elsewhere, get, getPage } from "./src/net.mjs"
 import { checkPicks } from "./src/picks.mjs"
 import { writeSite } from "./src/site.mjs"
 import { atomic, openStore } from "./src/store.mjs"
@@ -88,6 +88,11 @@ export const main = async (argv, io = {}) => {
   const corrected = () => existsSync(corrections) ? JSON.parse(readFileSync(corrections, "utf8")) : []
   const withCorrections = (edition) => ({ ...edition, corrections: corrected().filter((c) => c.edition === edition.id) })
 
+  const answered = (source, res) => {
+    const from = elsewhere(source.url, res.url)
+    return from === null ? {} : { answered: from }
+  }
+
   const look = async () => {
     const { sources } = watch()
     const records = store.records().filter(isLook)
@@ -103,13 +108,13 @@ export const main = async (argv, io = {}) => {
         try {
           const res = await reader(source)(source.url, { etag: last?.etag, modified: last?.modified })
           if (res.status === 304 && last !== undefined) {
-            results[i] = { at, source, status: "same", http: 304, etag: last.etag, modified: last.modified, snapshot: last.snapshot }
+            results[i] = { at, source, status: "same", http: 304, etag: last.etag, modified: last.modified, snapshot: last.snapshot, ...answered(source, res) }
             continue
           }
           if (res.status !== 200) throw new Error(`HTTP ${res.status}`)
           const items = parseSource(source, res.body.toString("utf8"))
           const snapshot = store.keep(res.body)
-          results[i] = { at, source, status: snapshot === last?.snapshot ? "same" : "read", http: 200, etag: res.etag, modified: res.modified, snapshot }
+          results[i] = { at, source, status: snapshot === last?.snapshot ? "same" : "read", http: 200, etag: res.etag, modified: res.modified, snapshot, ...answered(source, res) }
           if (results[i].status === "read") {
             const mine = records.filter((r) => r.source.id === source.id && r.source.url === source.url && r.source.kind === source.kind)
             const known = new Set(mine.flatMap((r) => r.fresh ?? []))
@@ -216,10 +221,11 @@ export const main = async (argv, io = {}) => {
       return await locked(async () => {
         const current = existsSync(own) ? JSON.parse(readFileSync(own, "utf8")) : { title: "Signal", about: "", sources: [] }
         if (existsSync(own)) readWatch(readFileSync(own, "utf8"), own)
-        const { source, items } = await discover(rest[0], fetcher, new Set(current.sources.map((s) => s.id)))
+        const { source, items, from } = await discover(rest[0], fetcher, new Set(current.sources.map((s) => s.id)))
         const twin = current.sources.find((s) => s.url === source.url)
         if (twin !== undefined) return out(`Already watching ${twin.name}.`), 0
         atomic(own, JSON.stringify({ ...current, sources: [...current.sources, source] }, null, 2) + "\n")
+        if (from !== null) out(`${rest[0]} has moved to ${from}.`)
         out(`Watching ${source.name}: ${source.kind === "page" ? "the page text" : `${items} ${items === 1 ? "item" : "items"} in its feed`}. Saved in ${own}`)
         if (current.sources.length === 0) out("Signal now reads this list and not the built-in one.")
         return 0

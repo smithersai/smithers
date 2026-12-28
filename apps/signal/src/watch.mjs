@@ -1,6 +1,6 @@
 /** The watch list, and turning an address a person pastes into a source. */
 import { parseFeed, parsePage } from "./feed.mjs"
-import { checkRobots } from "./net.mjs"
+import { checkRobots, elsewhere } from "./net.mjs"
 import { clean } from "./term.mjs"
 import { decodeEntities } from "./text.mjs"
 
@@ -48,16 +48,19 @@ export const discover = async (address, get, taken = new Set()) => {
     return id
   }
   const load = async (href) => {
-    const { status, body } = await get(href)
-    if (status !== 200) throw new Error(`${href} answered HTTP ${status}`)
-    return body.toString("utf8")
+    const answer = await get(href)
+    if (answer.status !== 200) throw new Error(`${href} answered HTTP ${answer.status}`)
+    return { ...answer, body: answer.body.toString("utf8") }
   }
-  const body = await load(url.href)
+  const { body, url: answered, moved } = await load(url.href)
+  // An address that moved to another site for good is watched there, under that site's name.
+  const from = moved ? elsewhere(url.href, answered) : null
+  if (from !== null) url.href = from
   const make = (kind, href, name) => ({ id: unique(name), name, kind, role: "publisher", url: href })
   const host = url.hostname.replace(/^www\./, "")
   try {
     const items = parseFeed(body, url.href)
-    return { source: make("feed", url.href, repo?.[2] ?? host), items: items.length }
+    return { source: make("feed", url.href, repo?.[2] ?? host), items: items.length, from }
   } catch {
     // Not a feed. It may be a page that names one.
   }
@@ -66,12 +69,12 @@ export const discover = async (address, get, taken = new Set()) => {
     const href = /href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag)
     const feed = href === null ? "" : new URL(decodeEntities(href[1] ?? href[2] ?? href[3]), url).href
     try {
-      return { source: make("feed", feed, host), items: parseFeed(await load(feed), feed).length }
+      return { source: make("feed", feed, host), items: parseFeed((await load(feed)).body, feed).length, from }
     } catch {
       // A page can name a feed that is gone. Try the next one, then the page itself.
     }
   }
   const [item] = parsePage(body, url.href)
   await checkRobots(url.href, get)
-  return { source: make("page", url.href, clean(item.title).trim().slice(0, 60) || host), items: 1 }
+  return { source: make("page", url.href, clean(item.title).trim().slice(0, 60) || host), items: 1, from }
 }

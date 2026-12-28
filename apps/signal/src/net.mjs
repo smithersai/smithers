@@ -70,8 +70,13 @@ const once = async (url, headers, timeout) => {
 }
 
 /** Returns `{ status, etag, modified, body }`. Follows at most five redirects, rechecks every hop and calls `hop` before it. */
+const host = (url) => new URL(url).hostname.replace(/^www\./, "")
+/** The address that answered, when it belongs to another site than the one asked. */
+export const elsewhere = (asked, answered) => answered !== undefined && host(asked) !== host(answered) ? answered : null
+
 export const get = async (address, { etag, modified, timeout = 20_000, hop: visit } = {}) => {
   let url = new URL(address)
+  let moved = true
   const headers = {}
   if (etag) headers["if-none-match"] = etag
   if (modified) headers["if-modified-since"] = modified
@@ -80,9 +85,10 @@ export const get = async (address, { etag, modified, timeout = 20_000, hop: visi
     const res = await once(url, headers, timeout)
     if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
       url = new URL(res.headers.location, url)
+      moved &&= res.status === 301 || res.status === 308
       continue
     }
-    return { status: res.status, etag: res.headers.etag ?? null, modified: res.headers["last-modified"] ?? null, body: res.body }
+    return { status: res.status, etag: res.headers.etag ?? null, modified: res.headers["last-modified"] ?? null, body: res.body, url: url.href, moved }
   }
   throw new Error("more than five redirects")
 }

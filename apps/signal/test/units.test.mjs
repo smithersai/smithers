@@ -317,3 +317,29 @@ test("the summary, the strip, the feed and hidden links say what the edition hol
   await b.run("site", site, "--url", "https://s.test/signal/")
   assert.equal(file("feed.xml").split(`<updated>${day(12)}</updated>`).length, 3, "the corrected entry and the feed itself")
 })
+
+test("words from another site are credited to that site, and add follows a permanent move", async (t) => {
+  const page = `<html><head><title>Pricing</title></head><body>${"The plan costs $20. ".repeat(4)}</body></html>`
+  const b = bench(t, [{ id: "p", name: "Old Co", kind: "page", role: "publisher", url: "https://old.test/pricing" }])
+  writeFileSync(b.watch, JSON.stringify({ sources: b.list }))
+  b.pages.set("https://old.test/pricing", page)
+  await b.edition(day(10))
+  b.pages.set("https://old.test/pricing", { body: page.replaceAll("$20", "$30"), url: "https://new.test/pricing", moved: true })
+  const e = await b.edition(day(11))
+  assert.equal(e.coverage[0].answered, "https://new.test/pricing")
+  assert.match((await b.run("read")).out, /Old Co\. The words come from https:\/\/new\.test\/pricing, where\s+https:\/\/old\.test\/pricing now leads\./)
+  const site = join(b.dir, "site")
+  await b.run("site", site)
+  assert.match(readFileSync(join(site, "index.html"), "utf8"), /Read somewhere else[\s\S]*<dt>From<\/dt><dd><a href="https:\/\/new\.test\/pricing">/)
+  assert.equal((await b.run("verify")).code, 0)
+  b.pages.set("https://old.test/pricing", { body: page, url: "https://www.old.test/pricing", moved: true })
+  assert.equal((await b.edition(day(12))).coverage[0].answered, undefined, "the same site with www")
+
+  for (const [moved, wanted] of [[true, "https://new.test/pricing"], [false, "https://old.test/pricing"]]) {
+    const c = bench(t)
+    c.pages.set("https://old.test/pricing", { body: page, url: "https://new.test/pricing", moved })
+    const { out } = await c.run("add", "old.test/pricing")
+    assert.equal(/old\.test\/pricing has moved to https:\/\/new\.test\/pricing\./.test(out), moved)
+    assert.equal(JSON.parse(readFileSync(c.watch, "utf8")).sources[0].url, wanted)
+  }
+})
