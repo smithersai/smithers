@@ -658,7 +658,11 @@ export const handleCodeModeMcp = (
               Effect.tap((sandbox) => citc?.ensureSandbox ? citc.ensureSandbox(sandbox) : Effect.void),
             )
           case "sandboxes/get":
-            return hub.getSandboxForUser(user, String(input["sandboxId"] ?? ""))
+            // Like GET /api/sandboxes/:id: storage decides whether this person may read it.
+            return hub.getSandboxForUser(user, String(input["sandboxId"] ?? "")).pipe(
+              Effect.tap((sandbox) =>
+                citc?.ensureSandbox && sandbox.status !== "recovery-required" ? citc.ensureSandbox(sandbox) : Effect.void),
+            )
           case "sandboxes/fork": {
             const sourceSandboxId = String(input["sourceSandboxId"] ?? "")
             const branch = typeof input["branch"] === "string" ? input["branch"] : undefined

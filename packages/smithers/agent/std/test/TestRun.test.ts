@@ -8,6 +8,9 @@ import type * as ChildProcess from "effect/process/ChildProcess"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import * as Redacted from "effect/Redacted"
 import { TestClock } from "effect/testing"
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as Container from "../src/Container.ts"
 import { MAX_SHELL_OUTPUT_BYTES } from "../src/internal/Text.ts"
@@ -182,6 +185,48 @@ describe("TestRun", () => {
     expect(result.command).toContain("python -m pytest -rA")
     expect(Object.hasOwn(result, "base")).toBe(false)
   })
+
+  it("reports a pass that needed retries as recovered", async () => {
+    const result = await execute(Effect.provide(
+      TestRun.run({}),
+      Layer.merge(
+        host([], [["pytest", {
+          stdout: "test_a.py::test_x RERUN\ntest_a.py::test_x PASSED\n1 passed, 1 rerun in 0.1s\n"
+        }]]),
+        runner
+      )
+    ))
+    expect(result).toMatchObject({
+      passed: 1,
+      failed: [],
+      reruns: 1,
+      recovered: [{ id: "test_a.py::test_x", attempts: 2 }]
+    })
+  })
+
+  it.skipIf(process.platform === "win32")("names both failures of two real files that share a test name", async () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "test-run-names-")))
+    try {
+      for (const file of ["first", "second"]) {
+        writeFileSync(
+          join(cwd, `${file}.test.mjs`),
+          "import test from 'node:test'\nimport assert from 'node:assert/strict'\n" +
+            "test('result count', () => {\n  assert.strictEqual(3, 4)\n})\n"
+        )
+      }
+      const spawning = Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, Path.layer))
+      const command = `${process.execPath} --test --test-reporter=tap`
+      const result = await execute(Effect.provide(
+        TestRun.run({ selection: ["first.test.mjs", "second.test.mjs"] }),
+        Layer.mergeAll(spawning, TestRunner.layer({ command, cwd }), tree)
+      ))
+      expect(result.exitCode).toBe(1)
+      expect([...result.failed].sort()).toEqual(["result count (first.test.mjs)", "result count (second.test.mjs)"])
+      expect(result.parsed).toBe(true)
+    } finally {
+      rmSync(cwd, { recursive: true })
+    }
+  }, 30_000)
 
   it("keeps the raw tail when the report cannot be read", async () => {
     const spawns: Array<ReadonlyArray<string>> = []

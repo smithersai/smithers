@@ -56,6 +56,10 @@ export const requireSafeBind = (host: string, options: { readonly explicitSecret
   if (options.devLogin) throw new Error(`HOST=${host} is reachable from other machines. AUTH_DEV_MODE lets anyone sign in, so unset it first.`)
 }
 
+/** A comma-separated setting, as names to compare with `Host`. */
+export const hostNames = (setting: string): ReadonlySet<string> =>
+  new Set(setting.split(",").map((name) => name.trim().toLowerCase()).filter(Boolean))
+
 /** DNS rebinding needs a DNS name, so loopback names and IP addresses are safe. */
 export const isAllowedHost = (hostname: string, allowed: ReadonlySet<string>): boolean => {
   const host = bareHost(hostname)

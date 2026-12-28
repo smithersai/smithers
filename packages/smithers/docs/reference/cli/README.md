@@ -31,6 +31,7 @@ run-kind targets; `flow start` starts durable flows.
 | `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
+| `runs effects <run>` | List what a run changed outside Smithers: what ran, what is unknown, and what to check. |
 | `approvals list/approve/deny/grant` | Inspect pending decisions, answer them, or grant a build target's revision. |
 | `approvals trigger-plan/grant-trigger/revoke-trigger` | Prepare, grant or revoke the standing approval that lets a trigger run unattended. |
 | `init [name]`, `generate flow/package/ci` | Initialize a workspace or scaffold a declared resource. Use `--vibe` with `init` or `generate flow` for `flow.vibe`. |
@@ -529,6 +530,43 @@ with `runs resume`. `--step <digest> --result <json|@file>` edits one recorded
 step result on the child: it replays the edited value and runs every step after
 the frame again, while the parent keeps its own result.
 SQLite read-only statements wait at most one second for a peer lock before failing; observing opens do not migrate or acquire a writer lock.
+
+**Which effects ran.** `runs effects <run>` lists every compensable and
+irreversible action the run and its child executions began, from the engine's
+own journal:
+
+| Outcome | What is recorded |
+| --- | --- |
+| `ran` | The action's success. |
+| `unknown` | The action began, and nothing says how it ended. |
+| `running` | The action began, and its worker is alive, or holds a current lease on another host. |
+| `waiting` | The action parked on a durable wait. |
+
+An unknown effect prints what to check. A failed action is `unknown` too: a
+failure does not prove the request never arrived. `keyed: true` means the
+action declares an idempotency key, so a resume may run it again. A destination
+can forget a key: Stripe may remove one after 24 hours, and a later resume then
+repeats the charge.
+`invocationKey` is that action's `Action.CurrentInvocationKey`; the key the
+action declared is not recorded. `repeated: true` means the action started
+again after a restart or a durable wait, so the destination may have been asked
+twice. `rewound: true` means a
+rewind later took the run back past the effect, which still happened.
+
+`verdict` is the first of these that holds:
+
+| Verdict | When |
+| --- | --- |
+| `unknown` | An irreversible effect needs a check. |
+| `active` | The run or a child it started has not finished, so it can still add effects. |
+| `partial` | Compaction removed older history, listed under `compacted`. |
+| `settled` | None of the above. An effect with `repeated: true` can still be a duplicate. |
+
+Smithers records no effect for a `sealed` action, which is the default tier.
+Those steps are only counted, under `sealedSteps`, so a write inside one is not
+listed. A fork reports its own effects and names its parent in `forkedFrom`.
+The text output lists 40 effects; `--json` lists all of them. The command reads
+local history, starts nothing and exits 0 whatever the verdict.
 
 **Interrupted writes.** Check each effect at its destination before resuming
 or retrying. The current implementation refuses a retry if a scheduled action

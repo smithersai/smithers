@@ -772,8 +772,12 @@ reporter per run. An initially dirty checkout gets only the job summary.
 Smithers checks that the PR is open in the same repository and both the
 trigger and tested revision still match its head or merge commit. A new
 push leaves the PR comment for the next run and cancels the old attempt's
-open check. If the local checkout changes while a live report is open,
-the reporter marks it stale. A hard-killed runner can leave a pending
+open check. When only the base branch moves, GitHub rebuilds the merge commit
+without a new run, so the result is still reported on the merge commit that
+was tested. If GitHub's reply to a final result is lost, the reporter reads the
+check back and sends the result again only when it is missing. It stops after
+three tries or 15 seconds. If the local checkout changes while a live report is
+open, the reporter marks it stale. A hard-killed runner can leave a pending
 report. The next attempt replaces its comment and gets a new check.
 
 ## Next

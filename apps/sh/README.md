@@ -141,6 +141,10 @@ Open `/<owner>/<repo>` for **Code**, **Factory** and **Terminal**. The same link
 
 Run `pnpm --filter @smthrs/sh e2e --grep "same recording|real public owner"` to exercise the public links, narrow viewport and pagination with live GitHub reads.
 
+## Maintainers
+
+A signed-in person is a hosted maintainer when GitHub confirms their admin or maintainer role on the deployment's own repository, or when `MAINTAINER_LOGINS` names their GitHub login. Set it as a comma-separated list for `alchemy:deploy`. Unset or blank names nobody. A maintainer can run commands in any person's sandbox, and only a login in `MAINTAINER_LOGINS` can activate a sponsored gift early, so list only accounts the team controls. Remove a login before its GitHub account is renamed or deleted, because someone else can then register it.
+
 ## Repository hosting requests
 
 Visitors and signed-in people can open **Host a repo** at `/host`. Enter `owner/repo` or a GitHub repository URL and choose **Continue** to see the repository's existing hosting state. An unapproved repository offers **Request to add repo**. An approved repository awaiting installation offers **Add repo** to its hosting operator. A GitHub owner whose name is also a reserved site path, such as `docs`, opens under `/app/repos/docs/<repo>`.
@@ -187,7 +191,7 @@ The local server is for one trusted person on one machine. Each shell runs as th
 | `SMITHERS_SH_ALLOWED_HOSTS` | none | Comma-separated DNS names the server answers to, besides loopback names and IP addresses |
 | `SESSION_SECRET` | random, kept in the data directory with mode 0600 | Signs session cookies and tokens. Changing it signs everyone out |
 | `AUTH_DEV_MODE` | off | `true` signs in without GitHub, on a loopback address only |
-| `MAINTAINER_LOGINS` | the Smithers team | Comma-separated GitHub logins that can drive and merge into `main`. The hosted deployment reads it too |
+| `MAINTAINER_LOGINS` | none; `will` with `AUTH_DEV_MODE` | See [Maintainers](#maintainers) |
 
 `POST /api/sandboxes/:id/exec` accepts `timeoutMs`, up to 16 minutes. The local server defaults to 15 seconds and the hosted one to 16 minutes. A command that passes its limit is stopped and returns 504 `exec_timeout`. In a hosted container this ends the command's shell. A process it left in the background can run until the sandbox stops. Output is kept up to 256 KiB per stream. A longer one adds `"truncated": true`.
 

@@ -69,6 +69,8 @@ The result is a reading, not a log:
 | `exitCode`                          | The runner's exit code.                                                    |
 | `passed`                            | Tests reported passing, possibly incomplete.                               |
 | `failed`                            | Ids of the tests reported failing or erroring.                             |
+| `reruns`                            | Failed attempts the runner repeated. Absent when it reported none.         |
+| `recovered`                         | Tests that failed, then passed on a repeat, with their attempts.           |
 | `parsed`                            | Whether the runner's complete report could be read.                        |
 | `tail`                              | The end of the runner's combined output.                                   |
 | `tailTruncated`, `tailDroppedBytes` | Whether `tail` is a fragment, and by how much.                             |
@@ -84,6 +86,17 @@ Unittest unexpected successes count as failures; attribution requires their
 reported ids. Python 3.10 class-only headers and Python 3.11+ full test ids are
 both supported. Missing failure ids or unknown unittest summary fields leave
 `parsed` false.
+
+Two files can each hold a test with the same name. When TAP failures share a
+name, each keeps its own id, such as `works (first.test.mjs)`. If only a
+line number or a position tells the failures apart, or the files are outside the
+runner's directory, `failed` still lists each one and `parsed` is false.
+
+A runner that retries reports the last outcome, so a flaky test counts in
+`passed`. For pytest with `pytest-rerunfailures`, `reruns` counts the failed
+attempts and `recovered` names each test that needed them. Run with `-v` or
+`-rR` to expose the names. The earlier diagnostics stay in the runner's output.
+Surefire and other JUnit XML files are not read.
 
 ## Who the failure belongs to
 
@@ -139,8 +152,9 @@ test or a passing count alone cannot do that. If a base failure is absent
 from both `preexisting` and `fixed`, its resolution is unverified. Configure
 verbose output for unittest or pytest, or include pytest's short pass summary
 with `-rA`, to expose passing test ids. TAP uses unique top-level test
-descriptions. Group outcomes remain visible, but a passing group alone
-cannot confirm a fix for its earlier failing child.
+descriptions. If several failures share a name on one tree and one failure has
+it on the other, attribution is omitted. Group outcomes remain visible, but a
+passing group alone cannot confirm a fix for its earlier failing child.
 
 The baseline commit is resolved from the runner's `baseRef`, then from
 `TestRunner.captureBase` (`refs/flows/capture-base`), then from `HEAD`. A

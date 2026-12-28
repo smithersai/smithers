@@ -31,14 +31,31 @@ export interface Report {
   readonly failed: ReadonlyArray<string>
   readonly reportedFailed: number | undefined
   readonly parsed: boolean
+  /** Failed attempts the runner repeated. Absent when it reported none. */
+  readonly reruns?: number
+  /** Tests that failed at least once, then passed on a repeat in the same run. */
+  readonly recovered?: ReadonlyArray<Recovered>
   /** Kept inside the comparison. The agent receives counts and affected ids only. */
   readonly identities?: Identities
+}
+
+/**
+ * One test that passed only after failing in the same run.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Recovered {
+  readonly id: string
+  readonly attempts: number
 }
 
 interface Identities {
   readonly runner: "pytest" | "unittest" | "tap"
   readonly passed: ReadonlySet<string>
   readonly ambiguous: ReadonlySet<string>
+  /** Names whose failures carry their file, because several share the name. */
+  readonly located?: ReadonlySet<string>
 }
 
 // A duplicate in either run can make a deleted failure look like its passing
@@ -108,6 +125,15 @@ const pytest = (text: string): Report | undefined => {
     match[2] === "PASSED" || match[2] === "FAILED" || match[2] === "ERROR" ? [] : [match[1]!]
   )
   const failed = unique([...summaryFailed, ...verboseFailed])
+  // pytest-rerunfailures prints RERUN for each failed attempt it repeats, then
+  // the final outcome. The tally counts only the final outcome, so without
+  // these a flaky pass reads as a clean one.
+  // `-rR` names them in a section of its own, which also repeats their outcomes.
+  const verboseReruns = outcomes.flatMap((match) => match[2] === "RERUN" ? [match[1]!] : [])
+  const rerunText = /^=+[ \t]*rerun test summary info[ \t]*=+[ \t]*\r?\n((?:(?!=).*(?:\r?\n|$))*)/m.exec(text)?.[1] ??
+    ""
+  const rerunIds = verboseReruns.length === 0 ? collect(rerunText, /^RERUN[ \t]+(.+?)[ \t]*$/gm) : verboseReruns
+  const rerunPassed = new Set(collect(rerunText, /^PASSED[ \t]+(.+?)[ \t]*$/gm))
   // Only a terminal pytest summary can certify completion. Earlier diagnostic
   // lines (including test stdout) are not runner tallies.
   const lastLine = text.trimEnd().split("\n").at(-1)!
@@ -116,6 +142,13 @@ const pytest = (text: string): Report | undefined => {
   const tally = summary === undefined ? undefined : count(summary, /\b(\d+) passed\b/)
   const failures = summary === undefined ? undefined : count(summary, /\b(\d+) failed\b/)
   const errors = summary === undefined ? undefined : count(summary, /\b(\d+) errors?\b/)
+  const reruns = (summary === undefined ? undefined : count(summary, /\b(\d+) rerun\b/)) ?? rerunIds.length
+  const repeats = new Map<string, number>()
+  for (const id of rerunIds) repeats.set(id, (repeats.get(id) ?? 0) + 1)
+  const stillFailing = new Set(failed)
+  const recovered = [...repeats].flatMap(([id, times]) =>
+    (named.has(id) || rerunPassed.has(id)) && !stillFailing.has(id) ? [{ id, attempts: times + 1 }] : []
+  )
   const hasTally = tally !== undefined || failures !== undefined || errors !== undefined
   const reportedFailed = hasTally ? (failures ?? 0) + (errors ?? 0) : undefined
   if (!hasTally && outcomes.length === 0 && summaryFailed.length === 0) return undefined
@@ -124,7 +157,9 @@ const pytest = (text: string): Report | undefined => {
     failed,
     reportedFailed,
     identities: identities("pytest", agrees ? passedIds : [], [...failed, ...otherIds], tally ?? 0),
-    parsed: hasTally && failed.length === reportedFailed
+    parsed: hasTally && failed.length === reportedFailed,
+    ...(reruns === 0 ? {} : { reruns }),
+    ...(recovered.length === 0 ? {} : { recovered })
   }
 }
 
@@ -175,34 +210,85 @@ const unittest = (text: string): Report | undefined => {
   }
 }
 
+// Node names the source of a failure in the YAML block right after its outcome.
+const failureLocation = (
+  after: string,
+  cwd: string | undefined
+): { readonly file: string; readonly line: string; readonly relative: boolean } | undefined => {
+  const block = /^\r?\n([ \t]+)---\r?\n([\s\S]*?)\r?\n\1\.\.\.[ \t]*(?:\r?\n|$)/.exec(after)?.[2]
+  const location = block === undefined ? null : /^[ \t]+location: (['"])(.+):(\d+):\d+\1[ \t]*$/m.exec(block)
+  if (location === null) return undefined
+  const root = cwd === undefined ? undefined : cwd.replace(/\/+$/, "") + "/"
+  const path = location[2]!
+  const file = root !== undefined && path.startsWith(root) ? path.slice(root.length) : path
+  return { file, line: location[3]!, relative: !/^(?:\/|[A-Za-z]:|file:)/.test(file) }
+}
+
 /**
  * TAP, which several ecosystems emit and which names each test on its own line.
+ *
+ * Names are not unique: two files may each hold a test called `works`. When
+ * failures share a name, each keeps its own id, so two never read as one. The
+ * file under `cwd` tells them apart on the base tree as well. A line number or
+ * a position does not, so a report that needs either is not offered for
+ * attribution.
  */
-const tap = (text: string): Report | undefined => {
+const tap = (text: string, cwd?: string): Report | undefined => {
   // TAP prints a nested plan and its test points before the parent outcome.
   // The top-level description cannot prove which child passed on another run.
   let previous = 0
-  const groups: Array<string> = []
-  const outcomes = [...text.matchAll(/^(not ok|ok)\b[ \t]*\d*[ \t]*-?[ \t]*(.*)$/gm)].map((match) => {
+  const matches = [...text.matchAll(/^(not ok|ok)\b[ \t]*\d*[ \t]*-?[ \t]*(.*)$/gm)]
+  const outcomes = matches.map((match, index) => {
     const directive = /(?:^|[ \t])#[ \t]*(SKIP|TODO|EXPECTED FAILURE)\b.*$/i.exec(match[2]!)
-    const id = match[2]!.slice(0, directive?.index).trim()
-    if (/^[ \t]+(?:1\.\.\d+|(?:not )?ok\b)/m.test(text.slice(previous, match.index))) groups.push(id)
+    const group = /^[ \t]+(?:1\.\.\d+|(?:not )?ok\b)/m.test(text.slice(previous, match.index))
     previous = match.index + match[0].length
     return {
       ok: match[1] === "ok",
-      id,
-      directive: directive === null ? undefined : directive[1]!.toUpperCase()
+      name: match[2]!.slice(0, directive?.index).trim(),
+      group,
+      directive: directive === null ? undefined : directive[1]!.toUpperCase(),
+      after: text.slice(previous, matches[index + 1]?.index),
+      position: index + 1
     }
   })
   const failures = outcomes.filter((outcome) => !outcome.ok && outcome.directive === undefined)
-  const failed = unique(failures.flatMap((outcome) => outcome.id === "" ? [] : [outcome.id]))
+  const named = new Map<string, Array<typeof failures[number]>>()
+  for (const failure of failures) {
+    const same = named.get(failure.name)
+    if (same === undefined) named.set(failure.name, [failure])
+    else same.push(failure)
+  }
+  const labels = new Map<number, string>()
+  const located = new Set<string>()
+  let comparable = true
+  for (const [name, same] of named) {
+    if (name === "" || same.length === 1) continue
+    const places = same.map(({ after }) => failureLocation(after, cwd))
+    const known = places.flatMap((place) => place === undefined ? [] : [place])
+    const distinct = (keys: ReadonlyArray<string>) => keys.length === same.length && new Set(keys).size === same.length
+    const files = known.map(({ file }) => file)
+    const lines = known.map(({ file, line }) => `${file}:${line}`)
+    if (distinct(files)) {
+      located.add(name)
+      comparable &&= known.every(({ relative }) => relative)
+      same.forEach(({ position }, index) => labels.set(position, `${name} (${files[index]})`))
+    } else {
+      comparable = false
+      same.forEach(({ position }, index) =>
+        labels.set(position, `${name} (${distinct(lines) ? lines[index] : `test ${position}`})`)
+      )
+    }
+  }
+  const idOf = (outcome: typeof outcomes[number]) => labels.get(outcome.position) ?? outcome.name
+  const failed = failures.flatMap((outcome) => outcome.name === "" ? [] : [idOf(outcome)])
   const passed = outcomes.filter((outcome) => outcome.ok && outcome.directive !== "SKIP").length
   const passedIds: Array<string> = []
   const otherIds: Array<string> = []
   for (const outcome of outcomes) {
     const ids = outcome.ok && outcome.directive === undefined ? passedIds : otherIds
-    ids.push(outcome.id)
+    ids.push(idOf(outcome))
   }
+  const groups = outcomes.flatMap((outcome) => outcome.group ? [idOf(outcome)] : [])
   const plans = collect(text, /^1\.\.(\d+)\b/gm)
   if (outcomes.length === 0 && plans.length === 0) return undefined
   const reportedFailed = failures.length
@@ -210,19 +296,20 @@ const tap = (text: string): Report | undefined => {
     passed,
     failed,
     reportedFailed,
-    identities: identities("tap", passedIds, otherIds, passedIds.length, groups),
-    parsed: plans.length === 1 && outcomes.length === Number(plans[0]) &&
+    identities: { ...identities("tap", passedIds, otherIds, passedIds.length, groups), located },
+    parsed: plans.length === 1 && outcomes.length === Number(plans[0]) && comparable &&
       failed.length === reportedFailed && !/^Bail out!/im.test(text)
   }
 }
 
 /**
- * Reads one run's report, or says plainly that it could not.
+ * Reads one run's report, or says plainly that it could not. `cwd` is where the
+ * runner started, which makes the files it names comparable between trees.
  *
  * @category parsing
  * @since 1.0.0
  */
-export const parse = (text: string): Report => {
+export const parse = (text: string, cwd?: string): Report => {
   const hasUnittest = /^Ran \d+ tests?\b/m.test(text)
   const lastLine = text.trimEnd().split("\n").at(-1)!
   const hasPytest = /^(?:=+[ \t]*)?\d+ [a-z]+(?:,[ \t]*\d+ [a-z]+)* in \d+(?:\.\d+)?s(?: \([^)]*\))?[ \t]*(?:=+)?$/
@@ -236,7 +323,7 @@ export const parse = (text: string): Report => {
   }
   const readers = hasTap ? [tap] : hasUnittest ? [unittest] : hasPytest ? [pytest] : [unittest, pytest, tap]
   for (const reader of readers) {
-    const report = reader(text)
+    const report = reader(text, cwd)
     if (report !== undefined) return report
   }
   return { passed: 0, failed: [], reportedFailed: undefined, parsed: false }
@@ -254,12 +341,15 @@ export const parse = (text: string): Report => {
  * @category parsing
  * @since 1.0.0
  */
-export const read = (streams: { readonly stdout: string; readonly stderr: string }): Report => {
-  if (streams.stderr === "") return parse(streams.stdout)
-  if (streams.stdout === "") return parse(streams.stderr)
-  const complete = [parse(streams.stdout), parse(streams.stderr)].filter((report) => report.parsed)
+export const read = (
+  streams: { readonly stdout: string; readonly stderr: string },
+  cwd?: string
+): Report => {
+  if (streams.stderr === "") return parse(streams.stdout, cwd)
+  if (streams.stdout === "") return parse(streams.stderr, cwd)
+  const complete = [parse(streams.stdout, cwd), parse(streams.stderr, cwd)].filter((report) => report.parsed)
   if (complete.length > 1) return { passed: 0, failed: [], reportedFailed: undefined, parsed: false }
-  return complete[0] ?? parse(`${streams.stdout}\n${streams.stderr}`)
+  return complete[0] ?? parse(`${streams.stdout}\n${streams.stderr}`, cwd)
 }
 
 /**
@@ -279,6 +369,11 @@ export const attribute = (
   if (!current.parsed || !base.parsed) return undefined
   const before = new Set(base.failed)
   const now = new Set(current.failed)
+  // Several failures share a name on one tree and one has it on the other. That
+  // one could be any of them, and blaming a change needs to know which.
+  const unclear = (named: Report, bare: ReadonlySet<string>) =>
+    [...named.identities?.located ?? []].some((name) => bare.has(name))
+  if (unclear(current, before) || unclear(base, now)) return undefined
   return {
     introduced: current.failed.filter((id) => !before.has(id)),
     preexisting: current.failed.filter((id) => before.has(id)),

@@ -57,6 +57,30 @@ describe("HTTP Router, Client SDK, and @effect/ui Routes", () => {
     expect(workerAuthConfig({ ...secret, AUTH_DEV_MODE: "true", GITHUB_CLIENT_ID: "client" }).allowDevLogin).toBe(false)
   })
 
+  it("gives no GitHub account the maintainer role unless the deployment or GitHub names it", async () => {
+    const roleOf = async (login: string, session: object, settings: Record<string, string> = {}) => {
+      const { fetchImpl } = makeTestApp(workerAuthConfig({
+        SESSION_SECRET: "local-fixture-secret", ...settings,
+        CHAT_API: { fetch: async () => Response.json({ signedIn: true, personId: "42", login, ...session }) },
+      }))
+      const response = await fetchImpl("https://smithers.sh/api/session", { headers: { cookie: "host_sess=valid" } })
+      return ((await response.json()) as { user: { role: string } }).user.role
+    }
+    for (const login of ["will", "williamcory", "evmts", "fucory", "roninjin10"]) {
+      expect(await roleOf(login, { role: null })).toBe("user")
+      expect(workerAuthConfig({ SESSION_SECRET: "local-fixture-secret" }).maintainerLogins.has(login)).toBe(false)
+    }
+    expect(await roleOf("octocat", { role: "admin" })).toBe("maintainer")
+    expect(await roleOf("octocat", { role: "maintainer", roleConfirmed: true })).toBe("maintainer")
+    expect(await roleOf("octocat", { role: "admin", roleConfirmed: false })).toBe("user")
+    expect(await roleOf("octocat", { role: "member" })).toBe("user")
+    expect(await roleOf("Octocat", { role: null }, { MAINTAINER_LOGINS: " octocat , other" })).toBe("maintainer")
+    expect(await roleOf("will", { role: null }, { MAINTAINER_LOGINS: "octocat" })).toBe("user")
+    expect(await roleOf("will", { role: null }, { AUTH_DEV_MODE: "true" })).toBe("user")
+    expect(await roleOf("will", { role: null }, { MAINTAINER_LOGINS: " " })).toBe("user")
+    expect([...workerAuthConfig({ SESSION_SECRET: "local-fixture-secret", AUTH_DEV_MODE: "true" }).maintainerLogins]).toEqual(["will"])
+  })
+
   it("serves a no-store /sw.js kill-switch that clears legacy PWA caches and unregisters itself", async () => {
     const noopFetcher = {
       fetch: async () => new Response("not found", { status: 404 }),

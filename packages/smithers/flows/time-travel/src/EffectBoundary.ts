@@ -508,3 +508,125 @@ export const fromEntries = (
     }
     return yield* fromRecords(records)
   })
+
+/**
+ * What the journal can prove about one crossing.
+ *
+ * - `ran`: a `succeeded` record exists.
+ * - `unknown`: the action began and ended without a recorded success. A typed
+ *   failure, a defect and an interruption all read this way, because none of
+ *   them says whether the outside world changed first.
+ * - `open`: the action began and no terminal record exists. It is still
+ *   running, it is parked, or its process died. The journal alone cannot say
+ *   which, so a reader combines this with the run's owner.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export type CrossingOutcome = "ran" | "unknown" | "open"
+
+/**
+ * One effect that crossed its boundary, with the evidence for its outcome.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export interface Crossing {
+  readonly id: string
+  readonly kind: string
+  readonly tier: EffectTier
+  readonly runId: string
+  readonly attempt?: number | undefined
+  /** The key on the record. The engine writes the action's invocation key, not the key it declared. */
+  readonly idempotencyKey?: string | undefined
+  readonly outcome: CrossingOutcome
+  readonly startedSeq: number
+  readonly startedAtMs: number
+  readonly endedSeq?: number | undefined
+  readonly endedAtMs?: number | undefined
+  /**
+   * A new drive took the run while this crossing was unsettled and the action
+   * ran after it, so the outside system may have been asked more than once. A
+   * restart and the end of a durable wait both read this way: each starts the
+   * action's body from the top.
+   */
+  readonly repeated: boolean
+  /**
+   * For an outcome that is not `ran`: the id of a later crossing of the same
+   * kind that ran under the same idempotency key.
+   */
+  readonly ranLaterAs?: string | undefined
+}
+
+/** Ascending, so a page read twice or out of order folds the same way. */
+const bySeq = (entries: ReadonlyArray<JournalEvent.Entry>): ReadonlyArray<JournalEvent.Entry> =>
+  [...entries].sort((left, right) => left.seq - right.seq)
+
+/**
+ * Lists every effect a run began, and what the journal proves about each one.
+ *
+ * Pass one run's boundary entries together with its
+ * `EventTypes.runDecision` entries; other entries are ignored. The engine's
+ * own child-spawn records are left out, because they change nothing outside
+ * the engine.
+ *
+ * {@link fromEntries} answers a rewind, so it refuses a history that is not
+ * one clean crossing. This answers an operator, so it also reads the history a
+ * keyed action leaves when its host stops and a later drive runs it again:
+ * `intended`, `unknown`, `succeeded`. That crossing `ran`, and `repeated` says
+ * the outside system may have been asked twice. A corrupt boundary payload
+ * still fails `invalid`: a list that silently dropped it would claim to be
+ * complete.
+ *
+ * @since 1.0.0
+ * @category projections
+ */
+export const crossings = (
+  entries: ReadonlyArray<JournalEvent.Entry>
+): Effect.Effect<ReadonlyArray<Crossing>, TimeTravelError> =>
+  Effect.gen(function*() {
+    const found = new Map<string, Crossing>()
+    const resumed: Array<number> = []
+    for (const entry of bySeq(entries)) {
+      if (entry.eventType === EventTypes.runDecision) {
+        if ((entry.payload as { readonly decision?: unknown } | null)?.decision === "resumed") resumed.push(entry.seq)
+        continue
+      }
+      const record = yield* decodeEntry(entry)
+      if (record === undefined || reservedKinds.has(record.kind)) continue
+      const before = found.get(record.id)
+      const base = before ?? {
+        id: record.id,
+        kind: record.kind,
+        tier: record.tier,
+        runId: record.runId,
+        ...(record.attempt === undefined ? {} : { attempt: record.attempt }),
+        ...(record.idempotencyKey === undefined ? {} : { idempotencyKey: record.idempotencyKey }),
+        outcome: "open" as const,
+        startedSeq: record.seq,
+        startedAtMs: entry.emittedAtMs,
+        repeated: false
+      }
+      if (record.status === "intended" || base.outcome === "ran") {
+        found.set(record.id, base)
+        continue
+      }
+      const ran = record.status === "succeeded"
+      found.set(record.id, {
+        ...base,
+        outcome: ran ? "ran" : "unknown",
+        endedSeq: record.seq,
+        endedAtMs: entry.emittedAtMs,
+        repeated: base.outcome === "unknown" || resumed.some((seq) => seq > base.startedSeq && seq < record.seq)
+      })
+    }
+    const all = [...found.values()]
+    return all.map((crossing) => {
+      if (crossing.outcome === "ran" || crossing.idempotencyKey === undefined) return crossing
+      const later = all.find((other) =>
+        other.outcome === "ran" && other.startedSeq > crossing.startedSeq && other.kind === crossing.kind &&
+        other.idempotencyKey === crossing.idempotencyKey
+      )
+      return later === undefined ? crossing : { ...crossing, ranLaterAs: later.id }
+    })
+  })

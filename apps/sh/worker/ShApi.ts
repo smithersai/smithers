@@ -89,15 +89,15 @@ export class SessionSecret extends Context.Service<
 
 export class DevelopmentLogin extends Context.Service<DevelopmentLogin, { readonly enabled: boolean }>()("@smthrs/sh/DevelopmentLogin") { }
 
+/** GitHub logins with the hosted maintainer role, beyond the role GitHub gives them on the deployment's repository. */
+export class Maintainers extends Context.Service<Maintainers, { readonly logins: string }>()("@smthrs/sh/Maintainers") { }
+
 export class ChatApiService extends Context.Service<
   ChatApiService,
   { readonly service: string }
 >()("@smthrs/sh/ChatApiService") { }
 
 export class CloudSales extends Context.Service<CloudSales, { readonly policy: "enabled" | "waitlist" }>()("@smthrs/sh/CloudSales") { }
-
-/** GitHub logins that may drive and merge into main. Without it, `DEFAULT_MAINTAINER_LOGINS` applies. */
-export class MaintainerLogins extends Context.Service<MaintainerLogins, { readonly logins: string }>()("@smthrs/sh/MaintainerLogins") { }
 
 export class PublicRepositoryHosting extends Context.Service<
   PublicRepositoryHosting,
@@ -1272,11 +1272,11 @@ export default class ShApi extends Cloudflare.Worker<ShApi>()(
     const self = yield* Cloudflare.Worker
     const development = yield* Effect.serviceOption(DevelopmentLogin)
     yield* Output.named(Output.literal(Option.isSome(development) && development.value.enabled ? "true" : "false"), "AUTH_DEV_MODE")
+    const maintainers = yield* Effect.serviceOption(Maintainers)
+    yield* Output.named(Output.literal(Option.isSome(maintainers) ? maintainers.value.logins : ""), "MAINTAINER_LOGINS")
     const hosting = yield* Effect.serviceOption(PublicRepositoryHosting)
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.slugs : ""), "SH_PUBLIC_APPROVED_REPOSITORIES")
     yield* Output.named(Output.literal(Option.isSome(hosting) ? hosting.value.provisioners : ""), "SH_REPOSITORY_PROVISIONERS")
-    const maintainers = yield* Effect.serviceOption(MaintainerLogins)
-    if (Option.isSome(maintainers)) yield* Output.named(Output.literal(maintainers.value.logins), "MAINTAINER_LOGINS")
     const sales = yield* Effect.serviceOption(CloudSales)
     yield* Output.named(Output.literal(Option.isSome(sales) ? sales.value.policy : "waitlist"), "SH_CLOUD_SALES")
     yield* Config.option(Config.Redacted("CLOUD_LEASE_KEY")).pipe(Effect.orDie)

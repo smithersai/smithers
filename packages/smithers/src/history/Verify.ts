@@ -131,9 +131,13 @@ const refused = (fault: CliError.Fault, code: string, message: string): CliError
 
 /**
  * `runId` and every run it spawned: a delegate flow's steps run in a child
- * execution of the run a control plane launched.
+ * execution of the run a control plane launched. Runs in `skip`, and what
+ * they spawned, are left out.
+ *
+ * @since 1.0.0
+ * @private
  */
-const tree = (runId: string) =>
+export const tree = (runId: string, skip: ReadonlySet<string> = new Set()) =>
   Effect.gen(function*() {
     const sql = yield* SqlClient
     const spawned = (yield* Dialect.tables(sql)).some((table) => table.name === "flows_run_parents")
@@ -144,7 +148,9 @@ const tree = (runId: string) =>
       const edges = spawned
         ? yield* sql<{ run_id: string }>`SELECT child_id AS run_id FROM flows_run_parents WHERE parent_id = ${parent}`
         : []
-      for (const child of [...children, ...edges]) if (!runs.includes(child.run_id)) runs.push(child.run_id)
+      for (const child of [...children, ...edges]) {
+        if (!runs.includes(child.run_id) && !skip.has(child.run_id)) runs.push(child.run_id)
+      }
     }
     return runs
   })

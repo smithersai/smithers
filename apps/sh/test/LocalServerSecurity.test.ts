@@ -128,7 +128,7 @@ describe("local server trust", () => {
     expect(output).not.toContain("SESSION_SECRET")
   })
 
-  it("makes the unowned login a maintainer only for development sign-in", async () => {
+  it("names a default maintainer only for development sign-in", async () => {
     setEnv("MAINTAINER_LOGINS", undefined)
     expect((await start({ auth: { allowDevLogin: false } })).auth.maintainerLogins.has("will")).toBe(false)
     expect((await start({ auth: { allowDevLogin: true } })).auth.maintainerLogins.has("will")).toBe(true)

@@ -23,8 +23,10 @@ producing execution.
 
 ## Check an interrupted CLI run before reusing work
 
-For a local module flow, inspect `smthrs runs show <run-id> --json` and
-`smthrs runs logs <run-id>`. Check any external writes against their destination.
+For a local module flow, run `smthrs runs effects <run-id>`. It lists each
+write the run began, says which ones ran and which are unknown, and prints what
+to do about each. Check every unknown write at its destination.
+`smthrs runs show <run-id> --json` explains why the run stopped.
 A missing completion record can mean a write succeeded just before the host
 stopped. Look for the exact operation ID at the destination.
 
@@ -38,6 +40,9 @@ stopped. Look for the exact operation ID at the destination.
   uncertain, leave the write stopped. Resume a recoverable run only when the
   missing action is safe to repeat. A key must actually prevent duplicates at
   the destination or allow the action to find its earlier result.
+  Give an irreversible action a key and write through
+  [`Action.once`](./implement-an-action.md), and a resume finds the earlier
+  result itself.
 
 `runs retry` starts a new run. Smithers refuses it across a recorded unresolved
 irreversible write, even from an earlier step. Never use an earlier step to

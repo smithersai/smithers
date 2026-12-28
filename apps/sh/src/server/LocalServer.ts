@@ -18,7 +18,7 @@ import { HubTransportError } from "../protocol/Errors.ts"
 import type { SandboxStopReceipt } from "../../worker/SandboxStop.ts"
 import type { TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { TerminalInput } from "../protocol/TerminalInput.ts"
-import { type AuthConfig, authenticateRequest, DEFAULT_MAINTAINER_LOGINS, parseLogins } from "../../worker/Auth.ts"
+import { type AuthConfig, authenticateRequest, maintainerLogins } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
   authorizeCitcSandboxRead,
@@ -39,7 +39,7 @@ import type { SandboxTerminalBridge } from "../../worker/CodeModeMcp.ts"
 import { makeDurableObjectHubStore, operatorAddedRepository } from "../../worker/HubObject.ts"
 import { requestMethod, requestRoute } from "../../worker/RequestTelemetry.ts"
 import { collectCommand, execTimeoutMs } from "../../worker/SandboxExec.ts"
-import { isAllowedHost, isAllowedOrigin, LocalRequestError, localSessionSecret, MAX_LOCAL_BODY_BYTES, requireSafeBind, sandboxEnvironment } from "./LocalSecurity.ts"
+import { hostNames, isAllowedHost, isAllowedOrigin, LocalRequestError, localSessionSecret, MAX_LOCAL_BODY_BYTES, requireSafeBind, sandboxEnvironment } from "./LocalSecurity.ts"
 import { openLocalStorage } from "./LocalStorage.ts"
 import { makeDiskAssetsFetcher } from "./StaticAssets.ts"
 import { FetchHttpClient } from "effect/http"
@@ -86,7 +86,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   const allowDevLogin = options.auth?.allowDevLogin ?? (process.env.AUTH_DEV_MODE === "true" && !ghClientId && !options.auth?.chatApi)
   const configuredSecret = options.auth?.sessionSecret ?? (process.env.SESSION_SECRET || undefined)
   requireSafeBind(host, { explicitSecret: configuredSecret !== undefined, devLogin: allowDevLogin })
-  const allowedHosts = parseLogins([...(options.allowedHosts ?? []), process.env.SMITHERS_SH_ALLOWED_HOSTS ?? ""].join(","))
+  const allowedHosts = hostNames([...(options.allowedHosts ?? []), process.env.SMITHERS_SH_ALLOWED_HOSTS ?? ""].join(","))
   const ownDataDir = options.dataDir === undefined
   const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), "smithers-sh-sandboxes-"))
   const staticDir = options.staticDir ?? process.env.SMITHERS_SH_DIST
@@ -129,10 +129,7 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
     sessionSecret: configuredSecret ?? localSessionSecret(dataDir),
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
-    maintainerLogins:
-      options.auth?.maintainerLogins ??
-      // "will" is the default name for development sign-in only.
-      parseLogins(process.env.MAINTAINER_LOGINS ?? (allowDevLogin ? "will," : "") + DEFAULT_MAINTAINER_LOGINS),
+    maintainerLogins: options.auth?.maintainerLogins ?? maintainerLogins(process.env.MAINTAINER_LOGINS, allowDevLogin),
     allowDevLogin,
   }
 
