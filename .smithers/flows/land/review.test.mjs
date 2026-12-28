@@ -724,9 +724,12 @@ test("a null receipt or a rollout that can't be parsed refuses a normal land; th
     `${JSON.stringify({ type: "response_item", payload: { type: "message", role: "user", content: 7 } })}\n`
   )
   await assert.rejects(landing(), /does not prove itself/)
-  chmodSync(rolloutPath, 0o000)
   try {
-    await assert.rejects(landing(), /does not prove itself: its session cannot be checked/)
+    // Root reads a file of any mode, so only another user meets this refusal.
+    if (process.getuid?.() !== 0) {
+      chmodSync(rolloutPath, 0o000)
+      await assert.rejects(landing(), /does not prove itself: its session cannot be checked/)
+    }
     assert.equal(onMain(), "base")
     await landing({ noReviewNeeded: "the reviewer's files are damaged" })
     assert.equal(onMain(), "fix: a lane")
