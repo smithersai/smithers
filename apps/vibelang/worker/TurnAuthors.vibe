@@ -4,25 +4,34 @@
 import { rank, type Role } from "../src/core/conversation.vibe"
 import { turnHeard } from "../src/core/sequenceDecision.vibe"
 import { postOwnerKey } from "./ObjectStorage.vibe"
+import { MAX_TURNS } from "./Reply.vibe"
 import type { Storage } from "./Objects.vibe"
 import type { Unreachable } from "./Unreachable.vibe"
 
-/** The posts whose turns the acting person's agent reads. Without this service it reads every turn. */
+/**
+ * The posts whose turns the acting person's agent reads, of those up to the one it answers, oldest first. Without this
+ * service it reads every turn.
+ */
 export service TurnAuthors {
   heard(posts: ReadonlyArray<string>): ReadonlySet<string>!!
 }
 
-/** The posts, `answered` included, by people whose role now is at least `acting`; a post with no owner is a guest's. */
-export effect function heardPosts(storage: Storage, roleOf: (owner: string) => Role!Unreachable, acting: Role, answered: string, posts: ReadonlyArray<string>) {
+/**
+ * The last of `posts`, which the reply answers, and those by people whose role now is at least `acting`; a post with no
+ * owner is a guest's. A reply asks for the roles of the MAX_TURNS people who posted last, however many ever posted:
+ * anyone else counts as a guest, and their posts are older than the MAX_TURNS turns a prompt holds.
+ */
+export effect function heardPosts(storage: Storage, roleOf: (owner: string) => Role!Unreachable, acting: Role, posts: ReadonlyArray<string>) {
   const owners = try promise(() => storage.list({ prefix: postOwnerKey("") }))
   const ownerOf = (post: string) => String(owners.get(postOwnerKey(post)) ?? "")
-  const people = [...new Set(posts.map(ownerOf))]
+  const answered = posts[posts.length - 1]
+  const people = [...new Set(posts.map(ownerOf).reverse())].slice(0, MAX_TURNS)
   const ranks = new Map(try all(people.map((owner) => effect {
     // A role that can't be read is a guest's: the agent reads less, never more.
     const role = owner === "" ? "viewer" as const : roleOf(owner) catch () => "viewer" as const
     return [owner, rank(role)] as const
   }), { concurrency: 4 }))
-  const heard: ReadonlySet<string> = new Set(posts.filter((post) => turnHeard(post === answered, ranks.get(ownerOf(post))!, rank(acting))))
+  const heard: ReadonlySet<string> = new Set(posts.filter((post) => turnHeard(post === answered, ranks.get(ownerOf(post)) ?? rank("viewer"), rank(acting))))
   try (Effect.logInfo("vibelang.reply.turns") |> Effect.annotateLogs(%, { posts: posts.length, heard: heard.size }))
   return heard
 }

@@ -287,7 +287,7 @@ function conversationBody(state: ObjectState, budgets: Namespace<BudgetShape>, h
           const refusal = try (reached(runtime, "accounts", account.draftWiki(owner, page, ask, key)) |> Effect.mapError(%, () => new WikiFailure({ reason: "unavailable" })))
           if (refusal !== null) throw new WikiFailure({ reason: refusal })
         } }
-        const turns: TurnAuthors.Shape = { heard: (posts) => heardPosts(state.raw.storage, identity.role, principal.role, answers ?? "", posts) }
+        const turns: TurnAuthors.Shape = { heard: (posts) => heardPosts(state.raw.storage, identity.role, principal.role, posts) }
         try (actionRuns.alarm(spend, model, history) |> Effect.provideService(%, WikiDrafting, wikiDrafting) |> Effect.provideService(%, TurnAuthors, turns) |> Effect.provideService(%, AgentActions, tools) |> Effect.provideService(%, ActionDevice, Context.get(actionContext, importFactory)))
       }),
     }

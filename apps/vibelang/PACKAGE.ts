@@ -28,6 +28,7 @@ const sources = [
   Smithers.glob("//apps/vibelang/e2e/**/*"),
   Smithers.glob("//apps/vibelang/skills/**/*"),
   Smithers.glob("//apps/vibelang/scripts/**/*"),
+  // `pnpm test:unit` also runs `test:proofs`, the proof harness's own tests.
   Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json,tsv}"),
   Smithers.glob("//apps/vibelang/wiki/**/*"),
   Smithers.file("//apps/vibelang/package.json"),
@@ -97,8 +98,7 @@ const landing = Smithers.Shell.Test({
 const test = Smithers.Shell.Test({
   summary: "Run the property, integration, scene, runtime and surface suites on the mock backend.",
   shell: "cd apps/vibelang && pnpm test:unit",
-  // `pnpm test` also runs `test:proofs`, the proof harness's own tests.
-  data: [...sources, Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json}")],
+  data: sources,
   timeout: "40m"
 })
 

@@ -8,7 +8,7 @@ import { prepare } from "../src/actions/execution.vibe"
 import { prepareHistory } from "../worker/historyInvocation.vibe"
 import { Actions, ActionFailure } from "../src/actions/Actions.vibe"
 
-interface FaultAnswer { readonly status: number; readonly body: string }
+interface FaultAnswer { readonly status: number; readonly body: string; readonly headers?: Record<string, string> }
 
 /** A faulty Effect transport: refused, unavailable or malformed replies only. */
 function faulty(routes: Record<string, FaultAnswer>) {
@@ -17,7 +17,7 @@ function faulty(routes: Record<string, FaultAnswer>) {
     const key = `${request.method} ${url.pathname}${url.search}`
     return routes[key] === undefined
       ? fail(new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, cause: "offline" }) }))
-      : succeed(HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.text(routes[key]!.body, { status: routes[key]!.status }))))
+      : succeed(HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.text(routes[key]!.body, { status: routes[key]!.status, headers: routes[key]!.headers ?? {} }))))
   })
   return { client }
 }
@@ -47,6 +47,26 @@ describe("LiveActions faulty services", () => {
         expect(eventsFailed._tag).toBe("Failure")
         expect(unreachable).toBe("unavailable")
       })
+    }
+    }
+  })
+})
+
+describe("LiveActions lists a flow's runs", () => {
+  it.effect("asks past pages that hold none of them, and stops at the first that does", () => effect {
+    const tour = { id: "aold", flow: "vibelang/Tour", door: "button", actor: "person", state: "passed", started: 1, at: 1, result: "", steps: [] }
+    const { client } = faulty({
+      "GET /api/actions/runs?flow=vibelang%2FTour": { status: 200, body: "[]", headers: { "x-vibelang-next": "9000000000000-a500" } },
+      "GET /api/actions/runs?flow=vibelang%2FTour&after=9000000000000-a500": { status: 200, body: JSON.stringify([tour]), headers: { "x-vibelang-next": "9000000000001-a550" } },
+      "GET /api/actions/runs?flow=vibelang%2FPost": { status: 200, body: "[]" },
+    })
+    provide Layer.succeed(HttpClient.HttpClient, client) {
+    provide LiveActions("https://a.test") {
+      const actions = try Actions
+      // A third page is not among the answers, so asking for it would fail as unavailable.
+      const tours = try actions.runs("vibelang/Tour")
+      const posts = try actions.runs("vibelang/Post")
+      try Effect.try(() => expect([tours.map((run) => run.id), posts]).toEqual([["aold"], []]))
     }
     }
   })

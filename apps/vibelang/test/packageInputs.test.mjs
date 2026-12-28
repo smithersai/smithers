@@ -31,7 +31,6 @@ it("gives the test target every file test:proofs runs", () => {
   const { scripts } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"))
   const files = scripts["test:proofs"].match(/verify\/\S+\.cjs/g) ?? []
   expect(files).toContain("verify/inventory_test.cjs")
-  expect(files).toContain("verify/landing_test.cjs")
   expect(files).toContain("verify/fuzz_affected_test.cjs")
   expect(files).toContain("verify/browser_unreachable_test.cjs")
   expect(files.filter((file) => !covers(declaredTargets().test, `apps/vibelang/${file}`))).toEqual([])

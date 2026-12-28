@@ -167,7 +167,11 @@ describe("the durable issues execution", () => {
     const revised = try run(asking({ op: "spec-revise", revision: 0, text: "# Specification", key: "revise" }))
     const again = try run(asking({ key: "later" }))
     const stored = try promise(() => storage.get("gates/state"))
+    // A text that is gone is an outage, never an empty body.
+    for (const key of (try promise(() => storage.list({ prefix: "wiki/blob/" }))).keys()) try promise(() => storage.delete(key))
+    const lost = try Effect.flip(run(asking({ key: "long" })))
     try Effect.try(() => {
+      expect(lost).toMatchObject({ reason: "unavailable" })
       expect(new TextEncoder().encode(JSON.stringify(many)).byteLength).toBeGreaterThan(6_000_000)
       expect(read.items.map((item) => [item.body, item.notes.map((note) => note.text)])).toEqual(many.map((item) => [item.body, item.notes.map((note) => note.text)]))
       expect(read).not.toHaveProperty("spilled")

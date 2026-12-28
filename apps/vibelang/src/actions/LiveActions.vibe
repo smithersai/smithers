@@ -21,7 +21,8 @@ export function LiveActions(origin: string) {
   return Layer.effect(Actions, effect {
     const client = try HttpClient.HttpClient
     const random = try Effect.provide(SecureRandom.SecureRandom, WebCrypto.layer)
-    effect function request<A, I>(schema: Schema.Codec<A, I>, method: "GET" | "POST" | "DELETE", path: string, body?: object) {
+    /** The answer's value, and the cursor of the page after it when the answer names one. */
+    effect function answered<A, I>(schema: Schema.Codec<A, I>, method: "GET" | "POST" | "DELETE", path: string, body?: object) {
       const base = method === "GET" ? HttpClientRequest.get(origin + ACTIONS_PATH + path) : method === "POST" ? HttpClientRequest.post(origin + ACTIONS_PATH + path) : HttpClientRequest.delete(origin + ACTIONS_PATH + path)
       const response = try Effect.mapError(client.execute(body === undefined ? base : HttpClientRequest.bodyJsonUnsafe(base, body)), failed)
       const value = try Effect.mapError(response.json, failed)
@@ -29,7 +30,20 @@ export function LiveActions(origin: string) {
         const failure = Schema.decodeUnknownEffect(Failure)(value) catch () => ({ code: "unavailable" })
         throw new ActionFailure({ code: failure.code })
       }
-      return try Effect.mapError(Schema.decodeUnknownEffect(schema)(value), failed)
+      return { value: try Effect.mapError(Schema.decodeUnknownEffect(schema)(value), failed), next: response.headers["x-vibelang-next"] }
+    }
+    effect function request<A, I>(schema: Schema.Codec<A, I>, method: "GET" | "POST" | "DELETE", path: string, body?: object) {
+      return (try answered(schema, method, path, body)).value
+    }
+    /** The newest page of `flow`'s runs. A page of other flows' runs is empty and names the next, so an old run is still found. */
+    effect function runs(flow: string) {
+      const newest = `/runs?flow=${try segmentOf(flow)}`
+      let path = newest
+      while (true) {
+        const page = try answered(Schema.Array(Run), "GET", path)
+        if (page.value.length > 0 || page.next === undefined) return page.value
+        path = `${newest}&after=${page.next}`
+      }
     }
     const commands = () => request(Schema.Array(Registered), "GET", "/commands")
     effect function start(flow: string, input: Schema.Json, door: Door) {
@@ -39,7 +53,7 @@ export function LiveActions(origin: string) {
     const service: Actions.Shape = {
       list: () => request(Schema.Array(Registered), "GET", ""),
       commands,
-      runs: effect (flow) => try request(Schema.Array(Run), "GET", `/runs?flow=${try segmentOf(flow)}`),
+      runs,
       read: effect (id) => try request(Run, "GET", `/runs/${try segmentOf(id)}`),
       start,
       rerun: effect (previous) => {

@@ -140,7 +140,10 @@ binding until an originating post owner is persisted and verified through the li
   `worker/TurnAuthors.vibe`). Everyone still sees every turn on the page. A turn is an instruction to a model that
   holds the acting person's tools, so a guest can't leave one for a maintainer's agent. An author whose role can't be
   read counts as a guest.
-- Not covered: text the agent reads through its tools (issues, the wiki, history) can still be written by anyone who
+- A reply asks for the roles of the 24 people who posted last, as many as the turns a prompt holds, so its cost doesn't
+  grow with everyone who ever posted. Anyone else counts as a guest.
+- Not covered: people of the same role read each other's turns, so one contributor can still leave an instruction for
+  another's agent. Text the agent reads through its tools (issues, the wiki, history) can also be written by anyone who
   may write there.
 
 ## Package review, 2026-12-28: sign-in starts are limited

@@ -33,11 +33,13 @@ src/actions/execution.vibe	prepare	?? raw.conversation	Default: an absent option
 src/actions/execution.vibe	prepare	?? raw.conversation	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 src/actions/execution.vibe	prepare	?? raw.conversation	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 src/actions/execution.vibe	prepare	?? raw.text	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
+src/actions/execution.vibe	prepare	default conversation: string = "home"	Default: a sandbox action whose host names no conversation runs in the shared one
 src/actions/execution.vibe	refused	&& decoded && answer.refusal !== null	Forwards: reads a value or flag another proved decision or the message set; chooses nothing new
+src/actions/LiveActions.vibe	LiveActions/callback/answered	catch () => ({ code: "unavailable" })	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
+src/actions/LiveActions.vibe	LiveActions/callback/answered	method === "GET"	Variant dispatch on the HTTP method
+src/actions/LiveActions.vibe	LiveActions/callback/answered	method === "POST"	Variant dispatch on the HTTP method
 src/actions/LiveActions.vibe	LiveActions/callback/command	default door = "slash"	Mode flag: the production path by default (probe the stored session, live output, a command through the slash door, an unrecorded tour end, the scroll's own follow intent, the repository's branch and root); the mock path and tests pass the other (batch 72)
-src/actions/LiveActions.vibe	LiveActions/callback/request	catch () => ({ code: "unavailable" })	Host boundary: an unreachable service answers unavailable (503 or its code), never a partial result (batch 73)
-src/actions/LiveActions.vibe	LiveActions/callback/request	method === "GET"	Variant dispatch on the HTTP method
-src/actions/LiveActions.vibe	LiveActions/callback/request	method === "POST"	Variant dispatch on the HTTP method
+src/actions/LiveActions.vibe	LiveActions/callback/runs	page.value.length > 0 || page.next === undefined	Paging: an empty page that names a next one is not the last, so the next is asked for; the first run found, or no next page, ends it
 src/actions/MockActions.vibe	MockActions/callback	value principal.actor === "agent"	Mock mode (VL-13): the fixture backend's scripted behavior, not a product decision; the live hosts' decisions are proved
 src/actions/MockActions.vibe	MockActions/callback/authorize	entry.least === "viewer"	Mock mode (VL-13): the fixture actions; their role gate is the proved catalogDecision
 src/actions/MockActions.vibe	MockActions/callback/callback	&& Option.isSome(last) && last.value.type === "ReplyFailed"	Mock mode (VL-13): the forced mock backend, not a product decision
@@ -1168,7 +1170,6 @@ worker/apiObjects.vibe	conversationBody/callback/alarm/callback	?? request?.acto
 worker/apiObjects.vibe	conversationBody/callback/alarm/callback	answering	Forwards: whether the held reply names a post, passed whole to the proved alarmOwner, alarmName and alarmAgent
 worker/apiObjects.vibe	conversationBody/callback/alarm/callback	answering	Forwards: whether the held reply names a post, passed whole to the proved alarmOwner, alarmName and alarmAgent
 worker/apiObjects.vibe	conversationBody/callback/alarm/callback/callback	find entry.id === answers	Lookup: finds the record a view or step names by id or name; which one is named is decided elsewhere
-worker/apiObjects.vibe	conversationBody/callback/alarm/callback/heard	?? answers	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	conversationBody/callback/callback	?? afterOf(url)	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
 worker/apiObjects.vibe	historyBody	default exporter: Exporter = off	Seam: the production dependency, policy or store by default; the parameter exists so a test injects a faulty or fixture one (AGENTS.md, no mocks); no product choice (batch 72)
 worker/apiObjects.vibe	historyBody/callback/callback	?? afterOf(new URL(request.url, "http://history.invalid"))	Default: an absent optional value reads as its empty value; nothing of the view's own choosing
@@ -1467,6 +1468,7 @@ worker/SpecificationReviewers.vibe	callback/review	!admission.admitted	Forwards 
 worker/SpecificationReviewers.vibe	callback/review	catch effect () => { try (Effect.logWarning("vibelang.budget.usage") |> Effect.annotateLogs(%, { outcome: "unavailable" }))...	Unreported usage: an unreadable meter reads as zero tokens and one unreported call, which the proved spend rules (hostFactsDecision) treat as unreported (batch 73)
 worker/SpecificationReviewers.vibe	callback/review	meter.ledgerUnavailable()	Host boundary: the budget ledger's availability
 worker/SpecificationReviewers.vibe	specificationModels	catch () => undefined	Absence: a failed read, decode or lookup reads as absent (undefined, null, empty); the caller's own branch, counted, decides what absent means (batch 73)
+worker/TurnAuthors.vibe	heardPosts/callback	?? ranks.get(ownerOf(post))	Least privilege: a person whose role a reply does not ask for, past the prompt's worth who posted last, counts as a guest, so the agent reads less, never more
 worker/TurnAuthors.vibe	heardPosts/callback	value post === answered	Observation: the post the reply answers, passed whole to the proved turnHeard
 worker/TurnAuthors.vibe	heardPosts/callback/callback	catch () => "viewer" as const	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more
 worker/TurnAuthors.vibe	heardPosts/callback/callback	owner === ""	Least privilege: a missing post owner, an unreadable role or a request that names no reader counts as a guest, so the agent reads less and a stranger sees less, never more

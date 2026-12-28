@@ -213,5 +213,11 @@ describe("the run list", () => {
     try start("aonce")
     expect((try promise(() => storage.list({ prefix: "action-recent/" }))).size).toBe(1)
     expect((try directory.list("", GUEST, "")).runs.length).toBe(1)
+    // A host that stopped after the index was written, before its step was journaled, runs the step again.
+    const place = "action-recent/9000000000000-ahalf"
+    try promise(() => storage.put({ "action-index/ahalf": "ahalf", [place]: { id: "ahalf", flow: "vibelang/Tour" } }))
+    try start("ahalf")
+    const rows = [...(try promise(() => storage.list({ prefix: "action-recent/" }))).keys()]
+    expect(rows.filter((key) => key.endsWith("-ahalf"))).toEqual([place])
   }, 60_000)
 })

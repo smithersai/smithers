@@ -5450,8 +5450,8 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/specification.vibe:40:2 branch 0` | `revision-checks` | `test/gates.test.vibe:86` |
 | `src/core/specification.vibe:47:17 branch 0` | `scripted-reviewer` | `test/gates.test.vibe:86` |
 | `src/core/specification.vibe:47:17 branch 1` | `scripted-reviewer` | `test/gates.test.vibe:86` |
-| `src/core/specification.vibe:47:112 branch 1` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:274` |
-| `src/core/specification.vibe:50:2 branch 0` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:274` |
+| `src/core/specification.vibe:47:112 branch 1` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:278` |
+| `src/core/specification.vibe:50:2 branch 0` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:278` |
 | `src/core/specification.vibe:52:2 branch 0` | `scripted-reviewer` | `test/gates.test.vibe:144` |
 | `src/core/specification.vibe:55:236 branch 1` | `scripted-reviewer` | `test/gates.test.vibe:130` |
 | `src/core/specification.vibe:64:83 branch 1` | `specification-seeded` | `test/specificationEdges.coverage.test.vibe:127` |
@@ -5460,7 +5460,7 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/specification.vibe:66:84 branch 1` | `specification-seeded` | `test/specificationEdges.coverage.test.vibe:127` |
 | `src/core/specification.vibe:31:21 statement` | `revision-checks` | `test/specificationEdges.coverage.test.vibe:79` |
 | `src/core/specification.vibe:40:22 statement` | `revision-checks` | `test/gates.test.vibe:86` |
-| `src/core/specification.vibe:50:28 statement` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:274` |
+| `src/core/specification.vibe:50:28 statement` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:278` |
 | `src/core/specification.vibe:52:90 statement` | `scripted-reviewer` | `test/gates.test.vibe:144` |
 
 **`src/core/specificationDecision.vibe`**

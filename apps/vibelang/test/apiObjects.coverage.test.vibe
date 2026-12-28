@@ -11,6 +11,7 @@ import { HttpClientRequest, HttpServerRequest, HttpServerResponse } from "effect
 import { apiFetch, sandboxIdentityOf } from "../worker/apiObjects.vibe"
 import { signedOutGateway } from "../worker/SandboxHttp.vibe"
 import { postOwnerKey } from "../worker/ObjectStorage.vibe"
+import { MAX_TURNS } from "../worker/Reply.vibe"
 import { heardPosts } from "../worker/TurnAuthors.vibe"
 import { Unreachable } from "../worker/Unreachable.vibe"
 import { ExecutionObject } from "@smthrs/platform-cloudflare"
@@ -173,8 +174,20 @@ describe("whose turns the agent reads", () => {
     const storage = (try w.storageOf("conversation", "home")) as unknown as Parameters<typeof heardPosts>[0]
     for (const [post, owner] of [["p1", "1"], ["p2", "2"], ["p3", "1"]] as const) try promise(() => storage.put(postOwnerKey(post), owner))
     const roleOf = effect (owner: string) => { if (owner === "2") throw new Unreachable({ what: "accounts" }); return "maintainer" as const }
-    expect([...(try heardPosts(storage, roleOf, "contributor", "p4", ["p1", "p2", "p3", "p4", "p5"]))]).toEqual(["p1", "p3", "p4"])
-    expect([...(try heardPosts(storage, roleOf, "viewer", "p5", ["p1", "p2", "p5"]))]).toEqual(["p1", "p2", "p5"])
+    expect([...(try heardPosts(storage, roleOf, "contributor", ["p1", "p2", "p3", "p4"]))]).toEqual(["p1", "p3", "p4"])
+    expect([...(try heardPosts(storage, roleOf, "viewer", ["p1", "p2", "p5"]))]).toEqual(["p1", "p2", "p5"])
+  }))
+
+  it.live("a reply asks for a prompt's worth of roles however many people ever posted, the last to post first", () => scoped(effect {
+    const w = try world(true, 1000000, "tools")
+    const storage = (try w.storageOf("conversation", "home")) as unknown as Parameters<typeof heardPosts>[0]
+    const posts = Array.from({ length: 3 * MAX_TURNS }, (_, at) => `p${at}`)
+    for (const [at, post] of posts.entries()) try promise(() => storage.put(postOwnerKey(post), `person${at}`))
+    const asked: Array<string> = []
+    const roleOf = effect (owner: string) => { asked.push(owner); return "maintainer" as const }
+    const heard = try heardPosts(storage, roleOf, "maintainer", posts)
+    expect([...asked].sort()).toEqual(posts.slice(-MAX_TURNS).map((post) => post.replace("p", "person")).sort())
+    expect([...heard]).toEqual(posts.slice(-MAX_TURNS))
   }))
 })
 
@@ -344,7 +357,8 @@ describe("signed in", () => {
     const listed = (try ask("GET", "/api/actions/runs?flow=vibelang%2FPost")).body as ReadonlyArray<{ readonly id: string; readonly door: string }>
     expect(listed.map((row) => row.door).sort()).toEqual(["agent", "button"])
     expect(new Set(listed.map((row) => row.id)).size).toBe(2)
-    expect(try ask("GET", "/api/actions/runs/a1/events")).toMatchObject({ status: 200, type: "text/event-stream" })
+    // A cursor that is no number follows from the start.
+    for (const after of ["", "?after=x"]) expect(try ask("GET", `/api/actions/runs/a1/events${after}`)).toMatchObject({ status: 200, type: "text/event-stream" })
     expect(try ask("POST", "/api/actions/runs/a1/rerun", { id: "a2" }, { props: OWNER })).toMatchObject({ status: 202, body: { id: "a2" } })
     expect((try ask("DELETE", "/api/actions/runs/a1", undefined, { props: OWNER })).status).toBe(200)
   }))
