@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert"
+import { spawnSync } from "node:child_process"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -19,6 +20,9 @@ const good = {
 const withAssistant = (content: string) => ({
   messages: [good.messages[0], good.messages[1], { role: "assistant", content }]
 })
+
+/** A row whose user turn is `content`, for text that is not TypeScript. */
+const asked = (content: string) => ({ messages: [{ role: "user", content }, good.messages[2]] })
 
 const rejects = (text: string, fragment: string) => {
   const problems = validateDataset(text)
@@ -42,7 +46,7 @@ describe("validateDataset", () => {
     assert.deepEqual(validateDataset(row(withAssistant([
       'import * as AgentAction from "@smthrs/agent/AgentAction"',
       'import * as AgentEvent from "@smthrs/harness/AgentEvent"',
-      'import * as Command from "@smthrs/fs/Command"',
+      'import * as Model from "@smthrs/model/Model"',
       'export { Flow } from "@smthrs/flow"'
     ].join("\n")))), [])
   })
@@ -91,7 +95,7 @@ describe("validateDataset", () => {
         expression.includes("engine-harness") ? 'missing workspace package' : 'unpublished path')
     }
     assert.deepEqual(validateDataset(row(withAssistant([
-      'type Command = import("@smthrs/fs/Command").Command',
+      'type Model = import("@smthrs/model/Model").Model',
       'type Flow = typeof import("@smthrs/flow")'
     ].join("\n")))), [])
   })
@@ -215,6 +219,67 @@ describe("validateDataset", () => {
     })), [])
   })
 
+  test("rejects assistant content that is not TypeScript source", () => {
+    const fence = "`".repeat(3)
+    const old = 'import * as Old from "@smthrs/engine-harness"'
+    // The parser reads a fence as template literals, so the import inside it was never seen.
+    rejects(row(withAssistant(`${fence}ts\n${old}\n${fence}`)), "message 3: assistant content has a Markdown fence")
+    rejects(row(withAssistant(`Sure\n${fence}ts\n${old}\n${fence}`)), "Markdown fence")
+    rejects(row(withAssistant("export const a = 1\nexport default Flow.make((((")), "first syntax error on line 2")
+    rejects(row(withAssistant("I cannot help with that.")), "is not TypeScript source")
+    // A fence inside a string is ordinary source, and so is a prompt that quotes one.
+    assert.deepEqual(validateDataset(row(withAssistant(`export const text = "${fence}cell\\n${fence}"`))), [])
+    assert.deepEqual(validateDataset(row({
+      messages: [{ role: "user", content: `Fix this:\n${fence}ts\nlet x =\n${fence}` }, good.messages[2]]
+    })), [])
+  })
+
+  test("rejects an unexpanded template token as a whole message", () => {
+    rejects(
+      row({ messages: [{ role: "system", content: "<CHEATSHEET_V0>" }, good.messages[1], good.messages[2]] }),
+      "message 1: content is an unexpanded placeholder"
+    )
+    assert.deepEqual(validateDataset(row({
+      messages: [{ role: "system", content: "Replace <NAME> in the template." }, good.messages[1], good.messages[2]]
+    })), [])
+  })
+
+  test("rejects conversations the chat format does not allow", () => {
+    const [system, user, assistant] = good.messages
+    const order = "turns must alternate"
+    rejects(row({ messages: [user, { role: "tool", content: "x" }, assistant] }), "message 2: role is not one of")
+    rejects(row({ messages: [user, system, assistant] }), `message 2: ${order}`)
+    rejects(row({ messages: [system, system, user, assistant] }), `message 2: ${order}`)
+    rejects(row({ messages: [user, assistant, assistant] }), `message 3: ${order}`)
+    rejects(row({ messages: [user, user, assistant] }), `message 2: ${order}`)
+    rejects(row({ messages: [assistant, user, assistant] }), `message 1: ${order}`)
+    assert.deepEqual(validateDataset(row({ messages: [user, assistant] })), [])
+    assert.deepEqual(validateDataset(row({ messages: [system, user, assistant, user, assistant] })), [])
+  })
+
+  test("rejects a repeated row and names the first copy", () => {
+    assert.deepEqual(validateDataset(`${row(good)}\n${row(withAssistant("export {}"))}\n${row(good)}\n`), [
+      "row 3: repeats row 1"
+    ])
+  })
+
+  test("rejects a repeated key, whose first value no other check can see", () => {
+    const hidden = `fw_${"a".repeat(24)}`
+    const turns = JSON.stringify([good.messages[1], good.messages[2]])
+    const secret = JSON.stringify([{ role: "user", content: hidden }])
+    for (const text of [
+      `{"messages":${secret},"messages":${turns}}`,
+      `{"messages":[{"role":"user","content":"${hidden}","content":"hi"},${JSON.stringify(good.messages[2])}]}`
+    ]) {
+      const problems = validateDataset(text)
+      assert.equal(problems.length, 1)
+      assert.ok(problems[0]!.startsWith("row 1: not canonical JSON"), problems[0])
+      assert.ok(!problems[0]!.includes(hidden))
+    }
+    rejects(`${row(good)} `, "row 1: not canonical JSON")
+    rejects(`${row(good)}\r\n`, "row 1: not canonical JSON")
+  })
+
   test("rejects a non-object row instead of crashing", () => {
     rejects("null", "row 1: not a JSON object")
     rejects("[1]", "row 1: not a JSON object")
@@ -254,21 +319,99 @@ describe("validateDataset", () => {
     rejects(row(withAssistant("see ~/Desktop/work")), "absolute host path")
     rejects(row(withAssistant("~/Desktop/fireworks-smithers-finetune/work")), "absolute host path")
     rejects(row(withAssistant(`cd "~${"bob"}/src"`)), "absolute host path")
-    rejects(row(withAssistant(`C:\\${"Users"}\\alice\\src`)), "absolute host path")
+    for (const separator of ["\\", "\\\\", "/"]) {
+      for (const users of ["Users", "users"]) {
+        rejects(row(asked(["c:", users, "alice", "src"].join(separator))), "absolute host path")
+      }
+    }
+    for (const path of [`/${"root"}/.ssh`, `/${"var"}/folders/ab/T`, `/${"private"}/tmp/x`, `file:///${"home"}/bob`]) {
+      rejects(row(asked(`open ${path}`)), "absolute host path")
+    }
+  })
+
+  test("accepts paths that name no host", () => {
+    for (const text of [
+      `https://example.com/${"home"}/page`,
+      `see https://example.com/a/${"Users"}/guide.`,
+      "examples/ralph-loop.jsx",
+      `src/${"root"}/index.ts`,
+      `./${"root"}/index.ts`
+    ]) assert.deepEqual(validateDataset(row(asked(text))), [], text)
+    // A URL does not excuse the path that follows it.
+    rejects(row(asked(`https://example.com /${"home"}/bob`)), "absolute host path")
   })
 
   test("rejects credential shapes in content", () => {
-    rejects(row(withAssistant(`key = "fw_${"a".repeat(24)}"`)), "Fireworks API key")
-    rejects(row(withAssistant(`sk-${"a".repeat(32)}`)), "OpenAI-style API key")
-    rejects(row(withAssistant(`ghp_${"a".repeat(36)}`)), "GitHub token")
-    rejects(row(withAssistant("AKIAABCDEFGHIJKLMNOP")), "AWS access key")
-    rejects(row(withAssistant("-----BEGIN OPENSSH PRIVATE KEY-----")), "private key")
-    rejects(row(withAssistant(`Bearer ${"eyJ"}hbGciOiJIUzI1NiJ9.${"eyJ"}zdWIiOiIxMjM0In0.${"s".repeat(22)}`)), "JSON Web Token")
+    // Assembled at run time, so no secret scanner reads this file as a leak.
+    const shapes: ReadonlyArray<readonly [label: string, value: string]> = [
+      ["Fireworks API key", `fw_${"a".repeat(24)}`],
+      ["OpenAI-style API key", `sk-${"a".repeat(32)}`],
+      ["GitHub token", `ghp_${"a".repeat(36)}`],
+      ["GitHub token", `github_pat_${"a".repeat(30)}`],
+      ["GitLab token", `glpat-${"a".repeat(20)}`],
+      ["AWS access key", `AKIA${"A".repeat(16)}`],
+      ["AWS access key", `ASIA${"A".repeat(16)}`],
+      ["Google API key", `AIza${"a".repeat(35)}`],
+      ["Slack token", `xoxb-${"1".repeat(12)}`],
+      ["Slack token", `xapp-${"1".repeat(12)}`],
+      ["Stripe key", `sk_live_${"a".repeat(24)}`],
+      ["npm token", `npm_${"a".repeat(36)}`],
+      ["Hugging Face token", `hf_${"a".repeat(34)}`],
+      ["private key", `-----BEGIN ${"OPENSSH PRIVATE KEY"}-----`],
+      ["private key", `-----BEGIN ${"PGP PRIVATE KEY BLOCK"}-----`],
+      ["JSON Web Token", `Bearer ${"eyJ"}hbGciOiJIUzI1NiJ9.${"eyJ"}zdWIiOiIxMjM0In0.${"s".repeat(22)}`],
+      ["password in a URL", `postgres://app:${"hunter2"}@db.example.com/main`]
+    ]
+    for (const [label, value] of shapes) {
+      // Either side of the conversation can carry a leak.
+      rejects(row(asked(`use ${value} here`)), `message 1: content contains ${label}`)
+      rejects(row(withAssistant(`export const key = ${JSON.stringify(value)}`)), `message 3: content contains ${label}`)
+    }
+  })
+
+  test("accepts URLs and names that only resemble a credential", () => {
+    for (const text of [
+      "http://localhost:3000/@scope/pkg",
+      "postgres://${user}:${password}@db.example.com/main",
+      "task-runner and sk-short",
+      "npm_config_registry"
+    ]) assert.deepEqual(validateDataset(row(asked(text))), [], text)
   })
 
   test("rejects an empty dataset and unparsable rows", () => {
     rejects("\n\n", "dataset is empty")
     rejects("{", "row 1: not valid JSON")
+  })
+
+  test("numbers rows by physical line and rejects blank ones", () => {
+    assert.deepEqual(validateDataset(`${row(good)}\n\n \n{\n`), [
+      "row 2: blank line",
+      "row 3: blank line",
+      "row 4: not valid JSON"
+    ])
+    assert.deepEqual(validateDataset(`${row(good)}\n`), [])
+  })
+
+  test("the exit code is the verdict", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "authoring-cli-"))
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const cli = (text?: string) => {
+      const file = join(directory, "rows.jsonl")
+      if (text !== undefined) writeFileSync(file, text)
+      return spawnSync(
+        process.execPath,
+        [fileURLToPath(new URL("./validate.ts", import.meta.url)), ...(text === undefined ? [] : [file])],
+        { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" }
+      )
+    }
+    const accepted = cli(`${row(good)}\n${row(withAssistant("export {}"))}\n`)
+    assert.equal(accepted.status, 0, accepted.stderr)
+    assert.match(accepted.stdout, /^OK: 2 row\(s\) valid/)
+    const rejected = cli(`${row(good)}\n{\n`)
+    assert.equal(rejected.status, 1)
+    assert.match(rejected.stderr, /FAIL: 1 problem\(s\)[^]*- row 2: not valid JSON/)
+    // No argument checks the committed dataset.
+    assert.match(cli().stdout, /^OK: 10 row\(s\) valid in .*pilot-sft\.jsonl/)
   })
 
   test("never quotes row text, keys, or values in a problem", () => {
@@ -285,5 +428,7 @@ describe("validateDataset", () => {
     leaks(row({ messages: [{ role: key, content: "hi" }, good.messages[2]] }), "message 1: role is not one of")
     leaks(row({ ...good, [key]: "x" }), "row 1: 1 unexpected top-level key(s)")
     leaks(row({ messages: [{ ...good.messages[1], [key]: "x" }, good.messages[2]] }), "message 1: 1 unexpected key(s)")
+    leaks(row(withAssistant(`export {}\nimport "@smthrs/${key}"`)), "message 3: line 2 imports from a missing workspace package")
+    leaks(row(withAssistant(`import "@smthrs/flow/${key}"`)), "message 3: line 1 imports an unpublished path")
   })
 })

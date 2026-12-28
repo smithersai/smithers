@@ -434,10 +434,8 @@ const repositorySteps = [
     pattern: "//packages/smithers/agent/regression:test"
   },
   { name: "Agent eval typecheck", verb: Smithers.Verb.Build, pattern: "//packages/smithers/agent/regression:check" },
-  // The authoring fine-tune's dataset validator. It reads the committed
-  // `data/pilot-sft.jsonl` and nothing else, so it gates offline; the
-  // Fireworks upload and training targets beside it are `run`-verb only
-  // and never enter a `ci` graph.
+  // The authoring dataset's gate. It depends on the validator's own tests and
+  // on the suite that typechecks and runs every row, all offline.
   {
     name: "Authoring eval dataset (offline)",
     verb: Smithers.Verb.Test,

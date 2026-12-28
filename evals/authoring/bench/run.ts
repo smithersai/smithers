@@ -30,10 +30,12 @@ const measure = (suite: string, name: string, fn: () => void, durationMs = 150) 
   console.log("BENCH_METRIC " + JSON.stringify({ suite, name, hz, minMs, maxMs, meanMs, p75Ms, p99Ms, samples: n }))
 }
 
-measure("@smthrs/eval-authoring", "validateDataset (full pilot-sft.jsonl)", () => {
-  validateDataset(fullDataset)
-})
+/** Times the accepting path. A workload the validator rejects would time something else. */
+const measureValid = (name: string, dataset: string) =>
+  measure("@smthrs/eval-authoring", name, () => {
+    const problems = validateDataset(dataset)
+    if (problems.length > 0) throw new Error(`${name} is not valid: ${problems.join("; ")}`)
+  })
 
-measure("@smthrs/eval-authoring", "validateDataset (1 row)", () => {
-  validateDataset(singleRow)
-})
+measureValid("validateDataset (full pilot-sft.jsonl)", fullDataset)
+measureValid("validateDataset (1 row)", singleRow)

@@ -1,14 +1,16 @@
 /**
- * Validates the SFT dataset before it is uploaded or trained on.
+ * Validates the SFT dataset before anything trains on it.
  *
  * The exit code is the verdict, so this runs as a `NodeTest` gate: it proves
- * every row is a well-formed OpenAI chat example before an irreversible
- * `firectl dataset create` ships it to Fireworks. `firectl` uploads each row
+ * every row is a well-formed OpenAI chat example. A trainer reads the file
  * verbatim, so the gate also rejects anything that must not leave this machine:
  * top-level metadata beside `messages`, absolute host paths, and credential
- * shapes. Assistant code may only import public paths from current workspace
- * packages. It reads its dataset and workspace graph relative to this file,
- * independently of the runner's working directory.
+ * shapes. Assistant turns must be TypeScript source that imports only public
+ * paths from current workspace packages; `corpus.test.ts` typechecks and runs
+ * them. It reads its workspace graph relative to this file, independently of
+ * the runner's working directory.
+ *
+ * Usage: `bun validate.ts [dataset.jsonl]`. The default is the pilot dataset.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -16,7 +18,8 @@ import { dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as ts from "typescript"
 
-const roles = new Set(["system", "user", "assistant", "tool"])
+// No "tool": a tool message needs a `tool_call_id`, and the gate allows no key beside these two.
+const roles = new Set(["system", "user", "assistant"])
 const messageKeys = new Set(["role", "content"])
 const workspaceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 
@@ -27,6 +30,7 @@ interface WorkspacePackage {
 
 interface ImportSpecifier {
   readonly text: string
+  readonly line: number
   readonly require: boolean
   readonly typeOnly: boolean
 }
@@ -64,6 +68,7 @@ const publicPackages = workspaceExports()
 const importSpecifiers = (code: string): ReadonlyArray<ImportSpecifier> => {
   const source = ts.createSourceFile("assistant.ts", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
   const specifiers: ImportSpecifier[] = []
+  const lineOf = (node: ts.Node): number => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1
   const visit = (node: ts.Node): void => {
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -74,17 +79,22 @@ const importSpecifiers = (code: string): ReadonlyArray<ImportSpecifier> => {
         ((!ts.isImportDeclaration(node) || node.importClause?.name === undefined) &&
           bindings !== undefined && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
           bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly))
-      specifiers.push({ text: node.moduleSpecifier.text, require: false, typeOnly })
+      specifiers.push({ text: node.moduleSpecifier.text, line: lineOf(node), require: false, typeOnly })
     } else if (
       ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) &&
       node.moduleReference.expression && ts.isStringLiteralLike(node.moduleReference.expression)
     ) {
-      specifiers.push({ text: node.moduleReference.expression.text, require: true, typeOnly: node.isTypeOnly })
+      specifiers.push({
+        text: node.moduleReference.expression.text,
+        line: lineOf(node),
+        require: true,
+        typeOnly: node.isTypeOnly
+      })
     } else if (
       ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) &&
       ts.isStringLiteralLike(node.argument.literal)
     ) {
-      specifiers.push({ text: node.argument.literal.text, require: false, typeOnly: true })
+      specifiers.push({ text: node.argument.literal.text, line: lineOf(node), require: false, typeOnly: true })
     } else if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
@@ -93,6 +103,7 @@ const importSpecifiers = (code: string): ReadonlyArray<ImportSpecifier> => {
     ) {
       specifiers.push({
         text: node.arguments[0].text,
+        line: lineOf(node),
         require: node.expression.kind !== ts.SyntaxKind.ImportKeyword,
         typeOnly: false
       })
@@ -101,6 +112,23 @@ const importSpecifiers = (code: string): ReadonlyArray<ImportSpecifier> => {
   }
   visit(source)
   return specifiers
+}
+
+/**
+ * Says why an assistant turn is not TypeScript source, or `undefined`.
+ *
+ * The parser reads a Markdown fence as template literals, which hides every
+ * import inside it, so a fence is refused before the syntax check.
+ */
+const sourceProblem = (code: string): string | undefined => {
+  if (/^[ \t]*(?:```|~~~)/m.test(code)) return "assistant content has a Markdown fence; write the source alone"
+  const [error] = ts.transpileModule(code, {
+    reportDiagnostics: true,
+    compilerOptions: { target: ts.ScriptTarget.Latest, module: ts.ModuleKind.ESNext }
+  }).diagnostics ?? []
+  if (error === undefined) return undefined
+  const line = code.slice(0, error.start ?? 0).split("\n").length
+  return `assistant content is not TypeScript source; first syntax error on line ${line}`
 }
 
 /** Choose the first active condition in manifest order, without loading code. */
@@ -174,9 +202,9 @@ const workspaceImportProblem = (specifier: ImportSpecifier): string | undefined 
   const parts = specifier.text.split("/")
   const name = parts.slice(0, 2).join("/")
   const pkg = publicPackages.get(name)
-  if (!pkg) return `imports ${JSON.stringify(specifier.text)} from a missing workspace package`
+  if (!pkg) return `line ${specifier.line} imports from a missing workspace package`
   const subpath = parts.length === 2 ? "." : `./${parts.slice(2).join("/")}`
-  if (!isExposed(pkg, subpath, specifier)) return `imports unpublished path ${JSON.stringify(specifier.text)}`
+  if (!isExposed(pkg, subpath, specifier)) return `line ${specifier.line} imports an unpublished path`
   return undefined
 }
 
@@ -185,18 +213,33 @@ const workspaceImportProblem = (specifier: ImportSpecifier): string | undefined 
  * the maintainer's username and layout, and a credential shape is a leaked key.
  */
 const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegExp }> = [
+  // A home directory, except as part of a web URL's own path.
   {
     label: "absolute host path",
-    pattern: /(?:\/(?:Users|home)\/[A-Za-z0-9._-]+|\b[A-Za-z]:\\Users\\[A-Za-z0-9._-]+|(?:^|[\s"'`(=:])~[A-Za-z0-9._-]*\/)/
+    pattern: /\/(?:Users|home)\/[A-Za-z0-9._-]+(?<!\bhttps?:\/\/[^\s"'`<>]*)/
   },
+  { label: "absolute host path", pattern: /(?<![\w.-])\/(?:root|var\/folders|private\/(?:tmp|var))\// },
+  // One backslash, or two as TypeScript source writes it.
+  { label: "absolute host path", pattern: /\b[A-Za-z]:(?:\\{1,2}|\/)[Uu]sers(?:\\{1,2}|\/)[A-Za-z0-9._-]+/ },
+  { label: "absolute host path", pattern: /(?:^|[\s"'`(=:])~[A-Za-z0-9._-]*\// },
   { label: "Fireworks API key", pattern: /\bfw_[A-Za-z0-9]{16,}/ },
   { label: "OpenAI-style API key", pattern: /\bsk-[A-Za-z0-9_-]{16,}/ },
   { label: "GitHub token", pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/ },
-  { label: "AWS access key", pattern: /\bAKIA[0-9A-Z]{16}\b/ },
-  { label: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/ },
-  { label: "private key", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-  { label: "JSON Web Token", pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/ }
+  { label: "GitLab token", pattern: /\bglpat-[A-Za-z0-9_-]{20,}/ },
+  { label: "AWS access key", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/ },
+  { label: "Google API key", pattern: /\bAIza[A-Za-z0-9_-]{35}/ },
+  { label: "Slack token", pattern: /\bx(?:ox[abeprs]|app)-[A-Za-z0-9-]{10,}/ },
+  { label: "Stripe key", pattern: /\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}/ },
+  { label: "npm token", pattern: /\bnpm_[A-Za-z0-9]{36}/ },
+  { label: "Hugging Face token", pattern: /\bhf_[A-Za-z0-9]{30,}/ },
+  { label: "private key", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/ },
+  { label: "JSON Web Token", pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+/ },
+  // A template placeholder such as `${password}` is not a password.
+  { label: "password in a URL", pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/"'`${}]*:[^\s@/"'`${}]+@/i }
 ]
+
+/** A whole message that is one unexpanded template token, such as `<CHEATSHEET_V0>`. */
+const placeholder = /^\s*<[A-Z0-9_]+>\s*$/
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -234,10 +277,12 @@ const validateRow = (parsed: unknown, row: number): ReadonlyArray<string> => {
       problems.push(`${at}: content is empty or not a string`)
       return
     }
-    for (const { label, pattern } of forbidden) {
-      if (pattern.test(message.content)) problems.push(`${at}: content contains ${label}`)
-    }
+    if (placeholder.test(message.content)) problems.push(`${at}: content is an unexpanded placeholder`)
+    const found = new Set(forbidden.filter(({ pattern }) => pattern.test(message.content as string)).map(({ label }) => label))
+    for (const label of found) problems.push(`${at}: content contains ${label}`)
     if (message.role === "assistant") {
+      const notSource = sourceProblem(message.content)
+      if (notSource) problems.push(`${at}: ${notSource}`)
       for (const specifier of importSpecifiers(message.content)) {
         const problem = workspaceImportProblem(specifier)
         if (problem) problems.push(`${at}: ${problem}`)
@@ -254,33 +299,54 @@ const validateRow = (parsed: unknown, row: number): ReadonlyArray<string> => {
   if (!userBeforeLast) {
     problems.push(`row ${row}: no "user" turn before the final assistant turn`)
   }
+  const turns = messages.map((message: unknown) => isRecord(message) ? message.role : undefined)
+  const start = turns[0] === "system" ? 1 : 0
+  const misplaced = turns.slice(start).findIndex((role, index) => role !== (index % 2 === 0 ? "user" : "assistant"))
+  if (misplaced !== -1) {
+    problems.push(
+      `row ${row}, message ${start + misplaced + 1}: turns must alternate "user" and "assistant" after at most one leading "system"`
+    )
+  }
   return problems
 }
 
 /**
  * Returns every problem in a JSONL dataset; an empty list means it may ship.
+ * A row is a physical line of the file, counted from one.
  * A problem names its row, message, and rule but never quotes row text, keys,
  * or values: the CLI prints each one, and a rejected row may hold a credential.
  */
 export const validateDataset = (text: string): ReadonlyArray<string> => {
-  const lines = text.split("\n").filter((line) => line.trim().length > 0)
-  if (lines.length === 0) {
+  if (text.trim().length === 0) {
     return ["dataset is empty"]
   }
+  const lines = text.split("\n")
+  if (lines.at(-1) === "") lines.pop()
+  const firstRow = new Map<string, number>()
   return lines.flatMap((line, index) => {
     const row = index + 1
+    if (line.trim().length === 0) return [`row ${row}: blank line`]
     let parsed: unknown
     try {
       parsed = JSON.parse(line)
     } catch {
       return [`row ${row}: not valid JSON`]
     }
-    return validateRow(parsed, row)
+    const problems = [...validateRow(parsed, row)]
+    // `JSON.parse` keeps only the last of two equal keys, so the first one's
+    // value would ship without ever being checked.
+    if (JSON.stringify(parsed) !== line) {
+      problems.push(`row ${row}: not canonical JSON, such as a repeated key or extra space; write it with JSON.stringify`)
+    }
+    const first = firstRow.get(line)
+    if (first === undefined) firstRow.set(line, row)
+    else problems.push(`row ${row}: repeats row ${first}`)
+    return problems
   })
 }
 
 if (import.meta.main) {
-  const datasetPath = fileURLToPath(new URL("./data/pilot-sft.jsonl", import.meta.url))
+  const datasetPath = resolve(process.argv[2] ?? fileURLToPath(new URL("./data/pilot-sft.jsonl", import.meta.url)))
   const text = readFileSync(datasetPath, "utf8")
   const problems = validateDataset(text)
   if (problems.length > 0) {
@@ -288,6 +354,5 @@ if (import.meta.main) {
     for (const problem of problems) console.error(`  - ${problem}`)
     process.exit(1)
   }
-  const rows = text.split("\n").filter((line) => line.trim().length > 0).length
-  console.log(`OK: ${rows} row(s) valid in ${datasetPath}`)
+  console.log(`OK: ${text.trimEnd().split("\n").length} row(s) valid in ${datasetPath}`)
 }
