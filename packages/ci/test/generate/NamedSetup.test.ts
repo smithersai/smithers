@@ -289,6 +289,74 @@ describe("setup selections across jobs", () => {
     })
   })
 
+  it("gives a step what its own job's setup action exports, and no other step", () => {
+    const steps = {
+      infra: { uses: "hashicorp/setup-terraform@v3" },
+      lein: { uses: "DeLaGuardo/setup-clojure@13.4", with: { lein: "2.12.0" } },
+      dart: { uses: "dart-lang/setup-dart@v1" },
+      php
+    }
+    const inventory = select({
+      ...Object.fromEntries(Object.entries(steps).map(([name, step]) => [name, job([step])])),
+      plain: job([])
+    })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const names = ["COMPOSER_PROCESS_TIMEOUT", "JAVA_HOME", "LEIN_HOME", "PUB_CACHE", "PUB_TOKEN", "TERRAFORM_CLI_PATH"]
+    expect(Object.fromEntries(plan.success.targets.map((target) => [
+      target.job,
+      names.filter((name) => target.runEnv.includes(name))
+    ]))).toEqual({
+      "ci.yml:dart": ["JAVA_HOME", "PUB_CACHE"],
+      "ci.yml:infra": ["JAVA_HOME", "TERRAFORM_CLI_PATH"],
+      "ci.yml:lein": ["JAVA_HOME", "LEIN_HOME"],
+      "ci.yml:php": ["COMPOSER_PROCESS_TIMEOUT", "JAVA_HOME"],
+      "ci.yml:plain": ["JAVA_HOME"]
+    })
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const written = output.success.map((file) => file.content).join("\n").split("\n")
+    expect(written.filter((line) => /^\s*observe: .*"TERRAFORM_CLI_PATH"/.test(line))).toHaveLength(1)
+  })
+
+  it("reads a variable a setup action exports only where that job's own action runs", () => {
+    const python = { uses: "actions/setup-python@v5", with: { "python-version": "3.12" } }
+    const jobs = {
+      command: job([{ uses: "hashicorp/setup-terraform@v3" }, { run: "ls \"$TERRAFORM_CLI_PATH\"" }]),
+      expression: job([{ uses: "hashicorp/setup-terraform@v3" }, { run: "ls ${{ env.TERRAFORM_CLI_PATH }}" }]),
+      // Crystal's action exports this name too, but this job runs Python's, whose value its steps are not given.
+      other: job([python, { run: "make PKG_CONFIG_PATH=\"$PKG_CONFIG_PATH\"" }]),
+      // The generated workflow installs this Python itself, and gives `setup-uv` no `python-version` to export.
+      uv: job([{ uses: "astral-sh/setup-uv@v6", with: { "python-version": "3.13" } }, { run: "echo \"$UV_PYTHON\"" }])
+    }
+    const jobsOf = (applied: boolean) =>
+      readWorkflow(".github/workflows/ci.yml", JSON.stringify({ on: "push", jobs }), { applied }).jobs
+    const read = (applied: boolean) => {
+      const found = jobsOf(applied)
+      return Object.fromEntries(found.map((entry) => [
+        entry.id,
+        entry.unsupported.map((reason) => reason.detail).filter((detail) => /_PATH\b|UV_PYTHON/.test(detail))
+      ]))
+    }
+    const other = [expect.stringContaining("reads PKG_CONFIG_PATH, which a setup action sets on GitHub")]
+    const uv = [expect.stringContaining("reads UV_PYTHON, which a setup action sets on GitHub")]
+    expect(read(true)).toEqual({
+      "ci.yml:command": [],
+      "ci.yml:expression": [],
+      "ci.yml:other": other,
+      "ci.yml:uv": uv
+    })
+    // The expression is filled in from the variable when the step runs, not with nothing when it is read.
+    expect(jobsOf(true).find((entry) => entry.id === "ci.yml:expression")!.steps[0]!.runner)
+      .toContain("${TERRAFORM_CLI_PATH-}")
+    expect(read(false)).toEqual({
+      "ci.yml:command": [expect.stringContaining("reads TERRAFORM_CLI_PATH, which a setup action sets on GitHub")],
+      "ci.yml:expression": [expect.stringContaining("env.TERRAFORM_CLI_PATH is set by a setup action")],
+      "ci.yml:other": other,
+      "ci.yml:uv": uv
+    })
+  })
+
   it("keeps distinct Nix action pins separate even without a runtime version", () => {
     const pin = "cachix/install-nix-action@" + "a".repeat(40)
     const plan = planSteps(select({ a: job([nix]), b: job([{ uses: pin }]), c: job([]) }))

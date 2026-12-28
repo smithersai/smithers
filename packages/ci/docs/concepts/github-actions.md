@@ -374,6 +374,13 @@ the composite action that runs it. A job's own `timeout-minutes` limits each of
 its commands, not the setup.
 Local replay still needs the tools on your machine.
 
+In the generated workflow, a step also gets the variables its job's own setup
+action exports, such as `TERRAFORM_CLI_PATH`, `LEIN_HOME` or
+`COMPOSER_PROCESS_TIMEOUT`. When such a variable changes, a step runs again only
+if it used the variable. A variable that can hold a credential, such as the
+`PUB_TOKEN` of `setup-dart`, is not passed on. A local replay runs no setup
+action, so it leaves out a job whose command names one of these variables.
+
 The [Markdown lint problem matcher](https://github.com/xt0rted/markdownlint-problem-matcher/blob/1a5fabfb577370cfdf5af944d418e4be3ea06f27/action.yml)
 registers annotations on GitHub. For that exact revision, replay runs the
 install and lint commands and reports the missing matcher in `stepsLeftOut`.

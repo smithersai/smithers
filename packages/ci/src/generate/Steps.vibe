@@ -82,6 +82,7 @@ import {
 } from "../contract/Inventory.vibe"
 import type { Failure } from "../contract/Parts.vibe"
 import { shardOf } from "../contract/Shard.vibe"
+import { setupExports } from "../inventory/Actions.vibe"
 import { forShell, forText, type Variant, variantKey, variantsOf } from "./Expressions.vibe"
 import { chooseToolchains } from "./Toolchains.vibe"
 
@@ -102,8 +103,8 @@ export interface StepTarget {
   /**
    * The variables a step is given whose values say nothing of what it did unless it used them: the commit and the
    * run's id, number and attempt (`Inventory.runVariables`), which are another at every run, and where the machine
-   * has a runner's software (`Inventory.runnerSoftware`), which an image update moves. A step with runner text is
-   * given all of them, as a runner gives them to every step. Their values are no part of an observed target's key:
+   * has a runner's software (`Inventory.runnerSoftware`), which an image update moves, or its job's setup action
+   * says where it put a tool (`Actions.setupExports`). A step with runner text is given all of them, as a runner gives them to every step. Their values are no part of an observed target's key:
    * its result is reused at another commit unless its run used one of them. Nor are they part of the key of a target held to its inputs, unless
    * its text or one of those inputs names one.
    */
@@ -804,7 +805,13 @@ export const planSteps = (
         : [eventsVariable, eventPath]).filter(unset)
       : sorted([...command.matchAll(runnerVariable)].map((match) => match[1] as string))
         .filter((name) => name !== "GITHUB_TOKEN" && unset(name))
-    const observed = step.runner === undefined ? [] : sorted([...runVariables, ...runnerSoftware, ...tracked]).filter(unset)
+    // What the setup action of this step's own job exports is on the runner that runs the target.
+    const exported = live === undefined
+      ? []
+      : inventory.toolchains.flatMap((tool) => tool.job === job.id ? setupExports.get(tool.name) ?? [] : [])
+    const observed = step.runner === undefined
+      ? []
+      : sorted([...runVariables, ...runnerSoftware, ...tracked, ...exported]).filter(unset)
     const required = new Set(declaredVariables(step))
     for (const name of required) {
       // The replay runner embeds its own event fields as literals in the
