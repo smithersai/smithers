@@ -621,3 +621,18 @@ test("the whole-host scripted judge reference links an existing fixture", () => 
   assert.ok(path)
   assert.ok(existsSync(new URL("../../../" + path, import.meta.url)), path)
 })
+
+test("HTTP reference lists every served projection and links to the memory API", () => {
+  const schema = read("packages/smithers/gateway/src/GatewaySchema.ts")
+  const tags = new Map([...schema.matchAll(/export const (\w+Selector) = Schema\.TaggedStruct\("([^"]+)"/g)]
+    .map(([, name, tag]) => [name, tag]))
+  const served = schema.split("const served = [")[1].split("] as const")[0]
+  const expected = [...served.matchAll(/\[(\w+Selector),/g)].map(([, name]) => tags.get(name)).sort()
+  assert.ok(expected.includes("flow-durations"))
+  const page = read("apps/site/src/content/docs/docs/reference/http-api.mdx")
+  const row = page.split("\n").find(line => line.startsWith("| **Read models**"))
+  assert.deepEqual([...row.matchAll(/`([a-z-]+)`/g)].map(([, tag]) => tag).sort(), expected)
+  assert.match(page, /flow-durations.*flowId/)
+  assert.ok(page.includes("](/docs/reference/api/memory/)"))
+  assert.ok(!page.includes("/docs/reference/cli/memory/"))
+})

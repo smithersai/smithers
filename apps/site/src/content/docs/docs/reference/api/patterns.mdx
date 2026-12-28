@@ -523,7 +523,7 @@ is still queued. An item without a settled row is released as `failed` with
 claim is released the same way if `cancelled` answers `true`, and otherwise
 with status `requeued` and `round interrupted`. A release failure is appended to the row's detail. A landed item stays `landed` whatever its release fails with; for any other item, a release defect fails it and a typed infra release failure requeues it within `maxRequeues`. Rows keep
 discovery order. `round` fails with `PatternError` before any member runs for a
-blank `key`, a `concurrency` or `slots` that is not a positive safe integer,
+blank `key`, a `concurrency`, `landConcurrency` or `slots` that is not a positive safe integer,
 a negative or fractional `round`, or an item without a unique nonblank string
 `id`. A duplicate id error carries at most the first 64 UTF-16 code units and
 the id's full length.
