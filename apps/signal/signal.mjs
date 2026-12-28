@@ -221,9 +221,9 @@ export const main = async (argv, io = {}) => {
       return await locked(async () => {
         const current = existsSync(own) ? JSON.parse(readFileSync(own, "utf8")) : { title: "Signal", about: "", sources: [] }
         if (existsSync(own)) readWatch(readFileSync(own, "utf8"), own)
-        const { source, items, from } = await discover(rest[0], fetcher, new Set(current.sources.map((s) => s.id)))
-        const twin = current.sources.find((s) => s.url === source.url)
-        if (twin !== undefined) return out(`Already watching ${twin.name}.`), 0
+        const { source, items, asked, from } = await discover(rest[0], fetcher, new Set(current.sources.map((s) => s.id)))
+        const twin = current.sources.find((s) => s.url === source.url || s.url === asked)
+        if (twin !== undefined) return out(`Already watching ${twin.name}.${from === null || twin.url === source.url ? "" : ` It has moved to ${from}; change its "url" in ${own}`}`), 0
         atomic(own, JSON.stringify({ ...current, sources: [...current.sources, source] }, null, 2) + "\n")
         if (from !== null) out(`${rest[0]} has moved to ${from}.`)
         out(`Watching ${source.name}: ${source.kind === "page" ? "the page text" : `${items} ${items === 1 ? "item" : "items"} in its feed`}. Saved in ${own}`)

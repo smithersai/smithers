@@ -343,3 +343,40 @@ test("words from another site are credited to that site, and add follows a perma
     assert.equal(JSON.parse(readFileSync(c.watch, "utf8")).sources[0].url, wanted)
   }
 })
+
+test("a moved address is one watch, obeys the robots.txt of where it leads, and is named beside other notices", async (t) => {
+  const page = `<html><head><title>Pricing</title></head><body>${"The plan costs $20. ".repeat(4)}</body></html>`
+  const b = bench(t, [{ id: "p", name: "Old Co", kind: "page", role: "publisher", url: "https://old.test/pricing" }])
+  writeFileSync(b.watch, JSON.stringify({ sources: b.list }))
+  b.pages.set("https://old.test/pricing", { body: page, url: "https://new.test/pricing", moved: true })
+  assert.match((await b.run("add", "old.test/pricing")).out, /^Already watching Old Co\. It has moved to https:\/\/new\.test\/pricing; change its "url" in .*signal\.json$/)
+  assert.equal(JSON.parse(readFileSync(b.watch, "utf8")).sources.length, 1)
+  b.pages.set("https://new.test/robots.txt", "User-agent: *\nDisallow: /private\n")
+  b.pages.set("https://third.test/pricing", { body: page, url: "https://new.test/private", moved: false })
+  await assert.rejects(b.run("add", "third.test/pricing"), /robots\.txt asks programs not to read this page/)
+
+  const c = bench(t)
+  writeFileSync(c.watch, JSON.stringify({ sources: c.list }))
+  const feed = (url, ...items) => c.pages.set(URL_A, { body: atom(items), url })
+  feed(URL_A, { id: "1", date: day(9) }, { id: "2", date: day(9) })
+  await c.edition(day(10))
+  feed("https://new.test/f", { id: "3", date: day(2) }, { id: "4", date: day(2) })
+  await c.edition(day(11))
+  assert.match((await c.run("read")).out.replace(/\s+/g, " "), /replaced or emptied its whole list.* The words come from https:\/\/new\.test\/f/)
+  await c.run("site", join(c.dir, "site"))
+  assert.match(readFileSync(join(c.dir, "site", "index.html"), "utf8"), /Not fully read[\s\S]*Replaced or emptied[^<]*<a href="https:\/\/new\.test\/f">/)
+})
+
+test("a receipt names the look that produced its entry, not an earlier one with the same bytes", async (t) => {
+  const b = bench(t)
+  writeFileSync(b.watch, JSON.stringify({ sources: b.list }))
+  for (const [n, text, url] of [[10, "Limit is 5.", URL_A], [11, "Limit is 10.", "https://new.test/f"], [12, "Limit is 20.", URL_A], [13, "Limit is 10.", URL_A]]) {
+    b.pages.set(URL_A, { body: atom([{ id: "1", date: day(9), text }]), url })
+    b.at(day(n))
+    await b.run("look")
+    if (n === 10) await b.run("edition")
+  }
+  await b.run("edition")
+  await b.run("site", join(b.dir, "site"))
+  assert.match(readFileSync(join(b.dir, "site", "index.html"), "utf8"), /<dt>From<\/dt><dd><a href="https:\/\/a\.test\/feed\.xml">/)
+})

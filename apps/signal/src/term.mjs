@@ -89,8 +89,9 @@ export const renderText = (edition, { color = false, width = 80, full = false } 
     const why = c.failures > 0
       ? `Not read: ${c.error}. ${c.last === null ? "Never read." : `Last read ${when(c.last)} UTC.`}`
       : c.reset ? "It replaced or emptied its whole list, so nothing is claimed about any item."
-      : c.gap ? "The feed turned over between looks. Some items may be missing." : `The words come from ${c.answered}, where ${c.url} now leads.`
-    out.push(...wrap(`${c.name}. ${why}`, width, "").map((line) => paint("31", line)))
+      : c.gap ? "The feed turned over between looks. Some items may be missing." : ""
+    const where = c.answered === undefined ? "" : `The words come from ${c.answered}, where ${c.url} now leads.`
+    out.push(...wrap([`${c.name}.`, why, where].filter((x) => x !== "").join(" "), width, "").map((line) => paint("31", line)))
   }
   if (troubled.length > 0) out.push("")
   const { picked, changed, fresh } = group(edition)

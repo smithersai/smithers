@@ -54,7 +54,10 @@ const diffHtml = (parts) => `<div class="diff">${parts.map(({ op, text }) =>
   op === "add" ? `<ins>${esc(text)}</ins>` : op === "del" ? `<del>${esc(text)}</del>` : op === "cut" ? "<span class=\"cut\"> … </span>" : esc(text)).join("")}</div>`
 
 const receipt = (entry, records, label = "Receipt") => {
-  const look = records.find((r) => r.source?.id === entry.source && r.snapshot === entry.snapshot)
+  // Two looks can hold the same bytes from different addresses, so the time decides.
+  const at = entry.kind === "removed" ? entry.since : entry.seen
+  const held = records.filter((r) => r.source?.id === entry.source && r.snapshot === entry.snapshot)
+  const look = held.find((r) => r.at === at) ?? held[0]
   return `<details class="receipt"><summary>${label}</summary><dl>
 <div><dt>Read</dt><dd>${time(entry.seen)} UTC</dd></div>${entry.since === null ? "" : `<div><dt>Look before</dt><dd>${time(entry.since)} UTC</dd></div>`}
 ${entry.dated === null ? "" : `<div><dt>Publisher’s date</dt><dd>${time(entry.dated)} UTC</dd></div>`}
@@ -67,7 +70,8 @@ const troubled = (edition) => {
   const rows = edition.coverage.filter(isTroubled).map((c) => `<li><b>${esc(c.name)}</b> ${
     c.failures > 0 ? `${esc(c.error)}. ${c.last === null ? "Never read." : `Last read ${time(c.last)} UTC.`}`
       : c.reset ? "Replaced or emptied its whole list. Nothing is claimed about any item."
-      : c.gap ? "Turned over between looks. Some items may be missing." : `The words come from <a href="${href(c.answered)}">${esc(c.answered)}</a>, where ${esc(c.url)} now leads.`}</li>`)
+      : c.gap ? "Turned over between looks. Some items may be missing." : ""}${
+    c.answered === undefined ? "" : ` The words come from <a href="${href(c.answered)}">${esc(c.answered)}</a>, where ${esc(c.url)} now leads.`}</li>`)
   return rows.length === 0 ? "" : `<section class="trouble" aria-labelledby="unread"><h2 id="unread">${edition.coverage.some((c) => c.failures > 0 || c.reset || c.gap) ? "Not fully read" : "Read somewhere else"}</h2><ul>${rows.join("")}</ul></section>`
 }
 
