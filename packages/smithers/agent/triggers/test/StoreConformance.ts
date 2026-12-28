@@ -1043,6 +1043,73 @@ export const storeConformance = <LayerError>(
       }))
     })
 
+    it.each(["read", "claim", "replace"] as const)(
+      "does not resurrect a settled predecessor during reservation recovery (%s)",
+      async (mode) => {
+        await run(Effect.gen(function*() {
+          const store = yield* TriggerStore.TriggerStore
+          const registered = yield* store.register({ ...declaration, overlap: "supersede" })
+          const fire = { triggerId: declaration.id, occurrence: 1, expectedRevision: registered.revision }
+          yield* store.claimFire(fire)
+          yield* store.recordResult({
+            ...fire,
+            outcome: "launched",
+            runId: "predecessor",
+            reservationId: (yield* store.inspect(declaration.id)).activeRunId!
+          })
+          const replacement = yield* store.claimFire({ ...fire, occurrence: 2 })
+          if (!replacement.claimed || replacement.action !== "supersede") return yield* Effect.die("expected supersede")
+          yield* store.recordResult({ ...fire, outcome: "completed", runId: "predecessor" })
+          if (mode !== "replace") yield* TestClock.adjust(reservationLeaseMs + 1)
+          if (mode === "read") {
+            expect((yield* store.activeRun(declaration.id))._tag).toBe("None")
+            expect(yield* store.inspect(declaration.id)).toEqual({ pendingAt: 2 })
+          } else {
+            const claim = yield* store.claimFire({ ...fire, occurrence: 3 })
+            if (mode === "claim") {
+              expect(claim).toMatchObject({ claimed: true, action: "fire" })
+            } else {
+              expect(claim).toMatchObject({ action: "supersede", activeRunId: replacement.reservationId })
+            }
+          }
+        }))
+      }
+    )
+
+    it("finds the newest launched occurrence of a run within the requested trigger", async () => {
+      await run(Effect.gen(function*() {
+        const store = yield* TriggerStore.TriggerStore
+        for (const [triggerId, occurrence] of [["first", 3], ["first", 1], ["second", 2]] as const) {
+          const registered = yield* store.register({ ...declaration, id: triggerId })
+          const fire = { triggerId, occurrence, expectedRevision: registered.revision }
+          yield* store.claimFire(fire)
+          yield* store.recordResult({
+            ...fire,
+            outcome: "launched",
+            runId: "shared",
+            reservationId: (yield* store.inspect(triggerId)).activeRunId!
+          })
+          yield* store.clearActive(triggerId, "shared")
+        }
+        expect(yield* store.activeOccurrence("first", "shared")).toMatchObject({ value: 3 })
+        expect(yield* store.activeOccurrence("second", "shared")).toMatchObject({ value: 2 })
+      }))
+    })
+
+    it("keeps a newer expired reservation pending when claiming an older buffer", async () => {
+      await run(Effect.gen(function*() {
+        const store = yield* TriggerStore.TriggerStore
+        const registered = yield* store.register({ ...declaration, overlap: "buffer-one" })
+        const fire = { triggerId: declaration.id, expectedRevision: registered.revision }
+        yield* store.claimFire({ ...fire, occurrence: 3 })
+        yield* store.claimFire({ ...fire, occurrence: 2 })
+        yield* TestClock.adjust(reservationLeaseMs + 1)
+        const taken = yield* store.claimPending(fire)
+        expect(taken).toMatchObject({ value: { occurrence: 2, claim: { action: "fire" } } })
+        expect((yield* store.inspect(declaration.id)).pendingAt).toBe(3)
+      }))
+    })
+
     it("fences a previous attempt after the same occurrence is reclaimed", async () => {
       await run(Effect.gen(function*() {
         const store = yield* TriggerStore.TriggerStore

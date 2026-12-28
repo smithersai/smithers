@@ -191,6 +191,18 @@ export const make: Effect.Effect<
       outcome: row.outcome as Outcome | null,
       ...(row.run_id === null ? {} : { runId: row.run_id })
     }
+  // A supersede reservation remembers the prior run. It can finish before
+  // the reservation is reclaimed, so read its live status in the same snapshot.
+  const reservationFire = (triggerId: string, occurrence: number) =>
+    sql<{ readonly outcome: string | null; readonly run_id: string | null }>`
+      SELECT f.outcome, CASE WHEN EXISTS (
+        SELECT 1 FROM flows_trigger_fires p
+        WHERE p.trigger_id = f.trigger_id AND p.run_id = f.run_id AND p.outcome = 'launched'
+      ) THEN f.run_id END AS run_id
+      FROM flows_trigger_fires f
+      WHERE f.trigger_id = ${triggerId} AND f.occurrence_at_ms = ${occurrence}
+        AND (f.outcome IS NULL OR f.outcome = 'buffered')
+    `
   const claimInTransaction = (
     fire: ClaimFire,
     claimedAt: number,
@@ -227,12 +239,7 @@ export const make: Effect.Effect<
       const activeOccurrence = activeRunId !== undefined && isReservation(activeRunId)
         ? reservationOccurrence(activeRunId)
         : undefined
-      const active = activeOccurrence === undefined
-        ? []
-        : yield* sql<{ readonly outcome: string | null; readonly run_id: string | null }>`
-          SELECT outcome, run_id FROM flows_trigger_fires
-          WHERE trigger_id = ${fire.triggerId} AND occurrence_at_ms = ${activeOccurrence}
-        `
+      const active = activeOccurrence === undefined ? [] : yield* reservationFire(fire.triggerId, activeOccurrence)
       const existingFire = fireSnapshot(existing[0])
       const activeFire = fireSnapshot(active[0])
       const decision = ClaimDecision.decideFenced({
@@ -395,7 +402,9 @@ export const make: Effect.Effect<
             row
           )
           if (claim.claimed && claim.action !== "buffer") {
-            yield* sql`UPDATE flows_triggers SET pending_at_ms = NULL WHERE trigger_id = ${fire.triggerId}`
+            // Lease recovery may have re-armed a different occurrence.
+            yield* sql`UPDATE flows_triggers SET pending_at_ms = NULL
+              WHERE trigger_id = ${fire.triggerId} AND pending_at_ms = ${occurrence}`
           }
           return Option.some({ occurrence, claim })
         }))
@@ -515,13 +524,7 @@ export const make: Effect.Effect<
           const occurrence = activeRunId !== undefined && isReservation(activeRunId)
             ? reservationOccurrence(activeRunId)
             : undefined
-          const unfinished = occurrence === undefined
-            ? []
-            : yield* sql<{ readonly outcome: string | null; readonly run_id: string | null }>`
-              SELECT outcome, run_id FROM flows_trigger_fires
-              WHERE trigger_id = ${triggerId} AND occurrence_at_ms = ${occurrence}
-                AND (outcome IS NULL OR outcome = 'buffered')
-            `
+          const unfinished = occurrence === undefined ? [] : yield* reservationFire(triggerId, occurrence)
           const unfinishedFire = fireSnapshot(unfinished[0])
           const lease = ClaimDecision.lease({
             now,
