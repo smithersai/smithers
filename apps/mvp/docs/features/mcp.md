@@ -98,7 +98,8 @@ route and status in the `attach.request` log and span and the
 
 ChatApi records `mcp.request` logs and spans with the route, outcome and status. Its counters are
 `smithers_mcp_requests` (route, outcome), `smithers_mcp_tool_calls` (tool, role, outcome) and `smithers_mcp_oauth`
-(step, outcome). The shared person-only guard records `auth.person_only` and counts
+(step, outcome). Each tool call also writes one `mcp.tool` line, and each one-time token minted or redeemed one
+`mcp.one_time_auth` line. The shared person-only guard records `auth.person_only` and counts
 `smithers_person_only_refusals` by act and caller kind. Tokens, authorization codes, PKCE verifiers, GitHub credentials
 and tool payloads stay out of logs, traces and metrics.
 

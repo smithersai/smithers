@@ -121,6 +121,7 @@ export const effortFor = (
   const outcome = acceptsEffort(modelId) ? "sent" : "dropped"
   return effect {
     try Metric.update(Metric.withAttributes(effortHints, { role, outcome }), 1)
+    try (logInfo("model.effort_hint") |> annotateLogs(%, { role, modelId, outcome }))
     return effort
   }
 }

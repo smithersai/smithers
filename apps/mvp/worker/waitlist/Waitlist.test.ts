@@ -7,6 +7,7 @@ import * as TestDatabase from "../../db/TestDatabase.ts"
 import { WAITLIST_JOIN_ROUTE, WAITLIST_MAX_BODY_BYTES, WAITLIST_MAX_NOTE_LENGTH, WAITLIST_MAX_URL_LENGTH } from "../../src/features/waitlist/contract.ts"
 import { Sessions, SessionsUnavailable, type Actor } from "../Actor.vibe"
 import * as BodyLimits from "../BodyLimits.vibe"
+import { captureLogs } from "../test/logLines.ts"
 import { routeOf } from "../Throttle.vibe"
 import { handles, join, normalizeWaitlistUrl } from "./Waitlist.vibe"
 
@@ -59,6 +60,7 @@ describe("waitlist/join", () => {
 
   test("persists idempotently in Postgres, rejects delegated or refused credentials, bounds body size, and degrades cleanly", async () => {
     const dbLayer = TestDatabase.layer("waitlist")
+    const { layer: logger, lines } = captureLogs()
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -79,7 +81,7 @@ describe("waitlist/join", () => {
               ...(opts.body !== undefined ? { body: opts.body } : {}),
             })
             const handler = HttpEffect.toWebHandler(
-              join.pipe(Effect.provide(Layer.merge(sqlLayer, opts.sessionsLayer ?? sessionOf(opts.actor)))),
+              join.pipe(Effect.provide(Layer.mergeAll(sqlLayer, logger, opts.sessionsLayer ?? sessionOf(opts.actor)))),
             )
             const res = await handler(req)
             const text = await res.text()
@@ -192,5 +194,21 @@ describe("waitlist/join", () => {
       { requester: "person:usr_1", workflow_note: ".smithers/workflows/ci.vibe" },
       { requester: "anonymous", workflow_note: "" },
     ])
+
+    // One line per request that reached the join: what happened, and never the URL, the note or who asked.
+    const line = (level: string, outcome: string, errorCode?: string) =>
+      ({ message: "waitlist.join", level, outcome, ...(errorCode === undefined ? {} : { errorCode }) })
+    const seen = lines.map((each) => JSON.stringify(each)).sort()
+    expect(seen).toEqual([
+      ...Array(3).fill(line("INFO", "submitted")),
+      line("ERROR", "unavailable", "@smthrs/mvp/auth/SessionsUnavailable"),
+      line("WARN", "person_only"),
+      ...Array(4).fill(line("WARN", "authentication")),
+      ...Array(2).fill(line("WARN", "rejected")),
+      line("WARN", "invalid_json"),
+      ...Array(3).fill(line("WARN", "invalid_payload")),
+      ...Array(4).fill(line("WARN", "invalid_url")),
+    ].map((each) => JSON.stringify(each)).sort())
+    for (const text of ["acme", "ci.vibe", "alice", "usr_1", "bad-token"]) expect(seen.join()).not.toContain(text)
   })
 })

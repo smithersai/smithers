@@ -73,6 +73,25 @@ export schema error OneTimeAuthError {
 
 export { generateMcpBearerToken, generateOneTimeToken }
 
+type OneTimeAuthLabels = { purpose: OneTimeAuthPurpose | "unknown"; trust: ExecutionTrust | "unknown" }
+
+/** Counts one mint or redemption and writes its `mcp.one_time_auth` line, by how it ended. */
+const recorded = <A extends { readonly purpose: OneTimeAuthPurpose; readonly executionTrust: ExecutionTrust }, R>(
+  op: "mint" | "redeem",
+  labels: OneTimeAuthLabels,
+  run: A!OneTimeAuthError!R,
+): A!OneTimeAuthError!R => {
+  const record = (fields: OneTimeAuthLabels, outcome: "ok" | OneTimeAuthError["code"]) =>
+    Effect.andThen(
+      Metric.update(Metric.withAttributes(oneTimeAuthOps, { op, ...fields, outcome }), 1),
+      logWithLevel(outcome === "ok" ? "Info" : outcome === "unavailable" ? "Error" : "Warn")("mcp.one_time_auth")
+        |> annotateLogs(%, { op, ...fields, outcome }),
+    )
+  return run
+    |> tap(%, (done) => record({ purpose: done.purpose, trust: done.executionTrust }, "ok"))
+    |> Effect.tapError(%, (error) => record(labels, error.code))
+}
+
 export function isValidOneTimeToken(raw: string): boolean {
   return ONE_TIME_TOKEN_PATTERN.test(raw)
 }
@@ -112,8 +131,7 @@ export function buildSnippets(params: {
   return { redeemUrl, mcpUrl, shellSnippet, mcpSnippet }
 }
 
-/** Mints a single-use `smot_` token stored only as SHA-256 in Postgres. */
-export effect function mintOneTimeToken(params: {
+interface MintParams {
   readonly origin: string
   readonly owner: string
   readonly name: string
@@ -126,7 +144,13 @@ export effect function mintOneTimeToken(params: {
   readonly scopes?: ReadonlyArray<string> | undefined
   readonly ttlSeconds?: number | undefined
   readonly label?: string | undefined
-}): OneTimeAuthMintResult!OneTimeAuthError!SqlClient.SqlClient {
+}
+
+/** Mints a single-use `smot_` token stored only as SHA-256 in Postgres. */
+export const mintOneTimeToken = (params: MintParams) =>
+  recorded("mint", { purpose: params.purpose, trust: "unknown" }, mint(params))
+
+effect function mint(params: MintParams): OneTimeAuthMintResult!OneTimeAuthError!SqlClient.SqlClient {
   const canonicalRepo = try sync(() => repoId(params.owner, params.name))
   const callerTrust = classifyExecutionTrust({
     role: params.role,
@@ -176,12 +200,6 @@ export effect function mintOneTimeToken(params: {
     oneTimeToken: rawToken,
     purpose: params.purpose,
   })
-  try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
-    op: "mint",
-    purpose: params.purpose,
-    trust: executionTrust,
-    outcome: "ok",
-  }), 1)
   return {
     id: row.id,
     oneTimeToken: rawToken,
@@ -211,18 +229,18 @@ interface OneTimeRow {
  * Atomically redeems a single-use `smot_` token ONCE and issues an attenuated `sma_` MCP bearer token.
  * Concurrent calls racing the same token are serialized by the Postgres row lock in `UPDATE ... WHERE redeemed_at IS NULL`.
  */
-export effect function redeemOneTimeToken(params: {
-  readonly origin: string
-  readonly token: string
-}): OneTimeAuthRedeemResult!OneTimeAuthError!SqlClient.SqlClient {
+export const redeemOneTimeToken = (params: { readonly origin: string; readonly token: string }) => {
+  // Known once a row is claimed, so a refusal after that names them.
+  const labels: OneTimeAuthLabels = { purpose: "unknown", trust: "unknown" }
+  return recorded("redeem", labels, redeem(params, labels))
+}
+
+effect function redeem(
+  params: { readonly origin: string; readonly token: string },
+  labels: OneTimeAuthLabels,
+): OneTimeAuthRedeemResult!OneTimeAuthError!SqlClient.SqlClient {
   const raw = params.token.trim()
   if (!isValidOneTimeToken(raw)) {
-    try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
-      op: "redeem",
-      purpose: "unknown",
-      trust: "unknown",
-      outcome: "invalid_token",
-    }), 1)
     throw new OneTimeAuthError({ code: "invalid_token", message: "Invalid one-time auth token format" })
   }
   const tokenSha256 = try sync(() => sha256Hex(raw))
@@ -257,12 +275,6 @@ export effect function redeemOneTimeToken(params: {
           : found.redeemed_at !== null
           ? "token_already_used"
           : "token_expired"
-        try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
-          op: "redeem",
-          purpose: "unknown",
-          trust: "unknown",
-          outcome: code,
-        }), 1)
         throw new OneTimeAuthError({
           code,
           message: code === "token_already_used"
@@ -272,6 +284,9 @@ export effect function redeemOneTimeToken(params: {
             : "Unknown one-time token",
         })
       }
+
+      labels.purpose = claimed.purpose
+      labels.trust = claimed.execution_trust
 
       // Serialize per-person active token count checks within this transaction.
       try Effect.mapError(
@@ -290,12 +305,6 @@ export effect function redeemOneTimeToken(params: {
         () => new OneTimeAuthError({ code: "unavailable", message: "Database error checking active MCP tokens" }),
       )
       if (Number(active[0]?.count ?? 0) >= MCP_MAX_ACTIVE_TOKENS_PER_PERSON) {
-        try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
-          op: "redeem",
-          purpose: claimed.purpose,
-          trust: claimed.execution_trust,
-          outcome: "token_limit",
-        }), 1)
         throw new OneTimeAuthError({ code: "token_limit", message: "Active MCP token limit reached for this account" })
       }
 
@@ -349,13 +358,6 @@ export effect function redeemOneTimeToken(params: {
       const slug = claimed.repo_id.replace(/^github\//, "")
       const trusted = isTrustedExecution(claimed.execution_trust)
       const expiresAt = issued.expires_at instanceof Date ? issued.expires_at.toISOString() : String(issued.expires_at)
-
-      try Metric.update(Metric.withAttributes(oneTimeAuthOps, {
-        op: "redeem",
-        purpose: claimed.purpose,
-        trust: claimed.execution_trust,
-        outcome: "ok",
-      }), 1)
 
       return {
         tokenId: issued.id,

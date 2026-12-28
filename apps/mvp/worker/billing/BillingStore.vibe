@@ -156,6 +156,8 @@ export const credit = effect (input: CreditInput): CreditOutcome!unknown!SqlClie
   })
   if (outcome.applied) {
     try Metric.update(Metric.withAttributes(creditsCounter, { kind: input.kind }), input.amountMicroUsd)
+    try (Effect.logInfo("billing.compute.credit")
+      |> Effect.annotateLogs(%, { kind: input.kind, amountMicroUsd: input.amountMicroUsd }))
   }
   return outcome
 }
@@ -291,6 +293,12 @@ export const settleGeneration = effect (
       Metric.withAttributes(debitsCounter, { instance: outcome.instance }),
       outcome.outcome.chargedMicroUsd,
     )
+    try (Effect.logInfo("billing.compute.debit")
+      |> Effect.annotateLogs(%, {
+        instance: outcome.instance,
+        amountMicroUsd: outcome.outcome.chargedMicroUsd,
+        exhausted: outcome.outcome.exhausted,
+      }))
   }
   return outcome.outcome
 }

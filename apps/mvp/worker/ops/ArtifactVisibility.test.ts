@@ -1,6 +1,11 @@
+import { Effect, Option } from "effect"
+import { HttpEffect } from "effect/http"
 import { describe, expect, test } from "vitest"
-import type { Actor, ActKind } from "../Actor.vibe"
+import { type Actor, type ActKind, Sessions } from "../Actor.vibe"
 import { parseAdminLogins } from "../DeploymentPolicy.vibe"
+import { repositoryOf } from "../github/Config.vibe"
+import { captureLogs } from "../test/logLines.ts"
+import * as routes from "./ArtifactRoutes.vibe"
 import {
   type Artifact,
   canonicalRepositoryId,
@@ -293,11 +298,6 @@ describe("Low 1 (approvals): a stored public approval needs a person's id and lo
 })
 
 test("the Worker artifact handler returns the same 404 before storage for anonymous and non-owner requests", async () => {
-  const { Effect, Option } = await import("effect")
-  const { HttpEffect } = await import("effect/http")
-  const { Sessions } = await import("../Actor.vibe")
-  const { repositoryOf } = await import("../github/Config.vibe")
-  const routes = await import("./ArtifactRoutes.vibe")
   const repository = repositoryOf("smithersai/Smithers-Ops")
   const run = "ci:fixture"
   const bytes = "private artifact"
@@ -333,11 +333,7 @@ test("the Worker artifact handler returns the same 404 before storage for anonym
 })
 
 test("the Worker artifact handler verifies membership, the run association, and storage", async () => {
-  const { Effect, Option } = await import("effect")
-  const { HttpEffect } = await import("effect/http")
-  const { Sessions } = await import("../Actor.vibe")
-  const { repositoryOf } = await import("../github/Config.vibe")
-  const routes = await import("./ArtifactRoutes.vibe")
+  const { layer: logger, lines } = captureLogs()
   const repository = repositoryOf("acme/widgets")
   const path = "/api/repos/acme/widgets/artifacts/run-1/report.txt"
   const checkedRepositories: Array<string> = []
@@ -359,7 +355,7 @@ test("the Worker artifact handler verifies membership, the run association, and 
       reads++
       return Option.none()
     }),
-  ).pipe(Effect.provideService(Sessions, Sessions.of({ resolve: Effect.succeed(Option.some(member)) }))))
+  ).pipe(Effect.provideService(Sessions, Sessions.of({ resolve: Effect.succeed(Option.some(member)) })), Effect.provide(logger)))
 
   expect(routes.handles(path)).toBe(true)
   expect(routes.handles("/api/repos/acme/widgets")).toBe(false)
@@ -382,4 +378,5 @@ test("the Worker artifact handler verifies membership, the run association, and 
   }
   expect(checkedRepositories).toEqual(["github/acme/other", ...Array(3).fill(repository.id)])
   expect(reads).toBe(1)
+  expect(lines).toEqual(refusals.map(() => ({ message: "artifact.read", level: "INFO", status: 404 })))
 })
