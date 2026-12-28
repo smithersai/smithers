@@ -221,6 +221,16 @@ describe("WebPage.preview", () => {
     })
   })
 
+  it("decodes metadata text once, just like a plain title", () => {
+    const text = "A &amp;amp; B &#38;lt; C"
+    const expected = "A &amp; B &lt; C"
+    expect(page(`<title>${text}</title>`).title).toBe(expected)
+    expect(page(`<meta property="og:title" content="${text}">`).title).toBe(expected)
+    for (const key of ["og:description", "description", "twitter:description"]) {
+      expect(page(`<meta name="${key}" content="${text}">`).description).toBe(expected)
+    }
+  })
+
   it("cuts a long title and description with an ellipsis without splitting a code point", () => {
     const long = page(`<title>${"é".repeat(500)}</title><meta name="description" content="${"🙂".repeat(500)}">`)
     expect([...long.title!]).toHaveLength(WebPage.MAX_TITLE)
@@ -386,6 +396,20 @@ describe("WebPage.preview", () => {
     ).toBe("First")
   })
 
+  it("keeps greater-than signs inside single- and double-quoted metadata", () => {
+    expect(page(`<meta name="description" content="A > B">`).description).toBe("A > B")
+    expect(
+      page(`<meta content = 'A > "B" > C' name=description /><meta property=og:title content="It's > 0">`)
+    ).toMatchObject({ title: "It's > 0", description: "A > \"B\" > C" })
+  })
+
+  it("recovers the next tag after an unterminated metadata value", () => {
+    const recovered = page(`<meta name="keywords" content="broken><meta name="description" content="Next">`)
+    expect(recovered.description).toBe("Next")
+    const truncated = WebPage.preview(`<title>Kept</title><meta name=description content='A > B'`, PAGE)
+    expect(truncated).toEqual({ title: "Kept", icon: "https://docs.example.com/favicon.ico" })
+  })
+
   it("stops at an unclosed comment, script or tag, and reads an unclosed title to the end", () => {
     expect(WebPage.preview(`<title>A</title><!-- never closed <title>B</title>`, PAGE).title).toBe("A")
     expect(WebPage.preview(`<script>never closed <title>B</title>`, PAGE).title).toBeUndefined()
@@ -402,6 +426,7 @@ describe("WebPage.preview", () => {
       `${"<1".repeat(200_000)}>`,
       `${"<a ".repeat(100_000)}>`,
       `<meta ${"a=".repeat(100_000)}>`,
+      `<meta name=description content="${">".repeat(100_000)}">`,
       "<!--".repeat(100_000),
       `<title>${"&amp;".repeat(100_000)}`,
       `${"<script>".repeat(50_000)}</script>`,

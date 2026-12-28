@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Web page cards keep `>` in quoted metadata and decode HTML entities once
+  in titles and descriptions.
 - `Docs.parse` keeps pages after inline code surrounded by triple backticks
   and reads links with balanced parentheses.
 - Ordinary view errors keep their correction details instead of being reported
