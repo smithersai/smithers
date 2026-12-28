@@ -225,7 +225,11 @@ the same ones. Their signatures are in the
 ### Retrying a cancelled parallel run
 
 An interrupted action can finish a write before the run records its outcome.
-If any scheduled action has no recorded settlement, `smthrs runs retry <run-id>`
+In 1.0.0-rc.29, retrying a completed sibling with `--from` can repeat all the
+writes. Avoid retrying cancelled parallel runs on that version.
+
+In the current source, if any scheduled action has no recorded settlement,
+`smthrs runs retry <run-id>`
 lists every unresolved action and refuses the retry. The same check applies
 with `--from`. Selecting a completed sibling by node ID could repeat both
 writes.

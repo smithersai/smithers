@@ -477,6 +477,12 @@ step result on the child: it replays the edited value and runs every step after
 the frame again, while the parent keeps its own result.
 SQLite read-only statements wait at most one second for a peer lock before failing; observing opens do not migrate or acquire a writer lock.
 
+**Interrupted writes.** Check each effect at its destination before resuming
+or retrying. The current implementation refuses a retry if a scheduled action
+has no recorded outcome, even when `--from` selects a completed sibling.
+Version 1.0.0-rc.29 lacks this protection for cancelled parallel runs.
+Retrying one sibling there can repeat all the writes.
+
 `runs retry <run> [--from <step>] [--wait]` retries a settled code-flow run
 from one of its steps as a new run. It is a retry, not a history fork: the
 source run is left as it was. The new run executes the same flow with the same
@@ -495,7 +501,9 @@ starts a new run.
 
 `runs show` reports confirmed lease lapses in `warnings`, with the execution,
 unconfirmed duration, and recorded time. A `lease-reconfirmed` warning keeps
-the run’s recorded status; only a released run requires resume.
+the run’s recorded status. A stopped local worker can also leave a run marked
+`running`. Verify that the worker has exited and that unfinished actions can
+safely repeat before resuming. Recheck the run and the destination afterward.
 
 A run records the execution digest of the flow that started it and the engine
 version, both shown by `runs show`. A round or fork without its own record
