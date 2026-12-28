@@ -6512,7 +6512,7 @@
       },
       "declarations": {
         "CallFact.d.ts": "1893657bd36b34cdfa6e9ba6c229b036988b29d463736cba0bd83a1854f848d1",
-        "Consensus.d.ts": "ccb320b70a75ba2a082d6886fa0a968a8c3db5a8b4d72e3d33e85c0426ab890e",
+        "Consensus.d.ts": "3ca99124dd634dc2b93395535a1ce927d85806b92a3233ad3995637ec70e92ca",
         "EngineEvent.d.ts": "f1c3ef819966a4856bd777e91ee2f7eebf74646c52c7a74f83223b86e542e7b5",
         "ExecutionFact.d.ts": "1dc910672517f4a0fa3a4ffe7e06c504518979f96441354aa9dc097b658128f8",
         "Journal.d.ts": "63da5e4b4ea8621abfd14940cc11f28599d4c1cbc6f5affb82c64149f9de301b",
