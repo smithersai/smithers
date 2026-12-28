@@ -423,6 +423,9 @@ describe("reading a trace", () => {
       "100 chdir(\"/w/src/c\") = -1 ENOTDIR (Not a directory)",
       "100 openat(AT_FDCWD</w>, \"src/d\", O_RDONLY|O_DIRECTORY|O_CLOEXEC) = -1 ENOTDIR (Not a directory)",
       "100 openat2(AT_FDCWD</w>, \"src/e\", {flags=O_RDONLY|O_DIRECTORY, mode=0, resolve=0}, 24) = -1 ENOTDIR (Not a directory)",
+      // So do a stat and an access of a path that ends in a slash, or in `/.`: `[ -d src/f/ ]`.
+      "100 newfstatat(AT_FDCWD</w>, \"src/f/\", 0x7ffd0, 0) = -1 ENOTDIR (Not a directory)",
+      "100 access(\"src/g/.\", R_OK) = -1 ENOTDIR (Not a directory)",
       // A name above the last that is no directory: the path is missing.
       "100 unlink(\"src/a/x\") = -1 ENOTDIR (Not a directory)",
       "100 openat(AT_FDCWD</w>, \"src/a/y\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
@@ -431,7 +434,7 @@ describe("reading a trace", () => {
       ""
     ].join("\n"))
     expect(trace.refusals).toEqual([])
-    expect(paths(trace.found)).toEqual(["/w/src/a", "/w/src/b", "/w/src/c", "/w/src/d", "/w/src/e"])
+    expect(paths(trace.found)).toEqual(["a", "b", "c", "d", "e", "f", "g"].map((name) => `/w/src/${name}`))
     expect(paths(trace.missing)).toEqual(["/w/src/a/x", "/w/src/a/y", "/w/src/a/z"])
   })
 

@@ -1791,6 +1791,8 @@ const joinedFrom = (directory: string, rest: ReadonlyArray<string>): string => {
 
 /** A descriptor as the tracer prints it with the file it names: `3</tmp/x>`, `1<pipe:[123]>`. */
 const decorated = /^(\d+)<(.*)>(?:\(deleted\))?$/s
+/** A path that asks for a directory at its end, as a trace quotes it: `"src/"` or `"src/."`. */
+const slashed = (argument: string): boolean => /^".*\/\.?"$/s.test(argument)
 
 /**
  * Why `smthrs-observe` stopped a run: its signals came faster than a
@@ -2399,12 +2401,12 @@ const readTrace = (
     const failed = result !== undefined && result.startsWith("-1 ")
     const errno = failed ? result.split(" ")[1]! : undefined
     // ENOTDIR says a name on the way is no directory. A call that asks for a directory at the end of its path (rmdir,
-    // unlinkat with AT_REMOVEDIR, chdir, an open with O_DIRECTORY) gets it from the last name too, which may be the
-    // file the run then reads: such a path is not known to be missing.
+    // unlinkat with AT_REMOVEDIR, chdir, an open with O_DIRECTORY, any call whose path ends in a slash or in `/.`)
+    // gets it from the last name too, which may be the file the run then reads: such a path is not known to be missing.
     const asksDirectory = name === "rmdir" || name === "chdir" ||
       (name === "unlinkat" && /AT_REMOVEDIR/.test(args[2] ?? "")) ||
       ((name === "open" || name === "openat" || name === "openat2") && /O_DIRECTORY/.test(body))
-    const gone = errno === "ENOENT" || (errno === "ENOTDIR" && !asksDirectory)
+    const gone = errno === "ENOENT" || (errno === "ENOTDIR" && !asksDirectory && !args.some(slashed))
     // An answer that starts with `?` is no answer: the thread ended inside the call.
     const ok = result !== undefined && !failed && !result.startsWith("?")
     // Every descriptor the tracer printed says what it named at that call.

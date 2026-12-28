@@ -1518,6 +1518,21 @@ describe("smthrs-observe and calls that change a file but not what it holds", ()
   })
 })
 
+describe("smthrs-observe and a path that asks for a directory", () => {
+  // The record said the file was missing, and a commit that removed it was answered.
+  supervised("does not record a file as missing where a path to it ends in a slash", async () => {
+    const { base, lines } = await record(
+      "slashed",
+      () => ["/bin/sh", "-c", "[ -d held/ ] || cat held"],
+      (at) => Fs.writeFile(Path.join(at, "held"), "held\n")
+    )
+    const trace = ObservedReads.read(() => lines, base)
+    expect(trace.refusals).toEqual([])
+    expect(trace.found.has(Path.join(base, "held"))).toBe(true)
+    expect(trace.missing.has(Path.join(base, "held"))).toBe(false)
+  })
+})
+
 describe("smthrs-observe and opens that make their file when nothing is there", () => {
   supervised("says where nothing was there, and only of an open that could have read what was", async () => {
     const script = "const fs = require('node:fs'); const { O_CREAT, O_RDONLY } = fs.constants;" +
