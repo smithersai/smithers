@@ -193,6 +193,32 @@ describe("Filegroup.expand", () => {
 })
 
 describe("ExpandFilegroupLive", () => {
+  it("preserves optional globs and declaration anchors when a nested package owns every match", async () => {
+    await write("src/decoy.ts", "workspace\n")
+    await write("packages/member/src/local.ts", "member\n")
+    await write("assets/nested/PACKAGE.ts", "// nested\n")
+    await write("assets/nested/a.txt", "nested\n")
+    const member = declareGroup("packages/member", { srcs: [Input.glob("src/*.ts")] })
+    const plan = (allowEmpty: boolean) => {
+      const assets = declareGroup("tools", {
+        cwd: "assets",
+        srcs: [Input.glob("**/*.txt", { allowEmpty })]
+      })
+      const group = declareGroup("packages/app", { srcs: [member, assets, member] })
+      return plannedCalls(group)[0]!.payload as unknown as Filegroup.Payload
+    }
+    const optional = plan(true)
+    expect(await runLive(root, optional)).toEqual(await Input.digestFiles(root, ["packages/member/src/local.ts"]))
+    await expect(runLive(root, plan(false))).rejects.toMatchObject({
+      _tag: "smithers-build/FilegroupError",
+      message: expect.stringContaining("//assets/nested:<target>")
+    })
+    await write("assets/local.txt", "local\n")
+    const expected = await Input.digestFiles(root, ["assets/local.txt", "packages/member/src/local.ts"])
+    expect(await runLive(root, optional)).toEqual(expected)
+    expect(await runLive(root, plan(false))).toEqual(expected)
+  })
+
   it("expands a default-cwd plan from its declaring package instead of the workspace root", async () => {
     await write("a.ts", "export const root = true\n")
     await write("packages/x/a.ts", "export const member = true\n")

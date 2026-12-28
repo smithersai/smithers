@@ -91,6 +91,43 @@ const seats = (
   })
 
 describe("LlmLint.review seat transport", () => {
+  it("keeps first-seen order when later batches raise or lower the severity of shared findings", async () => {
+    const file = "docs/shared.md"
+    const findings = Array.from({ length: 32 }, (_, index) => ({
+      file,
+      line: 1 + index % 2,
+      message: "Review path " + Math.floor(index / 2)
+    }))
+    const seen: Array<Seen> = []
+    const transport = seats(() => {
+      const batch = seen.length - 1
+      const order = batch === 0 ? findings : findings.toReversed()
+      const answer = order.map((finding) => ({
+        ...finding,
+        severity: findings.indexOf(finding) % 4 === batch ? "warning" : "info"
+      }))
+      return [
+        ModelEvent.ModelEvent.TextDelta({ type: "text-delta", id: "t", text: JSON.stringify(answer) }),
+        ModelEvent.ModelEvent.Settle({ type: "settle", stopReason: "stop" })
+      ]
+    }, seen)
+    const report = await Effect.runPromise(LlmLint.review({
+      workspaceRoot: root,
+      snapshot: [
+        { path: "src/a.ts", contents: "export const a = 1\n", changed: true },
+        { path: "src/b.ts", contents: "export const b = 1\n", changed: true },
+        { path: "src/c.ts", contents: "export const c = 1\n", changed: true },
+        { path: file, contents: "first\nsecond\n", changed: false }
+      ],
+      transport
+    }, payload({ context: [Input.glob("//docs/shared.md")] })))
+    expect(seen).toHaveLength(3)
+    expect(report.findings).toEqual(findings.map((finding, index) => ({
+      ...finding,
+      severity: index % 4 === 3 ? "info" : "warning"
+    })))
+  })
+
   it("keeps distinct same-line security findings and the strongest impact of a repeat", async () => {
     const candidate = {
       file: "docs/shared.md",
