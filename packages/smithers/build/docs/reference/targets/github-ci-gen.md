@@ -235,6 +235,7 @@ writes made with read credentials.
 | `matrixNameSuffix` | `"os"`                  | optional                 | Append the generator-owned platform suffix to a named matrix job.                                                        |
 | `timeoutMinutes`   | `number`                | optional                 | A whole number from 1 to 360.                                                                                            |
 | `continueOnError`  | `boolean`               | optional                 | Advisory lane.                                                                                                           |
+| `keepResults`      | `boolean`               | `false`                  | Reuse this job's results from the last default-branch push. `ubuntu-latest` only. See [Kept results](#kept-results).     |
 | `rememberAttempts` | `boolean`               | `false`                  | Carry retry times across default-branch pushes on `ubuntu-latest` jobs using the default `.flows` directory.             |
 | `retryOnTestEdit`  | `boolean`               | `false`                  | Retry a changed failing test before the delay expires. Requires `rememberAttempts`.                                      |
 | `shards`           | `number`                | optional                 | Split the job's target steps across this many machines, 2 to 256. See [Shards](#shards). Refused beside `matrix`.        |
@@ -274,6 +275,23 @@ through the remote cache, so a dependency another shard owns runs again unless
 the cache already holds it. A named job gets the generator's
 `(shard ${{ matrix.shard }}/9)` suffix, one check name per shard. `fail-fast`
 is `false`: one red shard does not cancel the others' verdicts.
+
+### Kept results
+
+With `keepResults: true`, a job starts from the results the last push to the
+default branch left in GitHub's cache. A target whose inputs did not change is
+answered from them; every other target runs. No Smithers cache or credential is
+needed.
+
+- **Who writes:** only a push to the default branch. Pull requests and manual
+  runs read. GitHub keeps a pull request's own cache entries out of the default
+  branch's reach.
+- **What travels:** `.flows/cache` and `.flows/cas`. Evidence, logs and run
+  state stay on the runner.
+- **When it starts empty:** on a new runner image, another job or another shard.
+  Above 2 GB a job stops saving and keeps using the last smaller copy.
+
+### Remembered attempts
 
 With `rememberAttempts: true`, a Linux job saves the identities and original
 timestamps of failed optional confinement attempts even if another target

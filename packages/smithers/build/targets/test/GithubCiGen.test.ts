@@ -517,6 +517,7 @@ describe("the declaration surface", () => {
       .toEqual([
         "continueOnError",
         "id",
+        "keepResults",
         "matrix",
         "matrixNameSuffix",
         "name",
@@ -2072,6 +2073,7 @@ describe("a platform matrix", () => {
       .toEqual([
         "continueOnError",
         "id",
+        "keepResults",
         "matrix",
         "matrixNameSuffix",
         "name",
@@ -2145,6 +2147,91 @@ describe("a shard matrix", () => {
     const { shards: _shards, runsOn: _runner, ...base } = job
     const matrix = [{ os: "ubuntu-latest", advisory: false }]
     expect(() => render(withShardedJob({ ...base, matrix }))).toThrow(invalidTiming)
+  })
+
+  it("keeps results between runs: every event reads them, and only a default-branch push writes them", () => {
+    const { shards: _shards, ...single } = shardedJob
+    for (const base of [single, shardedJob]) {
+      const before = Yaml.parse(render(withShardedJob(base)))
+      const after = Yaml.parse(render(withShardedJob({ ...base, keepResults: true })))
+      const steps = after.jobs.test.steps as Array<
+        { name: string; id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string> }
+      >
+      const names = ["Name this runner image", "Restore results", "Measure results", "Save results"]
+      const kept = steps.filter((step) => names.includes(step.name))
+      expect(kept.map((step) => step.name)).toEqual(names)
+      const [image, restore, measure, save] = kept
+      const gate = steps.findIndex((step) => step.name === "Workspace targets")
+      expect(steps.indexOf(restore!)).toBeLessThan(gate)
+      expect(steps.indexOf(measure!)).toBeGreaterThan(gate)
+      const branch =
+        "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+      expect(kept.map((step) => step.if)).toEqual([
+        undefined,
+        undefined,
+        `\${{ !cancelled() && steps.setup.conclusion == 'success' && ${branch} }}`,
+        `\${{ !cancelled() && steps.measure_results.outputs.keep == 'true' && ${branch} }}`
+      ])
+      // Records and the files they name travel. Evidence, logs and run state stay on the runner.
+      expect(restore!.with!["path"]).toBe(".flows/cache\n.flows/cas\n")
+      expect(save!.with!["path"]).toBe(restore!.with!["path"])
+      // A new runner image, another job or another shard starts empty.
+      const partition = base === single ? "single" : "${{ matrix.shard }}"
+      const prefix = "smthrs-results-v1-${{ github.job }}-" + partition + "-${{ steps.runner_image.outputs.name }}-"
+      expect(restore!.with!["restore-keys"]).toBe(prefix)
+      expect(restore!.with!["key"]).toBe(prefix + "${{ github.run_id }}-${{ github.run_attempt }}")
+      expect(save!.with!["key"]).toBe(restore!.with!["key"])
+      expect(save!.with).not.toHaveProperty("restore-keys")
+      expect(image!.id).toBe("runner_image")
+      expect(image!.run).toContain("ImageVersion")
+      expect(JSON.stringify(kept)).not.toContain("secrets.")
+      after.jobs.test.steps = steps.filter((step) => !kept.includes(step))
+      expect(after).toEqual(before)
+    }
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "saves results only when there are some, and never fails the job over them",
+    async () => {
+      const steps = Yaml.parse(render(withShardedJob({ ...shardedJob, keepResults: true }))).jobs.test.steps as Array<
+        { name: string; run?: string }
+      >
+      const measure = steps.find((step) => step.name === "Measure results")!.run!
+      const root = await Fs.mkdtemp(NodePath.join(tmpdir(), "keep-results-"))
+      try {
+        const output = NodePath.join(root, "output")
+        const bin = NodePath.join(root, "bin")
+        const run = async () => {
+          await Fs.writeFile(output, "")
+          const ran = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", measure], {
+            cwd: root,
+            encoding: "utf8",
+            env: { PATH: `${bin}:${process.env["PATH"]}`, GITHUB_OUTPUT: output }
+          })
+          return { status: ran.status, output: await Fs.readFile(output, "utf8") }
+        }
+        // A gate that stopped before its first result leaves neither directory.
+        expect(await run()).toEqual({ status: 0, output: "" })
+        await Fs.mkdir(NodePath.join(root, ".flows/cache"), { recursive: true })
+        await Fs.writeFile(NodePath.join(root, ".flows/cache/record"), "x".repeat(4096))
+        expect(await run()).toEqual({ status: 0, output: "keep=true\n" })
+        await Fs.mkdir(bin)
+        for (const [mb, kept] of [[2048, "keep=true\n"], [2049, ""]] as const) {
+          await Fs.writeFile(NodePath.join(bin, "du"), `#!/bin/sh\nprintf '${mb}\\ttotal\\n'\n`, { mode: 0o755 })
+          expect(await run()).toEqual({ status: 0, output: kept })
+        }
+      } finally {
+        await Fs.rm(root, { recursive: true, force: true })
+      }
+    }
+  )
+
+  it("keeps results only where the runner image has a name", () => {
+    const refusal = "GithubCiGen: keepResults requires an ubuntu-latest job without a platform matrix"
+    expect(() => render(withShardedJob({ ...shardedJob, keepResults: true, runsOn: "macos-latest" }))).toThrow(refusal)
+    const { shards: _shards, runsOn: _runner, ...base } = shardedJob
+    const matrix = [{ os: "ubuntu-latest", advisory: false }]
+    expect(() => render(withShardedJob({ ...base, keepResults: true, matrix }))).toThrow(refusal)
   })
 
   it("requires remembered attempts before carrying failing test hashes", () => {

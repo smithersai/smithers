@@ -673,6 +673,9 @@ const driftJob = {
   // Cold declaration builds can exceed 20 minutes. Leave time for the
   // remaining hygiene and generation checks to report a per-commit verdict.
   timeoutMinutes: 35,
+  // Most commits leave most packages' declarations unchanged. Reuse what the
+  // last push to main measured; a target whose inputs changed still runs.
+  keepResults: true,
   // docs-sync loads a confined flow and needs the same native filesystem helper
   // as CI. It builds and installs as the runner user (decision 0127).
   toolchain: Smithers.CiToolchain.Needs({ runtimes: [node, bun], cargoBinaries: nativeFilesystem }),

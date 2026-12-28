@@ -335,6 +335,15 @@ export const Job = Schema.Struct({
    * untrusted, writers are post-merge trunk jobs only. Absent means false.
    */
   publishesToCache: Schema.optional(Schema.Boolean),
+  /**
+   * Carry this job's results from one run to the next through GitHub's cache.
+   *
+   * Every event restores them; only a push to the default branch saves them,
+   * and GitHub keeps what a pull request saves out of the default branch's
+   * reach. A result is still used only when its key matches, so a changed
+   * input runs again. Needs an `ubuntu-latest` job and the `.flows` directory.
+   */
+  keepResults: Schema.optional(Schema.Boolean),
   /** Retain failed optional confinement attempt times on default-branch Linux jobs using .flows. */
   rememberAttempts: Schema.optional(Schema.Boolean),
   /** Include failing test hashes in remembered attempts to retry when that test changes. */
@@ -550,6 +559,57 @@ const attemptConditions = {
   collect: `\${{ ${independentGateCondition} && ${attemptBranch} }}`,
   save: `\${{ !cancelled() && steps.collect_attempts.conclusion == 'success' && ${attemptBranch} }}`
 } as const
+
+const resultConditions = {
+  measure: attemptConditions.collect,
+  save: `\${{ !cancelled() && steps.measure_results.outputs.keep == 'true' && ${attemptBranch} }}`
+} as const
+/** Past this size a restore costs more than the work it saves, so the last smaller copy stays in use. */
+const keptResultsLimitMb = 2048
+
+// A record and the content it names travel together. Evidence, logs, scratch
+// trees and run state stay on the runner. The runner image is in the key
+// because a target can use a host tool it does not declare: a new image starts
+// empty, which also bounds how long results accumulate.
+const resultSteps = (save: boolean, sharded: boolean): ReadonlyArray<RenderedStep> => {
+  const partition = sharded ? "${{ matrix.shard }}" : "single"
+  const prefix = "smthrs-results-v1-${{ github.job }}-" + partition + "-${{ steps.runner_image.outputs.name }}-"
+  const key = prefix + "${{ github.run_id }}-${{ github.run_attempt }}"
+  const path = ".flows/cache\n.flows/cas\n"
+  return save
+    ? [
+      {
+        name: "Measure results",
+        id: "measure_results",
+        condition: resultConditions.measure,
+        shell: "bash",
+        run: [
+          "mb=$({ du -smc .flows/cache .flows/cas 2>/dev/null || true; } | tail -n 1 | cut -f 1)",
+          "echo \"Results: ${mb:-0} MB\"",
+          `if [ "\${mb:-0}" -gt 0 ] && [ "$mb" -le ${keptResultsLimitMb} ]; then echo 'keep=true' >> "$GITHUB_OUTPUT"; fi`
+        ].join("\n")
+      },
+      {
+        name: "Save results",
+        condition: resultConditions.save,
+        uses: "actions/cache/save@" + cacheActionRevision,
+        with: { path, key }
+      }
+    ]
+    : [
+      {
+        name: "Name this runner image",
+        id: "runner_image",
+        shell: "bash",
+        run: `printf 'name=%s-%s\\n' "\${ImageOS:-unknown}" "\${ImageVersion:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"`
+      },
+      {
+        name: "Restore results",
+        uses: "actions/cache/restore@" + cacheActionRevision,
+        with: { path, key, "restore-keys": prefix }
+      }
+    ]
+}
 
 // Share only retry metadata for the optional, failed first pass. The normal
 // target still runs and its result cannot be published. Never transfer the
@@ -808,12 +868,16 @@ export const independentGate = `\${{ ${independentGateCondition} }}` as const
 interface RenderedStep {
   readonly name?: string
   /** Step whose success a later gate or retry metadata upload requires. */
-  readonly id?: "setup" | "collect_attempts"
+  readonly id?: "setup" | "collect_attempts" | "runner_image" | "measure_results"
   /**
    * The step's `if:`. Diagnostic collection/upload runs `always()`: it must
    * survive a failed required gate. Every gate runs {@link independentGate}.
    */
-  readonly condition?: "always()" | typeof independentGate | (typeof attemptConditions)[keyof typeof attemptConditions]
+  readonly condition?:
+    | "always()"
+    | typeof independentGate
+    | (typeof attemptConditions)[keyof typeof attemptConditions]
+    | (typeof resultConditions)[keyof typeof resultConditions]
   readonly uses?: string
   readonly run?: string
   /** The shell that runs `run`. Unset, GitHub picks bash on Linux and macOS and pwsh on Windows. */
@@ -1805,6 +1869,11 @@ const validateJobs = (attrs: Attrs): void => {
         message: "GithubCiGen: retryOnTestEdit requires rememberAttempts"
       })
     }
+    if (job.keepResults && job.runsOn !== "ubuntu-latest") {
+      throw new InvalidShardTimings({
+        message: "GithubCiGen: keepResults requires an ubuntu-latest job without a platform matrix"
+      })
+    }
     if (job.rememberAttempts && job.runsOn !== "ubuntu-latest") {
       throw new InvalidShardTimings({
         message: "GithubCiGen: rememberAttempts requires an ubuntu-latest job without a platform matrix"
@@ -2111,6 +2180,7 @@ export const render = (attrs: Attrs): string => {
     // when every setup step did: gates never run over a failed install. Every
     // job renders the same shape.
     rendered.push({ ...rendered.pop()!, id: "setup" })
+    if (job.keepResults) rendered.push(...resultSteps(false, job.shards !== undefined))
     if (job.rememberAttempts) {
       rendered.push(...attemptSteps(false, job.shards !== undefined, job.retryOnTestEdit === true))
     }
@@ -2136,6 +2206,7 @@ export const render = (attrs: Attrs): string => {
     if (job.rememberAttempts) {
       rendered.push(...attemptSteps(true, job.shards !== undefined, job.retryOnTestEdit === true))
     }
+    if (job.keepResults) rendered.push(...resultSteps(true, job.shards !== undefined))
     if (job.toolchain.artifacts !== undefined) rendered.push(...artifactSteps(job.toolchain.artifacts))
     if (attrs.results === true) {
       rendered.push(resultsUpload(job.id, job.matrix !== undefined || job.shards !== undefined))

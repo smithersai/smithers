@@ -86,6 +86,36 @@ test('required jobs and advisory hosts have independent queues for the same push
   for (const job of Object.values(main.jobs)) assert.ok(!job['continue-on-error'])
 })
 
+// A job that saved results from an unreviewed pull request would let the next
+// main run report them. Pin who may write, what travels and where it stands.
+const withoutKeptResults = (steps) => {
+  const kept = ['Name this runner image', 'Restore results', 'Measure results', 'Save results'].map((name) => {
+    const named = steps.filter((step) => step.name === name)
+    assert.equal(named.length, 1, `drift declares "${name}" once`)
+    return named[0]
+  })
+  const [image, restore, measure, save] = kept
+  const gates = steps.map((step, index) => gateInvocations.includes(step.run) ? index : -1).filter((index) => index >= 0)
+  const at = kept.map((step) => steps.indexOf(step))
+  assert.ok(steps.findIndex((step) => step.id === 'setup') < at[0] && at[0] < at[1] && at[1] < gates[0], 'results arrive after setup and before any gate')
+  assert.ok(gates.at(-1) < at[2] && at[2] < at[3], 'results leave after every gate')
+  const main = "github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+  assert.equal(measure.if, `\${{ !cancelled() && steps.setup.conclusion == 'success' && ${main} }}`)
+  assert.equal(save.if, `\${{ !cancelled() && steps.measure_results.outputs.keep == 'true' && ${main} }}`, 'only a push to main saves results')
+  assert.match(restore.uses, /^actions\/cache\/restore@[0-9a-f]{40}$/, 'the step every event runs can only read')
+  assert.match(save.uses, /^actions\/cache\/save@[0-9a-f]{40}$/)
+  for (const step of [restore, save]) assert.equal(step.with.path, '.flows/cache\n.flows/cas\n')
+  assert.match(restore.with['restore-keys'], /steps\.runner_image\.outputs\.name/, 'a new runner image starts empty')
+  assert.equal(image.run, `printf 'name=%s-%s\\n' "\${ImageOS:-unknown}" "\${ImageVersion:-$GITHUB_RUN_ID}" >> "$GITHUB_OUTPUT"`)
+  assert.equal(measure.run, [
+    'mb=$({ du -smc .flows/cache .flows/cas 2>/dev/null || true; } | tail -n 1 | cut -f 1)',
+    'echo "Results: ${mb:-0} MB"',
+    `if [ "\${mb:-0}" -gt 0 ] && [ "$mb" -le 2048 ]; then echo 'keep=true' >> "$GITHUB_OUTPUT"; fi`,
+    '',
+  ].join('\n'))
+  return steps.filter((step) => !kept.includes(step))
+}
+
 // Decision 0127: for 300+ main runs this job only awaited a main-pinned callee
 // whose root setup refused by design, so no gate below ever ran. The job that
 // reports Per-commit drift must run every gate itself, unprivileged.
@@ -113,8 +143,8 @@ test('drift job runs every gate itself, unprivileged, with a per-SHA verdict', a
   )
   assert.equal(main.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}")
 
-  const steps = job.steps
-  assert.ok(Array.isArray(steps))
+  assert.ok(Array.isArray(job.steps))
+  const steps = withoutKeptResults(job.steps)
   assert.ok(steps[0].uses?.startsWith('actions/checkout@'), 'no step runs before checkout')
   // Every action is a third-party action pinned by full SHA; none is this
   // repository's own action, which a dormant gate could switch off.
@@ -147,6 +177,18 @@ test('drift job runs every gate itself, unprivileged, with a per-SHA verdict', a
   assert.deepEqual(steps.filter((step) => step.run && !gateInvocations.includes(step.run)).map((step) => step.run), [
     setupCommands[1], setupCommands[0], helper.run,
   ], 'every shell command is an allowed setup command or drift gate')
+})
+
+test('kept results contract rejects a save outside main, a missing step and a late restore', async () => {
+  const { default: YAML } = await import('yaml')
+  const { steps } = YAML.parse(await readFile(workflowPath, 'utf8')).jobs.drift
+  assert.equal(withoutKeptResults(steps).length, steps.length - 4)
+  const edit = (name, change) => steps.map((step) => step.name === name ? { ...step, ...change } : step)
+  assert.throws(() => withoutKeptResults(edit('Save results', { if: '${{ !cancelled() }}' })), /only a push to main saves results/)
+  assert.throws(() => withoutKeptResults(edit('Restore results', { uses: 'actions/cache@' + '0'.repeat(40) })), /can only read/)
+  assert.throws(() => withoutKeptResults(steps.filter((step) => step.name !== 'Measure results')), /declares "Measure results" once/)
+  const restore = steps.find((step) => step.name === 'Restore results')
+  assert.throws(() => withoutKeptResults([...steps.filter((step) => step !== restore), restore]), /before any gate/)
 })
 
 test('drift setup contract rejects a missing helper or gates preceding its installation', async () => {
