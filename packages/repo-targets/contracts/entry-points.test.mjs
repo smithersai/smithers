@@ -76,3 +76,17 @@ test("mixed packages enforce the same production invariants on VibeLang and Type
   const effect = "export effect function ping(): void!never!never {}"
   assert.deepEqual(linter.verify(effect, config, { filename: "src/Ping.vibe" }), [])
 })
+
+// ESLint skips a globbed file that no config entry names and still exits 0, so
+// a package's published examples can go unlinted without anyone noticing.
+test("the errors package lints its VibeLang examples", async () => {
+  const packageRoot = join(import.meta.dirname, "../../errors")
+  const { ESLint } = createRequire(join(packageRoot, "package.json"))("eslint")
+  const eslint = new ESLint({ cwd: packageRoot })
+  for (const directory of ["src", "examples"]) {
+    const [result] = await eslint.lintText("export interface Seeded {}\n", {
+      filePath: join(packageRoot, directory, "Seeded.vibe")
+    })
+    assert.deepEqual(result?.messages.map(({ ruleId }) => ruleId), ["@typescript-eslint/no-empty-object-type"], directory)
+  }
+})

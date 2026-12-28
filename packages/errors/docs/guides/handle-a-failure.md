@@ -21,7 +21,7 @@ try {
   await send(chatId, text)
 } catch (error) {
   if (!isSmithersError(error)) throw error
-  // error.code is now one of the two documented literals.
+  // error.code is now one of the documented literals.
 }
 ```
 
@@ -116,11 +116,31 @@ import { Core } from "@smthrs/integrations"
 const failure = Core.ActionFailure.fromIntegrationError(error)
 ```
 
-`IntegrationFailure` carries the same `reason`, a message capped at 512
-characters so a journal row stays a row, and `retryable`. The conversion is
-total: a value it cannot classify becomes a non-retryable `delivery-failed`
-rather than a defect. `toIntegrationError` converts back when a caller wants
-the class again.
+The result is one of two tagged errors with the same fields. The engine decides
+from the tag whether to run the step again, under the step's retry policy:
+
+| Class                         | Tag                                         | Retried                                 |
+| ----------------------------- | ------------------------------------------- | --------------------------------------- |
+| `RetryableIntegrationFailure` | `/integrations/RetryableIntegrationFailure` | Yes, after `retryAfterMillis` when set. |
+| `IntegrationFailure`          | `/integrations/IntegrationFailure`          | No.                                     |
+
+Catch both tags. A handler for `/integrations/IntegrationFailure` alone misses
+rate limits and every other retryable failure whose attempts ran out:
+
+```ts
+program.pipe(
+  Effect.catchTag(
+    ["/integrations/IntegrationFailure", "/integrations/RetryableIntegrationFailure"],
+    (failure) => report(failure.reason, failure.message)
+  )
+)
+```
+
+Both carry the same `reason`, a message capped at 512 characters so a journal row
+stays a row, and `retryable`. The conversion is total: a value it cannot classify
+becomes a non-retryable `delivery-failed` rather than a defect.
+`toIntegrationError` converts back when a caller wants the class again. See
+[Durable actions](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/integrations/docs/concepts/durable-actions.md#the-journaled-failure) for every field and the retry policy.
 
 ## Log the summary and the details
 

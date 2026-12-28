@@ -61,8 +61,8 @@ point. Deduplicating installed versions does not remove this boundary.
 `hasSmithersErrorShape` asks the structural question instead. The value must:
 
 - be an `Error`,
-- carry a `code` that `isSmithersErrorCode` accepts, so a string outside the
-  two documented codes is refused,
+- carry a `code` that `isSmithersErrorCode` accepts, so an undocumented code is
+  refused,
 - carry `summary` and `docsUrl` as strings,
 - omit `details` or set it to `undefined` or a non-null, non-array object.
 
@@ -82,6 +82,24 @@ after the guard invokes it again. For dispatch or lookup, use
 `readSmithersErrorCode(error)` from `@smthrs/errors` and switch on the returned
 value. It performs the same structural checks and returns the captured code or
 `undefined` when inspection fails.
+
+## Do not use is or when across a boundary
+
+In VibeLang, `value is SmithersError` and `when SmithersError:` match a local
+instance, or any value whose `_tag` is `"SmithersError"`. Neither rule fits a
+value from another copy:
+
+| Value                                                     | `is SmithersError` | `hasSmithersErrorShape` |
+| --------------------------------------------------------- | ------------------ | ----------------------- |
+| Local base or subclass instance                           | `true`             | `true`                  |
+| Base instance from another copy                           | `true`             | `true`                  |
+| `IntegrationError` or other subclass from another copy    | `false`            | `true`                  |
+| A base instance after `JSON.parse(JSON.stringify(error))` | `true`             | `false`                 |
+
+Most integration failures are `IntegrationError`, so a `when SmithersError:` arm
+misses them when they come from another copy. The last row is plain data: the
+match narrows it to `SmithersError`, but it has no `message`, `stack` or
+`toJSON()`. Use `hasSmithersErrorShape` or `readSmithersErrorCode` for both.
 
 ## What the structural check still refuses
 
@@ -127,7 +145,11 @@ forgery. Check the class or the name, then the structure, then the extra
 fields your own conversions read. Wrap the whole refinement in a `try` the way
 `hasSmithersErrorShape` does, because the extra fields you read are caller code
 too and an inspection that throws must answer `false`.
-`Core.IntegrationError.isIntegrationError` in
-[`@smthrs/integrations`](/api/integrations) is the worked example, and
 [Raise a SmithersError from an adapter](./raise-an-error.md#ship-a-refinement-with-the-subclass)
-walks through it.
+walks through a complete one.
+
+`Core.IntegrationError.isIntegrationError` in
+[`@smthrs/integrations`](/api/integrations) makes the same checks but promises
+more than they prove. It narrows to the `IntegrationError` class, although an
+instance from another copy can lack `_tag` and `toJSON()`, and it accepts a
+`code` getter. Follow the guide, not that function, for a new subclass.

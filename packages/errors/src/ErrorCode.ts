@@ -58,9 +58,8 @@ for (const definition of Object.values(smithersErrorDefinitions)) Object.freeze(
 
 /**
  * A code carried by a `SmithersError`. The union is derived from the keys of
- * `smithersErrorDefinitions`, so the set is closed; a consumer that needs a
- * new code adds a row to `smithersErrorDefinitions` and regenerates the
- * reference page in the same edit.
+ * `smithersErrorDefinitions`, so the set is closed. To add a code, follow
+ * `docs/guides/add-an-error-code.md`: the reference page is edited by hand.
  *
  * @category models
  * @since 1.0.0

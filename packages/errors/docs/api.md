@@ -65,12 +65,12 @@ field and no subclass (VibeLang VIP-13).
 
 Constructor parameters:
 
-| Parameter | Type                      | Meaning                                                                                              |
-| --------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `code`    | `SmithersErrorCode`       | The machine-readable classification. Required, and closed by its type over the two documented codes. |
-| `summary` | `string`                  | The message a person reads, without the documentation URL. Required.                                 |
-| `details` | `Record<string, unknown>` | Caller-supplied context. Optional. Omitting it leaves the instance with no own `details` property.   |
-| `options` | `SmithersErrorOptions`    | The cause and the documentation-URL switch. Optional.                                                |
+| Parameter | Type                      | Meaning                                                                                                                                                     |
+| --------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`    | `SmithersErrorCode`       | The machine-readable classification. Required. Its type accepts only a documented code; the constructor does not check it.                                  |
+| `summary` | `string`                  | The message a person reads, without the documentation URL. Required. From untyped code, `undefined` and `null` become `""` and other values become strings. |
+| `details` | `Record<string, unknown>` | Caller-supplied context. Optional. Omitting it leaves the instance with no own `details` property.                                                          |
+| `options` | `SmithersErrorOptions`    | The cause and the documentation-URL switch. Optional.                                                                                                       |
 
 Fields:
 
@@ -89,8 +89,12 @@ Enumerable own properties are `code`, `summary`, `docsUrl`, `details` when
 supplied, and `_tag`, in that order, then a subclass's own fields. `Object.keys` and `JSON.stringify` therefore show
 those and nothing else. `util.inspect`, and so `console.log`, formats the
 instance as an `Error`: the stack headed by `name` and `message`, the
-enumerable fields, and a `[cause]` entry when a cause is supplied. Redact a
-cause before attaching it.
+enumerable fields, and a `[cause]` entry when a cause is supplied. Effect's
+`Cause.pretty` and its loggers can print the cause too. Redact a cause before
+attaching it.
+
+`JSON.stringify` throws a `TypeError` when `details` holds a `BigInt` or a
+circular reference, as it does for any object.
 
 `SmithersError` is an Effect tagged error: yielding an instance inside
 `Effect.gen` fails the effect with it, and `Effect.catchTag` routes by `_tag`.
@@ -113,10 +117,29 @@ A plain `class AdapterError extends SmithersError {}` inherits the base tag
 and name. See [Raise a SmithersError from an adapter](./guides/raise-an-error.md#subclass-when-you-have-typed-fields)
 for the `IntegrationError` constructor with typed fields.
 
-Since a `SmithersError` may be any subclass, its `_tag` is typed `string`:
-`catchTag("SmithersError")` handles
-base instances and leaves `SmithersError` in the failure type, and a match by
-class, `when SmithersError:`, handles the whole family.
+Since a `SmithersError` may be any subclass, its `_tag` is typed `string`. That
+has two effects on an effect that can fail with the base class:
+
+- `catchTag("SmithersError")` handles base instances and leaves `SmithersError`
+  in the failure type.
+- `string` matches every tag. `catchTag("Other", handler)` types the handler's
+  parameter as `Other | SmithersError`, and a misspelled tag compiles.
+
+Handle the base class first to restore exact types for the tags that follow:
+
+```ts
+program.pipe(
+  Effect.catchIf(isSmithersError, (error) => recover(error.code)),
+  Effect.catchTag("Other", (error) => Effect.succeed(error.field))
+)
+```
+
+A subclass with a literal `_tag` type, such as `IntegrationError`, has neither
+effect.
+
+In VibeLang, `when SmithersError:` and `is SmithersError` match local base and
+subclass instances. They miss a subclass instance from another copy of the
+package. See [Detect an error across module copies](./guides/detect-an-error-across-module-copies.md#do-not-use-is-or-when-across-a-boundary).
 
 ### SmithersErrorOptions
 
@@ -168,8 +191,7 @@ Whether `value` has the structural fields of a `SmithersError`. Answers `true`
 when all four hold:
 
 1. `value instanceof Error`.
-2. `isSmithersErrorCode(value.code)`, so the code is one of the two documented
-   codes.
+2. `isSmithersErrorCode(value.code)`, so the code is a documented one.
 3. `value.summary` and `value.docsUrl` are both strings.
 4. `value.details` is absent, `undefined`, or a non-null, non-array object.
 

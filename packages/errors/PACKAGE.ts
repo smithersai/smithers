@@ -20,9 +20,11 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
     "docs/api.md",
     "docs/concepts/error-shape.md",
     "docs/guides/add-an-error-code.md",
+    "docs/guides/detect-an-error-across-module-copies.md",
     "docs/guides/handle-a-failure.md",
     "docs/guides/raise-an-error.md",
-    "docs/installation.md"
+    "docs/installation.md",
+    "docs/reference/error-codes.md"
   ],
   cwd
 })

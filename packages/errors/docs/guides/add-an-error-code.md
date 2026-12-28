@@ -58,8 +58,8 @@ the vocabulary:
   non-empty `details` string on every row that declares one. A row you filled
   in passes both without an edit.
 
-If your code's `details` string is one a caller must be able to rely on, add an
-assertion for it next to the one that already pins `INVALID_INPUT`.
+Pin the new row's exact text next to the assertions for `INVALID_INPUT` and
+`INTEGRATION_ERROR`.
 
 ## Update the quickstart example and its tests
 
@@ -78,7 +78,8 @@ The code lists and examples are hand-maintained; update every occurrence:
 - [Error code reference](../reference/error-codes.md): add a summary row and a
   section with the meaning, current construction sites, the `details` each attaches, and
   what the caller should do.
-- [Overview](../README.md): add the code to its list of two.
+- [Overview](../README.md): add the code to its list and change the count.
+- [The closed code vocabulary](../concepts/error-codes.md): change the count.
 - The [package README](../../README.md), which is what npm renders: add a row
   to its code table.
 - [API reference](../api.md) and [installation](../installation.md): update
@@ -89,6 +90,10 @@ The code lists and examples are hand-maintained; update every occurrence:
 
 Each page on this site carries an "Edit this page" link to its source file on
 GitHub.
+
+Describe the new code for callers under `[Unreleased]` in the
+[changelog](../../CHANGELOG.md), and add a changeset in `.changeset/`. npm ships
+the changelog but not the changesets.
 
 The reference section is the one that earns its length. A caller who has caught
 your code needs to know which call produced it and what to do next, and
@@ -104,6 +109,19 @@ pnpm test
 pnpm check
 pnpm lint
 ```
+
+Two generated files outside the package also change. `docs/api.md` is copied to
+the documentation site, and `SmithersErrorCode` is part of the recorded public
+declarations. From the repository root, regenerate both and commit them:
+
+```bash
+pnpm docs:sync
+pnpm docs:check
+node .smithers/flows/release/check-api-baseline.mjs --build-declarations --update
+```
+
+Review the baseline diff before you commit it. Only the `@smthrs/errors` entry
+should change, unless another package's declarations use the union.
 
 Then update every caller. A closed union means an exhaustive `switch` over
 `error.code` becomes a type error the moment your row lands, which is the

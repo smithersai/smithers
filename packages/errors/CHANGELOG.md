@@ -18,11 +18,33 @@
   non-array object. Use `isSmithersError` for the local class API.
 - `isSmithersError` returns `false` when a proxy throws during prototype lookup.
 
+- A missing or non-string `summary` from an untyped caller no longer makes the
+  constructor throw a `TypeError` that hides the failure being reported.
+  `undefined` and `null` give an empty summary; other values become strings.
+
 ### Changed
 
+- **Breaking, since 1.0.0-rc.18.** `_tag` is an enumerable own property, so
+  `Object.keys`, `toJSON` and `JSON.stringify` include it. Update snapshots and
+  strict decoders of the serialized error. `name` now comes from the prototype
+  and is no longer an own property.
+- **Breaking, since 1.0.0-rc.18.** The constructor no longer throws a
+  `TypeError` for a code outside `SmithersErrorCode`. Check an untyped code with
+  `isSmithersErrorCode` before constructing the error.
 - Changed `ERROR_REFERENCE_URL` and the documentation suffix in every
   `SmithersError` message to link to the package-owned error code reference on
   GitHub instead of the removed website page.
+
+### Removed
+
+- **Breaking, since 1.0.0-rc.18.** Removed the `name` construction option and
+  the class's tag type argument. A subclass sets its own `_tag` after
+  `super(...)` and its prototype's `name`, as `docs/guides/raise-an-error.md`
+  shows.
+- **Breaking, since 1.0.0-rc.18.** Removed the unused codes
+  `TELEGRAM_API_ERROR`, `TELEGRAM_INIT_DATA_INVALID` and `UNSUPPORTED`. Delete
+  their branches. `isSmithersErrorCode` and `hasSmithersErrorShape` reject them,
+  including on an error raised by an older copy of the package.
 
 ## [1.0.0-rc.0] - 2026-08-31
 

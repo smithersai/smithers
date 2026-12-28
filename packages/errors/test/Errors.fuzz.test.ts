@@ -7,6 +7,7 @@ import {
   hasSmithersErrorShape,
   isSmithersError,
   isSmithersErrorCode,
+  readSmithersErrorCode,
   SmithersError,
   smithersErrorCodes,
   smithersErrorDefinitions
@@ -82,7 +83,7 @@ describe("@smthrs/errors comprehensive fuzz invariants", () => {
     expect(report._tag).toBe("Passed")
   })
 
-  it("isSmithersError, isSmithersErrorCode, and hasSmithersErrorShape reject non-errors and throwing getters cleanly", async () => {
+  it("isSmithersError, isSmithersErrorCode, and hasSmithersErrorShape reject every value that is not an Error", async () => {
     const arb = Arbitrary.schema(
       Schema.Union([
         Schema.Null,
@@ -102,28 +103,8 @@ describe("@smthrs/errors comprehensive fuzz invariants", () => {
         arb,
         (value) =>
           Effect.sync(() => {
-            if (isSmithersError(value)) return false
-            if (typeof value === "string") {
-              const expected = (smithersErrorCodes as ReadonlyArray<string>).includes(value)
-              if (isSmithersErrorCode(value) !== expected) return false
-            } else {
-              if (isSmithersErrorCode(value)) return false
-            }
-            // Throwing getter must never crash hasSmithersErrorShape
-            const trap = Object.defineProperty(new SmithersError("INVALID_INPUT", "trap"), "details", {
-              get() {
-                throw new Error("getter trap")
-              }
-            })
-            if (hasSmithersErrorShape(trap)) return false
-            // Valid structural shape passes hasSmithersErrorShape
-            const validShape = Object.assign(new Error("msg"), {
-              code: smithersErrorCodes[0]!,
-              summary: "msg",
-              docsUrl: ERROR_REFERENCE_URL
-            })
-            if (!hasSmithersErrorShape(validShape)) return false
-            return typeof hasSmithersErrorShape(value) === "boolean"
+            const isCode = typeof value === "string" && (smithersErrorCodes as ReadonlyArray<string>).includes(value)
+            return isSmithersErrorCode(value) === isCode && !isSmithersError(value) && !hasSmithersErrorShape(value)
           }),
         { seed: seed + 1, executions }
       )
@@ -131,5 +112,59 @@ describe("@smthrs/errors comprehensive fuzz invariants", () => {
     const failure = Fuzz.formatReport(report)
     if (failure !== undefined) throw new Error(failure)
     expect(report._tag).toBe("Passed")
+  })
+
+  it("hasSmithersErrorShape accepts an Error exactly when all four fields are valid", async () => {
+    // Each field says whether it is valid, so the expected answer comes from
+    // the generator and not from a second copy of the check.
+    const field = <V extends Schema.Top, I extends Schema.Top>(valid: V, invalid: I) =>
+      Schema.Union([
+        Schema.Struct({ valid: Schema.Literal(true), value: valid }),
+        Schema.Struct({ valid: Schema.Literal(false), value: invalid })
+      ])
+    const text = Schema.String.pipe(Schema.check(Schema.isMaxLength(16)))
+    const notText = Schema.Union([Schema.Null, Schema.Undefined, Schema.Number, Schema.Boolean])
+    const arb = Arbitrary.schema(
+      Schema.Struct({
+        code: field(
+          Schema.Literals(smithersErrorCodes),
+          Schema.Union([Schema.Literals(["", "NOPE", "toString", "__proto__", "invalid_input"]), notText])
+        ),
+        summary: field(text, notText),
+        docsUrl: field(text, notText),
+        details: field(
+          Schema.Union([Schema.Undefined, Schema.Struct({ reason: text })]),
+          Schema.Union([Schema.Null, text, Schema.Number, Schema.Array(text)])
+        )
+      })
+    )
+    const answers = { accepted: 0, rejected: 0 }
+    const report = await Effect.runPromise(
+      Fuzz.run(
+        arb,
+        ({ code, summary, docsUrl, details }) =>
+          Effect.sync(() => {
+            const fields = {
+              code: code.value,
+              summary: summary.value,
+              docsUrl: docsUrl.value,
+              details: details.value
+            }
+            const valid = code.valid && summary.valid && docsUrl.valid && details.valid
+            answers[valid ? "accepted" : "rejected"]++
+            const error = Object.assign(new Error("generated"), fields)
+            return hasSmithersErrorShape(error) === valid &&
+              readSmithersErrorCode(error) === (valid ? code.value : undefined) &&
+              !isSmithersError(error) &&
+              !hasSmithersErrorShape(fields)
+          }),
+        { seed: seed + 2, executions }
+      )
+    )
+    const failure = Fuzz.formatReport(report)
+    if (failure !== undefined) throw new Error(failure)
+    expect(report._tag).toBe("Passed")
+    expect(answers.accepted).toBeGreaterThan(0)
+    expect(answers.rejected).toBeGreaterThan(0)
   })
 })

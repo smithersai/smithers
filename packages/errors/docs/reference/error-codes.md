@@ -62,8 +62,14 @@ against its durable receipt before attempting another write.
 `summary`, so the documentation URL does not enter the transport response.
 
 At a durable action boundary,
-`Core.ActionFailure.fromIntegrationError` converts the class to
-`IntegrationFailure`, with its reason, bounded message, retryability and
-available outcome details. `toIntegrationError` converts it back. An
-unrecognized value becomes a conservative non-retryable failure rather than a
-defect in the converter.
+`Core.ActionFailure.fromIntegrationError` converts the class to one of two
+tagged errors with the same fields: its reason, bounded message, retryability
+and available outcome details. A retryable failure becomes
+`RetryableIntegrationFailure`, tagged
+`/integrations/RetryableIntegrationFailure`, which the engine may repeat after
+`retryAfterMillis`. Every other failure becomes `IntegrationFailure`, tagged
+`/integrations/IntegrationFailure`, which it does not repeat. See
+[Durable actions](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/integrations/docs/concepts/durable-actions.md#the-journaled-failure).
+
+`toIntegrationError` converts either one back. An unrecognized value becomes a
+conservative non-retryable failure rather than a defect in the converter.

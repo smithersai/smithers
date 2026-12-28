@@ -4349,9 +4349,9 @@
         }
       },
       "declarations": {
-        "ErrorCode.d.ts": "642bca9428483ca4e6c19002a636af01da79892d3483b23cc51b596f0820095d",
+        "ErrorCode.d.ts": "a2fcc709a687a9ff709ad6cad1f000ce1499439caa4c3158d270bc2b08722cbc",
         "ErrorShape.d.ts": "2f118fe56a26baf56fd8bcff2079cfea9faf1b78379d0acea6457e55bdbf3f4f",
-        "SmithersError.d.ts": "c19efe37f561c09b46c7c7de674b4192bd7dd6c0b3897e47444b19e7b7d15e82",
+        "SmithersError.d.ts": "6397095a6618cec12f46f908a41aee6ee6da383206446317a002df617fcb39af",
         "index.d.ts": "17c8cb175806580f76037e411c5e6ca48a9e10d7c13a3d9407d15c7b76272e8d"
       }
     },

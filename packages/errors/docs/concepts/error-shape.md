@@ -6,14 +6,14 @@ sidebar:
 ---
 
 `SmithersError` extends `Error` and adds five own fields. Every one of them
-exists because a different reader needs it, and each carries a guarantee the
-constructor enforces.
+exists because a different reader needs it. The type guarantees `code`; the
+constructor guarantees the others.
 
 ## The fields
 
 | Field     | Type                                               | Guarantee                                                                                            |
 | --------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `code`    | `SmithersErrorCode`                                | One of two string literals, closed by the type. The classification a caller branches on.             |
+| `code`    | `SmithersErrorCode`                                | A documented code, closed by the type. The classification a caller branches on.                      |
 | `summary` | `string`                                           | The message with every trailing documentation URL removed.                                           |
 | `docsUrl` | `string`                                           | Always `ERROR_REFERENCE_URL`.                                                                        |
 | `details` | `Readonly<Record<string, unknown>>` or `undefined` | An own property only when the constructor received one. Copied and frozen at the top level.          |
@@ -24,6 +24,13 @@ constructor enforces.
 
 `message` and `cause` are inherited from `Error`. `message` is `summary` plus
 the documentation URL; `cause` is present only when the caller supplied one.
+
+JavaScript, a cast or an `any` value can get past the types. The constructor
+then stores an unknown `code` as given: `isSmithersError` accepts the instance,
+and `hasSmithersErrorShape` refuses it. Check an untyped code with
+`isSmithersErrorCode` first. A summary of `undefined` or `null` becomes `""`, and
+any other value becomes a string, so a missing summary does not replace the
+failure with a `TypeError`.
 
 ## message, summary, and the documentation URL
 
@@ -95,7 +102,9 @@ The [subclass example](../guides/raise-an-error.md#attach-a-cause-without-an-und
 uses the same optional cause forwarding in `IntegrationError`.
 
 A supplied cause is stored as given. Non-`Error` causes are kept as-is, and a
-cause chain is preserved unchanged.
+cause chain is preserved unchanged. `JSON.stringify(error)` leaves the cause
+out, but `util.inspect`, Effect's `Cause.pretty` and Effect's loggers can print
+it.
 
 ## The redaction contract
 
@@ -160,8 +169,15 @@ Effect.runSync(recovered) // "bad request"
 A `SmithersError` may be any subclass, so its `_tag` is typed `string`, while a
 subclass's is its own name. Catching `"AdapterError"` therefore removes
 `AdapterError` from the failure type, and catching `"SmithersError"`
-handles base instances and leaves `SmithersError` in it. To handle the whole
-family, match by class: `x catch (e) => match (e) { when SmithersError: … }`.
+handles base instances and leaves `SmithersError` in it. The `string` tag also
+matches every other tag in the same failure type, so handle the base class
+first. [The API reference](../api.md#class-smitherserror) shows how.
+
+To handle local base and subclass instances together, use
+`Effect.catchIf(isSmithersError, …)`, or in VibeLang match by class:
+`x catch (e) => match (e) { when SmithersError: … }`. For errors from another
+copy of the package, use
+[`hasSmithersErrorShape`](../guides/detect-an-error-across-module-copies.md).
 
 [Raise a SmithersError from an adapter](../guides/raise-an-error.md) shows
 `IntegrationError`, the integration package's subclass, and what it adds.

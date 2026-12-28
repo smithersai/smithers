@@ -71394,6 +71394,11 @@
       },
       {
         "kind": "glob",
+        "pattern": "packages/errors/docs/guides/detect-an-error-across-module-copies.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
         "pattern": "packages/errors/docs/guides/handle-a-failure.md",
         "exclude": []
       },
@@ -71405,6 +71410,11 @@
       {
         "kind": "glob",
         "pattern": "packages/errors/docs/installation.md",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/errors/docs/reference/error-codes.md",
         "exclude": []
       },
       {

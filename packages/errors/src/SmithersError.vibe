@@ -43,10 +43,14 @@ export interface SmithersErrorOptions {
  *
  * A subclass tags itself with its own name: `Effect.catchTag("SmithersError")`
  * catches a base instance, an adapter's `IntegrationError` subclass is caught
- * by `"IntegrationError"`, and `is SmithersError` matches them all. The tag is
- * also the name the error reports. `is SmithersError` also matches an
- * instance from another copy of this package by its `"SmithersError"` tag; a
- * subclass matches its own instances only.
+ * by `"IntegrationError"`, and `is SmithersError` matches both when they come
+ * from this copy of the package. The tag is also the name the error reports.
+ *
+ * `is SmithersError` also matches any value tagged `"SmithersError"`: a base
+ * instance from another copy, or its decoded JSON, which has no `message`,
+ * `stack` or `toJSON`. It does not match another copy's subclass instance. Use
+ * {@link hasSmithersErrorShape} for a value from another copy. A subclass
+ * matches its own instances only.
  *
  * It is a class over the prelude's `TaggedError`, not an `error` declaration,
  * because a declaration takes no constructor, no `_tag` field and no subclass
@@ -86,8 +90,9 @@ export class SmithersError extends TaggedError("SmithersError" as string)<{
   /**
    * Constructs a tagged integration failure with a frozen shallow context copy.
    *
-   * @param code - A code from the closed error catalog.
+   * @param code - A code from the closed error catalog. The type enforces this; the constructor does not check it.
    * @param summary - Human-readable text; trailing documentation suffixes are removed.
+   *   Untyped callers: `undefined` and `null` become an empty summary, and any other value becomes a string.
    * @param details - Context already redacted by the caller; nested values remain shared.
    * @param options - The documentation switch and the verbatim cause.
    * @since 1.0.0
@@ -102,7 +107,9 @@ export class SmithersError extends TaggedError("SmithersError" as string)<{
     const suffix = ` See ${docsUrl}`
     // Only whitespace after a suffix copy is dropped. Whitespace the summary
     // itself ends with is kept, so rewrapping `message` restores it unchanged.
-    let summaryWithoutDocsUrl = summary
+    // An untyped caller can pass a missing or non-string summary. Reading it
+    // must not throw, or a TypeError replaces the failure being reported.
+    let summaryWithoutDocsUrl = String(summary ?? "")
     for (;;) {
       const candidate = summaryWithoutDocsUrl.trimEnd()
       if (!candidate.endsWith(suffix)) break

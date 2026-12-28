@@ -1,4 +1,5 @@
 import { readSmithersErrorCode, type SmithersErrorShape } from "@smthrs/errors"
+import { Data, Effect } from "effect"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -379,6 +380,73 @@ describe("SmithersError", () => {
     }
     expect(caught).toBe(failure)
   })
+
+  // The types refuse these calls. JavaScript callers and `any` values, such as
+  // a provider's `body.message`, still reach the constructor with them.
+  it.each([
+    [undefined, ""],
+    [null, ""],
+    [404, "404"],
+    [{ toString: () => "from toString" }, "from toString"]
+  ])("reports the failure when an untyped caller passes %s as the summary", (summary, expected) => {
+    const cause = new Error("provider failure")
+    const error = new SmithersError("INTEGRATION_ERROR", summary as unknown as string, { reason: "r" }, { cause })
+    expect(error.summary).toBe(expected)
+    expect(error.message).toBe(expected === "" ? "" : `${expected} See ${ERROR_REFERENCE_URL}`)
+    expect(error.cause).toBe(cause)
+    expect(hasSmithersErrorShape(error)).toBe(true)
+  })
+
+  it("stores an unknown code from an untyped caller, which only the structural check refuses", () => {
+    const error = new SmithersError("NOPE" as SmithersErrorCode, "x")
+    expect(error.code).toBe("NOPE")
+    expect(isSmithersError(error)).toBe(true)
+    expect(hasSmithersErrorShape(error)).toBe(false)
+    expect(readSmithersErrorCode(error)).toBeUndefined()
+  })
+
+  it("makes JSON.stringify throw when details hold a BigInt, as any object does", () => {
+    const error = new SmithersError("INVALID_INPUT", "x", { size: 1n })
+    expect(error.toJSON().details).toEqual({ size: 1n })
+    expect(() => JSON.stringify(error)).toThrow(TypeError)
+  })
+})
+
+describe("catchTag beside another tagged error", () => {
+  class Mine extends Data.TaggedError("Mine")<{ readonly field: number }> {}
+  const failWith = (error: SmithersError | Mine): Effect.Effect<string, SmithersError | Mine> => Effect.fail(error)
+
+  // Known gap: the base class's `_tag` is typed `string`, so it matches every
+  // tag. docs/api.md describes it. A fix makes these directives fail.
+  it("types every handler as if it could also receive the base class", () => {
+    const pin = (effect: Effect.Effect<string, SmithersError | Mine>) => [
+      // @ts-expect-error The handler's parameter also includes SmithersError, which has no `field`.
+      effect.pipe(Effect.catchTag("Mine", (error) => Effect.succeed(String(error.field)))),
+      // Misspelled, and accepted.
+      effect.pipe(Effect.catchTag("Mien", () => Effect.succeed("never runs")))
+    ]
+    expect(typeof pin).toBe("function")
+  })
+
+  it("restores exact handler types once the base class is handled first", () => {
+    const recover = (error: SmithersError | Mine): string =>
+      Effect.runSync(
+        failWith(error).pipe(
+          Effect.catchIf(isSmithersError, (caught) => Effect.succeed(`smithers:${caught.code}`)),
+          Effect.catchTag("Mine", (caught) => Effect.succeed(`mine:${caught.field}`))
+        )
+      )
+    expect(recover(new SmithersError("INVALID_INPUT", "x"))).toBe("smithers:INVALID_INPUT")
+    expect(recover(new Mine({ field: 7 }))).toBe("mine:7")
+
+    const pin = (effect: Effect.Effect<string, SmithersError | Mine>) =>
+      effect.pipe(
+        Effect.catchIf(isSmithersError, () => Effect.succeed("handled")),
+        // @ts-expect-error A misspelled tag is rejected again.
+        Effect.catchTag("Mien", () => Effect.succeed("never runs"))
+      )
+    expect(typeof pin).toBe("function")
+  })
 })
 
 describe("error refinements", () => {
@@ -571,7 +639,9 @@ describe("error codes", () => {
 
   it("freezes the definitions and code table", () => {
     expect(Object.isFrozen(smithersErrorDefinitions)).toBe(true)
-    expect(Object.isFrozen(smithersErrorDefinitions.INVALID_INPUT)).toBe(true)
+    for (const code of smithersErrorCodes) {
+      expect(Object.isFrozen(smithersErrorDefinitions[code]), code).toBe(true)
+    }
     expect(Object.isFrozen(smithersErrorCodes)).toBe(true)
   })
 
@@ -640,6 +710,14 @@ describe("error codes", () => {
     expect(smithersErrorDefinitions.INVALID_INPUT).toEqual({
       when: "An integration signal service or event segment is empty after trimming or contains a colon.",
       details: "`{ service: value }` or `{ event: value }`, naming the invalid segment"
+    })
+  })
+
+  it("documents the provider failures and the reason they carry", () => {
+    expect(smithersErrorDefinitions.INTEGRATION_ERROR).toEqual({
+      when:
+        "An integration client, webhook source, or listener reconciliation fails. `reason` classifies the failure so a caller can map it to a transport status.",
+      details: "{ reason, ...providerSafeDetails }"
     })
   })
 })

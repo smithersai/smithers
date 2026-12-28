@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { SmithersErrorCode } from "../src/ErrorCode.ts"
 import { hasSmithersErrorShape, isSmithersError, SmithersError } from "../src/SmithersError.vibe"
+import { decodedBase, foreignBase, foreignSubclass } from "./foreignCopy.ts"
 import { failureOf } from "./helpers.vibe"
 
 // An adapter's subclass, tagged with its own name. It is written as
@@ -112,6 +113,22 @@ describe("tagged failures", () => {
     const copy = { _tag: "SmithersError", code: "INTEGRATION_ERROR" }
     expect(copy is SmithersError).toBe(true)
     expect({ _tag: "AdapterError" } is AdapterError).toBe(false)
+  })
+
+  // Why the guides send values from another copy to hasSmithersErrorShape:
+  // `is` misses the subclass most integrations raise, and accepts decoded JSON
+  // that has no Error members.
+  it("matches another copy by the base tag only, where the structural check matches every instance", () => {
+    expect(foreignBase).not.toBeInstanceOf(SmithersError)
+    expect(foreignBase is SmithersError).toBe(true)
+    expect(hasSmithersErrorShape(foreignBase)).toBe(true)
+
+    expect(foreignSubclass is SmithersError).toBe(false)
+    expect(hasSmithersErrorShape(foreignSubclass)).toBe(true)
+
+    expect(decodedBase).not.toBeInstanceOf(Error)
+    expect(decodedBase is SmithersError).toBe(true)
+    expect(hasSmithersErrorShape(decodedBase)).toBe(false)
   })
 
   it("keeps the subclass prototype, so instanceof, is, and the refinements accept it", () => {

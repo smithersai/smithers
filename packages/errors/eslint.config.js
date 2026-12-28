@@ -16,7 +16,7 @@ export default tseslint.config(
       ...vibeDeclarations(import.meta.dirname)
     ]
   },
-  ...mixedSourceLint({ js, importPlugin, tseslint, vibelang }),
+  ...mixedSourceLint({ js, importPlugin, tseslint, vibelang, vibeSources: ["src/**/*.vibe", "examples/**/*.vibe"] }),
   {
     files: ["src/**/*.ts", "examples/**/*.ts"],
     extends: [tseslint.configs.recommended],
