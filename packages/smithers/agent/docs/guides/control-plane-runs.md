@@ -226,7 +226,10 @@ the same ones. Their signatures are in the
 
 An interrupted action can finish a write before the run records its outcome.
 In 1.0.0-rc.29, retrying a completed sibling with `--from` can repeat all the
-writes. Avoid retrying cancelled parallel runs on that version.
+writes. Avoid retrying cancelled parallel runs on that version. After an
+irreversible write loses its receipt, the same version can refuse resume
+but admit a retry from an earlier step. Never use that retry to get past
+a refusal. Check the destination first.
 
 In the current source, if any scheduled action has no recorded settlement,
 `smthrs runs retry <run-id>`

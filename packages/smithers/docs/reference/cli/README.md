@@ -481,7 +481,10 @@ SQLite read-only statements wait at most one second for a peer lock before faili
 or retrying. The current implementation refuses a retry if a scheduled action
 has no recorded outcome, even when `--from` selects a completed sibling.
 Version 1.0.0-rc.29 lacks this protection for cancelled parallel runs.
-Retrying one sibling there can repeat all the writes.
+Retrying one sibling there can repeat all the writes. On that version, a
+failed resume can also mark an irreversible action non-retryable while
+retrying from an earlier step still repeats the write. Stop at the refusal
+and check the destination.
 
 `runs retry <run> [--from <step>] [--wait]` retries a settled code-flow run
 from one of its steps as a new run. It is a retry, not a history fork: the

@@ -121,7 +121,10 @@ sending any command. Verify the original ID, terminal status and destination.
 
 **For version 1.0.0-rc.29**, avoid retrying cancelled parallel runs. Selecting
 even a completed sibling with `--from` can repeat writes from other actions.
-Reconcile all siblings and submit only the missing work.
+The same risk applies when an irreversible write loses its receipt. Resume
+can mark the run failed and the action non-retryable, yet retrying from an
+earlier step can still repeat the write. Stop at the refusal. Reconcile all
+siblings and submit only the missing work.
 
 | Verb | Key |
 | --- | --- |

@@ -19,3 +19,8 @@ this check, including its selection of the packaged native helper.
 The published 1.0.0-rc.29 preview still needs destination-side protection
 for an unsettled replayable write. Its plan renderer also fails the full
 fixture. The CLI guides describe the version boundary.
+
+A separate installed rc.29 check lost an irreversible write receipt. Both
+resume attempts exited 1 with no additional attempts. Retry from First then completed
+a new run, increasing the attempt count from three to six. An unprotected
+append doubled while the destination enforcing one order key kept one copy.
