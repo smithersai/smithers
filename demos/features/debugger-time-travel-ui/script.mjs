@@ -15,10 +15,10 @@ const allocateFreePort = () =>
     })
   })
 
-const postJson = async (url, body) => {
+const postJson = async (url, token, body) => {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
   })
   const text = await res.text()
@@ -61,23 +61,25 @@ export const runUiDemo = async ({ page, repoRoot }) => {
 
   try {
     await waitForHealth(baseUrl)
+    // The debugger writes its token before it takes the port.
+    const token = readFileSync(join(dataDir, "token"), "utf8").trim()
 
     // Seed both real .vibe example workflows and run them through the real FlowEngine.
-    await postJson(`${baseUrl}/script/save`, { id: "release", source: releaseSource })
-    await postJson(`${baseUrl}/script/save`, { id: "audit", source: auditSource })
-    await postJson(`${baseUrl}/script/run`, {
+    await postJson(`${baseUrl}/script/save`, token, { id: "release", source: releaseSource })
+    await postJson(`${baseUrl}/script/save`, token, { id: "audit", source: auditSource })
+    await postJson(`${baseUrl}/script/run`, token, {
       id: "release",
       input: JSON.stringify({ target: "web" }),
       wait: true
     })
-    await postJson(`${baseUrl}/script/run`, {
+    await postJson(`${baseUrl}/script/run`, token, {
       id: "audit",
       input: JSON.stringify({ project: "acme/payments" }),
       wait: true
     })
 
     // Beat 1: Open Debugger UI and inspect completed `release` run
-    await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" })
+    await page.goto(`${baseUrl}/#token=${token}`, { waitUntil: "networkidle" })
     await page.locator(".side .run").first().waitFor({ timeout: 15_000 })
     await page.waitForTimeout(1800)
     await page.locator(".side .run", { hasText: "release" }).first().click()

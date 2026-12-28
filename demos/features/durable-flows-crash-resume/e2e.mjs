@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process"
-import { mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -59,10 +59,10 @@ const freePort = () =>
     })
   })
 
-const postJson = async (url, body) => {
+const postJson = async (url, token, body) => {
   const res = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(body)
   })
   const parsed = JSON.parse(await res.text())
@@ -80,7 +80,10 @@ const startEngine = async (port, dataDir) => {
   const url = `http://127.0.0.1:${port}`
   for (let i = 0; i < 120; i++) {
     try {
-      if ((await fetch(`${url}/health`)).ok) return { child, url }
+      if ((await fetch(`${url}/health`)).ok) {
+        // The debugger writes its token before it takes the port.
+        return { child, url, token: readFileSync(join(dataDir, "token"), "utf8").trim() }
+      }
     } catch {
       // booting
     }
@@ -105,7 +108,7 @@ const main = async () => {
     // Beat 1: Start Engine #1 and register durable VibeLang flow
     console.log(cyan("\n[1/4] Booting SQLite-backed FlowEngine #1 & compiling payout.vibe"))
     proc = await startEngine(port, dataDir)
-    const saved = await postJson(`${proc.url}/script/save`, { id: "payout", source: FLOW_SOURCE })
+    const saved = await postJson(`${proc.url}/script/save`, proc.token, { id: "payout", source: FLOW_SOURCE })
     console.log(
       green("  <- engine #1:"),
       `pid=${proc.child.pid}`,
@@ -115,13 +118,13 @@ const main = async () => {
 
     // Beat 2: Launch run, confirm step 1 committed and step 2 in flight, then SIGKILL
     console.log(cyan("\n[2/4] Launching durable run -> waiting for step 1 commit -> SIGKILL"))
-    const started = await postJson(`${proc.url}/script/run`, {
+    const started = await postJson(`${proc.url}/script/run`, proc.token, {
       id: "payout",
       input: JSON.stringify({ orderId: "inv-4092" })
     })
     let inFlight = null
     for (let i = 0; i < 60; i++) {
-      inFlight = await postJson(`${proc.url}/run/show`, { run: started.runId })
+      inFlight = await postJson(`${proc.url}/run/show`, proc.token, { run: started.runId })
       const charge = inFlight.steps.find((s) => s.tag === "payout/charge")
       const settle = inFlight.steps.find((s) => s.tag === "payout/settle")
       if (charge?.status === "completed" && settle?.status === "running") break
@@ -143,7 +146,7 @@ const main = async () => {
     console.log(green("  <- engine #2:"), `pid=${proc.child.pid}`, dim("reattaching persisted journal..."))
     let finalView = null
     for (let i = 0; i < 120; i++) {
-      finalView = await postJson(`${proc.url}/run/show`, { run: started.runId })
+      finalView = await postJson(`${proc.url}/run/show`, proc.token, { run: started.runId })
       if (finalView.status !== "running" && finalView.status !== "pending") break
       await sleep(150)
     }

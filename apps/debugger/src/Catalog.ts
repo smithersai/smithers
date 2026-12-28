@@ -55,18 +55,38 @@ export const make = (dispatch: Dispatch): Promise<Cli> =>
     )
   )
 
-/** Sends each command to a debugger that is already serving. */
-export const remote = (url: string): Dispatch => async (command, input) => {
-  const response = await fetch(`${url}/${command}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input ?? {})
-  })
-  const body = await response.json() as { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } }
+/** Whether a failed `fetch` never reached a listener, so nothing ran and the command can be sent elsewhere. */
+const undelivered = (error: unknown): boolean =>
+  error instanceof Error && (error.cause as { readonly code?: unknown } | undefined)?.code === "ECONNREFUSED"
+
+/** Sends each command to the debugger serving `url`. `token` is read for every call, so a new host's is picked up. */
+export const remote = (url: string, token: () => string | undefined): Dispatch => async (command, input) => {
+  let response: Response
+  let text: string
+  try {
+    response = await fetch(`${url}/${command}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token() ?? ""}` },
+      body: JSON.stringify(input ?? {})
+    })
+    text = await response.text()
+  } catch (error) {
+    throw undelivered(error)
+      ? new DispatchError("host_gone", `No debugger answers ${url}`)
+      : new DispatchError("host_lost", "The debugger stopped before it answered. Check `run list` before you send this again")
+  }
+  let body: { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } }
+  try {
+    body = JSON.parse(text)
+  } catch {
+    throw new DispatchError("host_lost", `${url} did not answer as a debugger does`)
+  }
   if (body.ok === false || !response.ok) {
     const message = body.error?.message ?? "The command failed"
     const coded = /^([a-z_]+): ([\s\S]*)$/.exec(message)
-    throw new DispatchError(coded?.[1] ?? "failed", coded?.[2] ?? message)
+    // The listener's own refusals carry their code beside the message; a command's carries it in front.
+    const own = /^[a-z_]+$/.test(body.error?.code ?? "") ? body.error!.code! : "failed"
+    throw new DispatchError(coded?.[1] ?? own, coded?.[2] ?? message)
   }
   return body.data
 }

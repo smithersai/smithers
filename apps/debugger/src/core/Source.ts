@@ -31,6 +31,8 @@ export interface Declaration {
   readonly endLine: number
   /** The line of `<ident>.toLayer(`, for an action with a handler. */
   readonly handlerLine: number | null
+  /** Whether the declaration chooses between values, so a run may take only some of a body's calls. */
+  readonly branches: boolean
 }
 
 export interface CallSite {
@@ -155,6 +157,9 @@ const closing = (masked: string, open: number): number => {
   return masked.length - 1
 }
 
+/** Code that picks one of several values: a conditional, a short circuit or a match. */
+const branch = /\b(?:if|switch|[mM]atch)\b|&&|\|\||\?\?|\?(?![.?:])/
+
 /** Finds the flows, actions and call sites a script declares. */
 export const outline = (text: string): Outline => {
   const masked = mask(text)
@@ -173,7 +178,8 @@ export const outline = (text: string): Outline => {
       ident,
       line: lineOf(text, match.index),
       endLine: lineOf(text, closing(masked, open)),
-      handlerLine: handler === null ? null : lineOf(text, handler.index)
+      handlerLine: handler === null ? null : lineOf(text, handler.index),
+      branches: branch.test(masked.slice(open, closing(masked, open)))
     })
   }
   const byIdent = new Map(declarations.map((entry) => [entry.ident, entry]))
@@ -200,6 +206,8 @@ export const outline = (text: string): Outline => {
  * Names and forms a script may not contain. They are matched against the raw
  * text, comments and strings included: masking would let a regex literal or an
  * escape hide code from the match, and a false refusal only costs a reword.
+ * They are matched again with comments blanked, since `import/**\/(x)` is code
+ * the raw text does not show.
  */
 const forbidden: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bimport\s*\(/g, "dynamic import"],
@@ -242,7 +250,13 @@ export const check = (id: string, text: string): ReadonlyArray<Diagnostic> => {
     if (!allowedImports.has(base)) at(match.index, "import_refused", `A script imports only ${[...allowedImports].join(", ")}; "${specifier}" is refused`)
   }
   for (const [pattern, name] of forbidden) {
-    for (const match of text.matchAll(pattern)) at(match.index, "forbidden", `A script may not use ${name}`)
+    const offsets = new Set([text, visible].flatMap((source) => [...source.matchAll(pattern)].map((match) => match.index)))
+    for (const offset of offsets) at(offset, "forbidden", `A script may not use ${name}`)
+  }
+  // `any` in any other type position, such as `Array<any>`. Only code is read: "any" is a common word in prose.
+  const reported = new Set([text, visible].flatMap((source) => [...source.matchAll(/\bas\s+any\b|:\s*any\b/g)].map((match) => match.index + match[0].length)))
+  for (const match of masked.matchAll(/(?<![.\w$])any\b(?!\s*[:(])/g)) {
+    if (!reported.has(match.index + match[0].length)) at(match.index, "forbidden", "A script may not use the any type")
   }
   // `Flow` and `Action` are only ever called through `make` or read through a member: a rename, an
   // import alias or a detached `make` would declare tags these checks cannot read.
@@ -289,7 +303,7 @@ Rules
 
 Loop
 1. script save --id <id> --source <text>   returns diagnostics with line numbers until it compiles; each save that changes the text is a new revision.
-2. script run --id <id> --input '<json>'   returns a runId at once; add --wait for the result.
+2. script run --id <id> --input '<json>'   returns a runId at once; add --wait true to hold the call for up to 50 seconds for the result.
 3. run show --run <runId>                 the stack, each step's source line, attempts, result and failure. Open a child with its childRunId.
 4. script skill save --name <name> --script <id> --description <text> --instructions <text>   then script skill run --name <name>.
 

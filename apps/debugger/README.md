@@ -36,30 +36,39 @@ browser ── Effect UI ─────────┘        │
 
 ## Start
 
-Run from the repository root, then open `http://127.0.0.1:4317/` to inspect runs from a connected agent.
+Run from the repository root, then open the link `serve` prints to inspect runs from a connected agent.
 
 ```sh
 pnpm install
 node apps/debugger/bin/smithers-debugger.mjs serve --ui
+node apps/debugger/bin/smithers-debugger.mjs link   # prints the link again
 ```
 
 | What | Where |
 | --- | --- |
 | UI | http://127.0.0.1:4317/ |
 | MCP, Streamable HTTP | http://127.0.0.1:4317/mcp |
-| Data | `~/.smithers/debugger` (`--data <dir>` or `SMITHERS_DEBUGGER_DATA`) |
+| Data | `~/.smithers/debugger` (`--data <dir>` or `SMITHERS_DEBUGGER_DATA`): an empty directory or a debugger's own |
+| Token | `<data>/token`, readable by your account only |
 | Port | `--port <n>` or `SMITHERS_DEBUGGER_PORT` |
 
 `--ui` and `--no-ui` set the switch at start; `ui set --enabled true|false`
 flips it while serving. The switch is saved. With the UI off, `/` answers 404
 and every command behaves the same.
 
+A command can run code, so every request that runs one carries the token:
+`Authorization: Bearer <token>`. The link carries it after `#`, which a browser
+never sends; the page keeps it for that address and removes it from the address
+bar. A shell command and a stdio session read the file themselves. To replace
+the token, stop the debugger and delete the file.
+
 ## Connect an agent
 
 Claude Code, to the serving process:
 
 ```sh
-claude mcp add --transport http smithers-debugger http://127.0.0.1:4317/mcp
+claude mcp add --transport http smithers-debugger http://127.0.0.1:4317/mcp \
+  --header "Authorization: Bearer $(cat ~/.smithers/debugger/token)"
 ```
 
 Any MCP client, over stdio (`.mcp.json`; use this checkout's absolute path):
@@ -76,7 +85,9 @@ Any MCP client, over stdio (`.mcp.json`; use this checkout's absolute path):
 ```
 
 A stdio process joins the debugger already serving the port, so its runs show
-in the same UI. With none serving, it hosts the engine and the UI itself.
+in the same UI. With none serving, it hosts the engine and the UI itself. When
+the hosting process closes, the next command from any joined session takes over:
+that session hosts, and unfinished runs resume.
 
 Incur's own registration and skill commands work as they do for any Incur
 program:
@@ -103,16 +114,20 @@ MCP lists Incur's four discovery tools (`search_tools`, `get_tool_details`,
 | `run list [--script] [--limit]` | Runs started here, newest first. |
 | `run show --run` | Stack, steps with source lines, attempts, result, failure, journal. A step's `childRunId` opens the child. |
 | `run cancel --run` | Asks the engine to cancel. |
+| `run again --run` | Runs a root run's script again on the same revision, with the input the engine recorded. |
 | `run retry --run --step` | Runs a settled root run again from a step, as a new run. |
 | `script skill save --name --description --instructions --script [--revision]` | Saves or revises a `SKILL.md` backed by a script. |
 | `script skill list`, `script skill open --name [--revision]`, `script skill run --name [--input] [--wait true]`, `script skill remove --name` | The rest of a skill's life. `skills` alone is Incur's own command. |
 | `ui set --enabled` | The UI switch. |
 | `doctor` | URL, engine, counts, what scripts may reach. No secret. |
+| `link` | Shell only. The UI's address with the token. |
 
 By default, `script run` and `script skill run` return after starting the run.
-With `--wait true`, they poll for up to 120 seconds. If the run is still
-pending or running, check it with `run show --run <runId>`. Starting the
-script again creates a new run.
+With `--wait true`, they wait up to 50 seconds, less than the 60 an MCP client
+allows a call. They answer early when the run settles, or when it waits for a
+signal, an approval or a person. If the run is still `pending`, `running` or
+`suspended`, check it with `run show --run <runId>`. Starting the script again
+creates a new run.
 
 ## The UI
 
@@ -132,7 +147,7 @@ script again creates a new run.
 | `i`, `l`, `→` | Step into the selected step's child run. |
 | `o`, `h`, `←`, `Esc` | Step out to the caller, on the line that made the call. |
 | `[` `]` | Previous and next run. |
-| `r` | Run the script again with the same input. |
+| `r` | Run the script again with the input it had. One start at a time. |
 
 `Enter` and `Space` stay with the focused button.
 
@@ -160,7 +175,7 @@ its author run a shell command.
 | VibeLang compiler | Refuses Node modules and globals in a `.vibe` file, and type errors. |
 | Load check (`src/core/Engine.ts`) | Refuses a module whose real flow tags are outside `<id>/`, so one script cannot replace another's flows. Commands never run on the engine, so no script can replace one. |
 | Host capability guard | `NodeRuntime.layerHost` with no rules: the host's `FileSystem`, process and HTTP services refuse a handler. It does not stop code that never asks them. |
-| Loopback listener | Binds `127.0.0.1`, refuses a foreign `Host` or `Origin`, and runs a command only for a JSON `POST`, so no page on another site can save or run a script. |
+| Loopback listener | Binds `127.0.0.1`, refuses a foreign `Host` or `Origin`, and runs a command only for a JSON `POST` of at most 1 MB that carries the token, so no page on another site, other account or sandboxed agent on this machine can save or run a script. A program running as you can read the token. |
 
 None of this is a sandbox. Scripts from an agent you do not trust need
 `SandboxedFlow` from `@smthrs/platform-node`, which this proof of concept does
@@ -173,7 +188,8 @@ not wire.
   attempts and the journal. Nothing is traced by this app.
 - **Lines come from the saved source.** A plan node carries no source position,
   so `Source.outline` finds each `X.call(` and `X.child(` in the flow's body and
-  matches it to the step by tag and order.
+  matches it to the step by tag and order. When a branch or a repetition
+  leaves several calls possible, the step has no line rather than a wrong one.
 - **In-flight attempts come from the journal.** `RunInspection` lists an attempt
   once it finishes; until then the attempts the journal started and has not
   finished, matched by step key and attempt number, mark the earliest scheduled
@@ -187,6 +203,12 @@ not wire.
 - **One body per tag.** A newer revision replaces an older one in the engine
   only when the older has no run in flight; otherwise `script run` answers
   `revision_busy`.
+- **One process owns a data directory.** It holds a lock for as long as it is
+  open, so two engines never drive one database. A second one stops and names
+  the first. Commands that only read take no lock.
+- **A script's unfinished runs resume on their own revision.** Registering a
+  revision wakes the script's unfinished runs, so every command that registers
+  one resumes those first. A command never touches another script's runs.
 - **The UI is written in TypeScript.** The repository's only `@effect/ui` code
   (`apps/sh/src/ui`) is TypeScript, and no VibeLang example of it exists here or
   in the VibeLang repository.
@@ -200,12 +222,14 @@ checks each saved script.
 
 ## Known gaps
 
-- `run show` reads the first 500 journal events of a run.
-- `run cancel` and `run retry` work for runs whose revision this process has
-  registered; a retry registers it first.
-- With no debugger serving, a shell command that starts, retries or cancels a
-  run first resumes unfinished runs in the data directory, even if another shell
-  command is still running them. Use `serve` to run several at once.
+- `run show` lists a run's first 500 journal events, and reads 10,000 to tell
+  which steps are in flight.
+- No command answers a `HumanTask`, an approval or a `WaitFor`. A run that
+  reaches one stays `suspended` until you cancel it.
+- With no debugger serving, one shell command at a time can start, retry or
+  cancel a run. Use `serve` to run several at once.
+- A shell command that starts a run stays until that run, and any run of the
+  same script it resumed, settles or waits for an answer.
 - MCP tool discovery is Incur's progressive mode because `Incur.createCli`
   takes no Incur options.
 
@@ -217,6 +241,13 @@ pnpm check
 pnpm test
 ```
 
-`test/Debugger.e2e.test.ts` spawns the debugger and drives it with the official
-MCP client over HTTP and stdio and with Chromium on the served UI, including a
-`SIGKILL` and restart.
+`pnpm check` is the VibeLang compiler: this package imports `.vibe` modules,
+which `tsc` cannot resolve.
+
+| Suite | Drives |
+| --- | --- |
+| `Debugger.e2e` | The debugger through the official MCP client over HTTP and stdio, and Chromium on the served UI, including a `SIGKILL` and restart. |
+| `Sessions` | Several processes on one data directory: joining, takeover, the lock, the token. |
+| `Commands` | One-shot commands beside unfinished runs, `--wait`, `run again`. |
+| `Main`, `Recovery` | Who recovers runs, and what a crash during admission leaves. |
+| The rest | One module each. `EngineRevisions` replaces the engine to control admission order. |

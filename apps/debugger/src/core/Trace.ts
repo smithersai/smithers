@@ -4,7 +4,7 @@
  * was called from, attempts, results and the journal. Every value comes from
  * the engine's `RunInspection`; lines come from the saved source snapshot.
  */
-import type { Engine, Inspection } from "./Engine.ts"
+import { type Engine, EngineError, type Inspection } from "./Engine.ts"
 import * as Source from "./Source.ts"
 import type { RunRecord, Store } from "./Store.ts"
 
@@ -90,6 +90,18 @@ const childrenByNode = (view: Inspection): Map<string, string> => {
   return found
 }
 
+/**
+ * The line of a flow's `index`th call of one action or child. The plan names
+ * what it calls and not where, so a run is matched to its calls in order. That
+ * order says nothing once a body chose between calls or repeated one of
+ * several: those steps carry no line rather than a wrong one.
+ */
+const lineOfCall = (sites: ReadonlyArray<Source.CallSite>, index: number, taken: number, branches: boolean): number | null => {
+  if (sites.length === 1) return sites[0]!.line
+  if (taken > sites.length || (taken < sites.length && branches)) return null
+  return sites[index]?.line ?? null
+}
+
 const stepsOf = (view: Inspection, outline: Source.Outline): ReadonlyArray<StepView> => {
   const flow = view.run.flowName
   const settledRun = view.run.status === "completed" || view.run.status === "failed" || view.run.status === "cancelled"
@@ -105,10 +117,13 @@ const stepsOf = (view: Inspection, outline: Source.Outline): ReadonlyArray<StepV
     else open.delete(key)
   }
   let inFlight = open.size
+  const branches = outline.declarations.some((entry) => entry.kind === "flow" && entry.tag === flow && entry.branches)
+  const called = view.steps.flatMap((step) =>
+    step.action === null || step.nodeId === "root" || (step.kind !== "ActionCall" && step.kind !== "FlowCall") ? [] : [{ ...step, action: step.action }]
+  )
   const used = new Map<string, number>()
   const steps: Array<StepView> = []
-  for (const step of view.steps) {
-    if (step.action === null || step.nodeId === "root" || (step.kind !== "ActionCall" && step.kind !== "FlowCall")) continue
+  for (const step of called) {
     const kind = step.kind === "FlowCall" ? "child" : "action"
     const sites = outline.calls.filter((call) => call.within === flow && call.tag === step.action)
     const index = used.get(step.action) ?? 0
@@ -146,7 +161,7 @@ const stepsOf = (view: Inspection, outline: Source.Outline): ReadonlyArray<StepV
       kind,
       tag: step.action,
       status,
-      line: (sites[index] ?? sites[0])?.line ?? null,
+      line: lineOfCall(sites, index, called.filter((entry) => entry.action === step.action).length, branches),
       handlerLine: outline.declarations.find((entry) => entry.tag === step.action)?.handlerLine ?? null,
       childRunId,
       scheduledAtMs: step.scheduledAtMs,
@@ -188,11 +203,18 @@ export interface Trace {
   readonly view: (runId: string) => Promise<RunView | undefined>
 }
 
+/** How deep a run may be nested for its stack to be read. */
+export const maximumDepth = 128
+
+/** How many journal events a view lists. All that were read place its attempts and children. */
+const shownEvents = 500
+
 export const make = (store: Store, engine: Engine): Trace => {
   const rootOf: Trace["rootOf"] = async (runId) => {
     const chain: Array<Inspection> = []
     let current: string | null = runId
-    while (current !== null && chain.length < 32) {
+    while (current !== null) {
+      if (chain.length === maximumDepth) throw new EngineError("stack_too_deep", `Run "${runId}" is nested more than ${maximumDepth} runs deep`)
       const view = await engine.inspect(current)
       if (view === undefined) return undefined
       chain.unshift(view)
@@ -230,14 +252,15 @@ export const make = (store: Store, engine: Engine): Trace => {
         startedAtMs: run.startedAtMs,
         finishedAtMs: run.finishedAtMs,
         input: run.input.text,
-        result: run.result?.text ?? null,
+        // The engine also names a suspension or a failure here. Neither is what the script returned.
+        result: run.status === "completed" ? run.result?.text ?? null : null,
         failure: run.failure === undefined
           ? null
           : { code: run.failure.tag, message: run.failure.message, step: run.failure.action ?? null, attempts: run.failure.attempts },
         stack,
         steps: stepsOf(selected, outline),
         source: { text, line: declaration?.line ?? null, endLine: declaration?.endLine ?? null },
-        events: selected.journal.events.map((event) => ({
+        events: selected.journal.events.slice(0, shownEvents).map((event) => ({
           seq: event.seq,
           type: event.eventType.replace(/^flows\.(engine|time-travel)\./, ""),
           atMs: event.emittedAtMs,

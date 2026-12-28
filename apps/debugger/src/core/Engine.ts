@@ -13,17 +13,25 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
-import type * as Schema from "effect/Schema"
+import * as Schema from "effect/Schema"
 import * as ManagedRuntime from "effect/ManagedRuntime"
 import * as Scope from "effect/Scope"
 import { Console as NodeConsole } from "node:console"
 import { pathToFileURL } from "node:url"
-import { compileProjectSync } from "vibelang/project"
+import { findCompiler, projectBackend } from "vibelang/project"
 import * as Source from "./Source.ts"
 import type { Store } from "./Store.ts"
 
 export type Inspection = RunInspection.Inspection
 export type RunSummary = RunInspection.RunSummary
+
+/** Whether the engine may still move a run: every status but the three it settles in. */
+export const isLive = (status: string): boolean => status === "running" || status === "pending" || status === "suspended"
+
+/** The most journal pages one read follows: 10,000 events. */
+const maximumPages = 20
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export class EngineError extends Error {
   readonly code: string
@@ -36,10 +44,18 @@ export class EngineError extends Error {
 /** The part of a flow this host calls. A script's flows are checked by its own compile, not here. */
 interface ScriptFlow {
   readonly _tag: string
+  readonly payloadSchema: Schema.Top
   readonly execute: (payload: unknown, options: { readonly executionId: string }) => Effect.Effect<unknown, unknown, never>
   readonly resume: (executionId: string) => Effect.Effect<void, never, never>
   readonly interrupt: (executionId: string) => Effect.Effect<void, unknown, never>
   readonly retryFrom: (source: string, options: { readonly step: string; readonly executionId: string }) => Effect.Effect<string, unknown, never>
+}
+
+interface Loaded {
+  readonly root: ScriptFlow
+  readonly flows: ReadonlyArray<ScriptFlow>
+  readonly tags: ReadonlyArray<string>
+  readonly implementations: Layer.Layer<never>
 }
 
 interface Registered {
@@ -53,17 +69,24 @@ interface Registered {
 
 export interface Engine {
   /** Compiles one staged revision. An empty result means it compiles. */
-  readonly compile: (scriptId: string, revision: number) => ReadonlyArray<Source.Diagnostic>
+  readonly compile: (scriptId: string, revision: number) => Promise<ReadonlyArray<Source.Diagnostic>>
   /** Starts a run and returns once the engine has recorded it. */
   readonly start: (scriptId: string, revision: number, runId: string, input: unknown) => Promise<void>
+  /** Starts a run with the input `source` was given, read from the engine's own record. */
+  readonly startAgain: (scriptId: string, revision: number, source: string, runId: string) => Promise<void>
   /** Registers a revision and resumes a run a previous process left unfinished. */
   readonly recover: (scriptId: string, revision: number, runId: string) => Promise<void>
   readonly cancel: (scriptId: string, revision: number, runId: string) => Promise<void>
   /** Runs a settled run again from one step, under the previously recorded id. */
   readonly retryFrom: (scriptId: string, revision: number, runId: string, step: string, executionId: string) => Promise<void>
+  /** One run's lifecycle, or `undefined` when the engine holds no such run. */
+  readonly status: (runId: string) => Promise<RunSummary | undefined>
+  /** One run with its journal, up to 10,000 events, or `undefined` when the engine holds no such run. */
   readonly inspect: (runId: string) => Promise<Inspection | undefined>
   readonly list: (runIds: ReadonlyArray<string>) => Promise<ReadonlyArray<RunSummary>>
-  /** Resolves when no run started here is still executing. */
+  /** Resolves when a run has settled, waits for an answer nothing here can give, or `deadlineMs` passes. */
+  readonly rest: (runId: string, deadlineMs?: number) => Promise<void>
+  /** Resolves when every run started here is at rest. */
   readonly idle: () => Promise<void>
   readonly close: () => Promise<void>
 }
@@ -95,20 +118,24 @@ export const make = (store: Store, hostId: string): Engine => {
     ) as Layer.Layer<RunInspection.RunInspection, unknown, never>
   )
   const registered = new Map<string, Registered>()
+  /** The revision each run started or resumed here belongs to. */
   const owners = new Map<string, string>()
-  const active = new Map<string, Promise<unknown>>()
+  /** Runs whose effect has not answered yet, so the engine may not have recorded them. */
+  const unanswered = new Set<string>()
+  /** Runs whose effect failed. One of them that is still live is not being driven here. */
+  const failed = new Set<string>()
   const keyOf = (scriptId: string, revision: number) => `${scriptId}@${revision}`
 
   const running = async (key: string): Promise<boolean> => {
     for (const [runId, owner] of owners) {
       if (owner !== key) continue
-      const view = await inspect(runId)
-      if (view === undefined) {
+      const run = await status(runId)
+      if (run === undefined) {
         // Not recorded yet, but still being admitted: its revision must stay registered.
-        if (active.has(runId)) return true
+        if (unanswered.has(runId)) return true
         continue
       }
-      if (view.run.status === "running" || view.run.status === "pending" || view.run.status === "suspended") return true
+      if (isLive(run.status)) return true
       // A settled run never runs again under this id; stop asking about it.
       owners.delete(runId)
     }
@@ -124,10 +151,8 @@ export const make = (store: Store, hostId: string): Engine => {
     return next
   }
 
-  const registerNow = async (scriptId: string, revision: number): Promise<Registered> => {
-    const key = keyOf(scriptId, revision)
-    const existing = registered.get(key)
-    if (existing !== undefined) return existing
+  /** Imports one revision and checks what it declares. Nothing reaches the engine yet. */
+  const load = async (scriptId: string, revision: number): Promise<Loaded> => {
     let module: Record<string, unknown>
     try {
       module = await import(pathToFileURL(store.scriptFile(scriptId, revision)).href)
@@ -143,6 +168,14 @@ export const make = (store: Store, hostId: string): Engine => {
     if (root._tag !== scriptId || outside !== undefined) {
       throw new EngineError("tag_refused", `Flow "${outside ?? root._tag}" is outside script "${scriptId}"`)
     }
+    return { root, flows, tags, implementations: (Layer.isLayer(module.layer) ? module.layer : Layer.empty) as Layer.Layer<never> }
+  }
+
+  const registerNow = async (scriptId: string, revision: number): Promise<Registered> => {
+    const key = keyOf(scriptId, revision)
+    const existing = registered.get(key)
+    if (existing !== undefined) return existing
+    const { flows, implementations, root, tags } = await load(scriptId, revision)
     // One body per tag: a newer revision replaces an older one only when the older has nothing running.
     for (const [otherKey, other] of registered) {
       if (!other.tags.some((tag) => tags.includes(tag))) continue
@@ -152,7 +185,6 @@ export const make = (store: Store, hostId: string): Engine => {
       await runtime.runPromise(Scope.close(other.scope, Exit.void))
       registered.delete(otherKey)
     }
-    const implementations = (Layer.isLayer(module.layer) ? module.layer : Layer.empty) as Layer.Layer<never>
     const interpreters = flows.map((flow) => Interpreter.layer(flow as unknown as Flow.Flow<string, Flow.AnyStructSchema, Schema.Top, Schema.Top, never>)) as unknown as [
       Layer.Layer<never>
     ]
@@ -171,37 +203,101 @@ export const make = (store: Store, hostId: string): Engine => {
     return entry
   }
 
-  const inspect = async (runId: string): Promise<Inspection | undefined> => {
+  /** One page of a run. Only an absent run is `undefined`: a failed read must not pass for one. */
+  const read = async (runId: string, page: { readonly afterSeq?: number; readonly limit: number }): Promise<Inspection | undefined> => {
     const exit = await runtime.runPromiseExit(Effect.gen(function*() {
       const service = yield* RunInspection.RunInspection
-      return yield* service.inspect(runId, { limit: RunInspection.maximumJournalPage })
-    }))
-    return Exit.isSuccess(exit) ? exit.value : undefined
+      return yield* service.inspect(runId, page)
+    }).pipe(Effect.catchTag("@smthrs/engine-store/RunNotFound", () => Effect.succeed(undefined))))
+    if (Exit.isSuccess(exit)) return exit.value
+    process.stderr.write(`smithers-debugger: ${messageOf(exit.cause)}\n`)
+    throw new EngineError("engine_unreadable", "The engine's records could not be read. Try again")
   }
 
-  const drive = (entry: Registered, runId: string, effect: Effect.Effect<unknown, unknown, never>): void => {
-    owners.set(runId, keyOf(entry.scriptId, entry.revision))
-    const settled = runtime.runPromiseExit(effect).finally(() => active.delete(runId))
-    active.set(runId, settled)
+  const status: Engine["status"] = async (runId) => (await read(runId, { limit: 1 }))?.run
+
+  const inspect: Engine["inspect"] = async (runId) => {
+    let view = await read(runId, { limit: RunInspection.maximumJournalPage })
+    if (view === undefined) return undefined
+    const events = [...view.journal.events]
+    for (let page = 1; view.journal.hasMore && page < maximumPages; page++) {
+      const next = await read(runId, { afterSeq: view.journal.nextSeq, limit: RunInspection.maximumJournalPage })
+      if (next === undefined) break
+      // The later read's steps are the ones its events describe.
+      view = next
+      events.push(...view.journal.events)
+    }
+    return { ...view, journal: { ...view.journal, events } }
   }
 
-  /** Keeps a run the engine drives by itself (a retry) counted as in flight until it settles. */
-  const watch = (entry: Registered, runId: string): void => {
+  /** Runs an effect for one run. Its revision counts as busy until the engine answers for it. */
+  const drive = (entry: Registered, runId: string, effect: Effect.Effect<unknown, unknown, never>): Promise<Exit.Exit<unknown, unknown>> => {
     owners.set(runId, keyOf(entry.scriptId, entry.revision))
-    const settled = (async () => {
-      for (;;) {
-        const view = await inspect(runId)
-        if (view === undefined || (view.run.status !== "running" && view.run.status !== "pending")) return
-        await new Promise((resolve) => setTimeout(resolve, 100))
+    unanswered.add(runId)
+    return runtime.runPromiseExit(Effect.provide(effect, entry.context)).then((exit) => {
+      unanswered.delete(runId)
+      if (Exit.isFailure(exit)) failed.add(runId)
+      return exit
+    })
+  }
+
+  const admit = async (entry: Registered, runId: string, input: unknown): Promise<void> => {
+    const answer = drive(entry, runId, entry.root.execute(input, { executionId: runId }))
+    // The engine writes the run before its first step; wait for that record, never for the result.
+    for (let attempt = 0; attempt < 100; attempt++) {
+      if (await status(runId) !== undefined) return
+      if (!unanswered.has(runId)) break
+      await pause(20)
+    }
+    if (await status(runId) === undefined) {
+      // Nothing was recorded: the payload did not decode, or the engine refused the run.
+      const exit = await answer
+      throw new EngineError("start_failed", Exit.isFailure(exit) ? messageOf(exit.cause).split("\n").slice(0, 4).map((line) => line.trim()).join(" ").slice(0, 300) : "The engine did not record the run")
+    }
+  }
+
+  /**
+   * Whether a run can still move by itself. A suspended run moves when its timer
+   * fires or a child it waits for moves; one that waits for a signal, an approval
+   * or a person does not, and no command here answers those.
+   */
+  const motion = async (runId: string): Promise<"absent" | "settled" | "moving" | "parked"> => {
+    const view = await read(runId, { limit: 1 })
+    if (view === undefined) return "absent"
+    if (!isLive(view.run.status)) return "settled"
+    if (view.run.status !== "suspended" || view.run.waiting === null || view.run.waiting.wakeAtMs !== null) return "moving"
+    for (const child of view.children) if (isLive(child.status) && await motion(child.runId) === "moving") return "moving"
+    return "parked"
+  }
+
+  const rest: Engine["rest"] = async (runId, deadlineMs = Infinity) => {
+    let unread = 0
+    let parked = 0
+    while (Date.now() < deadlineMs) {
+      // Asked before the read: a run recorded in between is looked at again.
+      const answered = !unanswered.has(runId)
+      try {
+        const now = await motion(runId)
+        unread = 0
+        // A parent wakes a moment after its child settles, so parked counts once it has held for a second.
+        parked = now === "parked" ? parked + 1 : 0
+        if (now === "settled" || parked === 10 || (now === "absent" && answered) || failed.has(runId)) return
+      } catch {
+        // One failed read is not an answer; five seconds of them are.
+        if ((unread += 1) === 50) return
       }
-    })().finally(() => active.delete(runId))
-    active.set(runId, settled)
+      await pause(100)
+    }
   }
+
+  let backend: ReturnType<typeof projectBackend> | undefined
 
   return {
-    compile: (scriptId, revision) => {
+    compile: async (scriptId, revision) => {
       const file = store.scriptFile(scriptId, revision)
-      const result = compileProjectSync({ project: file.replace(/flow\.vibe$/, "tsconfig.json") })
+      // The compiler runs in its own process, so a save never holds up another command.
+      backend ??= projectBackend({ root: store.root, compiler: findCompiler(store.root) })
+      const result = await backend.compile(file.replace(/flow\.vibe$/, "tsconfig.json"))
       return result.errors.map((error) => ({
         line: error.line ?? 1,
         column: error.column ?? 1,
@@ -209,46 +305,42 @@ export const make = (store: Store, hostId: string): Engine => {
         message: error.text.split(store.root).join("<data>")
       }))
     },
-    start: async (scriptId, revision, runId, input) => {
+    start: async (scriptId, revision, runId, input) => admit(await register(scriptId, revision), runId, input),
+    startAgain: async (scriptId, revision, source, runId) => {
       const entry = await register(scriptId, revision)
-      drive(entry, runId, Effect.provide(entry.root.execute(input, { executionId: runId }), entry.context))
-      const settled = active.get(runId)!
-      // The engine writes the run before its first step; wait for that record, never for the result.
-      for (let attempt = 0; attempt < 100; attempt++) {
-        if (await inspect(runId) !== undefined) return
-        if (!active.has(runId)) break
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      }
-      if (await inspect(runId) === undefined) {
-        // Nothing was recorded: the payload did not decode, or the engine refused the run.
-        const exit = await settled as Exit.Exit<unknown, unknown>
-        throw new EngineError("start_failed", Exit.isFailure(exit) ? messageOf(exit.cause).split("\n").slice(0, 4).map((line) => line.trim()).join(" ").slice(0, 300) : "The engine did not record the run")
-      }
+      const exit = await runtime.runPromiseExit(Effect.gen(function*() {
+        const service = yield* RunInspection.RunInspection
+        // The payload stays inside the engine: what a reader sees of it is redacted and cut.
+        const { payload } = yield* service.payload(source)
+        return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(entry.root.payloadSchema))(payload) as Effect.Effect<unknown, Schema.SchemaError>
+      }))
+      if (Exit.isFailure(exit)) throw new EngineError("start_failed", "The run's recorded input could not be read")
+      await admit(entry, runId, exit.value)
     },
     recover: async (scriptId, revision, runId) => {
       const entry = await register(scriptId, revision)
-      drive(entry, runId, Effect.provide(entry.root.resume(runId), entry.context))
+      void drive(entry, runId, entry.root.resume(runId))
     },
     cancel: async (scriptId, revision, runId) => {
-      const view = await inspect(runId)
-      if (view === undefined || (view.run.status !== "running" && view.run.status !== "pending" && view.run.status !== "suspended")) {
-        throw new EngineError("not_running", "That run is not in flight")
-      }
-      const entry = await register(scriptId, revision)
-      const exit = await runtime.runPromiseExit(Effect.provide(entry.root.interrupt(runId), entry.context))
+      const run = await status(runId)
+      if (run === undefined || !isLive(run.status)) throw new EngineError("not_running", "That run is not in flight")
+      const entry = registered.get(keyOf(scriptId, revision))
+      // With nothing registered the request is recorded first: registering wakes the script's unfinished
+      // runs, and this one must wake to its cancellation, not to its next step.
+      const { root } = entry ?? await load(scriptId, revision)
+      const exit = await runtime.runPromiseExit(entry === undefined ? root.interrupt(runId) : Effect.provide(root.interrupt(runId), entry.context))
       if (Exit.isFailure(exit)) throw new EngineError("cancel_refused", messageOf(exit.cause))
+      if (entry === undefined) {
+        const late = await register(scriptId, revision)
+        void drive(late, runId, late.root.resume(runId))
+      }
     },
     retryFrom: async (scriptId, revision, runId, step, executionId) => {
       const entry = await register(scriptId, revision)
-      const admission = runtime.runPromiseExit(Effect.provide(entry.root.retryFrom(runId, { step, executionId }), entry.context))
-      // Owned from the start, so another revision cannot replace this one during admission.
-      owners.set(executionId, keyOf(scriptId, revision))
-      active.set(executionId, admission)
-      const exit = await admission
-      active.delete(executionId)
+      const exit = await drive(entry, executionId, entry.root.retryFrom(runId, { step, executionId }))
       if (Exit.isFailure(exit)) throw new EngineError("retry_refused", messageOf(exit.cause))
-      watch(entry, exit.value)
     },
+    status,
     inspect,
     list: async (runIds) => {
       const runs: Array<RunSummary> = []
@@ -265,10 +357,12 @@ export const make = (store: Store, hostId: string): Engine => {
       }
       return runs
     },
+    rest,
     idle: async () => {
-      while (active.size > 0) await Promise.allSettled([...active.values()])
+      await Promise.all([...owners.keys()].map((runId) => rest(runId)))
     },
     close: async () => {
+      await backend?.close()
       for (const entry of registered.values()) await runtime.runPromise(Scope.close(entry.scope, Exit.void))
       await runtime.dispose()
     }

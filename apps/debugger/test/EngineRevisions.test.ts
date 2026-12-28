@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { afterEach, assert, beforeEach, describe, it, vi } from "vitest"
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Engine from "../src/core/Engine.ts"
 import type { Store } from "../src/core/Store.ts"
 
@@ -26,10 +26,10 @@ vi.mock("@smthrs/engine-store", async () => {
       layerWith: () =>
         Layer.succeed(RunInspection, {
           inspect: (runId: string) =>
-            Effect.sync(() => {
+            Effect.suspend((): Effect.Effect<unknown, unknown> => {
               const status = statuses.get(runId)
-              if (status === undefined) throw new Error("not recorded")
-              return { run: { status } }
+              if (status === "unreadable") return Effect.fail(new Error("database is locked"))
+              return status === undefined ? Effect.fail({ _tag: "@smthrs/engine-store/RunNotFound" }) : Effect.succeed({ run: { status } })
             })
         })
     }
@@ -116,4 +116,28 @@ describe("revision_busy", () => {
       assert.strictEqual(statuses.get("run-1"), "completed")
     })
   }
+})
+
+const inspected = (engine: Engine.Engine, runId: string): Promise<string> =>
+  engine.inspect(runId).then((view) => view === undefined ? "undefined" : "a run", (error: Engine.EngineError) => error.code)
+
+describe("a read that fails", () => {
+  it("is never taken for a run that does not exist", async () => {
+    const engine = engineOf({ 1: flow(Promise.resolve(), () => undefined), 2: flow(Promise.resolve(), () => undefined) })
+    await engine.start("demo", 1, "run-1", {})
+    await engine.idle()
+    expect(await inspected(engine, "missing")).toBe("undefined")
+    statuses.set("run-1", "unreadable")
+    const codes = await Promise.all([
+      inspected(engine, "run-1"),
+      // `not_running` here would tell a person their live run is over.
+      engine.cancel("demo", 1, "run-1").then(() => "cancelled", (error: Engine.EngineError) => error.code),
+      // Revision 1 may still have this run in flight, so revision 2 must not replace it.
+      engine.start("demo", 2, "run-2", {}).then(() => "started", (error: Engine.EngineError) => error.code)
+    ])
+    expect(codes).toEqual(["engine_unreadable", "engine_unreadable", "engine_unreadable"])
+    statuses.set("run-1", "completed")
+    await engine.start("demo", 2, "run-2", {})
+    await engine.close()
+  })
 })

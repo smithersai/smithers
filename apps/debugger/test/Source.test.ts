@@ -50,6 +50,19 @@ describe("Source.check", () => {
     expect(codes("a", minimal("a", `// process each order\nconst note = "the process is slow"`))).toEqual([])
   })
 
+  it("reads through a comment inside a forbidden form", () => {
+    for (const text of ["await import/**/(n)", "require /* x */ ('x')", "process/* x */.env", "console // x\n  .log(1)", "import/**/.meta.url", "(1 as/**/any).x"]) {
+      expect(codes("a", minimal("a", `const v = ${text}`))).toEqual(["forbidden"])
+    }
+  })
+
+  it("refuses any wherever a type can be, and leaves the word alone in text and names", () => {
+    for (const text of ["const p = [] as Array<any>", "type P = any", "const f = (x: string | any) => x", "const p = <any>x", "const p: any[] = []", "type M = Map<string, any>"]) {
+      expect(codes("a", minimal("a", text))).toEqual(["forbidden"])
+    }
+    expect(codes("a", minimal("a", `// use any target, or any other\nconst note = "first, any target"\nconst one = list.any(1)\nconst two = { any: 1 }`))).toEqual([])
+  })
+
   it("refuses an import alias, a detached make and a side-effect import", () => {
     expect(Source.check("a", `import { Flow as F } from "@smthrs/flow"\nexport default F.make("a", {})`).map((entry) => entry.code)).toContain("alias_refused")
     expect(codes("a", minimal("a", `const m = Flow.make\nm("zzz", {})`))).toEqual(["tag_refused"])
@@ -89,6 +102,14 @@ describe("Source.check", () => {
 
   it("refuses a script over 64 KB", () => {
     expect(codes("a", minimal("a", `// ${"x".repeat(Source.maxSourceBytes)}`))).toEqual(["too_large"])
+  })
+})
+
+describe("Source.guide", () => {
+  it("teaches the form of --wait the command line takes", () => {
+    // Incur reads a boolean payload field with its value; `--wait` alone is "Missing value for flag".
+    expect(Source.guide.match(/--wait\b(?! true)/g)).toBeNull()
+    expect(Source.guide).toContain("--wait true")
   })
 })
 

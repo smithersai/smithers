@@ -56000,6 +56000,69 @@
     }
   },
   {
+    "label": "//apps/debugger:check",
+    "package": "apps/debugger",
+    "name": "check",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "summary": "Typecheck the debugger, its flows and its tests with the VibeLang compiler.",
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/debugger/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/debugger/flows/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/debugger/examples/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/debugger/test/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/debugger/bin/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/index.html"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/vite.config.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/vitest.config.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/debugger/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/debugger:test",
     "package": "apps/debugger",
     "name": "test",
@@ -56026,6 +56089,11 @@
       },
       {
         "kind": "glob",
+        "pattern": "apps/debugger/examples/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
         "pattern": "apps/debugger/test/**",
         "exclude": []
       },
@@ -56041,6 +56109,10 @@
       {
         "kind": "file",
         "path": "apps/debugger/vite.config.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/debugger/tsconfig.json"
       },
       {
         "kind": "file",

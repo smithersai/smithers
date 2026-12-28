@@ -12,10 +12,9 @@ import * as fs from "node:fs"
 import * as net from "node:net"
 import * as os from "node:os"
 import * as path from "node:path"
-import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { authorization, bin, freePort, until } from "./support.ts"
 
-const bin = fileURLToPath(new URL("../bin/smithers-debugger.mjs", import.meta.url))
 const example = (name: string) => fs.readFileSync(new URL(`../examples/${name}.vibe`, import.meta.url), "utf8")
 
 const slow = `import { Action, Flow } from "@smthrs/flow"
@@ -34,14 +33,6 @@ export const layer = Wait.toLayer(effect ({ label }) => {
   return \`\${label} done\`
 })
 `
-
-const freePort = (): Promise<number> =>
-  new Promise((resolve) => {
-    const probe = net.createServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as net.AddressInfo
-      probe.close(() => resolve(port))
-    })
-  })
 
 let dataDir: string
 let port: number
@@ -72,7 +63,7 @@ const stopServer = async (signal: NodeJS.Signals): Promise<void> => {
 const connect = async (): Promise<Client> => {
   const connected = new Client({ name: "debugger-e2e", version: "0.0.0" })
   // The SDK's transport types predate `exactOptionalPropertyTypes`.
-  await connected.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`)) as Parameters<Client["connect"]>[0])
+  await connected.connect(new StreamableHTTPClientTransport(new URL(`${url}/mcp`), { requestInit: { headers: authorization(dataDir) } }) as Parameters<Client["connect"]>[0])
   return connected
 }
 
@@ -294,8 +285,10 @@ describe("MCP over Streamable HTTP", () => {
   it("cancels a run in flight", async () => {
     await call("script_save", { id: "slow", source: slow })
     const started = await call("script_run", { id: "slow", input: JSON.stringify({ label: "stop" }) })
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    const inFlight = await call("run_show", { run: started.runId })
+    const inFlight = await until("the step to start", async () => {
+      const view = await call("run_show", { run: started.runId })
+      return view.steps[0]?.status === "running" ? view : undefined
+    })
     expect(inFlight.steps.map((step: any) => [step.tag, step.status, step.line])).toEqual([["slow/wait", "running", 9]])
     expect(await call("run_cancel", { run: started.runId })).toEqual({ runId: started.runId, cancelRequested: true })
     const stopped = await settled(started.runId)
@@ -315,17 +308,18 @@ describe("MCP over Streamable HTTP", () => {
 
   it("runs a command only for a JSON POST, never for a link, an image or a form", async () => {
     const before = await call("doctor")
+    const headers = authorization(dataDir)
     for (const attempt of [
-      fetch(`${url}/ui/set?enabled=true`),
-      fetch(`${url}/script/run?id=release&input=%7B%22target%22%3A%22x%22%7D`),
-      fetch(`${url}/ui/set`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "enabled=true" }),
-      fetch(`${url}/ui/set`, { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ enabled: true }) }),
-      fetch(`${url}/ui/set`, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" }, body: JSON.stringify({ enabled: true }) })
+      fetch(`${url}/ui/set?enabled=true`, { headers }),
+      fetch(`${url}/script/run?id=release&input=%7B%22target%22%3A%22x%22%7D`, { headers }),
+      fetch(`${url}/ui/set`, { method: "POST", headers: { ...headers, "content-type": "application/x-www-form-urlencoded" }, body: "enabled=true" }),
+      fetch(`${url}/ui/set`, { method: "POST", headers: { ...headers, "content-type": "text/plain" }, body: JSON.stringify({ enabled: true }) }),
+      fetch(`${url}/ui/set`, { method: "POST", headers: { ...headers, "content-type": "application/json", "sec-fetch-site": "cross-site" }, body: JSON.stringify({ enabled: true }) })
     ]) expect((await attempt).status).toBe(405)
     const after = await call("doctor")
     expect(after.ui).toBe(false)
     expect(after.runs.total).toBe(before.runs.total)
-    expect((await fetch(`${url}/openapi.json`)).status).toBe(200)
+    expect((await fetch(`${url}/openapi.json`, { headers })).status).toBe(200)
   })
 
   it("answers only its own loopback origin", async () => {
@@ -358,7 +352,13 @@ describe("the UI switch", () => {
     page = await browser.newPage({ viewport: { width: 1440, height: 860 } })
     const errors: Array<string> = []
     page.on("pageerror", (error) => errors.push(String(error)))
+    // Without the token the page loads and says how to sign in. The link signs it in and leaves the address bar.
     await page.goto(url)
+    await page.locator("[role=alert]", { hasText: "smithers-debugger link" }).waitFor()
+    await page.goto(`${url}/#token=${authorization(dataDir).authorization!.replace("Bearer ", "")}`)
+    await page.locator(".side .run").first().waitFor()
+    expect(page.url()).toBe(`${url}/`)
+    await page.reload()
     await page.locator(".side .run").first().waitFor()
 
     // An agent starts a run over MCP while the page is open; it appears without a reload.
@@ -432,6 +432,22 @@ describe("the UI switch", () => {
     expect(errors).toEqual([])
   })
 
+  it("runs a script again with the input it had, not the redacted text on screen", async () => {
+    const source = slow.replaceAll("slow", "secret").replaceAll("label", "apiToken").replace("3 seconds", "10 millis").replace("${apiToken} done", "${apiToken.length} letters")
+    expect(await call("script_save", { id: "secret", source })).toMatchObject({ saved: true })
+    // Not as long as "[REDACTED]", so a rerun that got the redacted text answers something else.
+    const first = await call("script_run", { id: "secret", input: JSON.stringify({ apiToken: "tok_abc123456" }), wait: true })
+    expect(first).toMatchObject({ status: "completed", result: JSON.stringify("13 letters") })
+    await page.locator(".side .run", { hasText: "secret" }).first().click()
+    await page.locator(".bar", { hasText: first.runId }).waitFor()
+    await page.keyboard.press("r")
+    const again = await until("the rerun", async () => {
+      const { runs } = await call("run_list", { script: "secret" })
+      return runs.length > 1 && runs[0].status !== "running" ? runs[0] : undefined
+    })
+    expect(await call("run_show", { run: again.runId })).toMatchObject({ status: "completed", result: JSON.stringify("13 letters") })
+  })
+
   it("shows a failed run's failing step, and turns off again", async () => {
     await page.locator(".side .run", { hasText: "audit" }).first().click()
     await page.locator(".bar .pill", { hasText: "failed" }).waitFor()
@@ -487,7 +503,7 @@ describe("restart", () => {
   it("keeps scripts, revisions and runs, and finishes a run the old process was killed in", async () => {
     const before = { scripts: await call("script_list"), runs: await call("run_list") }
     const started = await call("script_run", { id: "slow", input: JSON.stringify({ label: "killed" }) })
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await until("the step to start", async () => (await call("run_show", { run: started.runId })).steps[0]?.status === "running" ? true : undefined)
     await client.close()
     await stopServer("SIGKILL")
 

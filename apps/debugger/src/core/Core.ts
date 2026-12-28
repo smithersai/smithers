@@ -36,9 +36,21 @@ const skillDocument = (name: string, description: string, instructions: string, 
     ""
   ].join("\n")
 
+/** The longest a call holds for a run. MCP clients give up at 60 seconds by default, and then never learn the run's id. */
+export const waitLimitMs = 50_000
+
+/** The commands that change nothing, and so run beside whatever process holds the data directory. */
+export const reads: ReadonlySet<string> = new Set([
+  "script/guide", "script/open", "script/list", "run/list", "run/show", "script/skill/list", "script/skill/open", "doctor"
+])
+
 export interface Options {
   readonly dataDir: string
   readonly hostId: string
+  /** Opens the data directory without taking it. Only `reads` may be called. */
+  readonly readOnly?: boolean
+  /** Who holds the data directory, for the process that finds it in use. */
+  readonly holder?: string
   /** Called when the UI switch changes; resolves to the UI's URL, or `null` when it is off. */
   readonly onUi?: (enabled: boolean) => Promise<string | null>
   readonly url?: () => string | null
@@ -48,13 +60,16 @@ export interface Core {
   readonly store: Store.Store
   readonly engine: Engine.Engine
   readonly commands: Readonly<Record<string, (input: any) => Promise<unknown>>>
-  /** Registers the revisions of runs a previous process left unfinished, and resumes them. */
+  /** Registers the revisions of runs a previous process left unfinished, and resumes them. Answers how many. */
   readonly recover: () => Promise<number>
   readonly close: () => Promise<void>
 }
 
 export const make = (options: Options): Core => {
-  const store = Store.open(options.dataDir)
+  const store = Store.open(options.dataDir, {
+    ...(options.readOnly === undefined ? {} : { readOnly: options.readOnly }),
+    ...(options.holder === undefined ? {} : { holder: options.holder })
+  })
   const engine = Engine.make(store, options.hostId)
   const trace = Trace.make(store, engine)
 
@@ -114,41 +129,56 @@ export const make = (options: Options): Core => {
     }
   }
 
-  const startRun = async (id: string, revision: number, input: unknown, wait: boolean, skill: string | null) => {
-    const runId = `${id}-${randomUUID().slice(0, 8)}`
-    await admit(
-      { runId, scriptId: id, revision, startedAt: new Date().toISOString(), skill, retryOf: null },
-      () => engine.start(id, revision, runId, input)
-    )
-    if (wait) {
-      const deadline = Date.now() + 120_000
-      while (Date.now() < deadline) {
-        const view = await trace.view(runId)
-        if (view !== undefined && view.status !== "running" && view.status !== "pending") {
-          return { runId, scriptId: id, revision, status: view.status, result: view.result, failure: view.failure }
+  const recovered = new Map<string, Promise<number>>()
+  /**
+   * Resumes the runs of one script a previous process left unfinished, once.
+   * Every command that registers one of its revisions waits for this first:
+   * registering wakes the script's unfinished runs, and they must wake on the
+   * revision they started with.
+   */
+  const recoverScript = (scriptId: string): Promise<number> => {
+    const known = recovered.get(scriptId)
+    if (known !== undefined) return known
+    const resuming = (async () => {
+      const open = (await summaries(store.runs().filter((record) => record.scriptId === scriptId))).filter((run) => Engine.isLive(run.status))
+      let resumed = 0
+      for (const run of open) {
+        try {
+          await engine.recover(run.scriptId, run.revision, run.runId)
+          resumed += 1
+        } catch {
+          // A revision that no longer loads leaves its run as the engine recorded it.
         }
-        await new Promise((resolve) => setTimeout(resolve, 100))
       }
-    }
+      return resumed
+    })()
+    recovered.set(scriptId, resuming)
+    // A failed read decides nothing: the next command asks again.
+    resuming.catch(() => recovered.delete(scriptId))
+    return resuming
+  }
+
+  const launch = async (id: string, revision: number, skill: string | null, wait: boolean, start: (runId: string) => Promise<void>) => {
+    await recoverScript(id)
+    const runId = `${id}-${randomUUID().slice(0, 8)}`
+    await admit({ runId, scriptId: id, revision, startedAt: new Date().toISOString(), skill, retryOf: null }, () => start(runId))
+    if (wait) await engine.rest(runId, Date.now() + waitLimitMs)
     const view = await trace.view(runId)
     return { runId, scriptId: id, revision, status: view?.status ?? "pending", result: view?.result ?? null, failure: view?.failure ?? null }
   }
 
-  const commands: Core["commands"] = {
-    "script/guide": async () => ({ guide: Source.guide }),
+  const startRun = (id: string, revision: number, input: unknown, wait: boolean, skill: string | null) =>
+    launch(id, revision, skill, wait, (runId) => engine.start(id, revision, runId, input))
 
-    "script/save": async ({ id, source, note }: { id: string; source: string; note?: string }) => {
-      const policy = Source.check(id, source)
-      if (policy.length > 0) return { id, saved: false, revision: null, digest: null, diagnostics: policy }
-      const digest = Store.digestOf(source)
-      const previous = store.script(id)?.revisions.at(-1)
-      if (previous?.digest === digest) return { id, saved: true, revision: previous.revision, digest, diagnostics: [] }
-      const revision = store.stageRevision(id, source)
-      const diagnostics = engine.compile(id, revision)
-      if (diagnostics.length > 0) {
-        store.discardRevision(id, revision)
-        return { id, saved: false, revision: null, digest: null, diagnostics }
-      }
+  const saveScript = async (id: string, source: string, note: string | undefined) => {
+    const digest = Store.digestOf(source)
+    const previous = store.script(id)?.revisions.at(-1)
+    if (previous?.digest === digest) return { id, saved: true, revision: previous.revision, digest, diagnostics: [] }
+    const revision = store.stageRevision(id, source)
+    let kept = false
+    try {
+      const diagnostics = await engine.compile(id, revision)
+      if (diagnostics.length > 0) return { id, saved: false, revision: null, digest: null, diagnostics }
       store.commitRevision(id, {
         revision,
         digest,
@@ -156,7 +186,25 @@ export const make = (options: Options): Core => {
         note: note ?? null,
         description: Source.outline(source).description
       })
+      kept = true
       return { id, saved: true, revision, digest, diagnostics: [] }
+    } finally {
+      if (!kept) store.discardRevision(id, revision)
+    }
+  }
+
+  // One save at a time: a compile takes a moment, and two saves of a script must be recorded in the order they came.
+  let saves: Promise<unknown> = Promise.resolve()
+
+  const commands: Core["commands"] = {
+    "script/guide": async () => ({ guide: Source.guide }),
+
+    "script/save": async ({ id, source, note }: { id: string; source: string; note?: string }) => {
+      const policy = Source.check(id, source)
+      if (policy.length > 0) return { id, saved: false, revision: null, digest: null, diagnostics: policy }
+      const saved = saves.then(() => saveScript(id, source, note))
+      saves = saved.catch(() => undefined)
+      return saved
     },
 
     "script/open": async ({ id, revision }: { id: string; revision?: number }) => {
@@ -184,7 +232,7 @@ export const make = (options: Options): Core => {
             revision: head.revision,
             savedAt: head.savedAt,
             runs: own.length,
-            running: own.filter((run) => run.status === "running" || run.status === "pending").length
+            running: own.filter((run) => Engine.isLive(run.status)).length
           }
         })
       }
@@ -207,6 +255,13 @@ export const make = (options: Options): Core => {
 
     "run/show": async ({ run }: { run: string }) => await trace.view(run) ?? refuse("run_not_found", `No run "${run}" was started here`),
 
+    "run/again": async ({ run }: { run: string }) => {
+      const found = await trace.rootOf(run) ?? refuse("run_not_found", `No run "${run}" was started here`)
+      if (found.chain.length !== 1) refuse("not_a_root_run", "Run a script's root run again; its child runs start with it")
+      const { revision, scriptId, skill } = found.record
+      return launch(scriptId, revision, skill, false, (runId) => engine.startAgain(scriptId, revision, run, runId))
+    },
+
     "run/cancel": async ({ run }: { run: string }) => {
       const found = await trace.rootOf(run) ?? refuse("run_not_found", `No run "${run}" was started here`)
       // Cancelling the root cancels its children; the engine owns that policy.
@@ -219,6 +274,7 @@ export const make = (options: Options): Core => {
       if (found.chain.length !== 1) refuse("not_a_root_run", "Retry a script's root run; its child runs replay with it")
       const view = await trace.view(run)
       const target = view?.steps.find((entry) => entry.tag === step || entry.nodeId === step) ?? refuse("step_not_found", `Run "${run}" has no step "${step}"`)
+      await recoverScript(found.record.scriptId)
       const runId = randomUUID()
       await admit(
         { ...found.record, runId, startedAt: new Date().toISOString(), retryOf: run },
@@ -289,7 +345,7 @@ export const make = (options: Options): Core => {
         hostId: options.hostId,
         scripts: store.scripts().length,
         skills: store.skills().length,
-        runs: { total: runs.length, running: count("running") + count("pending"), completed: count("completed"), failed: count("failed"), cancelled: count("cancelled") },
+        runs: { total: runs.length, running: runs.filter((run) => Engine.isLive(run.status)).length, completed: count("completed"), failed: count("failed"), cancelled: count("cancelled") },
         capabilityRules: 0,
         scriptImports: [...Source.allowedImports],
         isolation: "Scripts run in this process. Source checks and the host's capability guard narrow them; neither is a sandbox."
@@ -302,18 +358,16 @@ export const make = (options: Options): Core => {
     engine,
     commands,
     recover: async () => {
-      const open = (await summaries(store.runs())).filter((run) => run.status === "running" || run.status === "pending" || run.status === "suspended")
       let resumed = 0
-      for (const run of open) {
-        try {
-          await engine.recover(run.scriptId, run.revision, run.runId)
-          resumed += 1
-        } catch {
-          // A revision that no longer loads leaves its run as the engine recorded it.
-        }
-      }
+      for (const scriptId of new Set(store.runs().map((record) => record.scriptId))) resumed += await recoverScript(scriptId)
       return resumed
     },
-    close: () => engine.close()
+    close: async () => {
+      try {
+        await engine.close()
+      } finally {
+        store.close()
+      }
+    }
   }
 }

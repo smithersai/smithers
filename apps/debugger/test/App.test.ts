@@ -178,18 +178,34 @@ describe("App", () => {
       assert.strictEqual((s.model.view as RunView | null)?.runId, "child-1")
     }))
 
-  it.effect("reruns the root run's script with the same input, and reports a refusal", () =>
+  it.effect("asks the engine to run the root run again, never sending the input it shows, and reports a refusal", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(App, {})
-      arrive(s.resolve(LoadLists, lists), root)
+      arrive(s.resolve(LoadLists, lists), { ...root, input: "{\"apiToken\":\"[REDACTED]\"}" })
       s.send(Message.RequestedRerun()).expectExact(StartRun)
-      assert.deepStrictEqual(s.pending[0]!.command.args, { scriptId: "demo", revision: 2, input: "{\"target\":\"a\"}" })
+      assert.deepStrictEqual(s.pending[0]!.command.args, { runId: "demo-1" })
       s.resolve(StartRun, Message.FailedStart({ message: "revision_busy: wait" }))
       assert.strictEqual(s.model.error, "revision_busy: wait")
       s.send(Message.RequestedRerun()).resolve(StartRun, Message.StartedRun({ runId: "demo-2" }))
       assert.strictEqual(s.model.frame, "demo-2")
       s.resolve(LoadLists, lists).resolve(LoadView, Message.FailedView({ runId: "demo-2", message: "run_not_found" }))
       assert.strictEqual(s.model.viewError, "run_not_found")
+    }))
+
+  it.effect("starts one run however often a rerun is asked for before it answers", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(App, {})
+      arrive(s.resolve(LoadLists, lists), root)
+      s.send(Message.RequestedRerun()).keepPending(StartRun).send(Message.RequestedRerun())
+      assert.strictEqual(s.pending.length, 1)
+      // Once it is refused or has started, a person can ask again.
+      s.resolve(StartRun, Message.FailedStart({ message: "revision_busy: wait" }))
+      s.send(Message.RequestedRerun()).expectExact(StartRun)
+      s.resolve(StartRun, Message.StartedRun({ runId: "demo-2" }))
+      s.resolve(LoadLists, lists)
+      arrive(s, { ...root, runId: "demo-2", rootRunId: "demo-2" })
+      s.send(Message.RequestedRerun()).expectExact(StartRun)
+      s.resolve(StartRun, Message.FailedStart({ message: "stop" }))
     }))
 
   it.effect("shows a skeleton while loading, then the empty state", () =>
@@ -241,6 +257,7 @@ describe("App", () => {
       s.click(control("↑ Out")).expectExact(LoadView)
       arrive(s, root)
       s.click(control("↻ Rerun")).expectExact(StartRun)
+      s.expect(control("↻ Rerun")).toBeDisabled()
       s.resolve(StartRun, Message.FailedStart({ message: "revision_busy: wait" }))
       s.expect(HtmlLocator.role("alert")).toHaveText("revision_busy: wait")
     }))

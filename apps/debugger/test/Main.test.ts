@@ -45,6 +45,7 @@ const run = (args: ReadonlyArray<string>, port: number): Promise<number | string
 
 /** Recovery reads the engine for every stored run, which creates its database. */
 const storeRun = () => {
+  fs.writeFileSync(path.join(dataDir, "package.json"), JSON.stringify({ name: "smithers-debugger-data", private: true, type: "module" }))
   fs.mkdirSync(path.join(dataDir, "runs"))
   fs.writeFileSync(
     path.join(dataDir, "runs", "demo-1.json"),

@@ -35,7 +35,9 @@ const Model = Schema.Struct({
   listing: Schema.Boolean,
   viewing: Schema.Boolean,
   /** Whether `error` is a refused rerun, which a list refresh must not clear. */
-  refused: Schema.Boolean
+  refused: Schema.Boolean,
+  /** A rerun was asked for and has not answered, so asking again starts nothing. */
+  starting: Schema.Boolean
 })
 export type Model = typeof Model.Type
 
@@ -121,14 +123,14 @@ export class OpenNewestRun extends Command.Service<OpenNewestRun>()("debugger/Op
 }
 
 export class StartRun extends Command.Service<StartRun>()("debugger/StartRun", {
-  args: { scriptId: Schema.String, revision: Schema.Number, input: Schema.String },
+  args: { runId: Schema.String },
   success: Message
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
       const api = yield* Api
-      return ({ input, revision, scriptId }) =>
-        api.start(scriptId, revision, input).pipe(
+      return ({ runId }) =>
+        api.again(runId).pipe(
           Effect.match({
             onSuccess: (started) => Message.StartedRun({ runId: started.runId }),
             onFailure: (error) => Message.FailedStart({ message: error.message })
@@ -190,7 +192,8 @@ export const App = Def.make({
       pane: "step",
       listing: true,
       viewing: false,
-      refused: false
+      refused: false,
+      starting: false
     }).run(LoadLists.make()),
 
   update: {
@@ -242,10 +245,10 @@ export const App = Def.make({
     FailedView: ($, { message, runId }) => runId === $.model.frame ? $.evolve({ viewError: message, viewing: false }) : $.model,
 
     StartedRun: ($, { runId }) =>
-      $.evolve({ frame: runId, view: null, viewError: null, step: 0, cameFrom: null, error: null, refused: false, listing: true, viewing: true })
+      $.evolve({ frame: runId, view: null, viewError: null, step: 0, cameFrom: null, error: null, refused: false, starting: false, listing: true, viewing: true })
         .run(LoadLists.make(), LoadView.make({ runId })),
 
-    FailedStart: ($, { message }) => $.evolve({ error: message, refused: true }),
+    FailedStart: ($, { message }) => $.evolve({ error: message, refused: true, starting: false }),
 
     SelectedRun: ($, { runId }) =>
       runId === $.model.frame
@@ -306,12 +309,10 @@ export const App = Def.make({
 
     RequestedRerun: ($) => {
       const view = $.model.view
-      const root = view?.stack[0]
-      if (view === null || root === undefined) return $.model
-      // The root frame's input is the script's payload; a child frame reruns its script, not itself.
-      return view.runId === view.rootRunId
-        ? $.run(StartRun.make({ scriptId: view.scriptId, revision: view.revision, input: view.input }))
-        : $.model
+      // Only a script's root run is started again; its child runs start with it.
+      return view === null || view.runId !== view.rootRunId || $.model.starting
+        ? $.model
+        : $.evolve({ starting: true }).run(StartRun.make({ runId: view.runId }))
     },
 
     ScrolledToLine: ($) => $.model
@@ -555,7 +556,7 @@ export const App = Def.make({
             ),
             h.span.attr("title", "Run again with the same input (r)").children(
               button(h, "↻ Rerun", {
-                size: "sm", variant: "outline", disabled: view.runId !== view.rootRunId,
+                size: "sm", variant: "outline", disabled: view.runId !== view.rootRunId || model.starting,
                 onClick: () => Message.RequestedRerun()
               })
             )
