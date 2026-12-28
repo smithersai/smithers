@@ -119,6 +119,60 @@ const makeEvent = (
   payload
 })
 
+/** Runs one case in a directory of its own, with its own `HOME` and `XDG_CONFIG_HOME`, and puts both back. */
+const isolated = async (body: (dir: string, xdgDir: string) => Promise<void>): Promise<void> => {
+  const dir = mkdtempSync(join(tmpdir(), "smithers-w8b-sniper-"))
+  const prevXdg = process.env.XDG_CONFIG_HOME
+  const prevHome = process.env.HOME
+  const xdgDir = join(dir, "xdg")
+  mkdirSync(join(xdgDir, "smithers"), { recursive: true })
+  process.env.XDG_CONFIG_HOME = xdgDir
+  process.env.HOME = dir
+  try {
+    await body(dir, xdgDir)
+  } finally {
+    if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = prevXdg
+    if (prevHome === undefined) delete process.env.HOME
+    else process.env.HOME = prevHome
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+const makeHost = (existsFn: (p: string) => boolean): Tui.Host => ({
+  ...Tui.host,
+  exists: existsFn
+})
+
+/** A project with one `echo` flow. */
+const echoProject = (dir: string): string => {
+  const proj = join(dir, "ctrl-proj")
+  mkdirSync(join(proj, ".smithers", "flows", "echo"), { recursive: true })
+  symlinkSync(join(process.cwd(), "node_modules"), join(proj, "node_modules"))
+  writeFileSync(
+    join(proj, ".smithers", "flows", "echo", "flow.ts"),
+    `import { Flow } from "@smthrs/flow"\nimport { Node } from "@smthrs/plan"\nimport { Schema } from "effect"\nexport default Flow.make("echo", {\n  description: "Echo",\n  capabilities: [],\n  effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },\n  payload: { msg: Schema.String },\n  success: Schema.Struct({ echoed: Schema.String }),\n  body: Node.capture({}, (input: { readonly msg: string }) => Node.succeed({ echoed: input.msg }))\n})\n`,
+    "utf8"
+  )
+  return proj
+}
+
+/** The CLI in this process. What it prints goes to `out`, and a refusal does not end the case. */
+const quietCli = () => {
+  const out: Array<string> = []
+  const cli = Cli.makeCli()
+  const run = (args: Array<string>) => cli.serve(args, { stdout: (s) => out.push(s), exit: () => {} }).catch(() => {})
+  return { cli, run, out }
+}
+
+const generateCli = () =>
+  Generate.createGenerateCli({
+    environment: { OPENAI_API_KEY: "fixture" },
+    stdout: { isTTY: false, columns: 80, write: () => {} },
+    stderr: { isTTY: false, columns: 80, write: () => {} },
+    exit: () => {}
+  })
+
 describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, ControlCommands, Timing, History, Ui & Output fuzz", () => {
   it(
     "Settlement, Launch, RunControl, Serve & Update uphold settlement, hand-off, budget & signal invariants",
@@ -1953,16 +2007,9 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
   )
 
   it(
-    "Tui.run lifecycle, ControlCommands guard incidents & flow/runs/env/config verbs, Launch & Suggest uphold deep invariants",
-    async () => {
-      const dir = mkdtempSync(join(tmpdir(), "smithers-w8b-sniper-"))
-      const prevXdg = process.env.XDG_CONFIG_HOME
-      const prevHome = process.env.HOME
-      const xdgDir = join(dir, "xdg")
-      mkdirSync(xdgDir, { recursive: true })
-      process.env.XDG_CONFIG_HOME = xdgDir
-      process.env.HOME = dir
-      try {
+    "Tui.run lifecycle, ControlCommands guard incidents & flow/runs/env/config verbs, Suggest, ControlBridge & Alerts uphold deep invariants",
+    () =>
+      isolated(async (dir, xdgDir) => {
         // 1. Tui.run full lifecycle: fake binary exit 0, exit 7, aborted pre-launch, mid-run abort (SIGTERM->130), missing target, ENOENT with SMITHERS_BUN, and options.environment
         const fakePkgRoot = pathToFileURL(join(dir, "fake-cli") + "/")
         const binDir = join(dir, "fake-bin")
@@ -1976,10 +2023,6 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         chmodSync(okTui, 0o755)
         chmodSync(failTui, 0o755)
         chmodSync(slowTui, 0o755)
-        const makeHost = (existsFn: (p: string) => boolean): Tui.Host => ({
-          ...Tui.host,
-          exists: existsFn
-        })
         const r0 = await Tui.run(
           { print: "hi", model: "sonnet" },
           { ...process.env, SMITHERS_TUI_BIN: okTui },
@@ -2045,18 +2088,8 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         ).catch(() => {})
 
         // 2. ControlCommands + Cli.makeCli deep: flow list/show/plan/start, runs list/show/watch/continue/stop on parked guard incidents, config/environment verbs
-        const proj = join(dir, "ctrl-proj")
-        mkdirSync(join(proj, ".smithers", "flows", "echo"), { recursive: true })
-        symlinkSync(join(process.cwd(), "node_modules"), join(proj, "node_modules"))
-        writeFileSync(
-          join(proj, ".smithers", "flows", "echo", "flow.ts"),
-          `import { Flow } from "@smthrs/flow"\nimport { Node } from "@smthrs/plan"\nimport { Schema } from "effect"\nexport default Flow.make("echo", {\n  description: "Echo",\n  capabilities: [],\n  effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },\n  payload: { msg: Schema.String },\n  success: Schema.Struct({ echoed: Schema.String }),\n  body: Node.capture({}, (input: { readonly msg: string }) => Node.succeed({ echoed: input.msg }))\n})\n`,
-          "utf8"
-        )
-        const outChunks: Array<string> = []
-        const cli = Cli.makeCli()
-        const run = (args: Array<string>) =>
-          cli.serve(args, { stdout: (s) => outChunks.push(s), exit: () => {} }).catch(() => {})
+        const proj = echoProject(dir)
+        const { out, run } = quietCli()
 
         await run(["flow", "list", "--root", proj])
         await run(["flow", "list", "--root", proj, "--json"])
@@ -2065,7 +2098,7 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         await run(["flow", "plan", "echo", "--data", "{\"msg\":\"plan-hi\"}", "--root", proj, "--json"])
         await run(["flow", "start", "echo", "--data", "{\"msg\":\"run-hi\"}", "--approve", "--root", proj, "--json"])
         let runId: string | undefined
-        for (const ch of outChunks) {
+        for (const ch of out) {
           const m = /"runId"\s*:\s*"([^"]+)"/.exec(ch)
           if (m) runId = m[1]
         }
@@ -2273,8 +2306,17 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
             )
           ).catch(() => {})
         }
+      }),
+    120_000
+  )
 
-        // 5. UnifiedControlCommands full flow plan -> approve @file -> execute @file -> show/wait/resume, deny @file, budget flags + Generate.initialize
+  it(
+    "ControlCommands plan, approve, execute, deny & budget flags uphold deep invariants",
+    () =>
+      isolated(async (dir) => {
+        // 5. UnifiedControlCommands full flow plan -> approve @file -> execute @file -> show/wait/resume, deny @file, budget flags
+        const proj = echoProject(dir)
+        const { cli, run } = quietCli()
         const planOut: Array<string> = []
         await cli.serve(
           ["flow", "plan", "echo", "msg=pair", "--data", "{\"msg\":\"file wins\"}", "--root", proj, "--json"],
@@ -2339,23 +2381,20 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
             "--json"
           ])
         }
-        // Generate.initialize + Generate CLI
-        const genRoot = join(dir, "gen-init")
-        mkdirSync(genRoot, { recursive: true })
-        const genInit1 = await Generate.initialize(genRoot, "example", { OPENAI_API_KEY: "fixture" })
-        const genInit2 = await Generate.initialize(genRoot, "example", { OPENAI_API_KEY: "fixture" })
-        assertInv(
-          genInit1.created.length > 0 && genInit2.retained.length > 0,
-          "Generate.initialize created then retained"
-        )
-        const genCli = Generate.createGenerateCli({
-          environment: { OPENAI_API_KEY: "fixture" },
-          stdout: { isTTY: false, columns: 80, write: () => {} },
-          stderr: { isTTY: false, columns: 80, write: () => {} },
-          exit: () => {}
-        })
-        await genCli.serve(["ci", "--root", genRoot, "--json"], { stdout: () => {}, exit: () => {} }).catch(() => {})
 
+        // Gc invalid older-than duration (L159-161)
+        const gcBad = await Effect.runPromise(
+          Effect.exit(GcMod.sweep(proj, { olderThan: "not-a-dur", dryRun: true } as never))
+        )
+        assertInv(Exit.isFailure(gcBad), "Gc.sweep refuses invalid duration")
+      }),
+    120_000
+  )
+
+  it(
+    "Unified CLI over a local store upholds approval, budget, listing & monitor invariants",
+    () =>
+      isolated(async (dir, xdgDir) => {
         // 6. Real Unified CLI (Audience.incurArguments + ScriptedJudge) over local stores AND live loopback serverLayer (--remote)!
         const uRoot = await unifiedProject(join(dir, "u-local"))
         const uAt = ["--root", uRoot, "--json"]
@@ -2413,6 +2452,83 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         ) {
           await invokeUnified([...obsArgs, "--root", emptyObs, "--json"])
         }
+
+        // The local monitor of a finished run and of an absent one
+        await invokeUnified([
+          "runs",
+          "monitor",
+          uRunId,
+          "--max-checks",
+          "1",
+          "--interval",
+          "0",
+          "--root",
+          uRoot,
+          "--json"
+        ])
+        await invokeUnified(["runs", "monitor", uRunId, "--max-checks", "1", "--interval", "0", "--root", uRoot])
+        await invokeUnified([
+          "runs",
+          "monitor",
+          "missing-run-id",
+          "--max-checks",
+          "1",
+          "--interval",
+          "0",
+          "--root",
+          uRoot,
+          "--json"
+        ])
+
+        // ControlBridge.host non-quiet with operatorTokenFile -> hits L577-585!
+        const opTokPath2 = join(dir, "bridge-op-2.tok")
+        const bAc2 = new AbortController()
+        setTimeout(() => bAc2.abort(), 350)
+        await Promise.race([
+          ControlBridge.host(
+            {
+              host: "127.0.0.1",
+              port: 0,
+              listen: true,
+              credential: "tok-op-2",
+              operatorTokenFile: opTokPath2
+            } as never,
+            { root: uRoot, quiet: false },
+            {
+              stderr: new PassThrough(),
+              signal: bAc2.signal,
+              environment: { ...process.env, HOME: dir, XDG_CONFIG_HOME: xdgDir }
+            } as never
+          ).catch(() => {}),
+          new Promise((r) => setTimeout(r, 1_500))
+        ])
+
+        // Presentation of a run that does not exist
+        const presOut: Array<string> = []
+        const presCli = Cli.makeCli({
+          environment: { ...process.env, HOME: dir, XDG_CONFIG_HOME: xdgDir },
+          stdout: {
+            isTTY: false,
+            columns: 80,
+            write: (s) => {
+              presOut.push(s)
+            }
+          },
+          stderr: { isTTY: false, columns: 80, write: () => {} },
+          exit: () => {}
+        })
+        await presCli.serve(["runs", "show", "missing-pres-run", "--root", uRoot, "--json"], {
+          stdout: (s) => presOut.push(s),
+          exit: () => {}
+        }).catch(() => {})
+      }),
+    120_000
+  )
+
+  it(
+    "Unified CLI over a live server, a parked human task & mcp setup uphold deep invariants",
+    () =>
+      isolated(async (dir, xdgDir) => {
         // Live remote transport with waitingProject: signal, steer, logs, count, cancel!
         const wRoot = await waitingProject(join(dir, "u-wait"))
         await Effect.runPromise(
@@ -2491,8 +2607,28 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
           }).catch(() => {}),
           new Promise((r) => setTimeout(r, 300))
         ])
+      }),
+    120_000
+  )
 
-        // 8. Quick wins: RunTiming failedTries + detailed table (L490-495, L1452-1456), RunProgress native settled + scheduled (L262-290), Doctor legacy DBs (L338-341), Gc bad duration (L159-161), TargetApprovals ambiguous pending (L120-152)
+  it(
+    "Generate, RunTiming, RunProgress, Doctor, TargetApprovals, CatalogRequest, DidYouMean, Entry & Output uphold deep invariants",
+    () =>
+      isolated(async (dir, xdgDir) => {
+        const fakePkgRoot = pathToFileURL(join(dir, "fake-cli") + "/")
+        // Generate.initialize + Generate CLI
+        const genRoot = join(dir, "gen-init")
+        mkdirSync(genRoot, { recursive: true })
+        const genInit1 = await Generate.initialize(genRoot, "example", { OPENAI_API_KEY: "fixture" })
+        const genInit2 = await Generate.initialize(genRoot, "example", { OPENAI_API_KEY: "fixture" })
+        assertInv(
+          genInit1.created.length > 0 && genInit2.retained.length > 0,
+          "Generate.initialize created then retained"
+        )
+        const genCli = generateCli()
+        await genCli.serve(["ci", "--root", genRoot, "--json"], { stdout: () => {}, exit: () => {} }).catch(() => {})
+
+        // 8. Quick wins: RunTiming failedTries + detailed table (L490-495, L1452-1456), RunProgress native settled + scheduled (L262-290), Doctor legacy DBs (L338-341), TargetApprovals ambiguous pending (L120-152)
         const rtEvents: Array<ControlSchema.ControlEvent> = [
           makeEvent("rt-w8b", 1, "control.run.accepted", { flowId: "demo/flow" }, 1_000),
           makeEvent("rt-w8b", 2, "control.engine.event", {
@@ -2561,12 +2697,6 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         const docRep2 = DoctorMod.inspect({ root: docEmpty, environment: process.env } as never)
         assertInv(DoctorMod.render(docRep2).length > 0, "Doctor empty legacy DB")
 
-        // Gc invalid older-than duration (L159-161)
-        const gcBad = await Effect.runPromise(
-          Effect.exit(GcMod.sweep(proj, { olderThan: "not-a-dur", dryRun: true } as never))
-        )
-        assertInv(Exit.isFailure(gcBad), "Gc.sweep refuses invalid duration")
-
         // TargetApprovals with 2 pending plans for the same target label -> ambiguous UsageError (L120-121, L149-152)
         const fakeTaControl = {
           list: () =>
@@ -2617,56 +2747,7 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
           "TargetApprovals.grantPending with exact revision"
         )
 
-        // 9. Pass 12 Precision Hits: ControlCommands local runs monitor (L734-744), ControlBridge operatorTokenFile non-quiet (L577-585), Argv inline literals (L247-254), RunProgress unsettled native (L263-268), RunTiming judge.fired + failedTries (L490-495, L1452-1456), Generate 2 CiGen targets (L143-163), CatalogRequest nested objects (L82-87), DidYouMean (L127-130), DoctorCmd (L63-67), EntryMod error (L125-128)
-        await invokeUnified([
-          "runs",
-          "monitor",
-          uRunId,
-          "--max-checks",
-          "1",
-          "--interval",
-          "0",
-          "--root",
-          uRoot,
-          "--json"
-        ])
-        await invokeUnified(["runs", "monitor", uRunId, "--max-checks", "1", "--interval", "0", "--root", uRoot])
-        await invokeUnified([
-          "runs",
-          "monitor",
-          "missing-run-id",
-          "--max-checks",
-          "1",
-          "--interval",
-          "0",
-          "--root",
-          uRoot,
-          "--json"
-        ])
-
-        // ControlBridge.host non-quiet with operatorTokenFile -> hits L577-585!
-        const opTokPath2 = join(dir, "bridge-op-2.tok")
-        const bAc2 = new AbortController()
-        setTimeout(() => bAc2.abort(), 350)
-        await Promise.race([
-          ControlBridge.host(
-            {
-              host: "127.0.0.1",
-              port: 0,
-              listen: true,
-              credential: "tok-op-2",
-              operatorTokenFile: opTokPath2
-            } as never,
-            { root: uRoot, quiet: false },
-            {
-              stderr: new PassThrough(),
-              signal: bAc2.signal,
-              environment: { ...process.env, HOME: dir, XDG_CONFIG_HOME: xdgDir }
-            } as never
-          ).catch(() => {}),
-          new Promise((r) => setTimeout(r, 1_500))
-        ])
-
+        // 9. Pass 12 Precision Hits: Argv inline literals (L247-254), RunProgress unsettled native (L263-268), RunTiming judge.fired + failedTries (L490-495, L1452-1456), Generate 2 CiGen targets (L143-163), CatalogRequest nested objects (L82-87), DidYouMean (L127-130), DoctorCmd (L63-67), EntryMod error (L125-128)
         // Argv inline boolean/negated switch literals (L247-254)
         for (
           const av of [
@@ -2843,24 +2924,7 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         assertInv(dymNone === undefined, "DidYouMean none returns undefined")
         assertInv(Exit.isSuccess(dymErr) || Exit.isFailure(dymErr), "DidYouMean error")
 
-        // Presentation + RunControl empty flow list & missing @data file (RunControl.ts L35, L101)
-        const presOut: Array<string> = []
-        const presCli = Cli.makeCli({
-          environment: { ...process.env, HOME: dir, XDG_CONFIG_HOME: xdgDir },
-          stdout: {
-            isTTY: false,
-            columns: 80,
-            write: (s) => {
-              presOut.push(s)
-            }
-          },
-          stderr: { isTTY: false, columns: 80, write: () => {} },
-          exit: () => {}
-        })
-        await presCli.serve(["runs", "show", "missing-pres-run", "--root", uRoot, "--json"], {
-          stdout: (s) => presOut.push(s),
-          exit: () => {}
-        }).catch(() => {})
+        // RunControl empty flow list & missing @data file (RunControl.ts L35, L101)
         await Effect.runPromise(
           Effect.exit(RunControl.decodeInput([], Option.some(`@${join(dir, "no-such-data.json")}`)))
         )
@@ -2979,14 +3043,7 @@ describe("@smthrs/cli Wave-8B Deep Settlement, Launch, RunControl, Runner, Tui, 
         for (const bad of [oHuge, oGet, oArr, oSym, oNonEnum, oMany]) {
           await Effect.runPromise(Effect.exit(oSvc.render({ value: bad, human: "" }, "json"))).catch(() => {})
         }
-      } finally {
-        if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME
-        else process.env.XDG_CONFIG_HOME = prevXdg
-        if (prevHome === undefined) delete process.env.HOME
-        else process.env.HOME = prevHome
-        rmSync(dir, { recursive: true, force: true })
-      }
-    },
+      }),
     120_000
   )
 })
