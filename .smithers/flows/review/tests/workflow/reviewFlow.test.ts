@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import Review from "../../flow.ts"
+import { readManifest } from "../../src/walkthrough/reviewManifest.ts"
 import { layerMemory } from "../host.ts"
 import { scriptedSeats } from "./scriptedSeats.ts"
 
@@ -474,6 +475,8 @@ describe("the review flow", () => {
     expect(result.verdict).toBe("fail")
     expect(result.review.warnings).toContainEqual(expect.objectContaining({ type: "narrator_error" }))
     expect(readFileSync(result.walkthrough.path, "utf8")).toContain("narrator_error")
+    // The reader still lacks the explanation, so the next run must not fold these edits away.
+    expect(readManifest(result.ui.html)).toBeNull()
   }, 120_000)
 
   test("--no-review skips the seats and reports the skipped status", async () => {
@@ -490,6 +493,54 @@ describe("the review flow", () => {
     expect(result.verdict).toBe("incomplete")
     expect(result.review.comments).toHaveLength(0)
     expect(result.walkthrough.files).toBe(2)
+  }, 120_000)
+
+  test("a second run says what moved since the first, in the page and in its message", async () => {
+    const repo = tempRepo(3)
+    const offline = { runReview: false, narrate: false, verify: false }
+    const never = () => {
+      throw new Error("no seat should be asked")
+    }
+    const first = await runReview(repo, offline, never)
+    expect(first.target.revision?.base.commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(first.walkthrough.message).not.toContain("Since the last one")
+
+    writeFileSync(join(repo, "src/file1.ts"), "export const value1 = 10;\n")
+    const second = await runReview(repo, offline, never)
+    expect(second.walkthrough.message).toContain("Since the last one: 1 file edited again, 2 files the same.")
+    expect(second.ui.html).toContain("1 file edited again, 2 files the same.")
+    expect(readFileSync(second.walkthrough.path, "utf8")).toBe(second.ui.html)
+
+    execFileSync("git", ["commit", "-am", "done"], { cwd: repo, stdio: "pipe" })
+    const clean = await runReview(repo, offline, never)
+    expect(clean.walkthrough.message).toContain("To review the last commit instead, pass {\"commit\":\"HEAD\"}")
+  }, 120_000)
+
+  test("a page too large for the run's result stays whole on disk, and the result carries one that fits", async () => {
+    const repo = tempRepo(12)
+    for (let file = 0; file < 12; file += 1) {
+      const lines = Array.from({ length: 300 }, (_, line) => `export const value${line} = compute(${line}, "text")`)
+      writeFileSync(join(repo, `src/file${file}.ts`), `${lines.join("\n")}\n`)
+    }
+    const result = await runReview(repo, { runReview: false, narrate: false, verify: false }, answerFor())
+    // `@smthrs/journal` refuses a larger event, which would fail the run after its page was written.
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(2_031_616)
+    const disk = readFileSync(result.walkthrough.path, "utf8")
+    expect(Buffer.byteLength(disk)).toBeGreaterThan(2_031_616)
+    expect(result.ui.html).toContain(`The full page is <code>${result.walkthrough.path}</code>`)
+    expect(result.ui.html.match(/<article class="file"/g)).toHaveLength(12)
+    expect(disk).not.toContain("class=\"light-copy\"")
+  }, 120_000)
+
+  test("a change too large for one run fails before any seat is asked, and names the files to leave out", async () => {
+    const repo = tempRepo(1)
+    writeFileSync(join(repo, "generated.txt"), "generated line\n".repeat(200_000))
+    const never = () => {
+      throw new Error("no seat should be asked")
+    }
+    await expect(runReview(repo, {}, never)).rejects.toThrow(
+      /too large to review at once: \d\.\d MB.*largest files are generated\.txt, src\/file0\.ts\. Add a generated file to \.gitignore/
+    )
   }, 120_000)
 
   test("a jj commit's verified major finding fails it, and the same finding demoted to minor passes", async () => {

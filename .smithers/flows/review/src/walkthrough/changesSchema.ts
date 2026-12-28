@@ -17,7 +17,13 @@ export const Changes = Schema.Struct({
   files: arrayOf(ChangedFile),
   totalFiles: withDefault(Schema.Number, 0),
   totalInsertions: withDefault(Schema.Number, 0),
-  totalDeletions: withDefault(Schema.Number, 0)
+  totalDeletions: withDefault(Schema.Number, 0),
+  /** The walkthrough each file's `since` compares with, and the files only it had. */
+  previous: Schema.optional(Schema.Struct({
+    generatedAt: Schema.String,
+    head: Schema.String,
+    dropped: Schema.Array(Schema.String)
+  }))
 })
 
 /**

@@ -51,6 +51,29 @@ header.page { background: var(--surface); border: 1px solid var(--border); borde
 .masthead { display: flex; align-items: flex-start; gap: 16px; }
 .masthead > div { min-width: 0; flex: 1; }
 header.page h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+header.page .revision { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.commit { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.commit code { font-size: 11.5px; }
+a.commit { color: var(--accent); }
+a.commit span { margin-left: 3px; }
+header.page h1 { overflow-wrap: anywhere; }
+header.page h1 code { font-size: .88em; font-weight: inherit; }
+.since-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; background: var(--accent-soft); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 18px; margin-bottom: 24px; font-size: 14px; }
+.light-copy { margin: 0 0 24px; padding: 12px 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); font-size: 14px; overflow-wrap: anywhere; }
+.since-bar .dropped { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+a.commit[data-copied]::after { content: attr(data-copied); font-weight: 600; }
+.since-bar button, .copy-findings, .copy-finding { font-size: 12px; font-weight: 500; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 4px 11px; cursor: pointer; }
+.since-bar button:hover, .copy-findings:hover, .copy-finding:hover { background: var(--surface-2); color: var(--text); }
+.since-bar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.copy-findings { float: right; letter-spacing: 0; }
+.copy-finding { padding: 1px 9px; }
+.since { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.since.edited, .since.new { color: var(--accent); }
+/* A printed page has no button to bring a hidden edit back. */
+@media screen { body.hide-read article.file[data-read] { display: none; } }
+.prose a.cite code:not(.pierre-diff *), .intro a.cite code, .synopsis a.cite code { color: var(--accent); }
+.prose code.cite-missing:not(.pierre-diff *), .intro code.cite-missing, .synopsis code.cite-missing { text-decoration: underline wavy var(--warning); text-underline-offset: 3px; }
+.chip.cites-missing strong { color: var(--warning); }
 header.page .synopsis { margin: 0; color: var(--muted); max-width: 72ch; font-size: 15px; }
 .theme-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-2); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
 .theme-toggle:hover { background: var(--surface-2); color: var(--text); }
@@ -119,6 +142,7 @@ h2:hover .anchor-link, .file-head:hover .anchor-link, .anchor-link:focus-visible
 .sev-group.sev-major li { border-left-color: var(--sev-major); }
 .sev-group.sev-minor li { border-left-color: var(--sev-minor); }
 .sev-group.sev-info li { border-left-color: var(--sev-info); }
+.finding-link, .finding-summary { overflow-wrap: anywhere; }
 .finding-link code { font-size: var(--fs-2); }
 .finding-link .loc { color: var(--muted); font-size: 12px; }
 .finding-summary { display: block; color: var(--muted); font-size: 13.5px; margin-top: 1px; }

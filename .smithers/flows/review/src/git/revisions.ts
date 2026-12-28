@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { githubRepository } from "../github/githubRepository.ts"
 import { io, runIo } from "../io.ts"
 import { runCommand } from "./runCommand.ts"
 import { runGit } from "./runGit.ts"
@@ -20,27 +21,49 @@ const DIFF_CONTEXT_LINES = 3
  * @category models
  */
 export interface Revisions {
+  /** Whether `commitDiff` reads a merge against all its parents merged, a state no commit holds. */
+  readonly mergesParents: boolean
   /** The full commit id `rev` names; refuses a revision naming no commit or several. */
   readonly pin: (rev: string) => Promise<string>
-  /** A commit's first parent, or `null` for a root commit. */
-  readonly parent: (commit: string) => Promise<string | null>
+  /** A commit's parents, first parent first; none for a root commit. */
+  readonly parents: (commit: string) => Promise<Array<string>>
   /** Where `to` forked from `from`: Git's merge-base, jj's `fork_point`. */
   readonly forkPoint: (from: string, to: string) => Promise<string>
   /** A file's text at a commit, or `null` when no file is there. */
   readonly fileAt: (commit: string, path: string) => Promise<string | null>
-  /** One commit's change, as a Git-format diff. */
+  /**
+   * The commit holding the working copy as it is now, or `null` where the tool
+   * records none: jj snapshots the working copy into a commit, Git does not.
+   */
+  readonly workingCopy: () => Promise<string | null>
+  /** The GitHub repository, as `owner/name`, a remote's last fetch shows holding `commit`; `""` when none does. */
+  readonly publishedIn: (commit: string) => Promise<string>
+  /**
+   * One commit's change, as a Git-format diff. Git reads a merge against its
+   * first parent; jj reads it against all its parents merged, as `jj diff` does.
+   */
   readonly commitDiff: (commit: string) => Promise<string>
   /** The change from `base` to `to`, as a Git-format diff. */
   readonly rangeDiff: (base: string, to: string) => Promise<string>
 }
 
+const ids = (text: string) => text.split("\n").filter(Boolean)
+
+/** `origin` first: it is where a clone's commits are read. */
+const originFirst = (names: Array<string>) => [...names].sort((a, b) => Number(b === "origin") - Number(a === "origin"))
+
+/** Asking every remote-tracking ref can be slow in a very large repository; a missing link is better than a long wait. */
+const PUBLISHED_TIMEOUT_MS = 10_000
+
+const gitParents = async (repoDir: string, commit: string) =>
+  (await runGit(repoDir, ["rev-list", "--parents", "--max-count=1", "--end-of-options", commit])).trim().split(" ")
+    .slice(1)
+
 const git = (repoDir: string): Revisions => ({
+  mergesParents: false,
   pin: async (rev) =>
     (await runGit(repoDir, ["rev-parse", "--verify", "--end-of-options", `${rev}^{commit}`], 30_000)).trim(),
-  parent: async (commit) => {
-    const parent = await runCommand("git", ["rev-parse", "--verify", "--quiet", `${commit}^1^{commit}`], repoDir)
-    return parent.exitCode === 0 ? parent.stdout.trim() : null
-  },
+  parents: (commit) => gitParents(repoDir, commit),
   forkPoint: async (from, to) => {
     const base = (await runGit(repoDir, ["merge-base", "--end-of-options", from, to])).trim()
     if (!base) throw new Error(`Cannot find merge-base between ${from} and ${to}.`)
@@ -52,8 +75,37 @@ const git = (repoDir: string): Revisions => ({
     if (type !== "blob" || !sha) return null
     return runGit(repoDir, ["cat-file", "blob", sha])
   },
+  workingCopy: async () => null,
+  publishedIn: async (commit) => {
+    const run = (args: Array<string>) => runCommand("git", args, repoDir, PUBLISHED_TIMEOUT_MS)
+    const remotes = await run(["remote"])
+    if (remotes.exitCode !== 0) return ""
+    for (const remote of originFirst(ids(remotes.stdout))) {
+      const url = await run(["remote", "get-url", "--", remote])
+      const repository = url.exitCode === 0 ? githubRepository(url.stdout.trim()) : ""
+      if (repository === "") continue
+      const refs = await run([
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)",
+        `--contains=${commit}`,
+        `refs/remotes/${remote}/`
+      ])
+      if (refs.exitCode === 0 && refs.stdout.trim() !== "") return repository
+    }
+    return ""
+  },
   commitDiff: (commit) =>
-    runGit(repoDir, ["show", "--no-color", `-U${DIFF_CONTEXT_LINES}`, "--end-of-options", commit]),
+    // Without `-m`, `git show` prints nothing for a merge that needed no conflict resolved.
+    runGit(repoDir, [
+      "show",
+      "-m",
+      "--first-parent",
+      "--no-color",
+      `-U${DIFF_CONTEXT_LINES}`,
+      "--end-of-options",
+      commit
+    ]),
   rangeDiff: (base, to) =>
     runGit(repoDir, ["diff", "--no-color", `-U${DIFF_CONTEXT_LINES}`, "--end-of-options", base, to, "--"])
 })
@@ -61,20 +113,18 @@ const git = (repoDir: string): Revisions => ({
 /**
  * Runs one jj command over recorded commits, throwing on a non-zero exit.
  * `--ignore-working-copy` keeps a read from snapshotting the working copy, so
- * `@` names the working-copy commit as last recorded.
+ * `@` names the working-copy commit as last recorded; `snapshot` records it first.
  */
-async function runJj(repoDir: string, args: Array<string>) {
+async function runJj(repoDir: string, args: Array<string>, { snapshot = false, timeoutMs = 120_000 } = {}) {
   const result = await runCommand(
     "jj",
-    ["--ignore-working-copy", "--color=never", "--no-pager", ...args],
+    [...(snapshot ? [] : ["--ignore-working-copy"]), "--color=never", "--no-pager", ...args],
     repoDir,
-    120_000
+    timeoutMs
   )
   if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || `jj ${args.join(" ")} failed`)
   return result.stdout
 }
-
-const ids = (text: string) => text.split("\n").filter(Boolean)
 
 const jj = (repoDir: string): Revisions => {
   // A jj file set; `root-file:` names one file from the workspace root, never a directory.
@@ -87,9 +137,10 @@ const jj = (repoDir: string): Revisions => {
     return found[0]!
   }
   return {
+    mergesParents: true,
     pin,
-    parent: async (commit) => {
-      const [first] = ids(
+    parents: async (commit) =>
+      ids(
         await runJj(repoDir, [
           "log",
           "--no-graph",
@@ -97,14 +148,41 @@ const jj = (repoDir: string): Revisions => {
           "--template",
           "parents.map(|p| p.commit_id() ++ \"\\n\").join(\"\")"
         ])
-      )
-      return first ?? null
-    },
+      ),
     forkPoint: async (from, to) => pin(`fork_point(${await pin(from)} | ${await pin(to)})`),
     fileAt: async (commit, path) =>
       ids(await runJj(repoDir, ["file", "list", `--revision=${commit}`, "--", file(path)])).length === 0
         ? null
         : runJj(repoDir, ["file", "show", `--revision=${commit}`, "--", file(path)]),
+    workingCopy: async () =>
+      ids(
+        await runJj(repoDir, ["log", "--no-graph", "--revisions=@", "--template", "commit_id ++ \"\\n\""], {
+          snapshot: true
+        })
+      )[0] ??
+        null,
+    publishedIn: async (commit) => {
+      const run = (args: Array<string>) => runJj(repoDir, args, { timeoutMs: PUBLISHED_TIMEOUT_MS })
+      const remotes = ids(await run(["git", "remote", "list"])).map((line) => {
+        // `name url`, then the push URL in parentheses when it differs.
+        const [name, url] = line.split(" ")
+        return { name: name!, repository: githubRepository(url ?? "") }
+      })
+      for (
+        const name of originFirst(remotes.filter((remote) => remote.repository !== "").map((remote) => remote.name))
+      ) {
+        const held = await run([
+          "log",
+          "--no-graph",
+          "--limit=1",
+          `--revisions=${commit} & ::remote_bookmarks(remote=exact:${JSON.stringify(name)})`,
+          "--template",
+          "commit_id ++ \"\\n\""
+        ])
+        if (ids(held).length > 0) return remotes.find((remote) => remote.name === name)!.repository
+      }
+      return ""
+    },
     commitDiff: (commit) =>
       runJj(repoDir, ["diff", "--git", `--context=${DIFF_CONTEXT_LINES}`, `--revisions=${commit}`]),
     rangeDiff: (base, to) =>

@@ -1,4 +1,5 @@
 import { fenceFor } from "../text/fenceFor.ts"
+import { numberDiffLines } from "../text/numberDiffLines.ts"
 import { trimDiff } from "../text/trimDiff.ts"
 import type { ReviewRunOutput } from "../workflow/reviewRunOutputSchema.ts"
 import type { ChangedFile } from "./changedFileSchema.ts"
@@ -24,7 +25,7 @@ function findingBlock(comment: ReviewRunOutput["comments"][number]): string {
 
 function excerptOf(file: ChangedFile, limit: number): string {
   if (!file.diff.trim()) return ""
-  return trimDiff(file.diff, limit)
+  return trimDiff(numberDiffLines(file.diff, file.status === "deleted"), limit)
 }
 
 /**
@@ -93,6 +94,7 @@ export function buildNarratePrompt(args: {
     "- headline: one sentence saying what this change does.",
     "- synopsis: a short paragraph describing the arc of the change.",
     "- Prose blocks: explain mechanics and motivation concretely — name the functions, types, and identifiers; say how behavior shifts; call out risks and what to verify. Weave in review findings where they touch the files being discussed, matching each finding's severity in tone. Several paragraphs per chapter is normal; thin captions are a failure.",
+    "- Cite the code behind every specific claim as `path:line` or `path:first-last` in backticks, for example `src/auth.ts:42-48`. Copy the numbers printed at the start of the diff lines below; never count or guess them. The page turns each citation into a link and marks one that names a line its diff does not show. When no shown line supports a claim, say what you could not see instead of citing.",
     "- diff intro: 1-3 sentences orienting the reader on the diff they are about to read. Do not duplicate the surrounding prose.",
     "- Plain language. No filler, no restating the diff line-by-line.",
     "",
@@ -114,8 +116,8 @@ export function buildNarratePrompt(args: {
     ...args.comments.map(findingBlock),
     "",
     omitted > 0
-      ? `Diff excerpts (largest first; ${omitted} file(s) omitted for size, use the inventory for those):`
-      : "Diff excerpts (largest first):",
+      ? `Diff excerpts (largest first, each line after its line number; ${omitted} file(s) omitted for size, use the inventory for those):`
+      : "Diff excerpts (largest first, each line after its line number):",
     ...excerpts
   ].join("\n")
 }

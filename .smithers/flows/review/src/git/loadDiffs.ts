@@ -80,11 +80,9 @@ function quoteGitPath(path: string) {
 }
 
 async function workspaceDiffText(repoDir: string) {
-  if (await runIo(io().fs.exists(join(repoDir, ".jj")))) {
-    const result = await runCommand("jj", ["diff", "--git", `--context=${DIFF_CONTEXT_LINES}`], repoDir)
-    if (result.exitCode !== 0) throw new Error(result.stderr || "Cannot read jj change")
-    return result.stdout
-  }
+  const revisions = await revisionsFor(repoDir)
+  const recorded = await revisions.workingCopy()
+  if (recorded !== null) return revisions.commitDiff(recorded)
   let tracked = ""
   const trackedResult = await runCommand(
     "git",
@@ -151,10 +149,19 @@ function isOwnPath(path: string, own: ReadonlyArray<string>) {
  * change under review. Untracked files follow git's own ignore rules.
  * Scope filters (`whyExcluded`) mark files unreviewed; they never hide them.
  *
+ * `recorded` names the commit a jj working copy was just recorded as. The diff
+ * is read from it, so the change set and the commit a walkthrough cites cannot
+ * drift apart when a file is saved in between.
+ *
  * @since 1.0.0
  * @category constructors
  */
-export async function loadDiffs(repoDir: string, input: OpenCodeReviewInput, own: ReadonlyArray<string> = []) {
+export async function loadDiffs(
+  repoDir: string,
+  input: OpenCodeReviewInput,
+  own: ReadonlyArray<string> = [],
+  recorded: string | null = null
+) {
   const mode = reviewMode(input)
   let diffText = ""
   if (mode === "range") {
@@ -163,7 +170,9 @@ export async function loadDiffs(repoDir: string, input: OpenCodeReviewInput, own
   } else if (mode === "commit") {
     diffText = await (await revisionsFor(repoDir)).commitDiff(input.commit.trim())
   } else {
-    diffText = await workspaceDiffText(repoDir)
+    diffText = recorded === null
+      ? await workspaceDiffText(repoDir)
+      : await (await revisionsFor(repoDir)).commitDiff(recorded)
   }
 
   return parseGitDiff(diffText).filter((diff) => !isOwnPath(effectivePath(diff), own))

@@ -4,17 +4,24 @@ import { renderFallbackDiffHtml } from "../diffs/renderFallbackDiffHtml.ts"
 import { renderPierreFileDiff } from "../diffs/renderPierreFileDiff.ts"
 import { pluralize } from "../text/pluralize.ts"
 import { ReviewCommentSeverity } from "../workflow/reviewCommentSeveritySchema.ts"
+import type { ReviewRevision } from "../workflow/reviewRevisionSchema.ts"
 import type { ReviewRunOutput } from "../workflow/reviewRunOutputSchema.ts"
 import type { ChangedFile } from "./changedFileSchema.ts"
+import type { Changes } from "./changesSchema.ts"
+import { type CitationCount, citationsFor, type Cite } from "./citations.ts"
 import { describeChange } from "./describeChange.ts"
 import { escapeHtml } from "./escapeHtml.ts"
+import { findingMarkdown, findingsMarkdown } from "./findingsMarkdown.ts"
 import { formatUtcTimestamp } from "./formatUtcTimestamp.ts"
 import { humanizeExcludeReason } from "./humanizeExcludeReason.ts"
 import { mermaidLoaderScript } from "./mermaidLoaderScript.ts"
 import { mermaidRuntimeGzipBase64 } from "./mermaidRuntimeGzipBase64.ts"
+import { nothingToReview } from "./nothingToReview.ts"
 import { renderOverviewChart } from "./renderOverviewChart.ts"
 import { renderProse, renderProseInline } from "./renderProse.ts"
 import type { ReviewOutcome } from "./reviewOutcome.ts"
+import { commitHtml, fileUrl, shortCommit, sideOf } from "./revisionLink.ts"
+import { sinceSummary } from "./sinceSummary.ts"
 import type { Story, StoryBlock } from "./storySchema.ts"
 import { walkthroughCss, walkthroughRestoreCss } from "./walkthroughCss.ts"
 import { walkthroughScript } from "./walkthroughScript.ts"
@@ -49,17 +56,42 @@ function findingLocation(comment: ReviewComment): string {
   return `Lines ${comment.startLine}${comment.endLine > comment.startLine ? `–${comment.endLine}` : ""}`
 }
 
-function findingCard(comment: ReviewComment, findingId: string): string {
+/** Enough to recognize what left a change without pushing the change itself down the page. */
+const MAX_DROPPED_NAMES = 10
+
+const UNCOMMITTED = "uncommitted changes"
+
+/** The commit a finding's line numbers belong to, in words an agent can act on. */
+function readAt(revision: ReviewRevision | undefined, file: ChangedFile | undefined): string {
+  if (revision === undefined) return "the reviewed change"
+  if (revision.merged === true && file?.status === "deleted") {
+    return `the merged parents of commit ${revision.head.commit}`
+  }
+  const side = file === undefined ? revision.head : sideOf(revision, file)
+  if (side.commit !== "") return `commit ${side.commit}`
+  return revision.base.commit === "" ? UNCOMMITTED : `${UNCOMMITTED} on top of commit ${revision.base.commit}`
+}
+
+function findingCard(
+  comment: ReviewComment,
+  findingId: string,
+  file: ChangedFile | undefined,
+  revision: ReviewRevision | undefined
+): string {
   const severity = severityOf(comment)
   const loc = findingLocation(comment)
   const locChip = loc
     ? `<a class="finding-loc" data-line-link href="#${findingId}">${escapeHtml(loc)}</a>`
     : `<span class="finding-loc">whole file</span>`
+  const side = revision === undefined || file === undefined ? undefined : sideOf(revision, file)
+  const source = side === undefined || side.commit === ""
+    ? ""
+    : commitHtml(side, fileUrl(side, comment.path, comment.startLine, comment.endLine), "", "at ")
+  const copy = `<button type="button" class="copy-finding" data-copy-text="${
+    escapeHtml(findingMarkdown(comment, readAt(revision, file)))
+  }">Copy</button>`
   const confidence = comment.confidence !== "confirmed" ? `<span class="conf-tag">plausible</span>` : ""
-  const body = comment.content
-    .split(/\n{2,}/)
-    .map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`)
-    .join("")
+  const body = renderProse(comment.content)
   const existing = comment.existingCode
     ? `<div class="code-label">Existing code</div><pre class="existing"><code>${
       escapeHtml(comment.existingCode)
@@ -74,7 +106,7 @@ function findingCard(comment: ReviewComment, findingId: string): string {
     `<aside class="finding sev-${severity}" id="${findingId}" data-severity="${severity}" data-start-line="${comment.startLine}" data-end-line="${comment.endLine}">`,
     `<div class="finding-head"><span class="sev-chip sev-${severity}">${severity}</span><span class="cat-chip">${
       escapeHtml(comment.category)
-    }</span>${confidence}${locChip}</div>`,
+    }</span>${confidence}${locChip}${source}${copy}</div>`,
     `<div class="finding-body">${body}</div>`,
     existing,
     suggestion,
@@ -90,6 +122,8 @@ function renamePaths(file: ChangedFile): { from: string; to: string } | null {
   return { from: from[1]!, to: to[1]! }
 }
 
+const sinceLabel = { same: "same edit as last time", edited: "edited again", new: "new since last time" } as const
+
 type DiffRender = { body: string; renderer: "pierre" | "fallback"; note: "" | "oversize" | "error" }
 
 function diffSection(
@@ -98,9 +132,12 @@ function diffSection(
   findings: Array<{ comment: ReviewComment; id: string }>,
   anchor: string,
   render: DiffRender,
-  outcome?: ReviewOutcome["files"][number]
+  outcome: ReviewOutcome["files"][number] | undefined,
+  revision: ReviewRevision | undefined,
+  cite: Cite,
+  read: boolean
 ): string {
-  const open = file.insertions + file.deletions <= OPEN_DIFF_MAX_CHURN
+  const open = file.insertions + file.deletions <= OPEN_DIFF_MAX_CHURN && !read
   const rename = renamePaths(file)
   const pathHtml = rename
     ? `<span class="old-path">${escapeHtml(rename.from)}</span><span class="rename-arrow">→</span>${
@@ -123,11 +160,18 @@ function diffSection(
       escapeHtml(humanizeExcludeReason(file.excludeReason))
     }</span>`
     : ""
+  const side = revision === undefined ? undefined : sideOf(revision, file)
+  const source = side === undefined || side.commit === ""
+    ? ""
+    : commitHtml(side, fileUrl(side, file.path), "", "at ")
+  const since = file.since === undefined ? "" : `<span class="since ${file.since}">${sinceLabel[file.since]}</span>`
   const head = [
     `<div class="file-head">`,
     `<span class="path">${pathHtml}</span>`,
     `<span class="badge ${escapeHtml(file.status)}">${escapeHtml(file.status)}</span>`,
     statChip(file.insertions, file.deletions),
+    since,
+    source,
     plainBadge,
     notReviewed,
     `<a class="anchor-link" href="#${anchor}" aria-label="Link to ${escapeHtml(file.path)}">#</a>`,
@@ -138,7 +182,7 @@ function diffSection(
   // costs; open diffs are visible, so a plain "Diff" label is enough.
   const churn = file.insertions + file.deletions
   const sizeHint = churn >= 10_000 ? `~${Math.round(churn / 1_000)}k lines` : `~${churn} lines`
-  const summaryLabel = open ? "Diff" : `Diff — large, ${sizeHint}`
+  const summaryLabel = open ? "Diff" : read ? `Diff, same edit as last time, ${sizeHint}` : `Diff — large, ${sizeHint}`
   const diff = file.diff.trim()
     ? `<details${
       open ? " open" : ""
@@ -148,10 +192,10 @@ function diffSection(
   // only real narrator intros earn a paragraph.
   const realIntro = intro.trim() !== describeChange(file) ? intro : ""
   return [
-    `<article class="file" id="${anchor}" data-path="${escapeHtml(file.path)}">`,
+    `<article class="file" id="${anchor}" data-path="${escapeHtml(file.path)}"${read ? " data-read" : ""}>`,
     head,
-    realIntro ? `<p class="intro">${renderProseInline(realIntro)}</p>` : "",
-    ...findings.map(({ comment, id }) => findingCard(comment, id)),
+    realIntro ? `<p class="intro">${renderProseInline(realIntro, cite)}</p>` : "",
+    ...findings.map(({ comment, id }) => findingCard(comment, id, file, revision)),
     diff,
     `</article>`
   ].join("")
@@ -175,14 +219,15 @@ function diagramSection(block: StoryBlock, index: number): string {
  */
 async function renderDiffBodies(
   files: Array<ChangedFile>,
-  diffStyle: "unified" | "split"
+  diffStyle: "unified" | "split",
+  plain: boolean
 ): Promise<{ renders: Map<string, DiffRender>; sprite: string; styles: Array<string> }> {
   const renders = new Map<string, DiffRender>()
   const styles = new Set<string>()
   let sprite = ""
   await Promise.all(
     files.map(async (file) => {
-      if (!file.diff.trim()) {
+      if (plain || !file.diff.trim()) {
         renders.set(file.path, { body: renderFallbackDiffHtml(file.diff), renderer: "fallback", note: "" })
         return
       }
@@ -260,7 +305,9 @@ function reviewNotice(outcome: ReviewOutcome | undefined): string {
 function findingsIndexSection(
   comments: Array<ReviewComment>,
   findingIds: Map<ReviewComment, string>,
-  orphans: Array<ReviewComment>
+  orphans: Array<ReviewComment>,
+  fileByPath: Map<string, ChangedFile>,
+  revision: ReviewRevision | undefined
 ): string {
   if (comments.length === 0) return ""
   // Orphan findings (comment.path matches no changed file) have no file card
@@ -272,7 +319,7 @@ function findingsIndexSection(
         .map(
           (comment) =>
             `<div class="orphan"><code class="orphan-path">${escapeHtml(comment.path)}</code>${
-              findingCard(comment, findingIds.get(comment) ?? "")
+              findingCard(comment, findingIds.get(comment) ?? "", undefined, revision)
             }</div>`
         )
         .join("")
@@ -291,14 +338,18 @@ function findingsIndexSection(
           return `<li><a class="finding-link" data-finding-link href="#${id}"><code>${
             escapeHtml(comment.path)
           }</code><span class="loc">${escapeHtml(loc)}</span></a><span class="finding-summary">${
-            escapeHtml(summary)
+            renderProseInline(summary)
           }</span></li>`
         })
         .join("")
       return `<div class="sev-group sev-${group.severity}"><h3><span class="dot"></span>${group.severity}<span class="toc-count">${group.items.length}</span></h3><ol>${items}</ol></div>`
     })
     .join("")
-  return `<section class="panel" id="findings"><h2>Review findings<span class="count-pill">${comments.length}</span></h2>${groupHtml}${orphanHtml}</section>`
+  const ordered = groups.flatMap((group) => group.items)
+  const markdown = findingsMarkdown(ordered, (comment) => readAt(revision, fileByPath.get(comment.path)))
+  return `<section class="panel" id="findings"><h2>Review findings<span class="count-pill">${comments.length}</span><button type="button" class="copy-findings" data-copy-text="${
+    escapeHtml(markdown)
+  }">Copy all for an agent</button></h2>${groupHtml}${orphanHtml}</section>`
 }
 
 function sidebarToc(args: {
@@ -323,13 +374,14 @@ function sidebarToc(args: {
         const anchor = args.anchorByPath.get(block.path)
         if (!anchor) continue
         // Basename-first: the dir prefix is faint and ellipsizes from the
-        // left so the discriminating part of the path survives truncation.
+        // left so the discriminating part of the path survives truncation. The
+        // left-to-right mark keeps its last slash at the end.
         const slash = block.path.lastIndexOf("/")
         const dir = slash >= 0 ? block.path.slice(0, slash + 1) : ""
         const base = slash >= 0 ? block.path.slice(slash + 1) : block.path
         links.push(
           `<a class="toc-file" href="#${anchor}" title="${escapeHtml(block.path)}">${
-            dir ? `<span class="toc-dir">${escapeHtml(dir)}</span>` : ""
+            dir ? `<span class="toc-dir">${escapeHtml(dir)}&lrm;</span>` : ""
           }${escapeHtml(base)}</a>`
         )
       }
@@ -343,6 +395,66 @@ function sidebarToc(args: {
   }
   if (sections.length === 0) return ""
   return `<nav class="toc${args.mobile ? " toc-mobile" : ""}" aria-label="Contents">${sections.join("")}</nav>`
+}
+
+/** The two commits the page describes, so a reader can check any line against them. */
+function revisionLine(revision: ReviewRevision | undefined): string {
+  if (revision === undefined) return ""
+  const treeUrl = (side: ReviewRevision["head"]) => side.url.replace("/blob/", "/tree/")
+  const head = revision.head.commit === ""
+    ? "Uncommitted changes read"
+    : `Reads ${commitHtml(revision.head, treeUrl(revision.head), "")}`
+  const base = revision.merged === true
+    ? "its merged parents"
+    : commitHtml(revision.base, treeUrl(revision.base), "no earlier commit")
+  return `<p class="revision">${head} against ${base}</p>`
+}
+
+/**
+ * The files that need no second look: the same edit as last time, with no
+ * finding inside. There are none when nothing moved, because then the reader
+ * asked to see the change again, not what is left of it.
+ */
+function filesToFold(
+  files: Array<ChangedFile>,
+  commentsByPath: ReadonlyMap<string, unknown>
+): ReadonlySet<ChangedFile> {
+  if (files.every((file) => file.since === "same")) return new Set()
+  return new Set(files.filter((file) => file.since === "same" && !commentsByPath.has(file.path)))
+}
+
+/** What moved since the reader's previous walkthrough of this change, and a way to see only that. */
+function sinceSection(
+  files: Array<ChangedFile>,
+  previous: Changes["previous"],
+  foldable: number
+): string {
+  if (previous === undefined) return ""
+  const at = previous.head === "" ? "" : ` of <code>${escapeHtml(shortCommit(previous.head))}</code>`
+  const more = previous.dropped.length - MAX_DROPPED_NAMES
+  const dropped = previous.dropped.length > 0
+    ? `<p class="dropped">No longer in this change: ${
+      previous.dropped.slice(0, MAX_DROPPED_NAMES).map((path) => `<code>${escapeHtml(path)}</code>`).join(", ")
+    }${more > 0 ? ` and ${more} more` : ""}</p>`
+    : ""
+  const toggle = foldable > 0
+    ? `<button type="button" id="since-toggle" aria-pressed="false">Only what moved</button>`
+    : ""
+  return `<div class="since-bar"><span>Since your walkthrough${at} on ${
+    escapeHtml(formatUtcTimestamp(previous.generatedAt))
+  }: ${sinceSummary({ files, previous })}.</span>${toggle}${dropped}</div>`
+}
+
+/** How many of the narrator's line citations the page could follow. */
+function citationsChip({ found, missing }: CitationCount): string {
+  if (found + missing === 0) return ""
+  const title =
+    "Each citation is checked against the diff on this page. This says where a sentence points, not that it is true."
+  return `<span class="chip${missing > 0 ? " cites-missing" : ""}" title="${title}">${
+    missing === 0
+      ? `<strong>${pluralize(found, "line citation")}</strong> found in the diff`
+      : `<strong>${missing} of ${pluralize(found + missing, "line citation")}</strong> not in the diff`
+  }</span>`
 }
 
 /**
@@ -364,8 +476,19 @@ export async function renderWalkthroughHtml(opts: {
   repoDir: string
   mode: string
   ref: string
+  /** The commits the change was read between; every line number on the page belongs to them. */
+  revision?: ReviewRevision | undefined
+  /** The walkthrough each file's `since` compares with. */
+  previous?: Changes["previous"]
+  /** The element a later walkthrough reads this one back from (`manifestElement`). */
+  manifest?: string
   generatedAt: string
   diffStyle?: "unified" | "split"
+  /**
+   * Where the full page is. Set, this one leaves out the Mermaid runtime and
+   * highlighted diffs, which are most of a page's size, and says so.
+   */
+  fullPage?: string
 }): Promise<string> {
   const { story, files, comments } = opts
   const outcomeByPath = new Map(opts.outcome?.files.map((file) => [file.path, file]))
@@ -379,7 +502,12 @@ export async function renderWalkthroughHtml(opts: {
     commentsByPath.set(comment.path, [...(commentsByPath.get(comment.path) ?? []), entry])
   }
 
-  const { renders, sprite, styles } = await renderDiffBodies(files, opts.diffStyle ?? "unified")
+  const fold = filesToFold(files, commentsByPath)
+  const { renders, sprite, styles } = await renderDiffBodies(
+    files,
+    opts.diffStyle ?? "unified",
+    opts.fullPage !== undefined
+  )
 
   const totalInsertions = files.reduce((sum, file) => sum + file.insertions, 0)
   const totalDeletions = files.reduce((sum, file) => sum + file.deletions, 0)
@@ -387,25 +515,29 @@ export async function renderWalkthroughHtml(opts: {
   const repoName = opts.repoDir.replace(/\/+$/, "").split("/").pop() || opts.repoDir
 
   const orphanComments = comments.filter((comment) => !fileByPath.has(comment.path))
-  const findingsIndex = findingsIndexSection(comments, findingIds, orphanComments)
-  const chips = [
-    `<span class="chip" title="${escapeHtml(opts.repoDir)}">repo <strong><code>${
-      escapeHtml(repoName)
-    }</code></strong></span>`,
-    `<span class="chip">target <strong>${escapeHtml(opts.mode)}${
-      opts.ref && opts.ref !== "workspace" ? ` ${escapeHtml(opts.ref)}` : ""
-    }</strong></span>`,
-    `<span class="chip"><strong>${escapeHtml(pluralize(files.length, "file"))}</strong></span>`,
-    `<span class="chip add"><strong>+${totalInsertions}</strong></span>`,
-    `<span class="chip del"><strong>−${totalDeletions}</strong></span>`,
-    findingsChip(
-      comments,
-      opts.outcome !== undefined && (opts.outcome.status !== "success" || opts.outcome.warnings.length > 0)
-    ),
-    `<span class="chip" title="${escapeHtml(opts.generatedAt)}">generated <strong>${
-      escapeHtml(formatUtcTimestamp(opts.generatedAt))
-    }</strong></span>`
-  ].join("")
+  const findingsIndex = findingsIndexSection(comments, findingIds, orphanComments, fileByPath, opts.revision)
+  const { cite, count: citations } = citationsFor(files, anchorByPath)
+  // The chapters are rendered before the header, which prints how many of their citations were found.
+  const chips = () =>
+    [
+      `<span class="chip" title="${escapeHtml(opts.repoDir)}">repo <strong><code>${
+        escapeHtml(repoName)
+      }</code></strong></span>`,
+      `<span class="chip">target <strong>${escapeHtml(opts.mode)}${
+        opts.ref && opts.ref !== "workspace" ? ` ${escapeHtml(opts.ref)}` : ""
+      }</strong></span>`,
+      `<span class="chip"><strong>${escapeHtml(pluralize(files.length, "file"))}</strong></span>`,
+      `<span class="chip add"><strong>+${totalInsertions}</strong></span>`,
+      `<span class="chip del"><strong>−${totalDeletions}</strong></span>`,
+      findingsChip(
+        comments,
+        opts.outcome !== undefined && (opts.outcome.status !== "success" || opts.outcome.warnings.length > 0)
+      ),
+      `<span class="chip" title="${escapeHtml(opts.generatedAt)}">generated <strong>${
+        escapeHtml(formatUtcTimestamp(opts.generatedAt))
+      }</strong></span>`,
+      citationsChip(citations)
+    ].join("")
 
   const toc = story.chapters.length > 0
     ? `<section class="panel toc-panel" id="chapters"><h2>Chapters</h2><ol>${
@@ -418,7 +550,9 @@ export async function renderWalkthroughHtml(opts: {
         })
         .join("")
     }</ol></section>`
-    : `<section class="panel empty-state" id="chapters"><div class="empty-glyph">✦</div><h2>No changes detected</h2><p>The review target has no changed files, so there is nothing to walk through. Re-run against a different ref, commit, or range to see a story here.</p></section>`
+    : `<section class="panel empty-state" id="chapters"><div class="empty-glyph">✦</div><h2>No changes detected</h2><p>${
+      nothingToReview(opts.mode, (json) => `<code>${json}</code>`)
+    }</p></section>`
 
   let diagramIndex = 0
   const chapters = story.chapters
@@ -434,14 +568,17 @@ export async function renderWalkthroughHtml(opts: {
               commentsByPath.get(block.path) ?? [],
               anchorByPath.get(block.path) ?? "",
               renders.get(block.path) ?? { body: renderFallbackDiffHtml(file.diff), renderer: "fallback", note: "" },
-              outcomeByPath.get(block.path)
+              outcomeByPath.get(block.path),
+              opts.revision,
+              cite,
+              fold.has(file)
             )
           }
           if (block.kind === "diagram") {
             diagramIndex += 1
             return diagramSection(block, diagramIndex)
           }
-          return `<div class="prose">${renderProse(block.text)}</div>`
+          return `<div class="prose">${renderProse(block.text, cite)}</div>`
         })
         .join("")
       return [
@@ -455,7 +592,7 @@ export async function renderWalkthroughHtml(opts: {
     })
     .join("")
 
-  const mermaidScripts = hasDiagrams
+  const mermaidScripts = hasDiagrams && opts.fullPage === undefined
     ? [
       `<script type="text/plain" id="mermaid-runtime-gz">${mermaidRuntimeGzipBase64()}</script>`,
       `<script>${mermaidLoaderScript}</script>`
@@ -494,6 +631,7 @@ export async function renderWalkthroughHtml(opts: {
     `<meta name="description" content="${escapeHtml(description)}">`,
     `<link rel="icon" href="${faviconSvg}">`,
     `<title>${escapeHtml(title)}</title>`,
+    opts.manifest ?? "",
     themeBootScript,
     `<style>${walkthroughCss}</style>`,
     ...styles,
@@ -508,14 +646,21 @@ export async function renderWalkthroughHtml(opts: {
     `<header class="page">`,
     `<div class="masthead">`,
     `<div>`,
-    `<h1>${escapeHtml(title)}</h1>`,
-    story.synopsis ? `<p class="synopsis">${escapeHtml(story.synopsis)}</p>` : "",
+    `<h1>${renderProseInline(title)}</h1>`,
+    story.synopsis ? `<p class="synopsis">${renderProseInline(story.synopsis, cite)}</p>` : "",
+    revisionLine(opts.revision),
     `</div>`,
     `<button id="theme-toggle" type="button" class="theme-toggle" aria-label="Cycle color theme">◐ Auto</button>`,
     `</div>`,
     renderOverviewChart(files),
-    `<div class="meta">${chips}<span class="controls"><button id="expand-all" type="button">Expand all diffs</button><button id="collapse-all" type="button">Collapse all diffs</button></span></div>`,
+    `<div class="meta">${chips()}<span class="controls"><button id="expand-all" type="button">Expand all diffs</button><button id="collapse-all" type="button">Collapse all diffs</button></span></div>`,
     `</header>`,
+    opts.fullPage === undefined
+      ? ""
+      : `<p class="light-copy">This copy leaves out drawn diagrams and syntax colors, so the run could keep it with its result. The full page is <code>${
+        escapeHtml(opts.fullPage)
+      }</code>.</p>`,
+    sinceSection(files, opts.previous, fold.size),
     reviewNotice(opts.outcome),
     mobileToc,
     findingsIndex,

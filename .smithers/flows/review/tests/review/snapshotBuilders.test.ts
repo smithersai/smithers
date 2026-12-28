@@ -4,6 +4,7 @@ import { buildFileReviewPrompt } from "../../src/review/buildFileReviewPrompt.ts
 import { nativeReviewPromptFromSnapshot } from "../../src/review/nativeReviewPromptFromSnapshot.ts"
 import { previewFromSnapshot } from "../../src/review/previewFromSnapshot.ts"
 import type { ReviewSnapshot } from "../../src/review/reviewSnapshot.ts"
+import { numberDiffLines } from "../../src/text/numberDiffLines.ts"
 import { buildNarratePrompt } from "../../src/walkthrough/buildNarratePrompt.ts"
 import { changesFromDiffs } from "../../src/walkthrough/changesFromDiffs.ts"
 import { normalizeOpenCodeReviewInput } from "../../src/workflow/normalizeOpenCodeReviewInput.ts"
@@ -104,6 +105,6 @@ describe("snapshot builders (no git repository)", () => {
       mode: "workspace",
       ref: "workspace"
     })
-    expect(prompt).toContain("`````diff\n" + diff + "\n`````")
+    expect(prompt).toContain("`````diff\n" + numberDiffLines(diff, false) + "\n`````")
   })
 }
