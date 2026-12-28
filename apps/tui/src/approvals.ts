@@ -441,12 +441,44 @@ const installed = (program: string, root: string, base: string): boolean => {
   return false
 }
 
+/** Whether `path` names anything, a dangling symlink included. One that cannot be read may, so it counts. */
+const present = (path: string): boolean => {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false }) !== undefined
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The directory whose repository Git uses from `from`, looked for as Git does:
+ * upward, taking the first `.git`. `undefined` is no repository. `false` is a
+ * directory on the way that holds a `HEAD`, so Git may take the directory
+ * itself for a repository. Git refuses to commit a `.git`, but a repository
+ * can commit such a directory, and its `config` can name a program that
+ * `git status` runs. Git accepts a `HEAD` that is a dangling symlink.
+ */
+const repository = (from: string): string | false | undefined => {
+  for (let at = from;; at = dirname(at)) {
+    if (present(join(at, "HEAD"))) return false
+    if (present(join(at, ".git"))) return at
+    if (dirname(at) === at) return undefined
+  }
+}
+
+/** Whether Git run from `base` reads the workspace's own repository, whose configuration nobody committed. */
+const ownRepository = (root: string, base: string): boolean => {
+  const own = repository(root)
+  return own !== false && repository(base) === own
+}
+
 /**
  * Whether shell text is `quiet` programs called plainly, run from `base`
  * inside the workspace `root` (both real), joined by `&&` or `;`: each one
  * letters, digits, `_`, `.`, `/`, `-` and single spaces only, so nothing in
  * it expands, redirects or assigns; only its listed options; and every other
- * word a path inside `root`. `runs` when any of them is Git.
+ * word a path inside `root`. `runs` when any of them is Git, which must also
+ * read the workspace's own repository.
  */
 export const readOnly = (shell: string, root: string, base = root): Reading => {
   const each = shell.split(/ *(?:&&|;) */).map((part) => plainly(part, root, base))
@@ -464,7 +496,8 @@ const plainly = (shell: string, root: string, base: string): Reading => {
     word.startsWith("-") ? allowed.options.test(word) : inside(word, root, base) !== undefined
   )
   // `pwd` is the shell's own.
-  return plain && (program === "pwd" || installed(program!, root, base)) && (program === "git" ? "runs" : "reads")
+  if (!plain || (program !== "pwd" && !installed(program!, root, base))) return false
+  return program !== "git" ? "reads" : ownRepository(root, base) && "runs"
 }
 
 /**
@@ -790,14 +823,17 @@ const internal = (resource: string): boolean => /\/\.(git|jj)(\/|$)/i.test(resou
  *   except writes to `.git` or `.jj`.
  * - A shell call that declares `writes: []` and is `quiet` programs called
  *   plainly (`readOnly`) runs unasked, even naming a refused file: it only
- *   reads. Once the run refused anything but a file change, it asks. A Git one asks once `a` allowed anything in any run, which could
- *   have configured a helper Git runs.
+ *   reads. Once the run refused anything but a file change, it asks. A Git one
+ *   asks for the rest of the session once `a` allowed anything in any run: that
+ *   could have configured a helper Git runs, and the helper outlives the run.
  *
  * A denial wins over every allowance. The host keeps one `Memory` under
  * `ask` only: `deny` must never meet an allowance.
  */
 export class Memory {
   private readonly runs = new Map<string, Run>()
+  /** Whether `a` allowed anything in any run, ended ones included. */
+  private granted = false
 
   private run(source: string): Run {
     let found = this.runs.get(source)
@@ -830,8 +866,7 @@ export class Memory {
     const shell = request.command ?? run?.commands.get(request.meta.identity)
     // A read cannot change a refused file; a Git helper any run's `a` configured could.
     const quiet = local && run?.refusedOther !== true &&
-      (shell?.readOnly === "reads" ||
-        (shell?.readOnly === "runs" && [...this.runs.values()].every((each) => each.grants.length === 0)))
+      (shell?.readOnly === "reads" || (shell?.readOnly === "runs" && !this.granted))
     if (quiet) return { _tag: "allow" }
     if (run !== undefined) {
       if (run.refused.has(request.meta.identity)) return { _tag: "deny" }
@@ -890,7 +925,9 @@ export class Memory {
     const pattern = request.action === "fs:write"
       ? new Capability.CapabilityPattern({ action: "fs:write", resource: `${real(cwd).replace(/\/+$/, "")}/**` })
       : Option.getOrUndefined(Capability.patternFromCapability(Capability.make(request.action, request.resource)))
-    if (pattern !== undefined) run.grants.push(pattern)
+    if (pattern === undefined) return
+    run.grants.push(pattern)
+    this.granted = true
   }
 }
 

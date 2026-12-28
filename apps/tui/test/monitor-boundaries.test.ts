@@ -90,7 +90,8 @@ test.each(["resolve", "reject"] as const)("dispose fences a restored authorizati
       trigger: { kind: "interval", seconds: 60 },
       status: "active",
       updates: 2,
-      createdAt: 1
+      createdAt: 1,
+      asking: true
     }])
     await world.monitors.dispose()
     if (outcome === "resolve") gate.resolve(undefined)

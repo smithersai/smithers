@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
 import { act } from "react"
 import { App } from "../src/app.tsx"
+import type * as Approvals from "../src/approvals.ts"
 import type * as Host from "../src/host.ts"
 import type * as Monitors from "../src/monitors.ts"
 import * as Session from "../src/session.ts"
@@ -403,3 +404,81 @@ test.each(
     }])
   }
 }, 15000)
+
+test("a restored shell monitor's approval shows while nothing else runs, and runs once allowed", async () => {
+  await act(async () => {
+    setup!.renderer.destroy()
+    turns[0]!.done.resolve({ _tag: "cancelled" })
+    await setImmediate()
+  })
+  const writer = Session.create(cwd)
+  writer.append({ type: "user", at: 1, text: "Watch the log" })
+  writer.append({ type: "outcome", at: 2, prompt: "Watch the log", outcome: { _tag: "done", answer: "Watching" } })
+  writer.append({
+    type: "monitor",
+    monitor: {
+      id: "log",
+      title: "Deploy log",
+      watch: "an error",
+      source: { kind: "shell", command: "echo watched" },
+      trigger: { kind: "interval", seconds: 60 },
+      status: "active",
+      updates: 0,
+      createdAt: 1
+    }
+  })
+  const allowed = Promise.withResolvers<void>()
+  let pending: ReadonlyArray<Approvals.Pending> = []
+  const choices: Array<Approvals.Choice> = []
+  await act(async () => {
+    setup = await testRender(
+      <App
+        host={{
+          ...host,
+          approvals: {
+            mode: "ask",
+            authorize: () => {
+              pending = [{
+                requestId: "m1",
+                flow: "monitor.create",
+                subject: "echo watched",
+                source: "chat",
+                identity: "m",
+                action: "proc:spawn",
+                resource: "monitor.create",
+                tier: "irreversible",
+                always: false
+              }]
+              return allowed.promise
+            },
+            pending: async () => pending,
+            reply: async (_request, choice) => {
+              choices.push(choice)
+              pending = []
+              allowed.resolve()
+              return undefined
+            }
+          }
+        }}
+        seat="replay:chat"
+        models={[{ seat: "replay:chat", label: "Replay", provider: "Fixture" }]}
+        contextWindow={() => 10000}
+        resume={writer.file}
+      />,
+      { width: 140, height: 35, exitOnCtrlC: false }
+    )
+    await setImmediate()
+  })
+  await render()
+  // No turn runs: the person is asked now, not at their next message.
+  await checkpoint(() => frame().includes("echo watched") && frame().includes("y Allow once"))
+  expect(frame()).not.toContain("◉ Deploy log")
+  await key("y")
+  await checkpoint(() => choices.length === 1)
+  expect(choices).toEqual(["once"])
+  await checkpoint(() => !frame().includes("echo watched"))
+  // Allowed, its command runs: the first look is the baseline.
+  await checkpoint(() =>
+    Session.load(writer.file).some((record) => record.type === "monitor" && record.monitor.seen?.includes("watched"))
+  )
+}, 20_000)

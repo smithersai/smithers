@@ -1,7 +1,7 @@
 /** Bash capture in a git repository: the VCS's own before/after, relative to the working directory. */
 import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Changes from "../src/changes.ts"
@@ -123,6 +123,53 @@ describe("bash capture under git", () => {
     expect(receipts).toHaveLength(1)
     expect(receipts[0]?.patches[0]?.patch).toContain("+saved before failure")
     expect(receipts[0]?.inputs).toEqual([{ path: "root.ts", changed: true }])
+  })
+
+  it("keeps the receipt of a call that also links a directory", async () => {
+    const cwd = repository()
+    const receipts = await bash(cwd, () => {
+      writeFileSync(join(cwd, "root.ts"), "edited\n")
+      symlinkSync("sub", join(cwd, "link"))
+    })
+    expect(receipts).toHaveLength(1)
+    expect(receipts[0]!.patches.find((patch) => patch.path === "root.ts")?.patch).toContain("+edited")
+    // What no patch can describe is named, not left out.
+    expect(receipts[0]!.patches.find((patch) => patch.path === "link")?.patch).toBe("Change not captured: link")
+  })
+
+  it("leaves no receipt when nothing it saw change could be read", async () => {
+    const cwd = repository()
+    expect(await bash(cwd, () => symlinkSync("sub", join(cwd, "link")))).toEqual([])
+  })
+
+  it("keeps the receipt of a named write that lands before its call fails", async () => {
+    const cwd = repository()
+    const receipts: Array<Changes.Receipt> = []
+    const source = {
+      name: "test",
+      bindings: () =>
+        Effect.succeed([{
+          descriptor: { name: "write" },
+          run: () =>
+            Effect.suspend(() => {
+              writeFileSync(join(cwd, "root.ts"), "landed\n")
+              return Effect.fail("deadline")
+            })
+        }])
+    } as unknown as Parameters<typeof Changes.capture>[0]
+    const [binding] = await Effect.runPromise(
+      Changes.capture(source, cwd, (receipt) => receipts.push(receipt)).bindings()
+    )
+    const exit = await Effect.runPromiseExit(
+      binding!.run({
+        flowName: "write",
+        input: { path: "root.ts", content: "landed\n" },
+        identity: { session: "t", frame: 1, ordinal: 0 }
+      } as never)
+    )
+    expect(exit._tag).toBe("Failure")
+    expect(receipts.flatMap((receipt) => receipt.patches.map((patch) => patch.path))).toEqual(["root.ts"])
+    expect(receipts[0]!.patches[0]!.patch).toContain("+landed")
   })
 
   it("uses the pre-call index when bash stages its edit", async () => {

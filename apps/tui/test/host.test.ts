@@ -1941,6 +1941,55 @@ describe("Host.run seat routing", () => {
     expect(merge).toContain("These seats failed and gave no answer: nowhere:model.")
   })
 
+  test("what the person denied one member of a panel stays denied to its merger, unasked", async () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), "smithers-tui-panel-")))
+    roots.push(cwd)
+    const replay = (name: string, cell: string) => {
+      const directory = join(cwd, name)
+      mkdirSync(directory)
+      return `replay:${doneReplay(directory, cell)}`
+    }
+    const write = `let r; try { r = await ctx.call("write", { path: "NOTES.md", content: "x" }) } ` +
+      `catch (e) { r = String(e?.message ?? e) } ctx.done(JSON.stringify(r))`
+    const member = replay("member", write)
+    const merger = replay("merger", write)
+    const host = Host.make({
+      cwd,
+      environment: { OPENAI_API_KEY: "sk-test", CODEX_HOME: join(cwd, "codex") },
+      judge: ScriptedJudge.layerAll,
+      approvals: "ask"
+    })
+    try {
+      const turn = host.run({
+        prompt: "Write the notes.",
+        role: "worker",
+        source: "notes",
+        seat: merger,
+        route: { backups: [], panel: { seats: [{ seat: member, backups: [] }], merger } },
+        history: [],
+        onEvent: () => {}
+      })
+      let ended = false
+      void turn.done.finally(() => {
+        ended = true
+      })
+      const asked: Array<string> = []
+      while (!ended) {
+        for (const request of await host.approvals!.pending()) {
+          asked.push(request.subject)
+          await host.approvals!.reply(request, "deny")
+        }
+        await Bun.sleep(10)
+      }
+      const outcome = await turn.done
+      expect(asked).toEqual(["NOTES.md"])
+      expect(outcome._tag === "done" && outcome.answer).toContain("Denied")
+      expect(existsSync(join(cwd, "NOTES.md"))).toBe(false)
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+
   test("a retried or resumed worker is given its routed variant on its routed seat", async () => {
     const { cwd, host } = make(true)
     const { outcome, systems } = await systemOf(host, cwd, "investigate")

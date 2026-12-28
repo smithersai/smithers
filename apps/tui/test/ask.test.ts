@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -77,7 +77,10 @@ function runAsk(
     await import(${JSON.stringify(ask)})
   `
   try {
-    if (options.existingRecord !== undefined) writeFileSync(record, options.existingRecord)
+    if (options.existingRecord !== undefined) {
+      writeFileSync(record, options.existingRecord)
+      chmodSync(record, 0o644)
+    }
     const result = spawnSync("bun", ["-e", script], {
       encoding: "utf8",
       env: { PATH: process.env.PATH, ...(config.record ? { SMITHERS_TUI_RECORD: record } : {}) },
@@ -91,6 +94,7 @@ function runAsk(
       ...result,
       output: lines.map((line) => JSON.parse(line) as Record<string, unknown>),
       recording,
+      recordMode: existsSync(record) ? statSync(record).mode & 0o777 : undefined,
       recorded: (recording ?? "").trimEnd().split("\n").filter(Boolean).map((line) =>
         JSON.parse(line) as {
           at: number
@@ -134,6 +138,15 @@ it("preserves long Unicode and newlines while recording suppressed model deltas"
   expect(result.recorded.map(({ event: value }) => value)).toEqual([event, delta])
   expect(result.recorded.every(({ at }) => Number.isFinite(at))).toBe(true)
   expect(result.stderr).toBe("HOST_MADE\nHOST_DISPOSED\n")
+}, 45_000)
+
+it("records owner-only and redacted, over a file that was neither", () => {
+  const key = "sk-ant-api03-Qx7Lm2Vb9Tz4Rk8Wp1Ns6Hd3"
+  const result = runAsk([resolved(`the key is ${key}`)], undefined, { existingRecord: previous })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.recording).toContain("the key is ")
+  expect(result.recording).not.toContain(key)
+  expect(result.recordMode).toBe(0o600)
 }, 45_000)
 
 it("prints a failed outcome, exits unsuccessfully, and disposes the host", () => {

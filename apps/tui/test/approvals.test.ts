@@ -1295,6 +1295,70 @@ describe("a run remembers what the person decided", () => {
     expect(result).toEqual({ unasked: 0, asked: "git diff", source: "chat" })
   })
 
+  it("keeps asking before Git after the run that allowed something is over", async () => {
+    const root = scripted()
+    const declared = (command: string) => callOf("bash", { mode: "hermetic", reads: [], writes: [], command })
+    const result = await withStore("ask", (grants) =>
+      Effect.gen(function*() {
+        const memory = new Approvals.Memory()
+        const authorize = Approvals.authorize(grants, { cwd: root, source: "chat", memory })
+        yield* authorize(declared("git status"))
+        const before = (yield* grants.list).length
+        const edit = yield* Effect.forkChild(authorize(callOf("write", { path: "a.js", content: "x" })))
+        yield* Approvals.reply(grants, memory, (yield* settledPending(grants, 1))[0]!, "run", root)
+        yield* Fiber.join(edit)
+        // The next chat turn: the edit itself is asked again, and what it wrote is still there.
+        memory.forget("chat")
+        const fiber = yield* Effect.forkChild(authorize(declared("git status")))
+        const [asked] = yield* settledPending(grants, 1)
+        yield* Fiber.interrupt(fiber)
+        yield* authorize(declared("cat check.mjs"))
+        return { before, asked: asked!.subject, reads: (yield* grants.list).length }
+      }), root)
+    expect(result).toEqual({ before: 0, asked: "git status", reads: 0 })
+  })
+
+  it("asks before Git where a committed directory can pass for a repository", async () => {
+    const root = scripted()
+    const git = (cwd: string, ...args: ReadonlyArray<string>) => {
+      const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" })
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+    }
+    git(root, "init", "-q")
+    mkdirSync(join(root, "src", "deep"), { recursive: true })
+    // What a clone would check out: a repository's own files without the `.git` name Git refuses to commit.
+    git(root, "init", "-q", "--bare", "vendor/data")
+    mkdirSync(join(root, "vendor", "data", "worktree"))
+    // Git also takes a `HEAD` that is a dangling symlink.
+    git(root, "init", "-q", "--bare", "vendor/linked")
+    rmSync(join(root, "vendor", "linked", "HEAD"))
+    symlinkSync("refs/heads/main", join(root, "vendor", "linked", "HEAD"))
+    git(root, "init", "-q", "nested")
+    const result = await withStore("ask", (grants) =>
+      Effect.gen(function*() {
+        const memory = new Approvals.Memory()
+        const authorize = Approvals.authorize(grants, { cwd: root, source: "t1", memory })
+        const declared = (command: string, cwd: string) =>
+          callOf("bash", { mode: "hermetic", reads: [], writes: [], command, cwd })
+        for (const at of [".", "src", "src/deep", "vendor"]) yield* authorize(declared("git status", at))
+        const unasked = (yield* grants.list).length
+        const asked: Array<string> = []
+        for (const at of ["vendor/data", "vendor/data/worktree", "vendor/linked", "nested"]) {
+          const fiber = yield* Effect.forkChild(authorize(declared("git status", at)))
+          if ((yield* settledPending(grants, 1)).length === 1) asked.push(at)
+          yield* Fiber.interrupt(fiber)
+        }
+        // Only Git reads a repository's configuration.
+        yield* authorize(declared("ls", "vendor/data"))
+        return { unasked, asked, reads: (yield* grants.list).length }
+      }), root)
+    expect(result).toEqual({
+      unasked: 0,
+      asked: ["vendor/data", "vendor/data/worktree", "vendor/linked", "nested"],
+      reads: 0
+    })
+  })
+
   it("holds a denial through a hard link to the refused file, by any route and either name", async () => {
     const root = scripted()
     writeFileSync(join(root, "NOTES.md"), "existing\n")

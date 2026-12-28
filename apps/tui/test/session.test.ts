@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   statSync,
   writeFileSync
@@ -257,6 +258,64 @@ describe("Session.guarded", () => {
       "saved",
       "saved again"
     ])
+  })
+})
+
+describe("a conversation open in one terminal", () => {
+  /** Claims `file` in another process, says how that went, and holds it until killed. */
+  const elsewhere = async (file: string) => {
+    const child = Bun.spawn([
+      process.execPath,
+      "-e",
+      `import * as Session from ${JSON.stringify(join(import.meta.dir, "../src/session.ts"))};
+      const owned = Session.claim(process.env.TEST_FILE);
+      console.log(owned === undefined ? "refused" : "claimed");
+      if (owned !== undefined) setInterval(() => owned.file, 1000);`
+    ], { env: { ...process.env, TEST_FILE: file }, stdout: "pipe", stderr: "inherit" })
+    const { value } = await child.stdout.getReader().read()
+    return { said: new TextDecoder().decode(value).trim(), child }
+  }
+
+  it("is refused to another process until released, and to this one until that process dies", async () => {
+    const owned = Session.begin("/work/repo")
+    owned.append({ type: "user", at: 1, text: "hello" })
+    const refused = await elsewhere(owned.file)
+    expect(refused.said).toBe("refused")
+    await refused.child.exited
+    owned.release()
+    const other = await elsewhere(owned.file)
+    expect(other.said).toBe("claimed")
+    expect(Session.claim(owned.file)).toBeUndefined()
+    // A crash releases it: nothing is left for a person to delete.
+    other.child.kill("SIGKILL")
+    await other.child.exited
+    const again = Session.claim(owned.file)
+    expect(again?.file).toBe(owned.file)
+    again!.append({ type: "user", at: 2, text: "again" })
+    again!.release()
+    expect(Session.load(owned.file).flatMap((record) => record.type === "user" ? [record.text] : []))
+      .toEqual(["hello", "again"])
+  }, 45_000)
+
+  it("leaves nothing behind before its first record, and its lock is never listed as a conversation", () => {
+    const directory = process.env.SMITHERS_TUI_SESSION_DIR!
+    const owned = Session.begin("/work/repo")
+    expect(readdirSync(directory, { recursive: true }).filter((name) => String(name).includes(".jsonl"))).toEqual([])
+    owned.append({ type: "user", at: 1, text: "hello" })
+    expect(Session.list("/work/repo").map((each) => each.file)).toEqual([owned.file])
+    expect(Session.latest("/work/repo")).toBe(owned.file)
+    owned.release()
+    // A second release is nothing.
+    expect(() => owned.release()).not.toThrow()
+  })
+
+  it("opens where no lock can be made, rather than keep the person out", () => {
+    const writer = Session.create("/work/repo")
+    writer.append({ type: "user", at: 1, text: "hello" })
+    mkdirSync(`${writer.file}.lock.sqlite`)
+    const owned = Session.claim(writer.file)
+    expect(owned?.file).toBe(writer.file)
+    owned!.release()
   })
 })
 

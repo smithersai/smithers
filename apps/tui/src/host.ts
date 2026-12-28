@@ -410,7 +410,7 @@ export const make = (options: {
   /** One turn as an effect that ends with its outcome; interrupting it cancels the turn. */
   const outcomeOf = (input: TurnInput): Effect.Effect<Outcome> =>
     Effect.suspend(() => {
-      const turn = run(input)
+      const turn = begin(input)
       // Interrupted, it cancels the turn and waits until the turn has ended.
       return Effect.promise(() => turn.done).pipe(Effect.onInterrupt(() =>
         Effect.promise(() => {
@@ -532,9 +532,13 @@ export const make = (options: {
     })
 
   const run = (input: TurnInput): Turn => {
-    const index = ++turns
-    // A run's answers last for that run only.
+    // A run's answers last for that run only. A panel's members and merger are one run, so they start with `begin`.
     decided.forget(input.source ?? "chat")
+    return begin(input)
+  }
+
+  const begin = (input: TurnInput): Turn => {
+    const index = ++turns
     // Unique per host: the ledger outlives the process, so `tui-1` of two launches must not share spend.
     const executionId = `tui-${hostId}-${index}`
     const callMs = options.callMs ?? Sandbox.defaultLimits.callMs
@@ -975,6 +979,13 @@ const boundedCalls = (source: FlowBinding.Source, callMs: number): FlowBinding.S
 })
 
 /**
+ * Told to a worker under `--approve ask`: a listed command declared read-only runs
+ * unasked (`Approvals.Memory`), and a denial is final for the run.
+ */
+export const approvalTeaching =
+  "The person approves each command and edit. git status, git diff, git log, git show, ls, pwd, cat, head, tail, wc and grep run without asking when you pass mode:\"hermetic\", reads:[...] and writes:[], with plain repository paths and no quotes, pipes, redirects or variables. A denied change stays denied for this run: never make it another way."
+
+/**
  * The parts of a turn its input decides: the system prompt, the flows, the
  * sources a judged run never withholds, the capability envelope and the
  * reasoning effort. `standard` is the worker's filesystem and shell catalog;
@@ -985,13 +996,6 @@ const boundedCalls = (source: FlowBinding.Source, callMs: number): FlowBinding.S
  * memory: only when its agent keeps the `memory` flow and its envelope holds
  * the grant the flow requires (`Memory.reads`).
  */
-/**
- * Told to a worker under `--approve ask`: a listed command declared read-only runs
- * unasked (`Approvals.Memory`), and a denial is final for the run.
- */
-export const approvalTeaching =
-  "The person approves each command and edit. git status, git diff, git log, git show, ls, pwd, cat, head, tail, wc and grep run without asking when you pass mode:\"hermetic\", reads:[...] and writes:[], with plain repository paths and no quotes, pipes, redirects or variables. A denied change stays denied for this run: never make it another way."
-
 export const turnOptions = (
   input: TurnInput,
   cwd: string,

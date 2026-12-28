@@ -6,6 +6,8 @@ Read [README.md](README.md) before changing interaction, session, worker, or flo
 - Workers share the working directory. Assign parallel edits to disjoint files and keep queued work's captured context. Waiting for children releases a worker seat.
 - The timeline and panels project persisted events. Inspection at a selected event cannot reveal later outcomes. `ui.publish` updates a validated panel without taking focus; an action on a panel runs only after the user invokes it.
 - Flow listing is distinct from execution. A `flow.ts` edit after host warmup needs a restart before running it; do not run concurrent `smthrs` executors in the same directory.
+- A person's retry of a paused flow run approves what it waits for. `FlowRuns.retry` takes who asks: anything the model can reach passes `agent`, which approves nothing.
+- The chat's writer comes from `Session.begin` or `Session.claim`, which keep the conversation to one terminal. Release it when another conversation opens.
 - Undo refuses per file: changed since the run, outside the workspace, or an unsupported diff; the rest of the run still undoes. Shell-written files undo from the call's receipt, which leaves out files named writers touched meanwhile, and the person can uncheck any file. Changes outside a repository have no automatic shell diff.
 
 - Keep input and status visible in short terminals. Bound help, forms, and toast stacks to the available pane height; keyboard navigation must reveal the focused field.

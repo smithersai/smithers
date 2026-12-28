@@ -7,7 +7,6 @@
  * again rebuilds the screen and the conversation the next turn is told.
  * Credential shapes in that text are redacted before a line reaches the disk.
  */
-import * as Redaction from "@smthrs/journal/Redaction"
 import type * as FailureCopy from "@smthrs/model/FailureCopy"
 import * as PromptQueue from "@smthrs/rpc/PromptQueue"
 import { Data } from "effect"
@@ -32,6 +31,7 @@ import {
 } from "node:fs"
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { StringDecoder } from "node:string_decoder"
 import type * as Activity from "./activity.ts"
 import type * as Changes from "./changes.ts"
@@ -40,8 +40,10 @@ import * as Debug from "./debug.ts"
 import type * as Extension from "./extension.ts"
 import * as Failures from "./failures.ts"
 import type * as Flows from "./flows.ts"
+import * as Log from "./log.ts"
 import type * as Monitors from "./monitors.ts"
 import * as Panels from "./panels.ts"
+import { strings, text } from "./redacted.ts"
 import * as Shell from "./shell.ts"
 import * as Transcript from "./transcript.ts"
 import type * as Workspace from "./workspace.ts"
@@ -221,16 +223,6 @@ const append = (file: string, text: string): void => {
   if (Debug.enabled) Debug.endSync("session.append", began)
 }
 
-const text = (value: string): string => String(Redaction.redact(value))
-
-/** `value` as JSON with string values and property names redacted. */
-const strings = (value: unknown): string =>
-  JSON.stringify(value, (_, each: unknown) => {
-    if (typeof each === "string") return text(each)
-    if (each === null || typeof each !== "object" || Array.isArray(each)) return each
-    return Object.fromEntries(Object.entries(each).map(([key, item]) => [text(key), item]))
-  })
-
 /** A tab's or a flow run's result text, redacted; the rest of it is what a retry relaunches. */
 const said = <A extends { readonly answer?: string; readonly message?: string }>(value: A): A => ({
   ...value,
@@ -315,10 +307,12 @@ const contributed = (record: Contributed): Contributed => {
  * life of the process that saw it. When redaction changes such bytes the
  * record is marked `redacted`, and `restore` keeps it inert: undo refuses the
  * patch, and a run, command, tab or monitor is not relaunched with a
- * placeholder. A view's, a card's, a status item's or a key's action is
- * re-executable too: its prompt and nested flow input are free text an agent
- * wrote. One whose operands redaction would change is not restored as
- * runnable (`rowAction`, `contributed`); every other action keeps its bytes.
+ * placeholder. A queued follow-up is the exception: it is a message, so it is
+ * not marked and is sent with the placeholder in it. A view's, a card's, a
+ * status item's or a key's action is re-executable too: its prompt and nested
+ * flow input are free text an agent wrote. One whose operands redaction would
+ * change is not restored as runnable (`rowAction`, `contributed`); every other
+ * action keeps its bytes.
  * `session` and `undo` hold ids and paths, which a rule could mistake for a
  * key (`~/sk-demo-project`).
  */
@@ -408,6 +402,46 @@ export const notResumed = "Not resumed: its input held a credential"
 export interface Writer {
   readonly file: string
   readonly append: (record: Record) => void
+}
+
+/** A conversation's writer that keeps the file to this process until released. */
+export interface Owned extends Writer {
+  readonly release: () => void
+}
+
+/** Said when a conversation is not opened because another terminal has it. */
+export const openElsewhere = "That conversation is open in another terminal."
+
+/** SQLite's result code while another connection holds the lock, in the low byte of an extended code. */
+const busy = 5
+
+/**
+ * Keeps `file` to this process, or `undefined` while another holds it: a
+ * second one would run its live workers again and write between its records.
+ * A SQLite lock, as in `spend.ts`, because a crash releases it. The lock file
+ * stays, empty: a removed one would let two processes lock different files.
+ * A disk that cannot lock gives no protection and never blocks the person.
+ */
+const hold = (file: string): (() => void) | undefined => {
+  const path = `${file}.lock.sqlite`
+  let lock: DatabaseSync | undefined
+  try {
+    lock = new DatabaseSync(path)
+    lock.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE")
+    chmodSync(path, 0o600)
+  } catch (error) {
+    try {
+      lock?.close()
+    } catch { /* It never opened. */ }
+    if (((error as { errcode?: number }).errcode ?? 0) % 256 === busy) return undefined
+    Log.write("session.lock", error)
+    return () => {}
+  }
+  let held: DatabaseSync | undefined = lock
+  return () => {
+    held?.close()
+    held = undefined
+  }
 }
 
 /**
@@ -535,6 +569,26 @@ export const reopen = (file: string): Writer => {
       append(file, line(record))
     }
   }
+}
+
+/** Starts a conversation, kept to this process from its first record: until then there is no file. */
+export const begin = (cwd: string): Owned => {
+  const writer = create(cwd)
+  let release: (() => void) | undefined
+  return {
+    file: writer.file,
+    append: (record) => {
+      writer.append(record)
+      release ??= hold(writer.file)
+    },
+    release: () => release?.()
+  }
+}
+
+/** Continues a conversation no other terminal has open; `undefined` while one does. */
+export const claim = (file: string): Owned | undefined => {
+  const release = hold(file)
+  return release === undefined ? undefined : { ...reopen(file), release }
 }
 
 /** The disk refused a session record: a full disk, a removed folder, lost permission. */

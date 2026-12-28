@@ -206,6 +206,8 @@ export class Workspace {
       workerSeat: string
       history: () => ReadonlyArray<Context.Entry>
       persist: (record: Session.Record) => void
+      /** Hears the first refused write of a worker's own file; its run goes on. */
+      unsaved?: (failure: Session.WriteFailed) => void
       restored?: Snapshot
       /** Custom agents; absent where flows cannot be listed. */
       agents?: Agents.Port
@@ -323,7 +325,7 @@ export class Workspace {
         )}
       if (settled.status === "queued") {
         this.tabs.enqueue(tab.id, {
-          writer: Session.reopen(tab.file),
+          writer: this.recording(Session.reopen(tab.file)),
           history: tab.history ?? [],
           by: tab.by ?? "agent"
         })
@@ -552,14 +554,14 @@ export class Workspace {
     const declared = agent?.seat === undefined ? undefined : this.options.seatOf?.(agent.seat)
     const records = prior === undefined ? [] : this.priorRecords(prior)
     const seed = records.filter((record) => record.type !== "session" && record.type !== "outcome")
-    const writer = Session.create(
+    const writer = this.recording(Session.create(
       this.options.host.cwd,
       "worker",
       prior === undefined ? {} : {
         parent: prior.file,
         seed
       }
-    )
+    ))
     const by = request.by ?? "agent"
     const history = prior === undefined
       ? this.boundedHistory(this.options.history())
@@ -608,11 +610,25 @@ export class Workspace {
   private unchosen(): string {
     return this.routes ? Seat.auto : this.options.workerSeat
   }
+  /**
+   * A worker's writer, whose appends never throw: many run in stream handlers,
+   * where a full disk would end the process. The failure is said once and the
+   * worker goes on, as the chat does.
+   */
+  private recording(writer: Session.Writer): Session.Writer {
+    return Session.guarded(writer, (failure) => {
+      Log.write("worker.persist", failure)
+      this.options.unsaved?.(failure)
+    })
+  }
   private workerSession(tab: Tab): { records: ReadonlyArray<Session.Record>; writer: Session.Writer } {
     if (!existsSync(tab.file)) {
-      return { records: [], writer: Session.create(this.options.host.cwd, "worker", { file: tab.file }) }
+      return {
+        records: [],
+        writer: this.recording(Session.create(this.options.host.cwd, "worker", { file: tab.file }))
+      }
     }
-    return { records: Session.load(tab.file), writer: Session.reopen(tab.file) }
+    return { records: Session.load(tab.file), writer: this.recording(Session.reopen(tab.file)) }
   }
   private priorRecords(tab: Tab): ReadonlyArray<Session.Record> {
     try {
@@ -1315,16 +1331,12 @@ export class Workspace {
     const at = Date.now()
     const message = String(error)
     const failure = this.shown(error, FailureCopy.describe(error, this.tabs.get(tab.id)?.activeSeat ?? tab.seat))
-    try {
-      writer.append({
-        type: "outcome",
-        at,
-        prompt: tab.prompt,
-        outcome: { _tag: "failed", message, headline: failure.headline, failure }
-      })
-    } catch (error) {
-      Log.write("worker.persist", error)
-    }
+    writer.append({
+      type: "outcome",
+      at,
+      prompt: tab.prompt,
+      outcome: { _tag: "failed", message, headline: failure.headline, failure }
+    })
     this.transcripts.set(tab.id, Transcript.failure(this.transcript(tab.id), failure.headline, at))
     this.tabs.move({
       ...ended(this.tabs.get(tab.id) ?? tab, at),

@@ -69,7 +69,10 @@ export const parse = (line: string): { readonly command: string; readonly exclud
 /** Terminal output as plain text: escapes removed, carriage returns normalized. */
 export const clean = Output.clean
 
-/** The last `maxLines` lines within `maxBytes`, and whether anything was cut. */
+/**
+ * The last `maxLines` lines within `maxBytes`, and whether anything was cut. A
+ * line cut at its start is dropped, unless nothing after it says anything.
+ */
 export const tail = (text: string): { readonly text: string; readonly truncated: boolean } => {
   let lines = text.split("\n")
   let truncated = false
@@ -83,7 +86,8 @@ export const tail = (text: string): { readonly text: string; readonly truncated:
     let start = bytes.length - maxBytes
     while ((bytes[start]! & 0xc0) === 0x80) start++
     kept = bytes.subarray(start).toString("utf8")
-    kept = kept.slice(kept.indexOf("\n") + 1)
+    const whole = kept.slice(kept.indexOf("\n") + 1)
+    if (whole.trim() !== "") kept = whole
     truncated = true
   }
   return { text: kept, truncated }
@@ -103,8 +107,19 @@ const spillCut = `\n[output cut at ${maxSpillBytes / 1024 / 1024} MiB]\n`
 const memory = 4 * maxBytes
 /** Output reaches the screen at most this often. */
 export const flushMs = 50
-/** Give a stopped command time to clean up before killing its remaining process group. */
+/**
+ * Give a stopped command time to clean up before killing its remaining process
+ * group, then as long for its output to close.
+ */
 export const cancelGraceMs = 1000
+
+/** Why the shell did not start. Spawn says ENOENT for a missing program and for a missing directory. */
+const spawnFailure = (error: NodeJS.ErrnoException, shell: string, cwd: string): string => {
+  if (error.code !== "ENOENT" && error.code !== "ENOTDIR") return `${shell} could not start`
+  return statSync(cwd, { throwIfNoEntry: false })?.isDirectory() === true
+    ? `${shell} not found`
+    : `Working directory unavailable: ${cwd}`
+}
 
 /** Bash from PATH, when SHELL names no shell. */
 const bashOnPath = (path: string | undefined): string | undefined => {
@@ -154,6 +169,7 @@ export const run = (options: {
   let cancelled = false
   let settled = false
   let stopping: Promise<void> | undefined
+  let letGo: Timer.Cancel | undefined
   const spillDir = options.spillDir ?? tmpdir()
   /** A new full-output file holding `text`, capped at `maxSpillBytes`. */
   const open = (text: string): string | undefined => {
@@ -221,10 +237,12 @@ export const run = (options: {
     pipe.on("end", () => receive(own.write(decoder.end()) + own.end()))
     return own
   })
+  let release = () => {}
   const done = new Promise<Result>((resolve) => {
     const settle = async (exitCode: number | null) => {
       if (settled) return
       settled = true
+      letGo?.()
       await stopping
       for (const own of [...streams, redactor]) receive(own.end())
       flush()
@@ -242,9 +260,15 @@ export const run = (options: {
     child.on("close", (code) => settle(code))
     child.on("error", (error: NodeJS.ErrnoException) => {
       Log.write("shell.spawn", error)
-      receive(redactor.write(clean(`${error.code === "ENOENT" ? `${shell} not found` : `${shell} could not start`}\n`)))
+      receive(redactor.write(clean(`${spawnFailure(error, shell, options.cwd)}\n`)))
       settle(127)
     })
+    // A process that left the group survives the stop and can hold the output open, so `close` may never come.
+    release = () => {
+      child.stdout.destroy()
+      child.stderr.destroy()
+      void settle(child.exitCode)
+    }
   })
   return {
     done,
@@ -255,6 +279,9 @@ export const run = (options: {
         stopping = stopGroup(child.pid, cancelGraceMs).catch((error) => {
           Log.write("shell.stop", error)
           receive(redactor.write(clean("Could not stop the command.\n")))
+        })
+        void stopping.then(() => {
+          if (!settled) letGo = Timer.after(cancelGraceMs, release)
         })
       }
     }

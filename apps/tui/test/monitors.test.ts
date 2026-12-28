@@ -379,6 +379,29 @@ describe("restored shell monitors", () => {
     await until(() => world.observed.length === 1)
   })
 
+  it("says it asks, not that it watches, until the gate answers", async () => {
+    const gate = deferred<void>()
+    const world = harness({ values: ["ok"], restored: [shellMonitor], authorize: () => gate.promise })
+    let heard = 0
+    world.monitors.subscribe(() => heard++)
+    expect(world.monitors.asking).toBe(true)
+    expect(world.monitors.list()[0]).toMatchObject({ id: "log", status: "active", asking: true })
+    expect(JSON.parse(world.monitors.context())[0]).toMatchObject({ id: "log", asking: true })
+    gate.resolve()
+    await until(() => !world.monitors.asking)
+    expect(heard).toBeGreaterThan(0)
+    expect(world.monitors.list()[0]).not.toHaveProperty("asking")
+    // The mark is of this process; the conversation never records it.
+    expect(JSON.stringify(world.records)).not.toContain("asking")
+  })
+
+  it("stops asking for a monitor stopped while it waited", () => {
+    const world = harness({ values: ["ok"], restored: [shellMonitor], authorize: () => deferred<void>().promise })
+    world.monitors.stop("log")
+    expect(world.monitors.asking).toBe(false)
+    expect(world.monitors.list()[0]).toMatchObject({ status: "stopped" })
+  })
+
   it("drops a late approval for a monitor stopped while it waited", async () => {
     const gate = deferred<void>()
     const world = harness({ values: ["ok"], restored: [shellMonitor], authorize: () => gate.promise })

@@ -142,6 +142,8 @@ export class Monitors {
   >()
   private generations = new Map<string, number>()
   private listeners = new Set<() => void>()
+  /** Restored shell monitors whose approval is unanswered, by the generation that asked. */
+  private asks = new Map<string, number>()
   private closed = false
   constructor(private ports: Ports) {
     for (const monitor of ports.restored ?? []) {
@@ -153,7 +155,8 @@ export class Monitors {
       }
       // Not armed until the gate answers: the command never runs unapproved.
       const generation = this.bump(monitor.id)
-      ports.authorize(monitor).then(
+      this.asks.set(monitor.id, generation)
+      ports.authorize(monitor).finally(() => this.answered(monitor.id, generation)).then(
         () => {
           const current = this.monitors.get(monitor.id)
           if (current?.status === "active" && this.generations.get(monitor.id) === generation && !this.closed) {
@@ -168,6 +171,18 @@ export class Monitors {
       )
     }
   }
+  private answered(id: string, generation: number) {
+    if (this.asks.get(id) !== generation) return
+    this.asks.delete(id)
+    this.changed()
+  }
+  private changed() {
+    for (const listener of this.listeners) listener()
+  }
+  /** Whether a restored shell monitor waits for the person's approval, so nothing of it runs yet. */
+  get asking(): boolean {
+    return this.asks.size > 0
+  }
   subscribe = (listener: () => void): () => void => {
     this.listeners.add(listener)
     return () => {
@@ -177,7 +192,7 @@ export class Monitors {
   private save(monitor: Monitor) {
     this.ports.persist({ type: "monitor", monitor })
     this.monitors.set(monitor.id, monitor)
-    for (const listener of this.listeners) listener()
+    this.changed()
   }
   /** Persists and arms the monitor; returns before anything is observed. */
   create = (request: Request): { id: string; status: Monitor["status"] } => {
@@ -367,23 +382,29 @@ export class Monitors {
     if (monitor.status !== "active") return { id, status: monitor.status }
     this.disarm(id)
     this.bump(id)
+    this.asks.delete(id)
     this.save({ ...monitor, status: "stopped", endedAt: Date.now() })
     return { id, status: "stopped" }
   }
-  list = (): ReadonlyArray<Omit<Monitor, "seen">> =>
-    [...this.monitors.values()].map(({ seen: _seen, ...monitor }) => monitor)
+  /** `asking` marks one that waits for approval: it is active, but its command has not run. */
+  list = (): ReadonlyArray<Omit<Monitor, "seen"> & { readonly asking?: true }> =>
+    [...this.monitors.values()].map(({ seen: _seen, ...monitor }) =>
+      this.asks.has(monitor.id) ? { ...monitor, asking: true } : monitor
+    )
   context = (): string =>
     JSON.stringify(
-      this.list().map(({ id, title, status, updates, failure }) => ({
+      this.list().map(({ id, title, status, updates, failure, asking }) => ({
         id,
         title,
         status,
+        ...(asking === undefined ? {} : { asking }),
         updates,
         ...(failure === undefined ? {} : { failure: message(failure) })
       }))
     )
   dispose = (): Promise<void> => {
     this.closed = true
+    this.asks.clear()
     for (const id of [...this.stops.keys()]) this.disarm(id)
     return Promise.allSettled([...this.ticks.values()].map((tick) => tick.task)).then(() => {})
   }

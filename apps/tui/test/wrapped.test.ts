@@ -3,7 +3,7 @@ import * as AgentBudget from "@smthrs/agent/Budget"
 import * as SmithersPlugin from "@smthrs/agent/SmithersPlugin"
 import { afterEach, describe, expect, it } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdtempSync, readFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Approvals from "../src/approvals.ts"
@@ -317,6 +317,69 @@ it("continues a finished Claude Code worker with the person's prompt on its exis
   expect(argv[1]).toContain(`--resume ${session}`)
   expect(argv[1]).toContain("<<< Correct the cache key.")
   expect(argv[1]).not.toContain(`<<< ${Wrapped.continuePrompt}`)
+  workspace.dispose()
+})
+
+describe("a vendor's event stream", () => {
+  /** A `codex` that prints `lines`, then runs `after`. */
+  const codex = (lines: ReadonlyArray<object>, after = "") => {
+    const bin = mkdtempSync(join(tmpdir(), "tui-codex-"))
+    writeFileSync(join(bin, "events"), lines.map((line) => `${JSON.stringify(line)}\n`).join(""))
+    writeFileSync(join(bin, "codex"), `#!/bin/sh\ncat > /dev/null\ncat '${join(bin, "events")}'\n${after}\n`)
+    chmodSync(join(bin, "codex"), 0o755)
+    process.env.PATH = `${bin}:${saved.PATH}`
+  }
+  const run = (onFolded: (folded: Wrapped.Folded) => void = () => {}) =>
+    Wrapped.run(launch({ vendor: "codex", cwd: tmpdir(), session: undefined, approve: "ask" }), onFolded)
+  const answer = { type: "item.completed", item: { id: "i1", type: "agent_message", text: "Fixed." } }
+  const reconnect = { type: "error", message: "Reconnecting... 1/5" }
+  const completed = { type: "turn.completed", usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } }
+
+  it("ends done when Codex reconnected and then completed its turn", async () => {
+    codex([{ type: "thread.started", thread_id: "t" }, reconnect, answer, completed])
+    expect(await run().done).toEqual({ _tag: "done", answer: "Fixed." })
+  })
+
+  it("still fails on an error no completed turn followed", async () => {
+    codex([{ type: "thread.started", thread_id: "t" }, answer, reconnect])
+    expect(await run().done).toEqual({ _tag: "failed", message: "Reconnecting... 1/5" })
+    codex([reconnect, { type: "turn.failed", error: { message: "stream disconnected" } }])
+    expect(await run().done).toEqual({ _tag: "failed", message: "stream disconnected" })
+  })
+
+  it("stops the vendor and fails the run when its output cannot be taken", async () => {
+    codex([{ type: "thread.started", thread_id: "t" }, answer, completed], "exec sleep 30")
+    const started = Date.now()
+    let calls = 0
+    const outcome = await run(() => {
+      calls++
+      throw new Error("ENOSPC: no space left on device")
+    }).done
+    expect(outcome).toEqual({ _tag: "failed", message: "codex stopped: its output could not be recorded" })
+    expect(calls).toBe(1)
+    expect(Date.now() - started).toBeLessThan(10_000)
+  }, 15_000)
+})
+
+it("goes on with a wrapped worker whose own file the disk refuses, and says so once", async () => {
+  vendors("0.2")
+  const unsaved: Array<string> = []
+  const workspace = new Workspace({
+    host: host(),
+    workerSeat: "worker:test",
+    history: () => [],
+    persist: () => {},
+    unsaved: (failure) => unsaved.push(failure.file)
+  })
+  workspace.request({ id: "c", title: "Fix", prompt: "Fix the queue.", harness: "codex", by: "user" })
+  const tab = () => workspace.snapshot().tabs[0]!
+  await until(() => existsSync(tab().file))
+  // A directory in the file's place refuses every write, for root too.
+  rmSync(tab().file)
+  mkdirSync(tab().file)
+  await until(() => tab().status === "done" || tab().status === "failed")
+  expect(tab()).toMatchObject({ status: "done", answer: "Fixed the flaky queue." })
+  expect(unsaved).toEqual([tab().file])
   workspace.dispose()
 })
 

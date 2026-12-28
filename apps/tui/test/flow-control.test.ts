@@ -510,14 +510,14 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
       try {
         for (const id of ["a", "b", "c"]) runs.request({ id, flow: "held", input: {}, by: "user" })
         await wait(() => ["a", "b", "c"].every((id) => runs.get(id)?.status === "running"))
-        expect(runs.retry("stopped")).toEqual({ id: "stopped", status: "queued" })
+        expect(runs.retry("stopped", "user")).toEqual({ id: "stopped", status: "queued" })
         expect(runs.get("stopped")).toMatchObject({ runId, stopRequested: true, attempt: 2 })
         expect(records.at(-1)).toMatchObject({
           type: "flow",
           run: { id: "stopped", status: "queued", runId, stopRequested: true }
         })
         // Retrying a queued stop twice must neither launch work nor send the stop early.
-        expect(() => runs.retry("stopped")).toThrow("Only a failed, stopped, or parked run can be retried")
+        expect(() => runs.retry("stopped", "user")).toThrow("Only a failed, stopped, or parked run can be retried")
         expect((await local.events(runId)).some((event) => event.kind === "control.run.cancel-requested")).toBe(false)
         if (next === "stop") runs.cancel("stopped")
         else runs.cancel("a")

@@ -44,6 +44,10 @@ bun run tui --record             # latest saved conversation and its workers as 
 bun run tui --model openai:gpt-6.1-sol
 ```
 
+A conversation is open in one terminal at a time. While another terminal has
+it, `-c` and `-r` start a new conversation and `/resume` refuses, each saying
+so. A terminal that crashes lets go of it.
+
 At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
 consequential calls. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
@@ -107,13 +111,14 @@ Start with 1, or 3 if you have no account.
 
 Choose a key provider and paste the key: the TUI opens in the same terminal,
 with no restart. The key is typed with echo off and checked with the provider's
-model list, which bills nothing; every model call after that is billed to the
+model list, which bills nothing (an OpenAI key at
+`SMITHERS_OPENAI_COMPATIBLE_BASE_URL` when that is set); every model call after that is billed to the
 key's API account. A refused key, a key for another provider, an empty line or
 Ctrl+C returns to the menu to try again. Smithers keeps the key in memory for
 that session. It writes it to no file, and shell commands, workers' commands,
 Claude Code and Codex do not receive it. The menu does not offer a key that a
-key file, `SMITHERS_OPENAI_AUTH=chatgpt`, an account pool or a model proxy would
-override, or when input or output is not a terminal.
+key file, `SMITHERS_OPENAI_AUTH=chatgpt`, an account pool
+(`SMITHERS_ACCOUNT_POOL_URL`) or a model proxy would override, or when input or output is not a terminal.
 
 Markdown flows run on the same key in the same terminal, including one you save
 with `/save-flow` and start with **r**. Keep the suggested model when you save:
@@ -186,8 +191,11 @@ A command that declares `mode: "hermetic"` with `writes: []` runs unasked
 while the run has denied nothing when it is exactly `git status`, `git diff`,
 `git log`, `git show`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc` or `grep`, with
 only plain paths inside the repository and a few listed options: no quotes,
-expansion, pipes, redirection or chaining. Git commands ask again once `a`
-allows anything. Interpreters and test runners always ask. Every turn is told
+expansion, pipes, redirection or chaining. Git runs unasked only in the
+workspace's own repository, never in a nested one or in a directory a commit
+made to look like one, because a repository's settings can name programs to
+run. Once `a` allows anything, Git asks again until you restart. A monitor's
+command from a resumed conversation asks before it runs. Interpreters and test runners always ask. Every turn is told
 whether the repository uses jj or git.
 
 `--box owner/repo/workspace-id` (or `SMITHERS_BOX`) runs every worker's
@@ -415,9 +423,12 @@ wrote undo from the call's captured receipt; a named write another worker made
 during that command stays out of it, even one that reached its file through a
 symlink. A file changed since the run, a path outside the working directory
 (directly or through a symlink), and a binary or large change are listed
-unchecked with the reason; the other files still undo.
+unchecked with the reason; the other files still undo. A later edit that moved
+the run's lines counts as changed since the run, so undo never guesses which of
+two matching blocks to restore.
 Undo preserves a UTF-8 byte order mark and restores permissions after deletion
-or a combined text and permission change. A later permission change blocks
+or a combined text and permission change, keeping setuid, setgid and sticky
+bits. A later permission change blocks
 that restoration. If rollback fails, the warning names the affected files.
 **u** shows only when something can
 be undone and no turn, command, worker or flow runs. Afterwards the card reads
@@ -434,7 +445,9 @@ Diffs have syntax highlighting, line numbers, contextual hunks, and a split
 view on wide terminals. Filesystem flows capture edits, whole-file overwrites,
 patches, deletions, and moves; creation and deletion are marked with
 `/dev/null`, so they undo. Shell changes observed during a call are captured in Git and jj repositories;
-shell edits outside a repository have no automatic diff. Binary, large, or excessively
+shell edits outside a repository have no automatic diff. A changed path that
+could not be read, such as a new link to a directory, reads `Change not captured`
+beside the diffs of the others. Binary, large, or excessively
 expensive diffs are labeled instead of rendered as incomplete hunks.
 
 Agents construct UI in sandboxed JavaScript cells through ordinary flows:

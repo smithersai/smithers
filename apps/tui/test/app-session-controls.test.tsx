@@ -190,6 +190,43 @@ afterEach(async () => {
   }
 })
 
+test("a launch that resumes a conversation open elsewhere starts a new one and leaves that file alone", async () => {
+  await act(async () => {
+    setup!.renderer.destroy()
+    await setImmediate()
+  })
+  const elsewhere = Session.claim(active.file)
+  // The closed app let go of it.
+  expect(elsewhere).toBeDefined()
+  const before = readFileSync(active.file, "utf8")
+  await act(async () => {
+    setup = await testRender(
+      <App
+        host={{
+          cwd,
+          judged: false,
+          dispose: async () => {},
+          run: () => ({ done: Promise.resolve({ _tag: "done", answer: "New answer" }), cancel: () => {} })
+        }}
+        seat="replay:chat"
+        models={[{ seat: "replay:chat", label: "Replay", provider: "Fixture" }]}
+        contextWindow={() => 10000}
+        resume={active.file}
+      />,
+      { width: 140, height: 35, exitOnCtrlC: false }
+    )
+    await setImmediate()
+  })
+  await render()
+  await waitFor(() => frame().includes("open in another terminal"))
+  expect(frame()).not.toContain("Earlier question")
+  await command("Fresh start")
+  const fresh = () => Session.list(cwd).filter((each) => each.file !== active.file && each.file !== saved.file)
+  await waitFor(() => fresh().length === 1)
+  expect(readFileSync(active.file, "utf8")).toBe(before)
+  elsewhere!.release()
+})
+
 const combinations = ["chat", "worker", "flow"].flatMap((work) =>
   // /fork left with client time travel in the MVP cut (#3385).
   ["new", "resume"].map((verb) => ({ work, verb }))
@@ -298,6 +335,27 @@ test.each(combinations)(
   },
   15000
 )
+
+test("a conversation another terminal has open is not opened, and opens once it is closed there", async () => {
+  // SQLite locks per connection, so a second claim in this process stands for another terminal's.
+  const elsewhere = Session.claim(saved.file)!
+  await type("Kept draft")
+  await palette("resume")
+  await chooseSaved()
+  await waitFor(() => frame().includes("open in another terminal"))
+  expect(frame()).toContain("Earlier question")
+  expect(frame()).toContain("Kept draft")
+  expect(readFileSync(saved.file, "utf8")).toBe(savedBytes)
+  elsewhere.release()
+  await palette("resume")
+  await chooseSaved()
+  await waitFor(() => frame().includes("Saved question"))
+  // This terminal has the one it shows, and has let go of the one it left.
+  expect(Session.claim(saved.file)).toBeUndefined()
+  const left = Session.claim(active.file)
+  expect(left).toBeDefined()
+  left!.release()
+})
 
 test("cancelling the resume picker keeps its original conversation and unsent draft", async () => {
   await type("Kept draft")

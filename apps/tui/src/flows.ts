@@ -162,6 +162,7 @@ const unloaded = (flow: string) =>
 export interface Run {
   readonly id: string
   readonly flow: string
+  /** Who asked for the current attempt: a retry records who retried. */
   readonly by: "user" | "agent"
   readonly input: Record<string, unknown>
   /** The original input as JSON, for deduplication. */
@@ -586,12 +587,16 @@ export class FlowRuns {
     if (run === undefined || run.status === "cancelled") return
     this.runs.move({ ...run, endedAt: Date.now(), message: failure, failure }, "fail")
   }
+  /** Refuses a flow the last listing keeps from the model; `prepare` checks the current one. */
+  private modelMayStart(flow: string): void {
+    if (this.cache.find((each) => each.name === flow)?.modelInvocable === false) {
+      throw new FlowError("person_only", `${flow} is not for a model to start`, { subject: flow })
+    }
+  }
   request = (request: Request): { id: string; status: Run["status"] } => {
     if (this.closed) throw new TabError("closed", "Session closed")
     if (this.options.port === undefined) throw new TabError("flows_unavailable", "Flows unavailable")
-    if (request.by === "agent" && this.cache.find((each) => each.name === request.flow)?.modelInvocable === false) {
-      throw new FlowError("person_only", `${request.flow} is not for a model to start`, { subject: request.flow })
-    }
+    if (request.by === "agent") this.modelMayStart(request.flow)
     if (this.unloaded(request.flow)) throw unloaded(request.flow)
     const requested = JSON.stringify(request.input)
     let existing = request.id === undefined ? undefined : this.runs.get(request.id)
@@ -716,8 +721,9 @@ export class FlowRuns {
       run.status === "requested" ? "launch" : undefined
     )
     try {
-      // Retry on a parked run is Continue: it approves the open request, such as a budget raise.
-      const gate = openGate(this.events.get(id) ?? [])
+      // A person's retry of a parked run is Continue: it approves the open request, such as a budget raise.
+      // The model approves nothing: its resume parks again on the same request.
+      const gate = run.by === "agent" ? undefined : openGate(this.events.get(id) ?? [])
       if (gate !== undefined && this.options.port!.approve !== undefined) {
         await this.options.port!.approve(gate.approval)
       }
@@ -827,8 +833,12 @@ export class FlowRuns {
     this.attempt(id)
     this.runs.move({ ...run, endedAt: Date.now() }, "cancel")
   }
-  /** Runs a failed or stopped run again; the receipt says whether it waits for a seat. */
-  retry = (id: string): { id: string; status: Run["status"] } => {
+  /**
+   * Runs a failed or stopped run again; the receipt says whether it waits for a seat. `by` is who asks: a
+   * person's retry of a parked run approves what it waits for, so the model's `tab.retry` passes `agent` and is
+   * refused there, as it is for a flow it may not start.
+   */
+  retry = (id: string, by: Run["by"]): { id: string; status: Run["status"] } => {
     const run = this.runs.get(id)
     if (run === undefined) throw new TabError("unknown_tab", "Unknown tab", id)
     if (!actions(run).retry && !actions(run).continue) {
@@ -840,12 +850,19 @@ export class FlowRuns {
     }
     if (this.closed) throw new TabError("closed", "Session closed")
     if (this.options.port === undefined) throw new TabError("flows_unavailable", "Flows unavailable")
-    const { endedAt: _ended, answer: _answer, launchedAt: _launched, failure: _failure, ...previous } = run
-    // Each retry is new work with its own clock, so it is estimated and scored on its own.
     const resume = run.runId !== undefined &&
       (run.status === "parked" || run.message === interrupted || run.resumeRequested)
+    if (by === "agent") {
+      if (run.status === "parked" || (resume && openGate(this.events.get(id) ?? []) !== undefined)) {
+        throw new TabError("waits_for_person", `${id} waits for a person; only they can continue it`, id)
+      }
+      this.modelMayStart(run.flow)
+    }
+    const { endedAt: _ended, answer: _answer, launchedAt: _launched, failure: _failure, ...previous } = run
+    // Each retry is new work with its own clock, so it is estimated and scored on its own.
     const rest = {
       ...previous,
+      by,
       attempt: (run.attempt ?? 1) + 1,
       startedAt: Date.now(),
       resumeRequested: resume ? true as const : undefined,

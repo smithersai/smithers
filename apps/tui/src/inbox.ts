@@ -103,7 +103,9 @@ export const rows = (input: {
   /** Build target revisions waiting for approval; each is a Needs you row. */
   readonly targets?: ReadonlyArray<TargetApprovals.Row>
   /** Only the active ones show. */
-  readonly monitors?: ReadonlyArray<Pick<Monitors.Monitor, "id" | "title" | "watch" | "createdAt" | "status">>
+  readonly monitors?: ReadonlyArray<
+    Pick<Monitors.Monitor, "id" | "title" | "watch" | "createdAt" | "status"> & { readonly asking?: true }
+  >
   /** Where pending approvals come from: a tab id or `flow:<id>`; each puts its node under Needs you. */
   readonly approvals?: ReadonlyArray<string>
 }): ReadonlyArray<Section> => {
@@ -204,7 +206,8 @@ export const rows = (input: {
       group: "working",
       level: 0,
       monitor: { id: monitor.id, title: monitor.title, watch: monitor.watch, createdAt: monitor.createdAt },
-      status: "running",
+      // It runs nothing until the person answers its approval.
+      status: monitor.asking === true ? "waiting" : "running",
       name: monitor.title,
       seat: "monitor",
       clock: Tabs.clock(Math.max(0, input.now - monitor.createdAt))

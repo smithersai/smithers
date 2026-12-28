@@ -147,6 +147,54 @@ describe("shell output", () => {
     }
   }, 10_000)
 
+  // perl's setsid leaves the process group and keeps the output pipe, as a daemon does.
+  it.skipIf(Bun.which("perl") === null)("settles a cancel while an escaped process holds the output open", async () => {
+    const escaped = Promise.withResolvers<number>()
+    const run = Shell.run({
+      command:
+        "perl -MPOSIX -e '$| = 1; fork and exit; setsid; print \"escaped-$$\\n\"; sleep 30'; echo started; sleep 30",
+      cwd: tmpdir(),
+      env: { PATH: process.env.PATH, SHELL: "/bin/bash" },
+      onOutput: (text) => {
+        const found = /escaped-(\d+)/.exec(text)
+        if (found !== null && text.includes("started")) escaped.resolve(Number(found[1]))
+      }
+    })
+    const pid = await escaped.promise
+    try {
+      const start = Date.now()
+      run.cancel()
+      const outcome = await Promise.race([run.done, Bun.sleep(Shell.cancelGraceMs * 2 + 3000)])
+      expect(outcome).toMatchObject({ cancelled: true })
+      expect(outcome!.output).toContain("started")
+      expect(Date.now() - start).toBeLessThan(Shell.cancelGraceMs * 2 + 2500)
+    } finally {
+      process.kill(pid, "SIGKILL")
+    }
+  }, 15_000)
+
+  it("names a missing working directory, not the shell", async () => {
+    const cwd = join(mkdtempSync(join(tmpdir(), "tui-shell-cwd-")), "gone")
+    const result = await Shell.run({
+      command: "true",
+      cwd,
+      env: { PATH: process.env.PATH, SHELL: "/bin/bash" },
+      onOutput: () => {}
+    }).done
+    expect(result).toMatchObject({ exitCode: 127, output: `Working directory unavailable: ${cwd}` })
+  })
+
+  it("keeps the end of one long line, with or without its newline", () => {
+    const line = "x".repeat(200_000) + "END"
+    for (const text of [line, `${line}\n`]) {
+      const kept = Shell.tail(text)
+      expect(kept.truncated).toBe(true)
+      expect(kept.text.trimEnd()).toEndWith("xEND")
+    }
+    // A cut line is still dropped when whole lines follow it.
+    expect(Shell.tail(`${line}\nwhole\n`).text.trim()).toBe("whole")
+  })
+
   it("stops a SIGTERM-resistant process group and settles cancellation once", async () => {
     let started = () => {}
     const ready = new Promise<void>((resolve) => {

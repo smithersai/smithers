@@ -160,18 +160,24 @@ export function App(props: AppProps) {
     }
   }, [renderer])
   const [restored] = useState((): {
+    writer: Session.Owned | undefined
     current: ReturnType<typeof Session.restore> | undefined
-    file: string | undefined
     /** The interrupted turn's outcome, appended once the writer exists. */
     receipt?: Session.Record
-    damaged?: string
+    /** Why it did not open: damaged, or open in another terminal. A new conversation starts instead. */
+    refused?: string
   } => {
-    if (props.resume === undefined) return { current: undefined, file: undefined }
+    if (props.resume === undefined) return { writer: undefined, current: undefined }
+    const writer = Session.claim(props.resume)
+    if (writer === undefined) {
+      return { writer, current: undefined, refused: `${Session.openElsewhere} Started a new one.` }
+    }
     try {
       const recovered = Session.recover(Session.load(props.resume))
-      return { current: Session.restore(recovered.records), file: props.resume, receipt: recovered.receipt }
+      return { writer, current: Session.restore(recovered.records), receipt: recovered.receipt }
     } catch (error) {
-      return { current: undefined, file: undefined, damaged: Session.quarantine(props.resume, error) }
+      writer.release()
+      return { writer: undefined, current: undefined, refused: Session.quarantine(props.resume, error) }
     }
   })
   const [transcript, setTranscript] = useState(restored.current?.transcript ?? Transcript.empty)
@@ -203,9 +209,10 @@ export function App(props: AppProps) {
     setStatus(text, "danger")
     setTranscript((current) => Transcript.alert(current, text, Date.now()))
   }, [])
-  const durableWriter = useRef<Session.Writer>(
-    restored.file === undefined ? Session.create(props.host.cwd) : Session.reopen(restored.file)
-  )
+  const [opening] = useState(() => restored.writer ?? Session.begin(props.host.cwd))
+  const durableWriter = useRef<Session.Owned>(opening)
+  // `/connect` and a remount open the conversation again in this process; the end of the process lets go by itself.
+  useEffect(() => () => durableWriter.current.release(), [])
   const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
@@ -239,6 +246,7 @@ export function App(props: AppProps) {
       workerSeat: props.workerSeat ?? props.seat,
       history: () => entries.current,
       persist: writer.current.append,
+      unsaved,
       ...(restoredTabs === undefined ? {} : { restored: restoredTabs }),
       ...(props.flows === undefined ? {} : {
         agents: Agents.port({
@@ -405,6 +413,7 @@ export function App(props: AppProps) {
       if (Debug.enabled) Debug.logEvent("flow-runs")
       setRevision((value) => value + 1)
     }), [runs])
+  useEffect(() => monitors.subscribe(() => setRevision((value) => value + 1)), [monitors])
   useEffect(() =>
     contributions.subscribe(() => {
       if (Debug.enabled) Debug.logEvent("contributions")
@@ -541,10 +550,12 @@ export function App(props: AppProps) {
   }, [revision, runs, openForm, changeForm, approvals, picker, draft, saveFlow.step])
   const snapshot = workspace.snapshot()
   const { search, parsed: parsedPalette } = Pickers.useSearch({ picker, setPicker, cwd: props.host.cwd, setStatus })
-  // One shared clock drives foreground and background progress through settlement.
+  // One shared clock drives foreground and background progress through settlement, and arms the approval
+  // a restored monitor asks for while nothing else runs.
   const sampledAt = Date.now()
   const clockRunning = turn !== undefined || shell !== undefined || undoing !== undefined || workspace.busy ||
-    runs.busy || flowRuns.some((run) => run.endedAt !== undefined && sampledAt - run.endedAt < NOTICE_SETTLE_MS) ||
+    monitors.asking || runs.busy ||
+    flowRuns.some((run) => run.endedAt !== undefined && sampledAt - run.endedAt < NOTICE_SETTLE_MS) ||
     search?.status === "running" ||
     snapshot.tabs.some((tab) => tab.endedAt !== undefined && sampledAt - tab.endedAt < NOTICE_SETTLE_MS)
   const now = useClock(clockRunning, 100)
@@ -666,10 +677,10 @@ export function App(props: AppProps) {
       smithersPanel === undefined ? [] : [{ kind: "panel", placement: "tab", panel: smithersPanel }]
     )
   }, [contributions, smithersKey])
-  // Built-in plugin: monitors, one `plugin:monitors` status item while any is active.
+  // Built-in plugin: monitors, one `plugin:monitors` status item while any watches.
   useEffect(() => {
     const sync = () => {
-      const active = monitors.list().filter((each) => each.status === "active")
+      const active = monitors.list().filter((each) => each.status === "active" && each.asking !== true)
       contributions.plugin(
         "monitors",
         active.length === 0 ? [] : [{
@@ -1022,7 +1033,7 @@ export function App(props: AppProps) {
     )
   }
   useEffect(() => {
-    if (restored.damaged !== undefined) setStatus(restored.damaged, "danger")
+    if (restored.refused !== undefined) setStatus(restored.refused, "danger")
   }, [])
 
   // A dialog's rows follow the dialog and its sources, never the 100 ms clock: the palette ranks every file.
@@ -1143,17 +1154,26 @@ export function App(props: AppProps) {
     setQueue(PromptQueue.remove(live.current.followUps, first.id))
     return first
   }, [setQueue])
+  /** Queued messages a finished run could not take, each tried once per run: they stay queued to restore or resend. */
+  const refusedMessages = useRef(new Set<string>())
   // An agent's queued message starts its next turn once it finishes; a stopped agent keeps its queue.
   useEffect(() => {
     for (const tab of workspace.snapshot().tabs) {
       if (tab.status !== "done" && tab.status !== "failed") continue
-      const next = dequeue(queueScope(tab))
+      const scope = queueScope(tab)
+      const next = PromptQueue.next(live.current.followUps, scope)
       if (next === undefined) continue
+      const attempt = `${next.id}:${workerRun(tab)}`
+      if (refusedMessages.current.has(attempt)) continue
       try {
         workspace.continue(tab.id, next.text)
       } catch (error) {
+        refusedMessages.current.add(attempt)
         setStatus(Failures.line("worker", error), "warning")
+        continue
       }
+      // Only a message the worker took leaves the queue.
+      dequeue(scope)
     }
   }, [revision, followUps, workspace, dequeue, setStatus])
 
@@ -1169,8 +1189,8 @@ export function App(props: AppProps) {
       () => setStatus("Copy failed: no pbcopy, wl-copy, xclip or xsel", "warning")
     ), [renderer])
 
-  // The store has no subscription; a request exists only while work runs, so
-  // it is read on its own slower poll while the work clock runs.
+  // The store has no subscription; a request exists only while work runs or a
+  // restored monitor asks, so it is read on its own slower poll while the work clock runs.
   useEffect(() => {
     const ports = props.host.approvals
     if (ports === undefined || ports.mode !== "ask") return
@@ -1198,22 +1218,38 @@ export function App(props: AppProps) {
   }, [clockRunning, props.host, setStatus])
 
   // A build elsewhere leaves a pending target revision; it is read on its own slow poll.
+  /** Reads in flight: a slow one is never joined by the next poll. */
+  const readingTargets = useRef(0)
+  /** The last read's failure, so one that lasts is said once, not at every poll. */
+  const targetsFailure = useRef<string | undefined>(undefined)
   const readTargets = useCallback(() => {
     const port = props.targets
     if (port === undefined) return
+    readingTargets.current++
     port.pending().then(
-      (listed) =>
+      (listed) => {
+        targetsFailure.current = undefined
         setTargets((current) =>
           current.length === listed.length && current.every((each, index) => each.key === listed[index]!.key)
             ? current
             : listed
-        ),
-      (error) => setStatus(Failures.line("approvals", error), "danger")
-    )
+        )
+      },
+      (error) => {
+        const line = Failures.line("approvals", error)
+        if (targetsFailure.current === line) return
+        targetsFailure.current = line
+        setStatus(line, "danger")
+      }
+    ).finally(() => {
+      readingTargets.current--
+    })
   }, [props.targets, setStatus])
   useEffect(() => {
     readTargets()
-    return Timer.every(10_000, readTargets)
+    return Timer.every(10_000, () => {
+      if (readingTargets.current === 0) readTargets()
+    })
   }, [readTargets])
 
   const quitting = useRef(false)
@@ -1238,6 +1274,7 @@ export function App(props: AppProps) {
     ])))
       .then(() => {
         renderer.destroy()
+        durableWriter.current.release()
         leave()
       })
   }, [renderer, props.host, props.flows, workspace, runs, monitors, stopEditor])
@@ -1296,7 +1333,7 @@ export function App(props: AppProps) {
         delegate: workspace.request,
         read: (id) => (runs.has(id) ? runs.read(id) : workspace.read(id)),
         list: () => [...workspace.snapshot().tabs, ...runs.snapshot()],
-        retry: (id) => (runs.has(id) ? runs.retry(id) : workspace.retry(id, "agent")),
+        retry: (id) => (runs.has(id) ? runs : workspace).retry(id, "agent"),
         monitors,
         ...(props.flows === undefined ? {} : {
           flows: {
@@ -1495,9 +1532,10 @@ export function App(props: AppProps) {
    * `next`, whose records are `records`. Prompt history carries over when
    * `records` has none (`/new`).
    */
-  const adopt = useCallback((next: Session.Writer, records: ReadonlyArray<Session.Record>) => {
+  const adopt = useCallback((next: Session.Owned, records: ReadonlyArray<Session.Record>) => {
     const recovered = Session.recover(records)
     const state = Session.restore(recovered.records)
+    if (durableWriter.current !== next) durableWriter.current.release()
     durableWriter.current = next
     writer.current = Session.guarded(next, unsaved)
     if (recovered.receipt !== undefined) writer.current.append(recovered.receipt)
@@ -1542,18 +1580,22 @@ export function App(props: AppProps) {
   }, [props.flows, changeForm, unsaved, contribute, contributions, setQueue])
 
   const newSession = useCallback(() => {
-    adopt(Session.create(props.host.cwd), [])
+    adopt(Session.begin(props.host.cwd), [])
     setStatus("New conversation started")
   }, [adopt, props.host.cwd, setStatus])
 
   const openSession = useCallback((file: string) => {
+    // The conversation already open here is this process's own to read again.
+    const next = file === durableWriter.current.file ? durableWriter.current : Session.claim(file)
+    if (next === undefined) return setStatus(Session.openElsewhere, "warning")
     let records: ReadonlyArray<Session.Record>
     try {
       records = Session.load(file)
     } catch (error) {
+      if (next !== durableWriter.current) next.release()
       return setStatus(Session.quarantine(file, error), "danger")
     }
-    const state = adopt(Session.reopen(file), records)
+    const state = adopt(next, records)
     setStatus(`Resumed ${state.name ?? basename(file)}`)
   }, [adopt, setStatus])
 
@@ -1751,7 +1793,7 @@ export function App(props: AppProps) {
         if (occupied()) {
           setStatus("Stop running work first", "warning")
         } else {
-          adopt(Session.create(props.host.cwd), [])
+          adopt(Session.begin(props.host.cwd), [])
           setStatus("Conversation cleared")
         }
         return true
@@ -2018,7 +2060,15 @@ export function App(props: AppProps) {
       return
     }
     if (open.kind === "model") return switchSeat(value)
-    if (open.kind === "worker-model") return workspace.retry(open.id, "user", value)
+    if (open.kind === "worker-model") {
+      try {
+        workspace.retry(open.id, "user", value)
+      } catch (error) {
+        // The worker can start or settle while the picker is open.
+        setStatus(Failures.line("retry", error), "warning")
+      }
+      return
+    }
     if (open.kind === "flows") {
       command(`/flow ${value}`)
       return
@@ -2146,7 +2196,7 @@ export function App(props: AppProps) {
       case "run":
         try {
           if (chosen.action === "stop") runs.cancel(chosen.id)
-          else runs.retry(chosen.id)
+          else runs.retry(chosen.id, "user")
         } catch (error) {
           setStatus(Failures.line(chosen.action, error), "warning")
         }
@@ -2659,14 +2709,14 @@ export function App(props: AppProps) {
         release: () => flushSync(() => setPanelFocus(false)),
         retryRun: (id) => {
           try {
-            runs.retry(id)
+            runs.retry(id, "user")
           } catch (error) {
             setStatus(Failures.line("retry", error), "warning")
           }
         },
         continueRun: (id) => {
           try {
-            runs.retry(id)
+            runs.retry(id, "user")
           } catch (error) {
             setStatus(Failures.line("continue", error), "warning")
           }

@@ -158,6 +158,8 @@ const tab = (failure: TabError): UserFailureCopy => {
       return copy("user", `${id === undefined ? "No such tab" : `No tab ${id}`}.`)
     case "not_retryable":
       return copy("user", "Only a failed, stopped or parked tab can be retried.")
+    case "waits_for_person":
+      return copy("user", "Only a person can continue a paused run.")
     case "not_capped":
       return copy("user", "Only a worker stopped at its cap takes a new one.")
     case "not_failed":

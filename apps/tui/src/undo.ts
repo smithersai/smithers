@@ -6,7 +6,6 @@
  * person kept checked, rolling back on an IO error.
  */
 import * as SubagentCard from "@smthrs/rpc/SubagentCard"
-import { applyPatch, reversePatch } from "diff"
 import { randomUUID } from "node:crypto"
 import { chmod, mkdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
@@ -256,7 +255,7 @@ export const plan = async (
       ? false
       : parsed.hunks.length === 0
       ? content ?? ""
-      : applyPatch(content ?? "", reversePatch(parsed))
+      : Changes.reverted(content ?? "", parsed)
     if (restored === false || (before === undefined && restored !== "")) {
       refuse(path, "changed")
       continue
@@ -372,6 +371,12 @@ export const recorded = (plan: Plan, files: ReadonlyArray<File>): ReadonlyArray<
   ...plan.settled
 ]
 
+/** Receipts record permission bits only: the setuid, setgid and sticky bits are the file's own, compared and kept as found. */
+const permissions = 0o777
+
+/** `mode`'s permission bits with the special bits `path` has now. */
+const withSpecial = (mode: number, now: number | undefined): number => mode | ((now ?? 0) & ~permissions)
+
 const modeOf = async (path: string): Promise<number | undefined> => {
   try {
     return (await stat(path)).mode & 0o7777
@@ -443,7 +448,8 @@ export const commit = async (
     const path = resolve(cwd, file.path)
     try {
       const mode = await modeOf(path)
-      if ((await read(path)) !== file.current || (file.currentMode !== undefined && mode !== file.currentMode)) {
+      const bits = mode === undefined ? undefined : mode & permissions
+      if ((await read(path)) !== file.current || (file.currentMode !== undefined && bits !== file.currentMode)) {
         moved.push(file.path)
       }
       modes.set(file.path, mode)
@@ -457,6 +463,8 @@ export const commit = async (
     }
   }
   if (moved.length > 0) return { _tag: "Conflict", paths: moved.sort() }
+  /** The mode a write gives `file`; `undefined` keeps the one it has. */
+  const modeFor = (file: File) => file.mode === undefined ? undefined : withSpecial(file.mode, modes.get(file.path))
   const applied: Array<File> = []
   /** Puts back what this undo wrote; `failed` is the file whose write threw, if any. */
   const rollback = async (failed: File | undefined) => {
@@ -471,7 +479,7 @@ export const commit = async (
         const bits = await modeOf(path)
         if (now === file.current && bits === mode) return
         // Another writer's changes, including chmod, win over rollback.
-        const written = file.next === null ? undefined : file.mode ?? mode ?? (0o666 & ~process.umask())
+        const written = file.next === null ? undefined : modeFor(file) ?? mode ?? (0o666 & ~process.umask())
         if (!published || now !== file.next || bits !== written) return kept.push(file.path)
         await write(path, file.current, mode)
         if ((await read(path)) !== file.current || (await modeOf(path)) !== mode) unrestored.push(file.path)
@@ -500,7 +508,7 @@ export const commit = async (
           ...(result.restored ? {} : result)
         }
       }
-      await write(path, file.next, file.mode)
+      await write(path, file.next, modeFor(file))
       applied.push(file)
     } catch (error) {
       return { _tag: "WriteFailed", path: file.path, message: errno(error), ...await rollback(file) }

@@ -5,7 +5,7 @@ import * as Cell from "@smthrs/harness/Cell"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Effect, Option } from "effect"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -873,6 +873,43 @@ test("Alt+Enter in a running agent tab queues the message until that agent finis
   expect(records().filter((record) => record.type === "queued").map((record) => record.prompt))
     .toMatchObject([{ text: "Then list the files you read", scope: "tab:review" }])
 })
+
+test("a queued message the finished agent cannot take stays queued", async () => {
+  await delegate(turns[0]!.input)
+  await openWorker()
+  await type("Then list the files you read")
+  await key("RETURN", { meta: true })
+  // A damaged worker file refuses to load, so the agent cannot continue.
+  appendFileSync(tabs().at(-1)!.tab.file, "not a record\n")
+  await finish(1, { _tag: "done", answer: "Reviewed" })
+  await until(() => tabs().at(-1)!.tab.status === "done")
+  await key("a")
+  await key("BACKSPACE")
+  expect(turns).toHaveLength(2)
+  expect(frame()).toContain("Follow-up: Then list the files you read")
+  await key("ARROW_UP", { meta: true })
+  expect(composer().plainText).toBe("Then list the files you read")
+})
+
+test("a worker retried elsewhere while its model picker is open refuses the choice and says so", async () => {
+  await delegate(turns[0]!.input)
+  await openWorker()
+  await finish(1, { _tag: "failed", message: "Review refused", detail: "Fixture refusal" })
+  await key("m", { meta: true })
+  await until(() => frame().includes("Select model"))
+  await act(async () => {
+    turns[0]!.input.runtime!.retry!("review")
+    await setImmediate()
+  })
+  await render()
+  expect(turns).toHaveLength(3)
+  await key("RETURN")
+  await until(() => frame().includes("Only a failed, stopped or parked tab can be retried."))
+  expect(turns).toHaveLength(3)
+  expect(turns[2]!.cancelled).toBe(0)
+  await type("Still here")
+  expect(composer().plainText).toContain("Still here")
+}, 15_000)
 
 test("a stopped agent keeps its queued message for Alt+Up and never starts it", async () => {
   await delegate(turns[0]!.input)

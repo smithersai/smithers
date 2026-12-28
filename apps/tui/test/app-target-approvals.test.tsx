@@ -1,13 +1,15 @@
 import { testRender } from "@opentui/react/test-utils"
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate, setTimeout } from "node:timers/promises"
 import { act } from "react"
 import { App } from "../src/app.tsx"
+import * as Failures from "../src/failures.ts"
 import type * as Host from "../src/host.ts"
 import type * as TargetApprovals from "../src/target-approvals.ts"
+import * as Timer from "../src/timer.ts"
 
 // App boundary units: the target port is the seam (its database side is
 // covered by target-approvals.test.ts); rendering, keys and focus are real.
@@ -119,4 +121,90 @@ test("a refused decision keeps the row and says so", async () => {
   await waitFor(() => /not sent/i.test(frame()))
   expect(frame()).toContain("//images:push 177f95506bee")
   expect(decisions).toEqual([])
+})
+
+/** Remounts with `pending` as the target read; `poll` is what the slow timer runs. */
+const remount = async (read: TargetApprovals.Port["pending"]) => {
+  const every = Timer.every
+  let poll: (() => void) | undefined
+  const timer = spyOn(Timer, "every").mockImplementation((ms, run) => {
+    if (ms !== 10_000) return every(ms, run)
+    poll = run
+    return () => {}
+  })
+  try {
+    await act(async () => {
+      setup!.renderer.destroy()
+      await setImmediate()
+    })
+    await act(async () => {
+      setup = await testRender(
+        <App
+          host={{
+            cwd: join(root, "workspace"),
+            judged: false,
+            run: () => ({ done: new Promise(() => {}), cancel: () => {} }),
+            dispose: async () => {}
+          }}
+          seat="replay:test"
+          models={[{ seat: "replay:test", label: "Replay", provider: "Fixture" }]}
+          contextWindow={() => 10000}
+          targets={{ ...port, pending: read }}
+        />,
+        { width: 100, height: 30, exitOnCtrlC: false }
+      )
+      await setImmediate()
+    })
+  } finally {
+    timer.mockRestore()
+  }
+  return async () => {
+    await act(async () => {
+      poll!()
+      await setImmediate()
+    })
+    await setup!.renderOnce()
+  }
+}
+
+test("a target read still in flight is not joined by the next poll", async () => {
+  let reads = 0
+  const gate = Promise.withResolvers<ReadonlyArray<TargetApprovals.Row>>()
+  const poll = await remount(() => {
+    reads++
+    return reads === 1 ? gate.promise : Promise.resolve([])
+  })
+  await poll()
+  await poll()
+  expect(reads).toBe(1)
+  await act(async () => {
+    gate.resolve([])
+    await setImmediate()
+  })
+  await poll()
+  expect(reads).toBe(2)
+})
+
+test("a target read that keeps failing says so once, and again after it recovers", async () => {
+  let broken = true
+  const poll = await remount(async () => {
+    if (broken) throw new Error("database is locked")
+    return []
+  })
+  const line = Failures.line("approvals", new Error("database is locked"))
+  await waitFor(() => frame().includes(line.slice(0, 20)))
+  // A submit clears the notice; the same failure does not bring it back.
+  await act(async () => {
+    await setup!.mockInput.typeText("Go on")
+  })
+  await press("RETURN")
+  await waitFor(() => !frame().includes(line.slice(0, 20)))
+  await poll()
+  await poll()
+  expect(frame()).not.toContain(line.slice(0, 20))
+  broken = false
+  await poll()
+  broken = true
+  await poll()
+  await waitFor(() => frame().includes(line.slice(0, 20)))
 })

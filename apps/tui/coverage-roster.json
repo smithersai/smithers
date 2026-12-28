@@ -57,6 +57,7 @@
   "src/print.ts",
   "src/reads.ts",
   "src/record-command.ts",
+  "src/redacted.ts",
   "src/replay.ts",
   "src/review-view.tsx",
   "src/run-card-view.tsx",

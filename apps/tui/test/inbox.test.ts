@@ -252,6 +252,15 @@ describe("the overview inbox", () => {
     expect(row).toMatchObject({ name: "Watch ci", seat: "monitor", status: "running", monitor: { id: "ci" } })
     expect(row.clock).not.toBe("")
     expect(Inbox.peek(row, () => Transcript.empty)).toEqual(["Tell me when ci changes"])
+    // One restored under `--approve ask` watches nothing until the person answers.
+    const asking = Inbox.rows({
+      tabs: [],
+      runs: [],
+      models: [],
+      now,
+      monitors: [{ ...monitor("ci", "active"), asking: true }]
+    })
+    expect(asking[0]!.rows[0]).toMatchObject({ status: "waiting", monitor: { id: "ci" } })
     const stoppedOnly = Inbox.rows({
       tabs: [],
       runs: [],

@@ -437,6 +437,62 @@ describe("undo", () => {
     expect(get(cwd, "a.ts")).toBe(`${expected.join("\n")}\n`)
   })
 
+  it("refuses a block changed again since, and never undoes a lookalike block instead", async () => {
+    const cwd = scratch()
+    const file = (values: ReadonlyArray<number>) =>
+      `${values.map((value) => `{\n  a\n  b\n  c\n  v ${value}\n  d\n  e\n  f\n}`).join("\n")}\n`
+    put(cwd, "a.txt", file([1, 1, 1, 1, 2]))
+    const r = recorder(cwd)
+    r.prompt("edit block 2")
+    r.cell()
+    await r.call("write", { path: "a.txt" }, write(cwd, "a.txt", file([1, 2, 1, 1, 2])))
+    r.settle()
+    const since = file([1, 3, 1, 1, 2])
+    put(cwd, "a.txt", since)
+    const plan = await Undo.plan(cwd, Undo.run(r.transcript())) as Undo.Plan
+    expect(entries(plan)).toEqual([{ path: "a.txt", refused: "changed" }])
+    expect(Undo.ready(plan).size).toBe(0)
+    expect(await Undo.commit(cwd, Undo.chosen(plan, new Set(["a.txt"])))).toBeUndefined()
+    expect(get(cwd, "a.txt")).toBe(since)
+  })
+
+  it("restores CRLF lines and a file with no final newline byte for byte", async () => {
+    const cwd = scratch()
+    const cases = [
+      ["crlf.txt", "a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"],
+      ["end.txt", "a\nb", "a\nB"]
+    ] as const
+    for (const [path, before, after] of cases) {
+      put(cwd, path, before)
+      const r = recorder(cwd)
+      r.prompt("edit")
+      r.cell()
+      await r.call("write", { path }, write(cwd, path, after))
+      r.settle()
+      expect("_tag" in await undo(cwd, r.transcript(), cellRows(r.transcript())[0]!.id)).toBe(false)
+      expect(get(cwd, path)).toBe(before)
+    }
+  })
+
+  it("undoes a permission change on a setgid file and keeps the bit", async () => {
+    const cwd = scratch()
+    put(cwd, "tool.sh", "before\n")
+    const path = join(cwd, "tool.sh")
+    chmodSync(path, 0o2644)
+    expect(statSync(path).mode & 0o7777).toBe(0o2644)
+    const r = recorder(cwd)
+    r.prompt("edit")
+    r.cell()
+    await r.call("write", { path: "tool.sh" }, () => {
+      writeFileSync(path, "after\n")
+      chmodSync(path, 0o2755)
+    })
+    r.settle()
+    expect("_tag" in await undo(cwd, r.transcript(), cellRows(r.transcript())[0]!.id)).toBe(false)
+    expect(get(cwd, "tool.sh")).toBe("before\n")
+    expect(statSync(path).mode & 0o7777).toBe(0o2644)
+  })
+
   it("reverses several calls on one file newest first", async () => {
     const cwd = scratch()
     put(cwd, "a.ts", "x = 1\n")

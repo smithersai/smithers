@@ -320,7 +320,12 @@ export const run = (launch: Launch, onFolded: (folded: Folded) => void): Handle 
   let stopped = false
   let answer: string | undefined
   let error: string | undefined
+  /** Why the caller could not take a folded line; the run is stopped and fails. */
+  let broken: string | undefined
   let stderr = ""
+  const stop = () => {
+    if (child.pid !== undefined) void stopGroup(child.pid).catch(() => {})
+  }
   child.stderr.on("data", (chunk: Buffer) => {
     stderr = (stderr + chunk.toString()).slice(-4000)
   })
@@ -334,9 +339,19 @@ export const run = (launch: Launch, onFolded: (folded: Folded) => void): Handle 
         return
       }
       if (folded.answer !== undefined) answer = folded.answer
+      // Codex reports a reconnect as an `error` event and goes on; a turn that then completed recovered from it.
       if (folded.error !== undefined) error = folded.error
+      else if (folded.settled === true) error = undefined
       announced = folded.announce ?? announced
-      onFolded(folded.settled === true && announced !== undefined ? { ...folded, session: announced } : folded)
+      if (broken !== undefined) return
+      try {
+        onFolded(folded.settled === true && announced !== undefined ? { ...folded, session: announced } : folded)
+      } catch (cause) {
+        // Thrown from a stream handler it would end the whole process; it ends this run.
+        Log.write("wrapped.folded", cause)
+        broken = `${command} stopped: its output could not be recorded`
+        stop()
+      }
     }).on("close", resolve)
   })
   const done = new Promise<Outcome>((resolve) => {
@@ -350,6 +365,7 @@ export const run = (launch: Launch, onFolded: (folded: Folded) => void): Handle 
     child.once("close", (code) => {
       void reading.then(() => {
         if (stopped) return resolve({ _tag: "stopped" })
+        if (broken !== undefined) return resolve({ _tag: "failed", message: broken })
         if (code === 0 && error === undefined) return resolve({ _tag: "done", answer: answer ?? "" })
         resolve({ _tag: "failed", message: error ?? (first(stderr, 300) || `${command} exited ${code}`) })
       })
@@ -359,7 +375,7 @@ export const run = (launch: Launch, onFolded: (folded: Folded) => void): Handle 
     done,
     stop: () => {
       stopped = true
-      if (child.pid !== undefined) void stopGroup(child.pid).catch(() => {})
+      stop()
     }
   }
 }

@@ -4,12 +4,13 @@
  *
  *   bun src/ask.ts "list the files here" [seat]
  */
-import { appendFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, writeFileSync } from "node:fs"
 import * as Approvals from "./approvals.ts"
 import * as Budget from "./budget.ts"
 import { tuiRuntime } from "./effect-boundary.ts"
 import * as Host from "./host.ts"
 import * as Models from "./models.ts"
+import * as Redacted from "./redacted.ts"
 import * as Spend from "./spend.ts"
 
 const prompt = process.argv[2]
@@ -37,13 +38,17 @@ const host = Host.make({
 }, tuiRuntime)
 // SMITHERS_TUI_RECORD=file.jsonl records every event with its arrival time.
 const record = process.env.SMITHERS_TUI_RECORD
-if (record !== undefined) writeFileSync(record, "")
+if (record !== undefined) {
+  // Events carry prompts, code and shell output: owner-only and redacted, like a session file.
+  writeFileSync(record, "", { mode: 0o600 })
+  chmodSync(record, 0o600)
+}
 const turn = host.run({
   prompt,
   seat: process.argv[3] ?? available.defaultSeat ?? Models.delegateModels.sol,
   history: [],
   onEvent: (event) => {
-    if (record !== undefined) appendFileSync(record, JSON.stringify({ at: Date.now(), event }) + "\n")
+    if (record !== undefined) appendFileSync(record, Redacted.strings({ at: Date.now(), event }) + "\n")
     const { _tag, ...rest } = event as unknown as { _tag: string } & Record<string, unknown>
     if (_tag === "model-delta") return
     console.log(JSON.stringify({ _tag, ...rest }))

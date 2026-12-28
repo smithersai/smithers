@@ -252,7 +252,7 @@ describe("! shell commands", () => {
     expect(screen).toContain("$ ls && echo done-$((1+1))")
     expect(screen).toContain("check.mjs")
     const folder = sessionFolder(sessions)
-    const [file] = readdirSync(folder)
+    const file = readdirSync(folder).find((name) => name.endsWith(".jsonl"))
     const records = readFileSync(join(folder, file!), "utf8").trim().split("\n").map((line) => JSON.parse(line))
     expect(records.at(-1)).toMatchObject({
       type: "shell",

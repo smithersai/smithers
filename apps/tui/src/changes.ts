@@ -4,7 +4,7 @@ import type * as Cell from "@smthrs/harness/Cell"
 import type * as FlowBinding from "@smthrs/harness/FlowBinding"
 import * as ApplyPatch from "@smthrs/std/ApplyPatch"
 import * as Bash from "@smthrs/std/Bash"
-import { createTwoFilesPatch, parsePatch, type StructuredPatch } from "diff"
+import { applyPatch, createTwoFilesPatch, parsePatch, reversePatch, type StructuredPatch } from "diff"
 import { Effect, Schema } from "effect"
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -199,6 +199,23 @@ export const structured = (patch: Patch): StructuredPatch | undefined => {
     one.oldFileName === "/dev/null" || one.newFileName === "/dev/null"
   return one.hunks.length === 0 && !flagged ? undefined : one
 }
+/**
+ * `content` with `patch` undone where each hunk says, or `false`. `applyPatch`
+ * alone moves a hunk that no longer fits to any block that matches it, so in a
+ * repetitive file it would undo a different one.
+ */
+export const reverted = (content: string, patch: StructuredPatch): string | false => {
+  const reversed = reversePatch(patch)
+  const lines = content.split("\n")
+  const fits = reversed.hunks.every((hunk) => {
+    const old = hunk.lines.filter((line) => !line.startsWith("+") && !line.startsWith("\\"))
+    // Every hunk carries context unless the call left the file empty.
+    return old.length === 0
+      ? content === ""
+      : old.every((line, index) => lines[hunk.oldStart - 1 + index] === line.slice(1))
+  })
+  return fits && applyPatch(content, reversed, { autoConvertLineEndings: false })
+}
 const side = (value: string | undefined): string | undefined =>
   value === undefined || value === "/dev/null" ? undefined : value.replace(/^[ab]\//, "")
 /** The path a patch reads before and writes after; `undefined` for a created or deleted side. */
@@ -284,6 +301,9 @@ const stats = async (cwd: string, paths: ReadonlyArray<string>): Promise<Map<str
   }
   return found
 }
+/** A path Git lists that is a directory: a symlink to one, or a submodule. */
+const folder = (info: FileStat | null | undefined): boolean =>
+  info !== null && info !== undefined && (info.mode & 0o170000n) === 0o040000n
 const sameStat = (a: FileStat | null | undefined, b: FileStat | null | undefined): boolean =>
   a === null && b === null || a !== null && b !== null && a !== undefined && b !== undefined &&
     a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs && a.ino === b.ino && a.mode === b.mode
@@ -435,23 +455,29 @@ const observed = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, on
         const allPaths = [...new Set([...candidates, ...afterPaths])]
         const afterStats = yield* Effect.promise(() => stats(cwd, allPaths))
         const patches: Array<Patch> = []
-        let verified = true
+        const unread: Array<Patch> = []
         for (const path of allPaths) {
           const pre = beforeStats.has(path) ? beforeStats.get(path) : null
           const post = afterStats.get(path)
-          if (pre === undefined || post === undefined) verified = false
-          if (sameStat(pre, post)) continue
+          // A directory changes when an entry does; its files are listed under their own paths.
+          if (sameStat(pre, post) || (folder(pre) && folder(post))) continue
           const old = before.get(path) ?? (pre === null
             ? { digest: null, text: null, mode: undefined }
             : pre === undefined || blobs?.get(path) === undefined
             ? { digest: undefined, text: undefined, mode: undefined }
             : yield* Effect.promise(() => indexState(cwd, blobs.get(path)!, pre)))
           const next = yield* Effect.promise(() => fileState(resolve(cwd, path)))
+          if (old.digest === undefined || next.digest === undefined) {
+            unread.push({ path, patch: `Change not captured: ${path}` })
+            continue
+          }
           const diff = changedPatch(path, old, next)
-          if (old.digest === undefined || next.digest === undefined) verified = false
           if (diff !== undefined) patches.push(diff)
         }
-        if (verified) yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches }))
+        // An empty receipt says nothing changed, so a call with only unread paths leaves none.
+        if (patches.length > 0 || unread.length === 0) {
+          yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches: [...patches, ...unread] }))
+        }
       }))
   })
 
@@ -480,7 +506,7 @@ const named = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, onPat
     const files = [...new Set(paths(call.flowName, call.input).map((path) => within(cwd, path)))]
     const resolved = [...new Set(files.flatMap((file) => identities(resolve(cwd, file))))]
     const before = yield* Effect.promise(() => states(cwd, files))
-    const result = yield* Effect.acquireUseRelease(
+    const write = Effect.acquireUseRelease(
       Effect.sync(() => {
         for (const claimed of shells) for (const file of resolved) claimed.add(file)
         writing.add(resolved)
@@ -488,28 +514,31 @@ const named = (binding: FlowBinding.Binding, call: Cell.Call, cwd: string, onPat
       () => binding.run(call),
       () => Effect.sync(() => writing.delete(resolved))
     )
-    const patches: Array<Patch> = []
-    let additional = 0
-    for (const path of files) {
-      const old = before.get(path)
-      const next = yield* Effect.promise(() => fileState(resolve(cwd, path)))
-      const diff = changedPatch(path, old ?? { digest: null, text: null, mode: undefined }, next)
-      if (diff === undefined) continue
-      if (patches.length >= 200) {
-        additional++
-        continue
-      }
-      patches.push(diff)
-    }
-    if (additional > 0) {
-      patches.push({
-        path: "More changes",
-        patch: `${additional} additional files; diff capture limited to 200 files.`
-      })
-    }
-    // Empty is meaningful: a rejected/no-op write must not show a proposed edit as real.
-    if (patches.length > 0) yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches }))
-    return result
+    // A failed or stopped call can have written: `apply_patch` writes its files one by one.
+    return yield* Effect.onExit(write, () =>
+      Effect.gen(function*() {
+        const patches: Array<Patch> = []
+        let additional = 0
+        for (const path of files) {
+          const old = before.get(path)
+          const next = yield* Effect.promise(() => fileState(resolve(cwd, path)))
+          const diff = changedPatch(path, old ?? { digest: null, text: null, mode: undefined }, next)
+          if (diff === undefined) continue
+          if (patches.length >= 200) {
+            additional++
+            continue
+          }
+          patches.push(diff)
+        }
+        if (additional > 0) {
+          patches.push({
+            path: "More changes",
+            patch: `${additional} additional files; diff capture limited to 200 files.`
+          })
+        }
+        // Empty is meaningful: a rejected/no-op write must not show a proposed edit as real.
+        if (patches.length > 0) yield* Effect.sync(() => onPatch({ call: identity(call.identity), patches }))
+      }))
   })
 
 /** Wrap the existing bindings, without introducing another tool or execution model. */

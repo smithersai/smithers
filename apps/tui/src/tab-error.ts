@@ -10,6 +10,8 @@ export type Code =
   | "unknown_tab"
   /** Only a failed, stopped, or parked tab can be retried. */
   | "not_retryable"
+  /** The model asked to retry a run that waits for a person. */
+  | "waits_for_person"
   /** Only a worker stopped at its run cap takes a new cap. */
   | "not_capped"
   /** Only a failed tab can wait for a provider reset. */

@@ -384,7 +384,7 @@ describe("flow runs", () => {
       expect(f.runs.panel("r1").summary).toBe(question)
       expect(actions(f.runs.get("r1"))).toEqual({ retry: false, continue: true, stop: true })
 
-      expect(f.runs.retry("r1")).toEqual({ id: "r1", status: "running" })
+      expect(f.runs.retry("r1", "user")).toEqual({ id: "r1", status: "running" })
       await tick()
       expect(f.calls.slice(-2)).toEqual([`approve:${target.requestId}`, "resume:run-1"])
     })
@@ -397,7 +397,7 @@ describe("flow runs", () => {
       })
       expect(f.runs.panel("r1").summary).toBe("parked")
 
-      f.runs.retry("r1")
+      f.runs.retry("r1", "user")
       await tick()
       expect(f.calls.some((entry) => entry.startsWith("approve:"))).toBe(false)
       expect(f.calls.at(-1)).toBe("resume:run-1")
@@ -406,10 +406,68 @@ describe("flow runs", () => {
     it("fails the retry without resuming when the approval is refused", async () => {
       const f = await parkedOnBudget({ refuseApprove: true })
 
-      f.runs.retry("r1")
+      f.runs.retry("r1", "user")
       await tick()
       expect(f.calls).not.toContain("resume:run-1")
       expect(f.runs.get("r1")?.status).toBe("failed")
+    })
+  })
+
+  describe("a retry the model asks for", () => {
+    const target = { requestId: "budget-raise" }
+    const requested = {
+      ...call("control.approval.requested", 1),
+      payload: { runId: "run-1", requestId: target.requestId, question: "Raise the budget?", payload: { target } }
+    }
+
+    it("never continues a parked run, so it approves nothing", async () => {
+      const f = setup()
+      f.runs.request({ id: "r1", flow: "review", input: {}, by: "agent" })
+      await tick()
+      f.watches[0]!.emit(requested)
+      f.watches[0]!.emit(call("control.run.parked", 2))
+      const before = [...f.calls]
+      expect(() => f.runs.retry("r1", "agent")).toThrow("waits for a person")
+      await tick()
+      expect(f.calls).toEqual(before)
+      expect(f.runs.get("r1")?.status).toBe("parked")
+      // The person still can, and only that approves.
+      f.runs.retry("r1", "user")
+      await tick()
+      expect(f.calls.slice(-2)).toEqual([`approve:${target.requestId}`, "resume:run-1"])
+    })
+
+    it("refuses a flow only a person may start, and records who retried", async () => {
+      const f = setup({ listed: [flow("review", "Review a change", false)] })
+      f.runs.refresh()
+      await tick()
+      f.runs.request({ id: "r1", flow: "review", input: {}, by: "user" })
+      await tick()
+      f.watches[0]!.done.resolve({ kind: "failed", message: "Stopped" } as Settled)
+      await tick()
+      expect(f.runs.get("r1")?.status).toBe("failed")
+      const starts = f.starts.length
+      expect(() => f.runs.retry("r1", "agent")).toThrow("not for a model to start")
+      await tick()
+      expect(f.starts).toHaveLength(starts)
+      f.runs.retry("r1", "user")
+      await tick()
+      expect(f.starts).toHaveLength(starts + 1)
+      expect(f.runs.get("r1")?.by).toBe("user")
+    })
+
+    it("rechecks the current listing, so a flow made person-only since is not started", async () => {
+      const f = setup()
+      f.runs.request({ id: "r1", flow: "review", input: {}, by: "user" })
+      await tick()
+      f.watches[0]!.done.resolve({ kind: "failed", message: "Stopped" } as Settled)
+      await tick()
+      const starts = f.starts.length
+      Object.assign(f.port, { discover: async () => [flow("review", "Review a change", false)] })
+      f.runs.retry("r1", "agent")
+      await tick()
+      expect(f.starts).toHaveLength(starts)
+      expect(f.runs.get("r1")).toMatchObject({ status: "failed", by: "agent" })
     })
   })
 
@@ -421,7 +479,7 @@ describe("flow runs", () => {
     for (const id of ["r2", "r3", "r4"]) f.runs.request({ id, flow: "review", input: {}, by: "user" })
     await tick()
     expect(f.starts).toHaveLength(4)
-    expect(f.runs.retry("r1")).toEqual({ id: "r1", status: "queued" })
+    expect(f.runs.retry("r1", "user")).toEqual({ id: "r1", status: "queued" })
     expect(f.runs.get("r1")?.runId).toBe("run-1")
     f.watches[1]!.done.resolve({ kind: "done", answer: "done" })
     await tick()
@@ -447,7 +505,7 @@ describe("flow runs", () => {
     f.runs.request({ id: "r1", flow: "review", input: {}, by: "user" })
     await tick()
     f.watches[0]!.emit(call("control.run.parked", 1))
-    expect(f.runs.retry("r1")).toEqual({ id: "r1", status: "running" })
+    expect(f.runs.retry("r1", "user")).toEqual({ id: "r1", status: "running" })
     f.resumes[0]!.resolve({ runId: "run-1" })
     await tick()
     f.watches[0]!.done.resolve({
@@ -475,7 +533,7 @@ describe("flow runs", () => {
     f.watches[0]!.emit(call("control.run.parked", 1))
     for (const id of ["r2", "r3", "r4"]) f.runs.request({ id, flow: "review", input: {}, by: "user" })
     await tick()
-    f.runs.retry("r1")
+    f.runs.retry("r1", "user")
     f.runs.cancel("r1")
     expect(f.calls).toContain("cancel:run-1")
     expect(f.calls).not.toContain("resume:run-1")
@@ -567,7 +625,7 @@ describe("flow runs", () => {
       run: { status: "failed", runId: "run-1", message: "The stop was not sent; press x again." }
     })
     const restored = setup({ restored: f.runs.snapshot() })
-    restored.runs.retry("r1")
+    restored.runs.retry("r1", "user")
     await tick()
     expect(restored.calls).toContain("cancel:run-1")
     expect(restored.calls).toContain("watch:run-1")
@@ -620,7 +678,7 @@ describe("flow runs", () => {
       runId: "run-9"
     })
     expect(f.records).toHaveLength(1)
-    f.runs.retry("r1")
+    f.runs.retry("r1", "user")
     await tick()
     expect(f.calls).toEqual(["resume:run-9"])
     expect(f.runs.get("r1")?.status).toBe("running")
@@ -628,7 +686,7 @@ describe("flow runs", () => {
     await tick()
     expect(f.calls).toContain("watch:run-9")
 
-    f.runs.retry("r2")
+    f.runs.retry("r2", "user")
     await tick()
     expect(f.calls).toContain("plan:review:{}")
     expect(f.calls.filter((each) => each.startsWith("resume"))).toHaveLength(1)
@@ -650,7 +708,7 @@ describe("flow runs", () => {
     const restored = setup({ restored: f.runs.snapshot() })
     expect(restored.runs.get("r1")).toMatchObject({ status: "failed", message: interrupted, launchKey })
     expect(restored.runs.get("r1")?.runId).toBeUndefined()
-    restored.runs.retry("r1")
+    restored.runs.retry("r1", "user")
     await tick()
     // The same key: the control plane answers with the run it admitted, not a second one.
     expect(restored.keys).toEqual([launchKey])
@@ -661,7 +719,7 @@ describe("flow runs", () => {
     // Retrying the run once it fails is new work: a new key, so a new plan.
     restored.watches[0]!.done.resolve({ kind: "failed", message: "boom" })
     await tick()
-    restored.runs.retry("r1")
+    restored.runs.retry("r1", "user")
     await tick()
     expect(restored.keys).toHaveLength(2)
     expect(restored.keys[1]).not.toBe(launchKey)
@@ -760,11 +818,11 @@ describe("flow runs", () => {
 
   it("returns a retry's receipt and refuses an unknown or unsettled run with a reason", async () => {
     const f = setup()
-    expect(() => f.runs.retry("nope")).toThrow("Unknown tab")
+    expect(() => f.runs.retry("nope", "user")).toThrow("Unknown tab")
     f.runs.request({ id: "x", flow: "nope", input: {}, by: "user" })
     await tick()
-    expect(f.runs.retry("x")).toEqual({ id: "x", status: "requested" })
-    expect(() => f.runs.retry("x")).toThrow("Only a failed, stopped, or parked run can be retried")
+    expect(f.runs.retry("x", "user")).toEqual({ id: "x", status: "requested" })
+    expect(() => f.runs.retry("x", "user")).toThrow("Only a failed, stopped, or parked run can be retried")
   })
 
   it("queues a retry at the cap instead of throwing", async () => {
@@ -773,7 +831,7 @@ describe("flow runs", () => {
     await tick()
     expect(f.runs.get("x")?.status).toBe("failed")
     for (const id of ["a", "b", "c"]) f.runs.request({ id, flow: "review", input: {}, by: "user" })
-    expect(() => f.runs.retry("x")).not.toThrow()
+    expect(() => f.runs.retry("x", "user")).not.toThrow()
     expect(f.runs.get("x")?.status).toBe("queued")
   })
 
@@ -1414,7 +1472,7 @@ describe("discovery command lifecycle", () => {
     runs.rejectCommand("bad", "Invalid JSON")
     for (const id of ["stop", "bad"]) {
       expect(actions(runs.get(id))).toEqual({ retry: false, continue: false, stop: false })
-      expect(() => runs.retry(id)).toThrow("Only a failed, stopped, or parked run can be retried")
+      expect(() => runs.retry(id, "user")).toThrow("Only a failed, stopped, or parked run can be retried")
       records.push({ type: "flow-command-dispatched", id })
     }
     const restored = Session.restore(records)
