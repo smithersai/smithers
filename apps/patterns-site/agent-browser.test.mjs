@@ -303,6 +303,14 @@ test("an agent proposes component edits, and only Accept changes the flow", asyn
   const ids = inserted.nodes.map(n => n.blockId)
   const wired = await ok("connect_component", { sourceNodeIndex: 1, output: "verdict", targetNodeIndex: 2 })
   assert.deepEqual(wired.nodes.map(n => n.blockId), ids)
+  await undo.click()
+  const unlinked = await read()
+  assert.deepEqual(unlinked.flow, inserted.flow)
+  assert.deepEqual(unlinked.nodes.map(n => n.blockId), ids, "Undo keeps both block IDs")
+  await page.locator('[data-action="redo"]').first().click()
+  const rewired = await read()
+  assert.deepEqual(rewired.flow, wired.flow)
+  assert.deepEqual(rewired.nodes.map(n => n.blockId), ids, "Redo keeps both block IDs")
 
   // A setting reads as its name and value, with the default as the starting point.
   const tuned = await ok("propose_changes", { summary: "Raise the bar", changes: [

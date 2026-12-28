@@ -203,18 +203,21 @@ function notifyUndo(message) {
 function issueFixed({ message, step, field }) {
   const source = step && children.original(step)
   const name = source?.name
-  const value = () => JSON.stringify(field ? source[field] : source)
-  const reported = step && value()
+  const id = source && agent.ids.of(source)
+  const value = node => JSON.stringify(field ? node[field] : node)
+  const reported = step && value(source)
   return () => {
     const now = diagnose(flow) ?? diagnose(resolved())
     if (!now || now.message === message) return !now
     if (!step) return field === "flow-name" || flow.steps.length > 0
-    if (name !== source.name && message.includes(name)) return true
-    // diagnose stops at the first problem, which can mask this one.
+    // Undo rebuilds the node objects. Match the same block, even if an earlier
+    // problem prevents diagnose from reaching its invalid field.
     const nodes = [flow.trigger, ...walk(flow.steps)]
-    const index = nodes.indexOf(source)
+    const index = nodes.findIndex(node => node === source || (id && agent.ids.of(node) === id))
+    if (index < 0 || value(nodes[index]) !== reported) return true
+    if (name !== nodes[index].name && message.includes(name)) return true
     const first = nodes.indexOf(now.step && children.original(now.step))
-    return index < 0 || value() !== reported || first > index
+    return first > index
   }
 }
 
@@ -279,9 +282,17 @@ function persist(edited = true) {
   mcpBridge?.notifyState()
 }
 
+function historyEntry(context, snapshot) {
+  // A supplied snapshot may predate a structural edit or come from another
+  // flow. Only pair block IDs with the actual objects they identify.
+  if (snapshot !== undefined) return { raw: snapshot, context }
+  const ids = agent.ids.list(flow)
+  return { raw: JSON.stringify(flow), context, ids: ids.every(Boolean) ? ids : undefined }
+}
+
 function checkpoint(field, snapshot, context = variants.context) {
   if (!field || field !== lastField) {
-    past.push({ raw: snapshot ?? JSON.stringify(flow), context })
+    past.push(historyEntry(context, snapshot))
     if (past.length > 80) past.shift()
   }
   lastField = field
@@ -293,11 +304,12 @@ function history(from, to, viaAgent = false) {
   if (viaAgent && from.at(-1).context.family !== variants.context.family) {
     throw new Error("Only the person using this tab can switch workflow families through history.")
   }
-  to.push({ raw: JSON.stringify(flow), context: variants.context })
+  to.push(historyEntry(variants.context))
   lastField = null
-  const { raw, context } = from.pop()
+  const { raw, context, ids } = from.pop()
   const redoEdit = from === future && context.family === variants.context.family && installed
   flow = readDraft(raw)
+  if (ids) agent.ids.adopt(flow, ids)
   variants.context = context
   update(null, true, false)
   if (redoEdit && !installed) notify(planWarning)
