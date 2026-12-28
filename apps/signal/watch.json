@@ -1,0 +1,20 @@
+{
+  "title": "The Smithers Signal",
+  "about": "What changed in the tools Smithers is built with and compared to.",
+  "sources": [
+    { "id": "claude-code", "name": "Claude Code", "kind": "feed", "role": "publisher", "url": "https://github.com/anthropics/claude-code/releases.atom" },
+    { "id": "codex", "name": "OpenAI Codex", "kind": "feed", "role": "publisher", "url": "https://github.com/openai/codex/releases.atom" },
+    { "id": "opencode", "name": "OpenCode", "kind": "feed", "role": "publisher", "url": "https://github.com/sst/opencode/releases.atom" },
+    { "id": "mcp-spec", "name": "Model Context Protocol", "kind": "feed", "role": "publisher", "url": "https://github.com/modelcontextprotocol/modelcontextprotocol/releases.atom" },
+    { "id": "effect", "name": "Effect", "kind": "feed", "role": "publisher", "url": "https://github.com/Effect-TS/effect/releases.atom" },
+    { "id": "workerd", "name": "Cloudflare workerd", "kind": "feed", "role": "publisher", "url": "https://github.com/cloudflare/workerd/releases.atom" },
+    { "id": "temporal", "name": "Temporal", "kind": "feed", "role": "publisher", "url": "https://github.com/temporalio/temporal/releases.atom" },
+    { "id": "langgraph", "name": "LangGraph", "kind": "feed", "role": "publisher", "url": "https://github.com/langchain-ai/langgraph/releases.atom" },
+    { "id": "cloudflare-changelog", "name": "Cloudflare", "kind": "feed", "role": "publisher", "url": "https://developers.cloudflare.com/changelog/rss/index.xml" },
+    { "id": "github-changelog", "name": "GitHub", "kind": "feed", "role": "publisher", "url": "https://github.blog/changelog/feed/" },
+    { "id": "openai-news", "name": "OpenAI", "kind": "feed", "role": "publisher", "url": "https://openai.com/news/rss.xml" },
+    { "id": "simonwillison", "name": "Simon Willison", "kind": "feed", "role": "publisher", "url": "https://simonwillison.net/atom/everything/" },
+    { "id": "anthropic-pricing", "name": "Claude pricing page", "kind": "page", "role": "publisher", "url": "https://platform.claude.com/docs/en/about-claude/pricing" },
+    { "id": "smithers", "name": "Smithers", "kind": "feed", "role": "publisher", "url": "https://github.com/smithersai/smithers/releases.atom" }
+  ]
+}

@@ -58614,6 +58614,64 @@
     }
   },
   {
+    "label": "//apps/signal:test",
+    "package": "apps/signal",
+    "name": "test",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/signal/test/edition.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/test/picks.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/test/units.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/test/property.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/signal.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/watch.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/signal/test/helpers.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/signal/src/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/patterns-site/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "apps/patterns-site/site/fonts/GeistMono.woff2"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/signal/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/site:apiDocs",
     "package": "apps/site",
     "name": "apiDocs",
@@ -73351,6 +73409,7 @@
       "//packages/repo-targets:repositoryInputs_617070732f7061747465726e732d73697465",
       "//packages/repo-targets:repositoryInputs_617070732f7265736561726368",
       "//packages/repo-targets:repositoryInputs_617070732f7368",
+      "//packages/repo-targets:repositoryInputs_617070732f7369676e616c",
       "//packages/repo-targets:repositoryInputs_617070732f73697465",
       "//packages/repo-targets:repositoryInputs_617070732f747569",
       "//packages/repo-targets:repositoryInputs_617070732f766962656c616e67",
@@ -73699,6 +73758,26 @@
       {
         "kind": "glob",
         "pattern": "apps/sh/**/*",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/repo-targets/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/repo-targets:repositoryInputs_617070732f7369676e616c",
+    "package": "packages/repo-targets",
+    "name": "repositoryInputs_617070732f7369676e616c",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/signal/**/*",
         "exclude": []
       }
     ],

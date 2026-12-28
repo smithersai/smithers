@@ -43,3 +43,5 @@ jobs:
         run: |
           node apps/bazel-site/sync-paper.mjs --check
           node --test apps/bazel-site/paper.test.mjs apps/factory-site/paper.test.mjs apps/site/scripts/docs-branding.test.mjs
+      - name: Check Signal
+        run: node --test apps/signal/test/*.test.mjs
