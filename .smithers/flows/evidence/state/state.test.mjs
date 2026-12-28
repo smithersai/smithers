@@ -3062,3 +3062,60 @@ test('a pinned workflow cannot inherit a fresh pass for a different commit', asy
   const wrong = { ...pinned, read: async () => ({ ...pass(), subject: other }) }
   assert.equal((await answer(createReader({ ...options([wrong]), history }))).verdict, 'unknown')
 })
+
+const cacheSummary = (overrides = {}) => ({
+  kind: 'smithers-cache-telemetry', transport: 'undici-pool',
+  wallTimeMs: 15000.83, activeRemoteWallTimeMs: 1427.39,
+  counts: { localHits: 18, remoteHits: 0, misses: 1, published: 0, metadataRequests: 1,
+    blobUploads: 199, blobDownloads: 0, ...overrides },
+  byTarget: [{ label: 'private-canary' }]
+})
+
+test('remote cache questions distinguish local reuse, metadata lookups, completed restores and publication', async () => {
+  const { remoteCacheReceipt } = await import('./Sources.ts')
+  for (const localHits of [0, 18]) for (const remoteHits of [0, 1]) for (const published of [0, 1]) {
+    const summary = cacheSummary({ localHits, remoteHits, published })
+    for (const goal of ['reuse', 'publication']) {
+      const expected = goal === 'reuse' ? remoteHits : published
+      const reader = createReader(options([recorded(info('cache'), async () =>
+        remoteCacheReceipt({ at: epoch, subject: 'attempt-1', summary }, goal))]))
+      const result = await answer(reader)
+      assert.equal(result.verdict, expected ? 'verified' : 'blocked')
+      assert.equal(result.evidence[0].subject, 'attempt-1')
+      assert.match(result.evidence[0].detail, new RegExp(remoteHits + ' remote hits? · ' + localHits + ' local hits'))
+      assert.match(result.evidence[0].detail, /1427 ms remote activity/)
+      assert.doesNotMatch(JSON.stringify(result), /private-canary/)
+    }
+  }
+})
+
+test('remote cache evidence rejects malformed counters, ambiguous runs and incomplete observations', async () => {
+  const { remoteCacheReceipt } = await import('./Sources.ts')
+  const summary = cacheSummary({ remoteHits: 1 })
+  const report = { at: epoch, subject: 'attempt-1', summary }
+  for (const field of Object.keys(summary.counts)) {
+    for (const bad of [-1, NaN, 1.2, '1', null, undefined, Infinity, 2 ** 53]) {
+      assert.equal(remoteCacheReceipt({ ...report, summary: cacheSummary({ [field]: bad }) }, 'reuse'), undefined)
+    }
+  }
+  for (const broken of [null, [], {}, { ...summary, kind: 'log' }, { ...summary, counts: null },
+    { ...summary, transport: 'unknown' }, { ...summary, transport: 'local-only' },
+    { ...summary, wallTimeMs: -1 }, { ...summary, activeRemoteWallTimeMs: Infinity },
+    { ...summary, activeRemoteWallTimeMs: 16000 }]) {
+    assert.equal(remoteCacheReceipt({ ...report, summary: broken }, 'reuse'), undefined)
+  }
+  for (const broken of [{ at: -1 }, { subject: '' }, { subject: 'bad\nrun' }, { at: 1.5 }]) {
+    assert.equal(remoteCacheReceipt({ ...report, ...broken }, 'publication'), undefined)
+  }
+  assert.equal(remoteCacheReceipt(report, 'typo'), undefined)
+  const local = cacheSummary({ metadataRequests: 0, blobUploads: 0 })
+  local.transport = 'local-only'
+  local.activeRemoteWallTimeMs = 0
+  assert.equal(remoteCacheReceipt({ ...report, summary: local }, 'reuse').status, 'fail')
+  const reader = createReader(options([recorded({ ...info('cache'), expectedSubject: 'attempt-1' },
+    async () => remoteCacheReceipt({ ...report, at: epoch - 100 }, 'reuse'))]))
+  assert.equal((await answer(reader, true)).verdict, 'unknown')
+  const mismatch = recorded({ ...info('cache'), expectedSubject: 'attempt-2' }, async () =>
+    remoteCacheReceipt(report, 'reuse'))
+  assert.equal((await answer(createReader(options([mismatch])))).verdict, 'unknown')
+})

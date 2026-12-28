@@ -259,6 +259,58 @@ export function recorded(info: About, obtain: (signal: AbortSignal) => Promise<R
   }
 }
 
+/**
+ * One host-attributed CLI cache summary. Keep the invocation clock and identity
+ * outside the telemetry. Never copy labels, operator messages or the raw event
+ * into an answer. A remote hit and a publication are independent observations.
+ */
+export function remoteCacheReceipt(
+  observation: { readonly at: number; readonly subject: string; readonly summary: unknown },
+  question: "reuse" | "publication"
+): Receipt | undefined {
+  if (question !== "reuse" && question !== "publication") return
+  if (!object(observation)) return
+  const { at, subject, summary } = observation
+  if (
+    !Number.isSafeInteger(at) || at < 0 || typeof subject !== "string" || !subject.trim() ||
+    subject.length > 160 || /[\p{Cc}\p{Cf}]/u.test(subject) ||
+    !object(summary) || summary.kind !== "smithers-cache-telemetry" || !object(summary.counts)
+  ) return
+  const { activeRemoteWallTimeMs: active, counts, transport, wallTimeMs: wall } = summary
+  if (
+    (transport !== "undici-pool" && transport !== "custom-fetch" && transport !== "local-only") ||
+    typeof wall !== "number" || !Number.isFinite(wall) || wall > Number.MAX_SAFE_INTEGER ||
+    typeof active !== "number" || !Number.isFinite(active) || active < 0 || active > wall
+  ) return
+  const { blobDownloads, blobUploads, localHits, metadataRequests, misses, published, remoteHits } = counts
+  const count = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+  if (
+    !count(localHits) || !count(remoteHits) || !count(misses) || !count(published) ||
+    !count(metadataRequests) || !count(blobDownloads) || !count(blobUploads)
+  ) return
+  if (
+    transport === "local-only" &&
+    (remoteHits || published || blobDownloads || blobUploads || metadataRequests || active)
+  ) {
+    return
+  }
+  const observed = question === "reuse" ? remoteHits : published
+  return {
+    at,
+    subject,
+    status: observed > 0 ? "pass" : "fail",
+    detail: [
+      remoteHits + " remote hit" + (remoteHits === 1 ? "" : "s"),
+      localHits + " local hit" + (localHits === 1 ? "" : "s"),
+      misses + (misses === 1 ? " miss" : " misses"),
+      published + " published",
+      blobDownloads + " blobs downloaded",
+      blobUploads + " blobs uploaded",
+      Math.round(active) + " ms remote activity"
+    ].join(" · ")
+  }
+}
+
 export type Workflow = {
   readonly repository: string
   readonly file: string

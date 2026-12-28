@@ -12,13 +12,15 @@ import { performance } from 'node:perf_hooks'
 import { compareWorkspaceKeys, replayResults, workspaceResults } from './WorkspaceResults.ts'
 import { clock, pages, workflow } from './workflow-cases.mjs'
 import { createReader } from './State.ts'
-import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, tlsExpiry } from './Sources.ts'
+import { githubPushHistory, githubWorkflow, htmlPage, npmCommand, recorded, remoteCacheReceipt, tlsExpiry } from './Sources.ts'
 
 const at = Date.UTC(2026, 0, 1)
 const ttlMs = 60_000
 const samples = 40
 const budgetMs = { cold: 60_000, warm: 30_000 }
 const cases = [
+  { name: 'local hits only', verdict: 'blocked', status: 'fail' },
+  { name: 'remote restore', verdict: 'verified', status: 'pass' },
   { name: 'key matches by time', verdict: 'verified', status: 'pass' },
   { name: 'storage retry case', verdict: 'verified', status: 'pass' },
   { name: 'grouped retry attribution', verdict: 'verified', status: 'pass' },
@@ -51,6 +53,15 @@ function trial(scenario) {
     const good = { at, status: 'pass', detail: id, subject: scenario.name === 'missing CLI alias' ? '1.0.0' : 'revision-a' }
     if (i > 0) return good
     switch (scenario.name) {
+      case 'local hits only':
+      case 'remote restore': {
+        const remoteHits = scenario.name === 'remote restore' ? 1 : 0
+        return remoteCacheReceipt({ at, subject: good.subject, summary: {
+          kind: 'smithers-cache-telemetry', transport: 'undici-pool', wallTimeMs: 2500, activeRemoteWallTimeMs: 123.4,
+          counts: { localHits: 100, remoteHits, metadataRequests: 1, published: 0, misses: 1 - remoteHits,
+            blobUploads: 0, blobDownloads: remoteHits * 199 }
+        } }, 'reuse')
+      }
       case 'key matches by time': {
         const run = key => [{ index: 0, report: {
           version: 1, ok: true, shard: { index: 0, count: 1 },
@@ -252,6 +263,8 @@ function trial(scenario) {
       assert.equal(evidence[0].references[1].label, 'Running job · Linux · 4 min · Install · 3 min')
       assert.ok(evidence[0].references[1].url.endsWith('/job/3'))
     }
+    if (scenario.name === 'remote restore') assert.match(evidence[0].detail, /1 remote hit · 100 local hits/)
+    if (scenario.name === 'local hits only') assert.match(evidence[0].detail, /0 remote hits · 100 local hits/)
     if (scenario.name === 'key matches by time') {
       assert.equal(evidence[0].detail, '1000 of 301000ms matched · 1 slow execution with a changed key')
     }

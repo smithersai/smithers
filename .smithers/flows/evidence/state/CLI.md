@@ -541,6 +541,43 @@ and 60-second cold targets are upper bounds. Local reader times exclude model
 inference, process startup, transport and network latency. Measure those with
 an actual agent before making a user-facing speed claim.
 
+### Did the build read or publish shared results?
+
+Set `SMITHERS_CACHE_TELEMETRY=json` for the Smithers command you want to
+measure. Keep the final `smithers-cache-telemetry` object from that command.
+Supply it through a trusted host reader that selects one completed invocation.
+Use its completion time and a stable identifier for the run, attempt, job and
+step. Keep the original time on refresh. Reject missing or ambiguous summaries.
+A provider log can contain unrelated output, so do not take the first JSON
+line or give the caller control over the log path.
+
+```js
+import { recorded, remoteCacheReceipt } from "./Sources.ts"
+
+const reuse = recorded({
+  id: "shared_hits",
+  label: "Remote cache hits",
+  owner: "Build team",
+  url: jobUrl,
+  ttlMs: 60_000,
+  expectedSubject: invocationId
+}, async (signal) => remoteCacheReceipt(await readInvocation(signal), "reuse"))
+```
+
+The host's `readInvocation` returns `{ at, subject, summary }`. Use epoch
+milliseconds for `at`, the approved invocation ID for `subject` and the
+parsed CLI object for `summary`. Require this source in a topic asking
+whether this invocation reported a remote hit. For a second topic, use
+a separate source ID and pass `"publication"` to check for a completed write.
+A cold producer can publish with zero hits. A read-only worker can restore
+results without publishing. Local hits, uploaded blobs and matching cache
+keys alone satisfy neither question.
+
+The answer includes aggregate counters and time spent on remote operations.
+Parallel requests can overlap. This time does not measure time saved. Check
+the build outcome, revision and source of the results independently. Only
+expose approved run IDs. Raw target labels and per-target data stay in the host.
+
 ### What did the workspace reuse?
 
 Use `workspaceResults` from `WorkspaceResults.ts` in a host adapter after
