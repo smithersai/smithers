@@ -16,7 +16,7 @@ const credentials = Principal.make({
     terminal: { ...authority, session: "cli", kind: "incur" }
   })
 })
-const brief = ({ rows, ...rest }) => ({ ...rest, steps: (rows ?? []).map(({ body, ...step }) => step) })
+const brief = ({ rows, ...rest }) => ({ ...rest, steps: (rows ?? []).map(({ body, inputs, ...step }) => step) })
 export function service(cwd, stack) {
   const repo = repository(cwd)
   const store = openStore(repo, stack)

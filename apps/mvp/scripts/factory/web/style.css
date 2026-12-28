@@ -893,6 +893,9 @@ form {
   flex-direction: column;
   flex: 1;
 }
+.chunk label[hidden] {
+  display: none;
+}
 .chunk label {
   display: block;
   font-size: 13px;

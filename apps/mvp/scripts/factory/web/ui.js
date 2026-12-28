@@ -713,7 +713,9 @@ function change() {
           short(c.digest) +
           " · " +
           (c.reused ? "Reused" : "Generated") +
-          "</p><pre>" +
+          "</p>" +
+          (c.why ? "<p>" + esc(c.why) + ".</p>" : "") +
+          "<pre>" +
           esc(c.body) +
           "</pre>"
         : "<p>Run the factory to produce this revision.</p>")
@@ -774,8 +776,14 @@ function edit(add = false) {
   const fields = add
     ? '<label>Title<input id="title" required maxlength="160" placeholder="Document the affected tests"></label><label>Change ID<input id="id" required pattern="[a-z][a-z0-9\\-]{0,47}" placeholder="test-guide"></label><label>Output path<input required id="output" maxlength="200" placeholder="docs/impact.md"></label>'
     : "<h3>" + esc(c.title) + "</h3>"
+  const kind = add
+    ? '<label>Kind<select id="kind"><option value="emit">File from a template</option><option value="collect transitive">Files a target reads, through helper imports</option><option value="collect direct">Files a target imports directly</option></select></label>'
+    : ""
+  const rule = add
+    ? '<div id="sourcerule" hidden><label>Start from<input id="sources" maxlength="8192" placeholder="test/invoice.test.ts"></label><label>Target<input id="target" maxlength="400" placeholder="//:invoice"></label><label>Only under · optional<input id="scope" maxlength="400" placeholder="src/"></label></div>'
+    : ""
   const input = literal
-    ? '<label>File body<textarea required id="spec" maxlength="8187" placeholder="Use {{impact}} to include the generated module.">' +
+    ? '<label id="filebody">File body<textarea required id="spec" maxlength="8187" placeholder="Use {{impact}} to include the generated module.">' +
       (add ? "" : esc(c.spec.slice(5))) +
       "</textarea></label>"
     : '<label>Rule<select id="spec">' +
@@ -784,8 +792,8 @@ function edit(add = false) {
   show(
     head(add ? "New change" : code(c) + " · Revision " + (c.rev + 1), add ? "Draft a change" : "Amend specification") +
       `<form id="editing" data-new="${add}" data-literal="${literal}" data-rev="${c?.rev}"><div class="chunk">
- ${fields + input}
- ${add ? '<label>Required text · optional<input id="contains" maxlength="256"></label>' + btn("example", "Use example", "textlink") : ""}
+ ${fields + kind + input + rule}
+ ${add ? '<label id="mustcontain">Required text · optional<input id="contains" maxlength="256"></label>' + btn("example", "Use example", "textlink") : ""}
  <p>${literal ? "Reference earlier changes by ID, such as {{impact}}. " : ""}Saving adds a revision to this workspace. Run the factory to check its output.</p></div>
  <div class="foot row">${btn(add ? "close" : "back", "Cancel", "outline")}<button class="primary">Save draft ${ic("arrow-right")}</button></div></form>`
   )
@@ -1051,6 +1059,8 @@ async function action(key) {
   }
 
   if (a === "example") {
+    $("#kind").value = "emit"
+    $("#kind").dispatchEvent(new Event("change", { bubbles: true }))
     $("#title").value = "Document affected tests"
     $("#id").value = "guide"
     $("#output").value = "docs/impact.md"
@@ -1212,6 +1222,13 @@ document.addEventListener("change", (e) => {
     filter = e.target.value
     render()
   }
+  if (e.target.id === "kind") {
+    const collects = e.target.value !== "emit"
+    $("#sourcerule").hidden = !collects
+    $("#filebody").hidden = $("#mustcontain").hidden = collects
+    $("#spec").required = !collects
+    $("#sources").required = $("#target").required = collects
+  }
   if (e.target.id === "tool") {
     tool = e.target.value
     mcp()
@@ -1240,12 +1257,15 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault()
   const form = e.target.dataset
   const add = form.new === "true"
-  const spec = (form.literal === "true" ? "emit\n" : "") + $("#spec").value
+  const collects = add && $("#kind").value !== "emit"
+  const spec = collects ? $("#kind").value : (form.literal === "true" ? "emit\n" : "") + $("#spec").value
   const id = add ? $("#id").value : selected
   const fields = add
     ? { id, title: $("#title").value.trim(), output: $("#output").value, spec }
     : { id, rev: form.rev, spec }
-  if (add && $("#contains").value) fields.contains = $("#contains").value
+  if (collects) {
+    for (const key of ["sources", "target", "scope"]) if ($("#" + key).value.trim()) fields[key] = $("#" + key).value.trim()
+  } else if (add && $("#contains").value) fields.contains = $("#contains").value
   try {
     await act(add ? "create" : "amend", fields)
     await refresh()

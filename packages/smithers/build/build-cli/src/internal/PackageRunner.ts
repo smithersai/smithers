@@ -109,6 +109,7 @@ import * as Path from "./Path.ts"
 import * as PathTools from "./PathTools.ts"
 import * as PeerCache from "./PeerCache.ts"
 import * as RecordStore from "./RecordStore.ts"
+import * as RerunReason from "./RerunReason.ts"
 import * as RulePolicy from "./RulePolicy.ts"
 import * as NativeRules from "./rules/NativeRules.ts"
 import * as RunPinned from "./RunPinned.ts"
@@ -1078,7 +1079,7 @@ const executeWith = (
       }
     }
     const slowTests = new Map<string, { readonly key: string; readonly ms: number }>()
-    /** Label → what a stored result's run read that is no longer the same, where that is why the target ran again. */
+    /** Label → what differs from the last result of a target, where that is why it ran again. */
     const unreusedReasons = new Map<string, string>()
     /** Why each green result that was not stored was not, one entry a result. */
     const notStoredReasons: Array<string> = []
@@ -2336,6 +2337,55 @@ const executeWith = (
         return { output: cached.output, verified: verified === cached }
       })
 
+    /** Each file `node` reads, with the members of each group of files it reads through. */
+    const sourcesOf = (node: PackageNode): ReturnType<RerunReason.Measured["sources"]> => {
+      const groups = new Set<string>()
+      const files = [...node.declaredInputs]
+      const waiting = [...node.dependencies]
+      for (let label = waiting.pop(); label !== undefined; label = waiting.pop()) {
+        const group = byLabel.get(label)
+        if (group === undefined || group.rule !== "Filegroup" || groups.has(label)) continue
+        groups.add(label)
+        files.push(...group.declaredInputs)
+        waiting.push(...group.dependencies)
+      }
+      return { files: files.flatMap((input) => input.files).filter((file) => !writesItself(node, file.path)), groups }
+    }
+    const measuredInputs = (node: PackageNode): RerunReason.Measured => ({
+      label: node.label,
+      key: node.keyPreview,
+      keyMaterial: node.keyMaterial,
+      sources: () => sourcesOf(node)
+    })
+
+    /**
+     * An observed target says what its run read that changed, and a group of
+     * files is named by the targets that read it, so neither is asked here.
+     */
+    const explained = (node: PackageNode): boolean => node.observed === undefined && node.rule !== "Filegroup"
+
+    /** Says which input a target with an earlier result runs again for. The words are a courtesy: no failure to find them stops a run. */
+    const explainMiss = (node: PackageNode): Effect.Effect<void, unknown> =>
+      Effect.gen(function*() {
+        if (
+          !readCache || !node.cacheable || !explained(node) || heldBack(node) !== undefined ||
+          unreusedReasons.has(node.label)
+        ) return
+        const why = yield* joined(() => RerunReason.explain(root, cacheDirectory, measuredInputs(node)))
+        if (why === undefined) return
+        unreusedReasons.set(node.label, why)
+        // A shard has no row of its own: the suite it was cut from carries its reason.
+        const suite = node.label.slice(0, node.label.lastIndexOf("#"))
+        if (byLabel.has(suite) && !unreusedReasons.has(suite)) unreusedReasons.set(suite, why)
+        log(`${node.label}  runs again: ${why}`)
+      })
+
+    /** Keeps what a stored or replayed result was made from, for the next miss to be compared with. */
+    const rememberInputs = (node: PackageNode): Effect.Effect<void, unknown> =>
+      explained(node)
+        ? joined(() => RerunReason.remember(root, cacheDirectory, measuredInputs(node)).catch(() => undefined))
+        : Effect.void
+
     const cacheGet = (
       node: PackageNode,
       key: string = node.keyPreview
@@ -2344,7 +2394,10 @@ const executeWith = (
         // A run this invocation holds the cobuild decision for already looked, and started then.
         if (activeCobuilds.has(node.label)) return undefined
         const found = yield* cacheLookup(node, key)
-        if (found === undefined) executionStarts.set(node.label, performance.now())
+        if (found === undefined) {
+          yield* explainMiss(node)
+          executionStarts.set(node.label, performance.now())
+        } else yield* rememberInputs(node)
         return found
       })
 
@@ -2603,6 +2656,7 @@ const executeWith = (
             if (cobuildTracked && stored) active.localStored = true
           }))
         )
+        if (stored) yield* rememberInputs(node)
       })
 
     /**
@@ -7871,7 +7925,8 @@ const executeWith = (
           ...discarded,
           ...(slowestTest === undefined ? {} : { slowestTest }),
           ...(rightsLost.has(label) ? { rights: rightsLost.get(label) } : {}),
-          ...(unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
+          // Another runner can store the result after the first look missed: then the target is reused after all.
+          ...(outcome.status !== "hit" && unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
           ...(parts.of(label) === undefined ? {} : { parts: parts.of(label) }),
           ...(outcome.benchmarks === undefined ? {} : { benchmarks: outcome.benchmarks })
         })

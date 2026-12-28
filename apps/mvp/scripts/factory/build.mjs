@@ -1,5 +1,6 @@
 import { reconstruct } from "./reconstruct.mjs"
 import { gate } from "../../../../.smithers/flows/factory/gate.mjs"
+import { explain, inputsOf } from "./explain.mjs"
 import { execute, implementation } from "./runtime.mjs"
 import { digest, prepare, verify } from "./repository.mjs"
 import { readFileSync } from "node:fs"
@@ -18,7 +19,7 @@ export const toolchain = digest(
 export const editionOf = (base, changes) => digest(JSON.stringify({ base, toolchain, changes }))
 
 /** Every saved artifact belongs to exactly one request and exact set of source revisions. */
-export async function build(repo, request, changes, progress) {
+export async function build(repo, request, changes, progress, earlier = () => []) {
   const started = performance.now()
   const rows = []
   let ci
@@ -37,9 +38,11 @@ export async function build(repo, request, changes, progress) {
         try {
           const packet = prepare(change, tree, outputs)
           step.input = digest(packet)
+          step.inputs = inputsOf(packet, tree)
           const { body, reused } = await produce(packet)
           const hash = digest(body)
           Object.assign(step, { reused, digest: hash, body, bytes: Buffer.byteLength(body) })
+          Object.assign(step, explain({ ...step, toolchain }, earlier(change.id)))
           progress("Build", change.id)
           step.checks = verify(change, tree, body, outputs)
           const parents = (change.needs ?? []).map((key) => outputs.get(key).seal)

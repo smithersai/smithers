@@ -103,7 +103,8 @@ The four input recipes cover replay documentation, customer onboarding fixtures,
 ## What runs
 
 - `.smithers/flows/factory/stack.json` seeds a worktree once. Use `--repo PATH` to target another trusted Git checkout and optionally `--stack PATH` on first use. Start with no changes if neither manifest exists. To replay another manifest independently use another Git worktree.
-- **New change** accepts a literal file template, optional required text and references like `{{impact}}` to earlier outputs. CLI and MCP specs start with `emit` and a newline. Source recipes also support `collect direct`, `collect transitive`, `collect citations`, `index by path` and `index by target`.
+- **New change** accepts a literal file template, optional required text and references like `{{impact}}` to earlier outputs. CLI and MCP specs start with `emit` and a newline. Choose another **Kind** to record which files a target reads, directly or through helper imports. The CLI and MCP take every rule: `collect direct` follows imports in the sources, `collect transitive` also follows imports through helpers, and `collect citations` follows documented paths. Each takes `sources` separated by commas, an optional `scope` directory and the `target` that reads the files. Add `witness`, `start` and `end` together to compare the result with a declaration in a tracked file. `index by path` and `index by target` combine the collectors listed in `needs`.
+- Each step says why it was reused or ran again: `Same inputs as run first`, `src/dep.ts changed since run second` or `The rule changed, src/deep.ts added since run direct`. **Output** shows this as well. The CLI and MCP runs projection returns it as `why`, with every changed path in `changed`.
 - **Collect inputs** follows exact tracked paths in scope. It reads relative imports and re-exports, including types and literal `import()` calls. It also follows literal assets in `new URL("data.json", import.meta.url)` and `join(import.meta.dirname, "fixtures", "case.json")`. Comments, example strings and computed paths add no inputs. Use explicit filenames and extensions. The collector reads JavaScript and TypeScript syntax, including compatible `.vibe` files. Unsupported syntax stops collection and identifies the source file.
 - Smithers Flows runs the data-only `factory/Produce` action. A fresh Smithers CI workspace checks `//:verify` with target caching disabled. It checks file integrity, nonempty bytes, required text, JSON parsing, JavaScript syntax and erasable TypeScript syntax as applicable. JSX is unsupported. Other extensions are text. Generated code never runs in this gate. A passing build says nothing about the rest of the repository's test suite.
 - Local limits are 64 ordered recipes, 512 KiB per file and 128 source paths per recipe. The reviewer sees the current output. The run snapshot preserves its exact recipes, files, check outcomes, timing and digests. `status` includes the last 60 runs. `run REQUEST` looks up any stored request.
@@ -133,8 +134,10 @@ Review pending revisions in **Reviews**. Accept each checked output in
 the local workspace. Reopen **Files changed** to download the patch.
 Factory applies the patch in a temporary index and compares the resulting
 tree with the proposed tree. It checks the edition, run and patch digest
-again when you download. A change to the tracked recipe since the journal
-started requires a fresh checkout. A changed Git base requires a new run.
+again when you download. After you land a patch, continue with the next
+change in the same workspace. If someone else changes the tracked recipe,
+Factory refuses to replace it and asks for a fresh checkout. A changed Git
+base requires a new run.
 
 ```sh
 node ../factory-host/factory.mjs diff > ../review.json
@@ -192,6 +195,12 @@ With the collector installed, install Playwright 1.66.0 in its installation dire
 
 ```sh
 node --test --test-concurrency=1 ../factory-host/apps/mvp/scripts/factory/*.test.mjs
+```
+
+To check a rule, a workflow and CI together, run the [one change journey](../../scripts/factory/journey.test.mjs) from the checkout. It captures a helper-import rule in a scratch repository, edits a Flows workflow that has custom code, and checks which targets Smithers CI reuses. Then it repeats the change with a different helper.
+
+```sh
+FACTORY_ROOT=../factory-host node --test apps/mvp/scripts/factory/journey.test.mjs
 ```
 
 The plugin's view-model assertions live in `plugins/factory/src/model.test.ts`.

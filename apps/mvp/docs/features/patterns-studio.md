@@ -167,8 +167,30 @@ Choose **Code** to see the same `flow.ts` that TypeScript export downloads.
 **Implementation** means the file includes the installed actions. A **Generated plan**
 defines the steps and still needs bindings. Mark a line by clicking its number, wrap long lines,
 copy the source or download the file. **Canvas** or Escape restores your selection and zoom.
-Edit on the canvas to refresh the read-only source. An agent can use `ui_control` with
-`show_code` or `show_canvas` and check `ui.view` and `ui.source` before pointing to a block.
+An agent can use `ui_control` with `show_code` or `show_canvas` and check `ui.view` and
+`ui.source` before pointing to a block.
+
+Choose **Edit code** to change `flow.ts`, then **Apply**. Text inside an instruction or a request
+updates its block. Everything else you type, such as a helper function, an import or a comment,
+is custom code. The canvas has no block for it, so the draft carries it and the view marks its
+lines: **Generated plan · Custom code on 4 lines**. Places where you deleted generated lines are
+marked too. `ui.source` lists both for an agent, as `customLines` and `removedAfterLines`. Flows keeps this code as you wrote it and never runs or type-checks it.
+Check `flow.ts` in your project.
+
+Canvas and agent edits regenerate the code around your lines and keep them byte for byte.
+Undo, a saved draft, TypeScript export and the installation prompt include them. An edit is
+refused, and the flow stays as it was, when it would:
+
+- rewrite a generated line you changed
+- remove a name your code uses
+- declare a name your code already declares
+
+The message gives the affected `flow.ts` lines. Change those lines in **Code**, then repeat the
+edit. An agent receives the same message as a `code_conflict` error.
+An agent can replace the steps of a flow, never its custom code or its skill permissions.
+If a draft no longer fits its custom code when you open it, **Code** shows both. Choose
+**Edit code**, fix the lines it names, then **Apply**. Your
+`flow.ts`, including the generated lines, can hold up to 64,000 characters.
 
 ## Build with code
 

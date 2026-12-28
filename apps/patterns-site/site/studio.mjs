@@ -8,6 +8,7 @@ import { openTriggerTest } from "./trigger-test.mjs"
 import { sourceView } from "./source-view.mjs"
 import { companion, guideView } from "./companion.mjs"
 import { compose } from "./composer.mjs"
+import { carryCode, codeProblem } from "./codegen.mjs"
 import { liveDefinition } from "./live.mjs"
 import { scheduleText, toolStatus } from "./readiness.mjs"
 import { showInbox, subscription } from "./inbox.mjs"
@@ -39,6 +40,7 @@ import {
   applySetTrigger,
   applyUpdateBlock,
   indexNodes,
+  keepCode,
   normalizeFlow,
   summarizeFlow
 } from "./workflow-ops.mjs"
@@ -95,9 +97,11 @@ const variants = variantsFor(flow, restored)
 let selected = !compact.matches && !restored ? flow.steps[0] : null
 let view, target, moving, noticeTimer, noticeObsolete, gesture, openGuide, mcpBridge, createFlow
 const sourcePanel = $("#source")
-const codeView = sourceView(sourcePanel, notify, () => ({ flow, selected, resolved }), changes => {
+const codeView = sourceView(sourcePanel, notify, () => ({ flow, selected, resolved }), ({ changes, code }) => {
   checkpoint()
   for (const [step, text] of changes) step.text = text
+  if (code) flow.code = code
+  else delete flow.code
   update(selected, false)
 })
 mountMenu($("#new-flow"), $("#new-menu"), { within: canvas })
@@ -228,9 +232,9 @@ function showDraftStatus(conflict = false) {
 }
 
 const planWarning = "This edit switched to a generated plan. Bind the actions or undo to restore the installed program."
-function resolved() {
+function resolved(from = flow) {
   // Keep damaged drafts editable. Execution and exports reject unresolved calls.
-  try { return children.expand(flow) } catch { return flow }
+  try { return children.expand(from) } catch { return from }
 }
 
 let installed = liveDefinition(resolved())
@@ -244,6 +248,21 @@ function inspectRequirements(program) {
   }
 }
 
+// Added code in flow.ts survives every edit. An edit that would rewrite it goes
+// back, and the notice names the line.
+function refuseCodeConflict() {
+  const issue = flow.code && past.length && carryCode(readDraft(past.at(-1).raw), flow, resolved)
+  if (!issue) return
+  const { raw, context, ids } = past.pop()
+  flow = readDraft(raw)
+  if (ids) agent.ids.adopt(flow, ids)
+  variants.context = context
+  lastField = null
+  paint(false)
+  select(null)
+  return issue
+}
+
 function persist(edited = true) {
   if (components.scoped()) {
     components.keep()
@@ -252,6 +271,7 @@ function persist(edited = true) {
     $('[data-action="redo"]').disabled = !future.length
     return
   }
+  const refused = edited && refuseCodeConflict()
   createFlow?.syncDraft()
   agent.paint()
   const previous = installed
@@ -279,7 +299,9 @@ function persist(edited = true) {
   }
   $('[data-action="undo"]').disabled = !past.length
   $('[data-action="redo"]').disabled = !future.length
+  if (refused) notify("Edit undone. " + refused)
   mcpBridge?.notifyState()
+  return refused
 }
 
 function historyEntry(context, snapshot) {
@@ -490,8 +512,9 @@ function select(step, { restoreFocus = false } = {}) {
 function update(step, refit = true, edited = true, options) {
   paint(false)
   select(step, options)
-  persist(edited)
+  const refused = persist(edited)
   if (refit) fit()
+  return refused
 }
 
 function labelPopup() {
@@ -716,7 +739,7 @@ const components = componentStudio({
   commit(next, index) {
     checkpoint()
     flow = next
-    update(index === null ? null : indexNodes(flow)[index].step)
+    return update(index === null ? null : indexNodes(flow)[index].step)
   },
   touch() { paint(); persist() },
   refresh: step => update(step, false),
@@ -1473,7 +1496,7 @@ async function executeStudioCommand(command, args = {}) {
       if (!["skill", "project"].includes(entry?.kind) || typeof (entry.summary ?? "") !== "string" || entry.summary?.length > 400) throw new Error("Invalid reference.")
       return { ...normalizeFlow(entry.flow), sourceKind: entry.kind, description: entry.summary }
     })
-    const proposal = args.flow ? normalizeFlow(args.flow) : null
+    const proposal = args.flow ? keepCode(normalizeFlow(args.flow), {}) : null
     createFlow.open()
     createFlow.getWizard().start(args.request, proposal, sources)
     return getStudioState()
@@ -1512,7 +1535,9 @@ async function executeStudioCommand(command, args = {}) {
   if (!["ui_control", "project_eval"].includes(command)) modes.setMode("build")
 
   if (command === "set_workflow") {
-    const next = normalizeFlow(args.flow)
+    const next = keepCode(normalizeFlow(args.flow), flow)
+    const issue = carryCode(flow, next, resolved)
+    if (issue) throw new Error(issue)
     const settle = agent.edit()
     load(next)
     settle()
@@ -1535,15 +1560,21 @@ async function executeStudioCommand(command, args = {}) {
       .map(name => [name, () => applyComponentCommand(flow, name, args, children)]))
   })
 
+  const fits = outcome => {
+    const issue = outcome.flow.code && carryCode(flow, outcome.flow, resolved)
+    if (issue) throw new Error(issue)
+    return outcome
+  }
+
   if (command === "propose_changes") {
     if ($("dialog[open]") || !sourcePanel.hidden || createFlow.isActive()) throw new Error("Return to the canvas before proposing changes.")
-    agent.propose(args, (draft, tool, input) => mutatorsFor(draft, input)[tool]())
+    agent.propose(args, (draft, tool, input) => fits(mutatorsFor(draft, input)[tool]()))
     return getStudioState()
   }
 
   if (Object.hasOwn(mutatorsFor(flow, args), command)) {
     const focusIndex = document.activeElement?.dataset.node
-    const outcome = agent.run(draft => mutatorsFor(draft, args)[command](), !isComponentCommand(command) || instanceCommands.includes(command))
+    const outcome = agent.run(draft => fits(mutatorsFor(draft, args)[command]()), !isComponentCommand(command) || instanceCommands.includes(command))
     const settle = agent.edit()
     checkpoint()
     flow = outcome.flow

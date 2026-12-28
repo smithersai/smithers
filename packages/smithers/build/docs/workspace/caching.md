@@ -1230,6 +1230,42 @@ closure; two steps of one machine; a build answered from the cache whose output
 a test reads; a target that changes its own inputs; a build that writes its
 outputs into a directory it reads; and how many measurements each run makes.
 
+### Why a target ran again
+
+A target with an earlier result says which input made it run again. The line
+appears before the target starts, and the `--results-file` record carries the same
+words in `notReused`:
+
+```text
+//packages/app:test  runs again: packages/app/src/money.ts changed
+```
+
+The comparison is with the last result the target stored or replayed in this
+cache directory. A target that fails keeps naming the change until a result
+holds.
+
+| Reason                                        | What differs                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `src/a.ts changed`, `added` or `removed`      | A declared file, or a file in a group of files the target reads   |
+| `//packages/lib:build changed`                | The key of a target it waits for. That target's own line says why |
+| `the lockfile changed`                        | The pinned dependencies                                           |
+| `an installed package tree changed`           | A `node_modules` tree the target reads                            |
+| `Smithers changed`                            | The build itself, such as after an upgrade                        |
+| `a tool or environment variable changed`      | A program the target starts, a variable it sees, or the platform  |
+| `an overlay, submodule or repository changed` | Pinned source outside the declared files                          |
+| `its declaration changed`                     | The command, options, outputs or sandbox in `PACKAGE.ts`          |
+
+A line names up to three files and targets, then counts the rest: `src/a.ts
+changed, src/b.ts added, src/c.ts removed and 4 more`. The later rows appear
+only when no file and no target differs.
+
+No reason is given for a first run, for a run with `--no-cache`, for a target
+whose result is never reused, or when the earlier result was removed from the
+cache and nothing else differs. A CI runner that starts with an empty cache
+directory has no earlier result to compare with, even when a remote cache
+answers other targets. An [observed](#results-reused-from-what-a-run-read)
+target names the first difference its run read.
+
 ### Why a result was not stored
 
 A green target that stores nothing runs again next time. Each one has a reason.

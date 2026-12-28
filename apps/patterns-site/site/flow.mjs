@@ -2,6 +2,7 @@ import { inputToken as token, types, formats, lanes, isTrigger, block, isFork, h
 import { parseCondition, publishesScore } from "./conditions.mjs"
 import { controlCaption, controlInstruction, controlProblem, invalidControl, isControl, modelHint } from "./controls.mjs"
 import { dependencyNotes } from "./dependencies.mjs"
+import { invalidCode } from "./code-merge.mjs"
 export { types, formats, lanes, isTrigger, block, isFork, hasPaths }
 
 export const templates = {
@@ -103,7 +104,7 @@ const word = value => typeof value === "string" && value.trim().length > 0
 export function readDraft(raw) {
   const flow = JSON.parse(raw)
   const invalid = () => { throw new Error("Choose a valid Smithers Flows draft.") }
-  if (typeof flow?.name !== "string" || !Array.isArray(flow.steps)) invalid()
+  if (typeof flow?.name !== "string" || !Array.isArray(flow.steps) || invalidCode(flow.code)) invalid()
   if (flow.skill !== undefined) {
     if (!flow.skill || typeof flow.skill !== "object" || Array.isArray(flow.skill)) invalid()
     const { allowedTools, capabilities, model, disableModelInvocation, slug, description } = flow.skill

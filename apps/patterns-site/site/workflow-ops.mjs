@@ -69,7 +69,15 @@ export function normalizeFlow(input) {
   const trigger = input.trigger ? makeBlock(input.trigger, true) : block("manual")
   if (!Array.isArray(input.steps)) throw new Error("Flow steps must be an array.")
   const steps = input.steps.map(step => makeBlock(step, false))
-  return readDraft(JSON.stringify({ name, trigger, steps }))
+  // Skill settings and added code are not blocks. Dropping them here would lose them on a read and write.
+  return readDraft(JSON.stringify({ name, trigger, steps, skill: input.skill, code: input.code }))
+}
+
+// Replacing the steps changes only the steps. Added code and skill permissions
+// belong to the person, so an agent's copy of either is ignored.
+export function keepCode(next, current) {
+  const { code, skill, ...steps } = next
+  return { ...steps, ...(current.skill ? { skill: current.skill } : {}), ...(current.code ? { code: current.code } : {}) }
 }
 
 export function indexNodes(flow) {
