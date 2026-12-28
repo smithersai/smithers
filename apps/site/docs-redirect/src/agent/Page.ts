@@ -63,7 +63,11 @@ export const html = `<!doctype html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
 <meta name="twitter:image:alt" content="Smithers Agent">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b1c2b">
 <link rel="icon" type="image/svg+xml" href="/agent.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/agent.css">
 <script type="module" src="/agent.mjs"></script></head>
 <body><a class="skip" href="#main">Skip to the example</a>

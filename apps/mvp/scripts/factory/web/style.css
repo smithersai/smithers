@@ -173,7 +173,7 @@ pre,
 kbd,
 .revision {
   font:
-    12px/1.45 Mono,
+    12px/1.45 GeistMono,
     monospace;
   letter-spacing: -0.025em;
 }
@@ -923,7 +923,7 @@ textarea {
   resize: vertical;
 }
 #args {
-  font: 12.5px/1.6 Mono;
+  font: 12.5px/1.6 GeistMono, monospace;
   min-height: 106px;
 }
 #example,
@@ -1218,7 +1218,7 @@ textarea {
   src: url(/Geist.woff2);
 }
 @font-face {
-  font-family: Mono;
+  font-family: GeistMono;
   font-weight: 100 900;
   src: url(/GeistMono.woff2);
 }
@@ -1571,7 +1571,7 @@ kbd {
 }
 .source-tools .pinhash {
   font:
-    12px Mono,
+    12px GeistMono,
     monospace;
   margin-left: 8px;
 }
@@ -1935,7 +1935,7 @@ kbd {
   color: var(--sub);
 }
 .sha {
-  font: 12px Mono;
+  font: 12px GeistMono, monospace;
   color: var(--sub);
 }
 .historylink {
@@ -2026,7 +2026,7 @@ kbd {
   padding: 0 18px;
   flex: none;
   font:
-    13px/1.65 Mono,
+    13px/1.65 GeistMono,
     monospace;
   letter-spacing: normal;
   tab-size: 2;

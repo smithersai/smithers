@@ -362,6 +362,8 @@ describe("Smithers Agent", () => {
     for (const [path, contentType] of [
       ["/", "text/html"], ["/index.html", "text/html"], ["/agent.svg", "image/svg+xml"],
       ["/agent.css", "text/css"], ["/agent.mjs", "text/javascript"], ["/llms.txt", "text/plain"],
+      ["/apple-touch-icon.png", "image/png"], ["/fonts/Geist.woff2", "font/woff2"],
+      ["/fonts/GeistMono.woff2", "font/woff2"], ["/fonts/OFL.txt", "text/plain"],
       ["/import.test.mjs", "text/javascript"]
     ] as const) {
       const url = "https://agent.example.org" + path + "?test=NEVER_REFLECT"
@@ -372,6 +374,7 @@ describe("Smithers Agent", () => {
       expect(response.headers.get("content-type")).toStartWith(contentType)
       expect(response.headers.get("content-security-policy")).toContain("default-src 'none'")
       expect(response.headers.get("content-security-policy")).toContain("script-src 'self'")
+      expect(response.headers.get("content-security-policy")).toContain("font-src 'self'")
       expect(response.headers.get("cache-control")?.split(", ")).toContain("no-transform")
       expect(await response.text()).not.toContain("NEVER_REFLECT")
       const { response: head } = await run(new Request(url, { method: "HEAD" }), env)

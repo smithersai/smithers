@@ -21,6 +21,7 @@ export function siteHead(title, description, path) {
   const name = escape(title.startsWith("Smithers CI") ? title : "Smithers CI · " + title)
   const url = "https://ci.smithers.sh" + path
   return `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
+<link rel="apple-touch-icon" href="https://smithers.sh/apple-touch-icon.png">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="${paperTokens.light.paper}">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${paperTokens.dark.paper}">

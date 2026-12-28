@@ -1,8 +1,8 @@
 # `smithers-docs-redirect`: the retired library docs sites
 
 The agent host serves [Smithers Agent](https://agent.smithers.sh/) at
-`/` and `/index.html`. Its script, style, icon, downloadable Node tests and
-`llms.txt` use the exact paths in `src/agent/Home.ts`. All other agent paths
+`/` and `/index.html`. Its script, style, icons, Geist fonts, downloadable Node
+tests and `llms.txt` use the exact paths in `src/agent/Home.ts`. All other agent paths
 keep their documentation redirects. No provider handles the sample rows.
 
 Run `bun scripts/agent-browser.mjs` with Playwright Chromium installed to

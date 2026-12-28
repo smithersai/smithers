@@ -168,7 +168,7 @@ export const MARKDOWN_EDITOR_STYLE_ATTR = "data-smithers-markdown-editor";
 const hostCss = `
 .sui-markdown-editor { min-width:0; min-height:0; height:100%; overflow:auto; }
 .sui-markdown-editor .milkdown { height:100%; background:transparent; }
-.sui-markdown-editor .milkdown .milkdown-code-block { background:var(--code-bg, #efeae0); }
+.sui-markdown-editor .milkdown .milkdown-code-block { background:var(--code-bg, #f1f2f8); }
 .sui-markdown-editor .milkdown .ProseMirror { padding:16px 20px; }
 @media (max-width:960px) {
   .sui-markdown-editor[data-readonly] .ProseMirror a { display:inline-block; min-width:32px; min-height:32px; line-height:32px; max-width:100%; overflow-wrap:anywhere; }
@@ -216,9 +216,9 @@ function crepeColors(t: typeof paper.light) {
 --crepe-color-diff-removed:var(--danger,${t.danger});
 --crepe-color-diff-removed-bg:var(--danger-soft,color-mix(in srgb,${t.danger} 10%,${t.surface}));
 --crepe-color-diff-removed-text:var(--danger,${t.danger});
---crepe-font-title:var(--font-sans,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
---crepe-font-default:var(--font-sans,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
---crepe-font-code:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace);
+--crepe-font-title:var(--font-sans,Geist,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+--crepe-font-default:var(--font-sans,Geist,Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+--crepe-font-code:var(--font-mono,GeistMono,ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace);
 --crepe-shadow-1:var(--shadow-1,${t.shadow1.replaceAll("var(--shadow-rgb)", t.shadowRgb)});
 --crepe-shadow-2:var(--shadow-2,${t.shadow2.replaceAll("var(--shadow-rgb)", t.shadowRgb)});
 `;

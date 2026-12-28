@@ -65,7 +65,10 @@ try {
     for (const app of ["mvp", "sh"]) writeFileSync(resolve(root, "apps", app, "public/social-card.png"), logo)
     for (const [name, copy] of Object.entries(cards)) {
       const path = name === "docs" ? "site/public/media/og.png" : "sh/public/brand-assets/smithers-" + name + ".png"
-      writeFileSync(resolve(root, "apps", path), await render(copy))
+      const png = await render(copy)
+      writeFileSync(resolve(root, "apps", path), png)
+      // Links shared before the cards moved to smithers.sh still request this file.
+      if (name === "bazel") writeFileSync(resolve(root, "apps/bazel-site/site/og.png"), png)
     }
   }
 } finally {

@@ -81,7 +81,7 @@ export function AttachAgentCard({
           <div
             data-slot="attach-consent-summary"
             role={hasCompleteConsentScope ? "status" : "alert"}
-            style={{ fontSize: "12.5px", padding: "8px 10px", borderRadius: "6px", background: "var(--surface-2, #efeae0)" }}
+            style={{ fontSize: "12.5px", padding: "8px 10px", borderRadius: "6px", background: "var(--surface-2, #f1f2f8)" }}
           >
             {hasCompleteConsentScope
               ? `Allow ${cleanAgent} on ${cleanRepo}${cleanBranch ? ` (${cleanBranch})` : ""}`
@@ -119,7 +119,7 @@ export function AttachAgentCard({
               margin: 0,
               padding: "10px 12px",
               borderRadius: "6px",
-              background: "var(--surface-2, #efeae0)",
+              background: "var(--surface-2, #f1f2f8)",
               fontSize: "12px",
               overflowX: "auto",
               whiteSpace: "pre-wrap",

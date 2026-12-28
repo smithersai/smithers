@@ -121,12 +121,20 @@ sh apps/mvp/scripts/render-social-card.sh
 node apps/site/scripts/render-og.mjs
 node packages/ci/scripts/site/build.mjs
 node apps/factory-site/build.mjs
-node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs
+node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs packages/smithers/ui/design/surfaces.test.mjs
 ```
 
 Keep the standalone fallbacks in `ui-css/src/tokens.ts` in sync. The CSS contract
 tests compare them against the light theme. The styleguide has a generated palette
 in its own package so installed copies can rebuild without this workspace.
+
+Some pages repeat a few colors because they can't load the stylesheet: page heads,
+the app's first paint and install manifest, the Agent stylesheet and the docs
+diagrams' fallbacks. `surfaces.test.mjs` names any copy that no longer matches.
+`sync-identity.mjs` also writes the Geist files into the Agent Worker.
+
+Geist Mono joins `--`, `//` and `...` into one shape. Set `font-variant-ligatures: none`
+on commands and code. A `font` shorthand resets it, so put it after the shorthand.
 
 ## Link previews, slides and videos
 

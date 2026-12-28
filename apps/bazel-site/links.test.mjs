@@ -34,7 +34,7 @@ test("the marketing page stays unlisted and shares its Smithers preview card", (
 })
 
 test("the CLI copy button measures ten commits after a separate warmup", () => {
-  const commands = /<pre id="cli-code"><code>([\s\S]*?)<\/code>/.exec(html)[1]
+  const commands = /<pre [^>]*id="cli-code"[^>]*><code>([\s\S]*?)<\/code>/.exec(html)[1]
   assert.match(commands, /11 first-parent commits.*warmup/)
   const intro = readFileSync(join(root, "packages/ci/README.md"), "utf8")
   const replay = /^npx --yes (smithers-ci@\S+ --commits 10)$/m.exec(intro)

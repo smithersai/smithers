@@ -54,6 +54,10 @@ test("each product publishes one 1200x630 card under 300 KiB, with none left ove
   }
 })
 
+test("the first Bazel preview URL serves the current card", () => {
+  assert.deepEqual(read("apps/bazel-site/site/og.png"), read("apps/sh/public/brand-assets/smithers-bazel.png"))
+})
+
 test("covers keep the approved paths and reach every edge of a 16:9 slide", () => {
   const path = svg => svg.match(/ d='([^']+)'/)[1]
   for (const mode of ["light", "dark"]) {

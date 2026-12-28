@@ -60082,6 +60082,18 @@
       },
       {
         "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/apple-touch-icon.png"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/docs-sync/package-docs.mjs"
       },
       {
@@ -60133,6 +60145,18 @@
       {
         "kind": "file",
         "path": "apps/site/docs-redirect/alchemy.run.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/Geist.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/fonts/GeistMono.woff2"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/public/apple-touch-icon.png"
       },
       {
         "kind": "file",

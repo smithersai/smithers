@@ -53,7 +53,7 @@ Read [docs/state.md](docs/state.md) first: the state machine is framework-free T
 - `db/`: the Postgres schema as Effect SQL migrations (`db/migrations`, `pnpm db:migrate`) and the client layer ChatApi, the migrations and the tests share. `docker-compose.yml` runs Postgres and Electric locally (`pnpm db:up`). Infrastructure: [docs/infrastructure.md](docs/infrastructure.md).
 - Configurable values (model, API URL, keys) come from the environment through Effect `Config`, named for what they are, not for one vendor.
 - Components, colors and the theme come from `@smthrs/ui` (`packages/smithers/ui`). A reusable piece the app needs goes into that library, with its test and docs, not into this app.
-- `src/styles/fonts.css`: loads the Inter files the theme names.
+- `src/styles/fonts.css`: loads the shared Geist and GeistMono files from `packages/smithers/ui/design/type.css`.
 
 ## Tests, observability, performance
 

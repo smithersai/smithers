@@ -76,8 +76,8 @@ export default defineConfig(({ command }) => ({
         start_url: "/app",
         scope: "/",
         display: "standalone",
-        background_color: "#f7f6f1",
-        theme_color: "#3a756b",
+        background_color: "#f8f9fc",
+        theme_color: "#f8f9fc",
         icons: [
           { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "/icon-512.png", sizes: "512x512", type: "image/png" },

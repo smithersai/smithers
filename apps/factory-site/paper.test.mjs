@@ -27,6 +27,23 @@ test("Factory ships Paper, Newsreader and all four Apron comparisons offline", a
   }
 })
 
+test("every font Factory names is embedded or generic, so nothing falls back to serif", async () => {
+  const html = await build()
+  // Browsers apply both page styles and the repository view's embedded styles.
+  const css = html.replaceAll("\\n", "\n").replaceAll('\\"', '"')
+  const embedded = new Set(Array.from(css.matchAll(/@font-face\s*\{\s*font-family:\s*"?([^;"]+)"?;/g), match => match[1]))
+  assert.deepEqual([...embedded].sort(), ["Geist", "GeistMono", "Newsreader"])
+  const generic = new Set(["inherit", "monospace", "sans-serif", "serif", "system-ui", "ui-monospace"])
+  for (const [declaration, value] of css.matchAll(/[;{\s]font(?:-family)?:\s*([^;{}]+)/g)) {
+    if (value.includes("var(") || /^(inherit|normal)/.test(value.trim())) continue
+    // The first family follows the size and line height in a shorthand.
+    const [first, ...rest] = value.split(",").map(part => part.trim().replaceAll('"', ""))
+    const lead = first.replace(/^.*\d(?:px|em|rem|%)?(?:\/[\d.]+(?:px)?)?\s+/s, "")
+    const families = [lead, ...rest]
+    assert.ok(families.some(name => embedded.has(name) || generic.has(name)), declaration.trim())
+  }
+})
+
 test("reject a recording when an output or a required gate changes", async () => {
   const { validate } = await import("./explorer.mjs")
   const r = JSON.parse(readFileSync(new URL("./recordings/tevm.json", import.meta.url)))

@@ -1,13 +1,15 @@
 const dark = `
-  color-scheme:dark;--logo:#bdaaff;--paper:#141521;--surface:#1b1c2b;--wash:#232438;--ink:#f5f4ff;--muted:#b4b6cb;
-  --line:#3c3e55;--grid:#38394d;--focus:#b1bcff;--pass:#68deb0;--fail:#ff90a0;--reused:#a2caff;
+  color-scheme:dark;--logo:#bdaaff;--paper:#141521;--surface:#1b1c2b;--wash:#24263a;--ink:#f5f4ff;--muted:#b4b6cb;
+  --line:#3c3e55;--grid:#34354d;--focus:#b1bcff;--pass:#68deb0;--fail:#ff90a0;--reused:#a2caff;--brand:#bdb3ff;
   --shadow:0 24px 48px -25px #060711cc,0 4px 10px #0002;
 `
 
 export const css = `
+@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url("/fonts/Geist.woff2") format("woff2")}
+@font-face{font-family:GeistMono;font-weight:100 900;font-display:swap;src:url("/fonts/GeistMono.woff2") format("woff2")}
 :root{
-  color-scheme:light;--paper:#f8f9fc;--surface:white;--ink:#181929;--muted:#595f72;--line:#dcdfe8;
-  --wash:#f2f3f8;--grid:#dcddec;--focus:#5243d8;--pass:#067551;--fail:#b12842;--reused:#335993;
+  color-scheme:light;--paper:#f8f9fc;--surface:#ffffff;--ink:#181929;--muted:#595f72;--line:#dcdfe8;
+  --wash:#f1f2f8;--grid:#dcddec;--focus:#5243d8;--pass:#067551;--fail:#b12842;--reused:#335993;--brand:#4438bc;
   --shadow:0 20px 54px -28px #2226474a,0 4px 10px #22264708;
   --signal:#ffdc3d;--mono:GeistMono,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   font:16px/1.5 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
@@ -22,7 +24,7 @@ a{color:inherit;text-underline-offset:.22em}
 a:hover{color:var(--focus)}
 a svg{vertical-align:middle;width:1em;height:1em}
 a svg.mark{fill:var(--logo,#6146ca);width:33px;height:33px;margin-right:10px}
-code,kbd,input,.mono,.file,.diff,.step,.checks b,table{font-family:var(--mono)}
+code,kbd,input,.mono,.file,.diff,.step,.checks b,table{font-family:var(--mono);font-variant-ligatures:none}
 button,input{background:transparent;color:inherit;font:inherit;border:0}
 button{border-radius:6px;padding:0 10px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;gap:8px}
 button:enabled:hover{background:var(--wash)}
@@ -45,7 +47,7 @@ nav a,footer a,.caption a,.resources a{text-decoration:none}
 .lead,.example{min-width:0}
 .lead{padding-bottom:30px}
 h1{font-size:clamp(54px,6.23vw,82px);line-height:1.015;letter-spacing:-.05em;font-weight:620}
-em{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.052em}
+em{font-style:normal;color:var(--brand)}
 .intro{font-size:clamp(18px,1.55vw,21px);line-height:1.56;letter-spacing:-.017em;max-width:445px;color:var(--muted);margin-top:26px}
 .install{margin-top:38px;max-width:505px}
 .switch{display:flex;gap:20px;margin-bottom:12px}
@@ -73,7 +75,7 @@ em{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.
 .row{gap:12px;margin:12px 0;border:1px solid var(--line);background:var(--paper);padding-left:12px;border-radius:6px}
 .row label,.row button{font-size:12px;color:var(--muted)}
 .row label{padding-right:12px;border-right:1px solid var(--line)}
-.row input{flex:1;min-width:0;font:14px var(--mono);outline:none}
+.row input{flex:1;min-width:0;font:14px var(--mono);font-variant-ligatures:none;outline:none}
 .row svg{width:15px}
 table{width:100%;border-spacing:0;table-layout:fixed;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:13px}
 th,td{text-align:left;padding:7px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

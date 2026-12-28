@@ -53,7 +53,12 @@ export default defineConfig({
       customCss: ["../../packages/smithers/ui/design/type.css", "./src/styles/starlight.css", "./src/styles/navigation.css"],
       head: [
         { tag: "meta", attrs: { property: "og:image", content: "https://smithers.sh/media/og.png" } },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Smithers documentation" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://smithers.sh/media/og.png" } },
+        { tag: "meta", attrs: { name: "twitter:image:alt", content: "Smithers documentation" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
       ],
       expressiveCode: {
         styleOverrides: {

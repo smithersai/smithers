@@ -27,6 +27,20 @@ try {
       await page.keyboard.press("Enter")
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     }
+    // The policy, the routes and the names in the stylesheet must all agree for Geist to load.
+    assert.deepEqual(await page.evaluate(async () => {
+      await document.fonts.ready
+      return Array.from(document.fonts, face => face.family + " " + face.status).sort()
+    }), ["Geist loaded", "GeistMono loaded"])
+    // Geist Mono joins "--" and swallows the space before it.
+    assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll("body *"))
+      .filter(node => Array.from(node.childNodes).some(child => child.nodeType === 3 && /--|\/\/|\.\.\./.test(child.data)))
+      .filter(node => {
+        const style = getComputedStyle(node)
+        return style.fontFamily.startsWith("GeistMono") && style.fontVariantLigatures !== "none"
+      })
+      .map(node => node.textContent)), [])
+    assert.match(await page.locator("h1 em").evaluate(node => getComputedStyle(node).fontFamily), /^Geist,/)
     assert.equal(await content("testState"), "failed")
     assert.equal(await content("headerState"), "passed")
     assert.equal(await content("value2"), "Missing")

@@ -72,6 +72,7 @@
   border-radius: 12px;
   box-shadow: 0 8px 30px #0002;
   font: 13px/1.6 var(--font-mono);
+  font-variant-ligatures: none;
   text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

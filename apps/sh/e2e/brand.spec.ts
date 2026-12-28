@@ -62,3 +62,18 @@ test("brand colors copy, type specimens edit and the page fits both themes", asy
     await expect(specimen).toHaveValue("Double Take")
   }
 })
+
+for (const path of ["/", "/pricing"]) {
+  test(`${path} shows every character of its commands and links`, async ({ page }) => {
+    await page.goto(path)
+    // Geist Mono joins "--", "//" and "..." into one shape when ligatures are on.
+    const joined = await page.evaluate(() => Array.from(document.querySelectorAll("body *"))
+        .filter(node => Array.from(node.childNodes).some(child => child.nodeType === 3 && /--|\/\/|\.\.\./.test((child as Text).data)))
+        .filter(node => {
+          const style = getComputedStyle(node)
+          return style.fontFamily.startsWith("GeistMono") && style.fontVariantLigatures !== "none"
+        })
+        .map(node => node.textContent))
+    expect(joined).toEqual([])
+  })
+}

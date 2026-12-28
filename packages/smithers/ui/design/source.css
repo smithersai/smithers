@@ -9,7 +9,8 @@
   background-image: radial-gradient(circle, var(--sm-gridDot) 1px, transparent 1.2px);
   background-size: var(--sm-grid) var(--sm-grid);
 }
-.sm-paper :where(code, kbd, pre) { font-family: var(--sm-mono) }
+/* Geist Mono joins --, // and ... into one shape. Commands must show every character. */
+.sm-paper :where(code, kbd, pre) { font-family: var(--sm-mono); font-variant-ligatures: none; }
 .sm-paper :focus-visible { outline: 3px solid var(--sm-focus); outline-offset: 3px }
 .sm-paper [data-slot] { @apply box-border min-w-[0px]; }
 .sm-paper .sui-card {
