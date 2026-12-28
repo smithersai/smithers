@@ -186,6 +186,18 @@ describe("command reference", () => {
     expect(policy).not.toContain("with `--no-apply-check`")
   })
 
+  it("lists the predictive subcommands, check flags and ways to disable prioritization", () => {
+    const cli = read(new URL("../src/predictive/Cli.vibe", import.meta.url))
+    const commands = /smithers-ci predict <([^>]+)>/.exec(cli)?.[1]?.split("|")
+    expect(table(reference, "Predictive subcommands").map(([name]) => code(name!))).toEqual(commands)
+    const checks = reference.split("## Predictive checks in a trusted workspace")[1]?.split("\n## ")[0]
+    for (const flag of ["--shadow", "--predict", "--stage", "--json", "--no-cache"]) {
+      expect(checks).toContain(flag)
+    }
+    expect(checks).toContain("SMITHERS_PREDICTIVE_CI=off")
+    expect(checks).toContain("SMITHERS_CI_PREDICTIVE_OFF=1")
+  })
+
   it("documents exactly the commands, flags, defaults, exit codes and variables of contract 7", () => {
     expect(documented(reference)).toEqual(contract)
   })

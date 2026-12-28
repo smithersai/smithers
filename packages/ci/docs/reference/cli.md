@@ -843,6 +843,25 @@ Set `SMITHERS_PREDICTIVE_CI=off` or `SMITHERS_CI_PREDICTIVE_OFF=1` to
 disable predictive prioritization. To avoid analysis and recording entirely,
 omit both predictive flags.
 
-Use `smithers-ci predict impact --commit HEAD --json` for affected test
-paths. Use `smithers-ci predict --help` for all subcommands and see the
-[predictive CI guide](../predictive-ci.md) for training and replay.
+## Predictive subcommands
+
+Run `smithers-ci predict <command>` in a trusted workspace. For example,
+`smithers-ci predict impact --commit HEAD --json` lists affected test paths.
+Use `smithers-ci predict --help` to see which commands your build supports.
+
+| Command           | Purpose                                                                     |
+| ----------------- | --------------------------------------------------------------------------- |
+| `train`           | Train and calibrate a local model from recorded observations.               |
+| `evaluate`        | Test the model on later observations and audit the evidence.                |
+| `score`           | Preview the risk and suggested check order for the current change.          |
+| `impact`          | Find files, tests and targets affected by a commit.                         |
+| `enrich`          | Add Git history and target information to past observations.                |
+| `compare`         | Compare two sets of observations in chronological order.                    |
+| `convert-gh`      | Convert archived GitHub Actions runs to observations and report exclusions. |
+| `benchmark`       | Replay historical jobs from a pinned manifest without certifying a model.   |
+| `compare-reports` | Compare two benchmark reports.                                              |
+| `status`          | Inspect the model, drift, evidence and whether prioritization is enabled.   |
+| `enable`          | Enable predictive prioritization in the local configuration.                |
+| `disable`         | Disable predictive prioritization in the local configuration.               |
+
+See the [predictive CI guide](../predictive-ci.md) for training and replay.
