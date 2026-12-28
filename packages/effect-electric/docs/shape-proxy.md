@@ -29,20 +29,31 @@ const program = Effect.gen(function*() {
 })
 ```
 
-Point the client's shape URL at the route that serves the handler, for example
-`GET /api/shapes/items`.
+Point the client's `shape.url` at the route that serves the handler, as an
+absolute URL. Electric's client parses it with `new URL`, so a path alone stops
+the shape with `TypeError: Invalid URL`. For a handler at `/api/shapes/items`:
+
+```ts
+const shape = { url: new URL("/api/shapes/items", location.origin).href }
+```
 
 `ShapeProxy.config` reads four variables with Effect `Config`:
 
 | Variable             | Use                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ELECTRIC_URL`       | Electric's origin. The proxy calls its `/v1/shape`. Required unless you pass `url` as the default.      |
+| `ELECTRIC_URL`       | Electric's `http` or `https` URL. Required unless you pass `url` as the default.                        |
 | `ELECTRIC_SECRET`    | Electric's secret, read as a redacted value and sent as `secret`. Optional.                             |
 | `ELECTRIC_SECRET_AS` | How the secret is sent: `parameter` (the default) or `bearer`. Optional. See [The secret](#the-secret). |
 | `ELECTRIC_SOURCE_ID` | Electric Cloud's source id, sent as `source_id`. Optional.                                              |
 
+The proxy calls `/v1/shape` under `ELECTRIC_URL` and keeps the URL's path:
+`https://gateway.test/electric` calls `https://gateway.test/electric/v1/shape`.
+A URL that already ends in `/v1/shape` is called as it is. `config` fails with a
+`ConfigError` when `ELECTRIC_URL` isn't an `http` or `https` URL.
+
 You can also pass `url`, `secret` (a `Redacted` string), `secretAs` and
-`sourceId` to `make` directly.
+`sourceId` to `make` directly. `make` throws when `url` isn't a URL, so the
+mistake shows when the server starts and not on each request.
 
 ## Decide the shape per request
 
@@ -129,10 +140,14 @@ requests and needs a direct Electric URL: the proxy drops those parameters
 and returns a whole-shape log, which is not the subset snapshot format that
 progressive sync expects.
 
-Electric's status, headers and body stream back. `content-encoding` and
-`content-length` are dropped, because `fetch` has already decoded the body, and
-so is every `access-control-*` header, because the proxy serves the browser's
-own origin.
+Electric's status, headers and body stream back, except:
+
+| Dropped                                                                                                               | Because                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `content-encoding`, `content-length`                                                                                  | `fetch` has already decoded the body.                                                                                                    |
+| `connection`, `keep-alive`, `proxy-authenticate`, `proxy-connection`, `te`, `trailer`, `transfer-encoding`, `upgrade` | They describe Electric's connection to the proxy, not the browser's.                                                                     |
+| `access-control-*`, `set-cookie`, `clear-site-data`, `strict-transport-security`                                      | The proxy answers from your app's own origin, so a gateway in front of Electric would open that origin or change its state.              |
+| The body and `content-type` of every error but a 409                                                                  | A 400 quotes the host's `where` and names its table. Electric's client reads only a 409's body, which tells it to fetch the shape again. |
 
 ## Call Electric another way
 
@@ -195,12 +210,15 @@ client span records the header redacted.
 
 ## Refusals
 
-A request the proxy refuses never reaches Electric:
+A request the proxy refuses never reaches Electric. No refusal has a body:
 
-| Request                               | Status                      | Body |
-| ------------------------------------- | --------------------------- | ---- |
-| A method other than `GET`             | 405, with `allow: GET`      | none |
-| A `shape` Effect that fails `Refused` | its status, 401, 403 or 503 | none |
+| Request                                              | Status                      |
+| ---------------------------------------------------- | --------------------------- |
+| A URL that doesn't parse                             | 400                         |
+| A method other than `GET`                            | 405, with `allow: GET`      |
+| SSE, on a shape with `rowAccess`                     | 503, with `retry-after: 5`  |
+| SSE, on any other shape that isn't `cache: "public"` | 400                         |
+| A `shape` Effect that fails `Refused`                | its status, 401, 403 or 503 |
 
 The proxy calls Electric with `redirect: "manual"`, keeping every other `FetchHttpClient.RequestInit` option the host set, so a fetch transport never follows a redirect with Electric's secret; the redirect, including the status 0 of an opaque one, is a no-store 503. When Electric can't be reached, the proxy answers 502. A defect while deciding the shape or validating row access answers 500 with `x-request-id` and is recorded without its message. `Refused.upstream` identifies a failed host dependency (`database`); other refusals default to `access`. An abandoned shape decision, guarded body read or row-access validation records 499 with `upstream: access` and `outcome: aborted`.
 
@@ -223,18 +241,24 @@ clause or a parameter value.
   failed call's error shows the same URL. Electric receives the real values.
 - **Log line.** One line per request, once its body has ended, with the message
   `name` and the annotations `route` (the fixed shape name), `upstream`, `correlationId`, `statusClass`, `status`, `live`, `durationMs`, `bytes` and
-  `outcome`, plus `reason` on 503 responses. `outcome` is `complete`, `aborted`
-  (the browser went away: status 499 before Electric answered or during guarded
-  buffering or validation, else mid-body)
-  or `failed` (Electric's body broke off). The level is Error for a 5xx or a
-  failed body, Warn for another 4xx, and Info otherwise, an aborted request
-  included.
+  `outcome`. A 503 and a guarded 502 for an oversized body add `reason`, and
+  Electric's 400 adds `rejected`: the request parameters it refused, such as
+  `table,where`, and nothing else from its body. The level is Error for a 5xx or
+  a failed body, Warn for another 4xx, and Info otherwise, an aborted request
+  included. `outcome` is one of:
+
+  | Outcome      | Means                                                                                                                                 |
+  | ------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+  | `complete`   | The answer was sent whole.                                                                                                            |
+  | `aborted`    | The browser went away: status 499 before Electric answered or during guarded buffering or validation, otherwise mid-body.             |
+  | `failed`     | Electric's body broke off, a guarded body was refused, or `validate` failed.                                                          |
+  | `superseded` | Access changed while the request was open: `validate` answered `false`, or `retryIfDenied` asked for a replay. The client asks again. |
 - **Count.** One count on `metric`, by `status` and `live` as strings. The
   default is `ShapeProxy.defaultMetric`, `electric_shape_requests`. `ShapeProxy.responses`
   also counts every response as `electric_shape_responses{name,statusClass}`.
-  Both counters add `reason` on 503 responses; other statuses have no reason attribute.
+  Both counters add the same `reason` as the log line.
 
-The proxy generates `correlationId` from its server span id and returns it as `x-request-id`; it never trusts a browser-supplied id. `upstream` identifies the boundary that answered: `electric`, `database` for a host-declared dependency failure, `access` for other access outcomes, or `proxy` for a method refusal. It does not guess which internal Electric dependency failed.
+The proxy generates `correlationId` from its server span id, or at random when tracing is off, and returns it as `x-request-id`; it never trusts a browser-supplied id. `upstream` identifies the boundary that answered: `electric`, `database` for a host-declared dependency failure, `access` for other access outcomes, or `proxy` for a method refusal. It does not guess which internal Electric dependency failed.
 
 ## Limits
 
@@ -249,7 +273,7 @@ The proxy generates `correlationId` from its server span id and returns it as `x
 - **Tested with `@electric-sql/client` 1.5.28 and Electric 1.8.1.**
 
 Each completion record includes `phase` (`first`, `catch-up`, or `live`),
-`bytes`, `durationMs`, and `outcome` (`complete`, `aborted`, or `failed`).
+`bytes`, `durationMs`, and `outcome`.
 The response's `x-request-id` matches `correlationId` in that record. Preserve
 it even when reading the response body fails; aggregate invocation success
 cannot prove that a particular response reached the client. No protocol values
@@ -257,13 +281,13 @@ or row contents enter these records.
 
 ## Upstream correlation
 
-The proxy sends its generated span id as `x-request-id` to its upstream, matching the response header and `correlationId` in its content-free request record. A private gateway can retain this id with its own status and outcome to distinguish a gateway refusal from Electric's answer. Browser-supplied request ids are never forwarded. The id is not added to the canonical URL or metric labels.
+The proxy sends its `correlationId` as `x-request-id` to its upstream, matching the response header and `correlationId` in its content-free request record. A private gateway can retain this id with its own status and outcome to distinguish a gateway refusal from Electric's answer. Browser-supplied request ids are never forwarded. The id is not added to the canonical URL or metric labels.
 
 Bodyless upstream answers retain their status and headers and record a complete response with zero bytes. A bodyless 503 remains a retryable HTTP refusal; a stream that breaks while reading still records a failure.
 
-For a JSON `rowAccess` guard whose authorization can change during a poll, provide `rowAccess.validate` to prepare one current authorization snapshot after the upstream body is buffered and before `allows` evaluates any value. The snapshot can populate the subject set used by `allows`; validation runs once per buffered poll, including bodyless 204/205/304 responses. In particular, an idle 204 live response must still let a host reconcile suppressed membership; otherwise restored authority cannot produce the insert needed to wake the subscriber. Bodyless polls apply the same failure and cursor fences, without calling `allows`. A false result or failed check returns 503 with Retry-After: 1 and no upstream handle, offset, cursor or body. The client retries its original cursor instead of acknowledging inserts the stale guard withheld. A superseded decision records `upstream: access`, `outcome: superseded`; a failed check records `outcome: failed`. Repeated confirmations of the same decision should validate successfully.
+For a JSON `rowAccess` guard whose authorization can change during a poll, provide `rowAccess.validate` to prepare one current authorization snapshot after the upstream body is buffered and before `allows` evaluates any value. The snapshot can populate the subject set used by `allows`; validation runs once per buffered poll, including bodyless 204/205/304 responses. In particular, an idle 204 live response must still let a host reconcile suppressed membership; otherwise restored authority cannot produce the insert needed to wake the subscriber. Bodyless polls apply the same failure and cursor fences, without calling `allows`. A false result or failed check returns 503 and no upstream handle, offset, cursor or body. The client retries its original cursor instead of acknowledging inserts the stale guard withheld. A failed check's `Refused` sets `retry-after` from its `retryAfter`, and the recorded `upstream` from its `upstream`; without them they are 1 second and `access`. Its `status` isn't used: the retry runs the `shape` Effect again, and that decides a 401 or 403. A superseded decision records `upstream: access`, `outcome: superseded`; a failed check records `outcome: failed`. Repeated confirmations of the same decision should validate successfully.
 
-A guarded shape answers in three forms only: a 200 JSON log, filtered; a bodyless 204, 205 or 304; or Electric's own error status with its error body. Any other successful answer, for example a 206 from a cache between the proxy and Electric, is a bodyless 502 with no cursor: the guard never saw its rows. A guarded 200 body is counted as it arrives, before any JSON is decoded: one larger than `maxGuardedBodyBytes` (16 MiB, `ShapeProxy.defaultMaxGuardedBodyBytes`, unless set) is cancelled and answered with the same bodyless, no-store 502, without calling `validate` or `allows`. Every emitted message has `old_value` removed, since `allows` judges a row's current values only; a delete keeps its key columns and nothing else of the row.
+A guarded shape answers in three forms only: a 200 JSON log, filtered; a bodyless 204, 205 or 304; or Electric's own error status, with a body only for a 409. Any other successful answer, for example a 206 from a cache between the proxy and Electric, is a bodyless 502 with no cursor: the guard never saw its rows. A guarded 200 body is counted as it arrives, before any JSON is decoded: one larger than `maxGuardedBodyBytes` (16 MiB, `ShapeProxy.defaultMaxGuardedBodyBytes`, unless set) is cancelled and answered with the same bodyless, no-store 502, without calling `validate` or `allows`. Every emitted message has `old_value` removed, since `allows` judges a row's current values only; a delete keeps its key columns and nothing else of the row.
 
 The guard judges whole rows: the proxy asks Electric for `replica=full`, so an update carries every column of the row, not only those it changed. One case needs the projection's help. An update that turns a denied row into an allowed one arrives as an update of a row the browser never had: a shape resumed from the device stops on it, and any other skips it. Make the projection delete the row while it is denied and insert it again when it is allowed. Adding `rowAccess` to a shape, or upgrading from a version that didn't send `replica=full`, changes the shape's definition, so each device fetches that shape again once.
 

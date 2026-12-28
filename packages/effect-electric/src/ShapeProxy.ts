@@ -48,12 +48,13 @@ import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
-import * as Stream from "effect/Stream"
-import { type Outcome, proxyResponse, type Reason } from "./internal/Response.ts"
+import * as Schema from "effect/Schema"
+import { discard, type Outcome, proxyResponse, type Reason } from "./internal/Response.ts"
 
 /**
  * Where Electric is, and the credentials the proxy adds to every request.
- * `url` is Electric's origin; the proxy calls its `/v1/shape`.
+ * `url` is where Electric is served, an origin or a gateway's path; the proxy
+ * calls `/v1/shape` under it, or `url` itself when it already ends so.
  *
  * @category models
  * @since 0.1.0
@@ -191,7 +192,11 @@ export interface Options<R = never> extends Connection {
     readonly allows: (value: Readonly<Record<string, unknown>>) => boolean
     /** A denied value with no guaranteed replay transition requires retrying the original cursor. */
     readonly retryIfDenied?: (value: Readonly<Record<string, unknown>>) => boolean
-    /** After buffering, including bodyless polls, prepare one current snapshot before allows runs. False/failure retries without a cursor. */
+    /**
+     * After buffering, including bodyless polls, prepare one current snapshot before allows runs. False/failure
+     * retries without a cursor: a 503, with a failure's `retryAfter` (1 second when unset) and `upstream`. Its
+     * `status` is not used, as the retry asks `shape` again, which decides a 401 or 403.
+     */
     readonly validate?: Effect.Effect<boolean, Refused, R> | undefined
   } | undefined
   /**
@@ -272,20 +277,29 @@ export const defaultMetric: Metric.Counter<number> = Metric.counter("electric_sh
  */
 export const responses = Metric.counter("electric_shape_responses", { incremental: true })
 
+// `localhost:3000` parses as a URL too, of scheme `localhost:`, so the scheme is checked.
+const electricUrl = Config.schema(
+  Schema.String.check(
+    Schema.makeFilter((url) =>
+      URL.canParse(url) && /^https?:$/.test(new URL(url).protocol) ||
+      "an http or https URL, such as http://localhost:3000"
+    )
+  ),
+  "ELECTRIC_URL"
+)
+
 /**
- * Reads Electric's connection from `ELECTRIC_URL`, `ELECTRIC_SECRET` (as a
- * redacted value), `ELECTRIC_SECRET_AS` (`parameter` or `bearer`) and
- * `ELECTRIC_SOURCE_ID`. `url` is the default for `ELECTRIC_URL`; without one,
- * `ELECTRIC_URL` is required.
+ * Reads Electric's connection from `ELECTRIC_URL` (an http or https URL),
+ * `ELECTRIC_SECRET` (as a redacted value), `ELECTRIC_SECRET_AS` (`parameter`
+ * or `bearer`) and `ELECTRIC_SOURCE_ID`. `url` is the default for
+ * `ELECTRIC_URL`; without one, `ELECTRIC_URL` is required.
  *
  * @category configuration
  * @since 0.1.0
  */
 export const config = (options: { readonly url?: string } = {}): Config.Config<Connection> =>
   Config.all({
-    url: options.url === undefined
-      ? Config.String("ELECTRIC_URL")
-      : Config.String("ELECTRIC_URL").pipe(Config.withDefault(options.url)),
+    url: options.url === undefined ? electricUrl : electricUrl.pipe(Config.withDefault(options.url)),
     secret: Config.option(Config.Redacted("ELECTRIC_SECRET")),
     secretAs: Config.option(Config.Literals(["parameter", "bearer"], "ELECTRIC_SECRET_AS")),
     sourceId: Config.option(Config.String("ELECTRIC_SOURCE_ID"))
@@ -296,13 +310,23 @@ export const config = (options: { readonly url?: string } = {}): Config.Config<C
     sourceId: Option.getOrUndefined(sourceId)
   })))
 
+/** Electric's shape endpoint under `url`, which may name a gateway's path. */
+const endpoint = (url: string): string => {
+  // Throws for a `url` without a host too, such as `localhost:3000`, whose scheme is `localhost:`.
+  const shape = new URL("/v1/shape", url)
+  const path = new URL(url).pathname.replace(/\/+$/, "")
+  shape.pathname = path.endsWith("/v1/shape") ? path : `${path}/v1/shape`
+  return shape.toString()
+}
+
 /** What a `"no-store"` shape's every response says instead. */
 const noStore = { "cache-control": "private, no-store" } as const
 
 /**
  * The handler for one shape. Requires the `HttpServerRequest` it answers and
  * the `HttpClient` it calls Electric with, unless the context holds an
- * `Upstream`, which the proxy calls instead.
+ * `Upstream`, which the proxy calls instead. A `url` that is no URL throws
+ * here, before any request; `config` refuses one as a `ConfigError`.
  *
  * - `GET` only; another method is 405.
  * - The browser's parameters outside the Electric client's protocol are
@@ -323,7 +347,10 @@ const noStore = { "cache-control": "private, no-store" } as const
  * - Electric unreachable is 502, and Electric's own 401 or 403, or a redirect,
  *   is a no-store 503 with its body cancelled, so an outward 401 or 403 is only
  *   ever the host's. A fetch transport is told not to follow a redirect
- *   (`redirect: "manual"`), so Electric's secret never reaches its target. Otherwise Electric's status, headers and body stream back.
+ *   (`redirect: "manual"`), so Electric's secret never reaches its target.
+ *   Any other error status but 409 is answered without its body, which can
+ *   quote the host's `where` and table. Otherwise Electric's status, headers
+ *   and body stream back.
  * - With `rowAccess`, Electric's 200 is filtered by the guard and stripped of
  *   every `old_value`; any other successful answer with a body, a 206
  *   included, is a bodyless 502 with its body cancelled, and so is a 200 body
@@ -352,7 +379,7 @@ export const make = <R = never>(
 > => {
   const name = options.name ?? "electric.shape"
   const metric = options.metric ?? defaultMetric
-  const shapeUrl = new URL("/v1/shape", options.url).toString()
+  const shapeUrl = endpoint(options.url)
   // A row-filtered body depends on who asks, and the URL does not name them: a cache would answer the next person
   // without running `validate` or `allows`, so a guarded shape is never kept, whatever `cache` says.
   const keeps = options.cache === "public" && options.rowAccess === undefined
@@ -369,6 +396,7 @@ export const make = <R = never>(
     readonly correlationId: string
     readonly upstream: string
     readonly reason?: Reason | undefined
+    readonly rejected?: string | undefined
   }) =>
     Effect.gen(function*() {
       const { status, live, phase, bytes, outcome } = request
@@ -386,6 +414,7 @@ export const make = <R = never>(
       yield* Effect.logWithLevel(level)(name).pipe(
         Effect.annotateLogs({
           ...refusal,
+          ...(request.rejected ? { rejected: request.rejected } : {}),
           route: name,
           correlationId,
           upstream,
@@ -402,7 +431,8 @@ export const make = <R = never>(
 
   return Effect.gen(function*() {
     const span = yield* Effect.orDie(Effect.currentSpan)
-    const correlationId = span.spanId
+    // Without tracing every span is the no-op one, whose id is the same for every request.
+    const correlationId = span.spanId === "noop" ? crypto.randomUUID().replaceAll("-", "").slice(0, 16) : span.spanId
     const ownHeaders = { ...own, "x-request-id": correlationId }
     const request = yield* HttpServerRequest.HttpServerRequest
     const startedAt = yield* Clock.currentTimeMillis
@@ -421,10 +451,16 @@ export const make = <R = never>(
         correlationId,
         upstream
       })
-    const ended = (status: number, upstream: string, outcome: Outcome = "complete", reason?: Reason) =>
+    const ended = (
+      status: number,
+      upstream: string,
+      outcome: Outcome = "complete",
+      reason?: Reason,
+      rejected?: string
+    ) =>
       Effect.andThen(
         answered(status, upstream),
-        record({ status, live, phase, startedAt, bytes: 0, outcome, correlationId, upstream, reason })
+        record({ status, live, phase, startedAt, bytes: 0, outcome, correlationId, upstream, reason, rejected })
       )
 
     if (!parsed) {
@@ -534,7 +570,7 @@ export const make = <R = never>(
       upstreamStatus === 401 || upstreamStatus === 403 || upstreamStatus === 0 ||
       (upstreamStatus >= 300 && upstreamStatus < 400 && upstreamStatus !== 304)
     ) {
-      yield* Stream.runDrain(response.value.stream).pipe(Effect.timeout("10 millis"), Effect.ignore)
+      yield* discard(response.value.stream)
       yield* ended(503, "electric", "complete", "electric_unavailable")
       return HttpServerResponse.empty({ status: 503, headers: { "retry-after": "5", ...ownHeaders, ...noStore } })
     }
@@ -547,7 +583,7 @@ export const make = <R = never>(
       ownHeaders,
       correlationId,
       ended,
-      record: (bytes, outcome, reason) =>
+      record: (bytes, outcome) =>
         record({
           status: upstreamStatus,
           live,
@@ -556,8 +592,7 @@ export const make = <R = never>(
           bytes,
           outcome,
           correlationId,
-          upstream: "electric",
-          reason
+          upstream: "electric"
         })
     })
   }).pipe(Effect.withSpan(name, { kind: "server" }))

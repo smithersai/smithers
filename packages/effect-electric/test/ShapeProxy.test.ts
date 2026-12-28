@@ -1635,10 +1635,23 @@ describe("config", () => {
   })
 
   test("falls back to the given url, leaves the credentials out, and needs ELECTRIC_URL without one", async () => {
-    expect(await read({}, { url: "http://localhost:30001" })).toMatchObject({
-      _tag: "Success",
-      success: { url: "http://localhost:30001", secret: undefined, sourceId: undefined }
-    })
-    expect((await read({}))._tag).toBe("Failure")
+    for (const environment of [{}, { ELECTRIC_URL: "" }]) {
+      expect(await read(environment, { url: "http://localhost:30001" })).toMatchObject({
+        _tag: "Success",
+        success: { url: "http://localhost:30001", secret: undefined, sourceId: undefined }
+      })
+      expect((await read(environment))._tag).toBe("Failure")
+    }
   })
+
+  test.each(["electric", "localhost:3000", "ftp://electric.test"])(
+    "refuses ELECTRIC_URL=%j as a ConfigError, with or without a default",
+    async (url) => {
+      for (const options of [{}, { url: "http://localhost:30001" }]) {
+        const result = await read({ ELECTRIC_URL: url }, options)
+        expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "ConfigError" } })
+        expect(String(result._tag === "Failure" && result.failure)).toContain("http or https URL")
+      }
+    }
+  )
 })

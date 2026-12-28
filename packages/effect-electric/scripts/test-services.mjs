@@ -45,8 +45,7 @@ try {
     throw new Error("Provide both ELECTRIC_URL and DATABASE_URL for an existing test stack")
   }
   if (!environment.ELECTRIC_URL && !environment.DATABASE_URL) {
-    // Preserve the package's existing local-compose contract, also used by
-    // the Latitude namespace. A clean CI runner instead provisions its own.
+    // Use the local compose stack when it is up. A clean CI runner instead provisions its own.
     const local = await fetch("http://localhost:30001/v1/health", { signal: AbortSignal.timeout(2_000) })
       .then((response) => response.ok, () => false)
     if (local) environment = {

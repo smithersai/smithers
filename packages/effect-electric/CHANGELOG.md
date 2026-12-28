@@ -12,8 +12,15 @@
   used to die with that first failure, leaving the rows readable.
 - A collection read again after its scope closed no longer logs and counts a
   stop. Its requests are interrupted because it closed.
+- The proxy answers without waiting for a refused body's `cancel()`, which can
+  stall.
+- The proxy drops a gateway's `set-cookie`, `clear-site-data`,
+  `strict-transport-security` and `proxy-authenticate`.
 - `awaitTxId` and `awaitMatch` wait at most 2,147,483,647 ms. A longer timeout,
   `Duration.infinity` included, used to fail at once.
+- A failed `rowAccess.validate` keeps its `retryAfter` and `upstream`. The answer
+  always said `retry-after: 1` and the log `access`.
+- Each request has its own `x-request-id` when tracing is off. It was `noop`.
 
 - Wait for the device reset before restarting a shape. A watcher recognizes
   its completed reset after promotion. A failed restore or reset ends the
@@ -97,6 +104,12 @@
 - An insert without a column the schema requires stops the shape. It used to be
   stored and typed as a whole row. Declare a column that may be absent with
   `Schema.optionalKey`.
+- Electric's error answers other than a 409 reach the browser without a body. A
+  400 quoted the host's `where` and named its table. The log line's `rejected`
+  names the parameters Electric refused.
+- `ShapeProxy.config` fails with a `ConfigError` when `ELECTRIC_URL` isn't an
+  `http` or `https` URL, and the proxy keeps the URL's path. A gateway at
+  `https://gateway.test/electric` used to be called at `/v1/shape`.
 - `ShapeProxy` sends Electric a canonical URL: the forwarded protocol
   parameters and the host's shape and credentials sorted by name, each encoded
   once, so the same shape at the same point of its log is one URL whatever

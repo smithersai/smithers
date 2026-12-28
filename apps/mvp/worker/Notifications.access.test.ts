@@ -1372,7 +1372,7 @@ test.each([1, 2, 3, 4])("database unavailability at access stage %s withholds pa
   armed = true
   const response = await h.fetch(`${NOTIFICATIONS_SHAPE_ROUTE}?offset=-1`)
   expect(response.status).toBe(503)
-  expect(response.headers.get("retry-after")).toBe(stage === 4 ? "1" : "5")
+  expect(response.headers.get("retry-after")).toBe("5")
   expect(response.headers.get("electric-offset")).toBeNull()
   expect(response.headers.get("electric-handle")).toBeNull()
   expect(response.headers.get("cache-control")).toContain("no-store")
