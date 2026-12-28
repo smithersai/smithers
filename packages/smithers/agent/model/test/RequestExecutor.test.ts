@@ -3182,4 +3182,32 @@ describe("response start", () => {
     expect(failure.code).toBe("transport")
     expect(failure.retryable).toBe(true)
   })
+
+  it.each([
+    ["http://localhost:8080/v1/chat/completions", 300_000],
+    ["http://127.0.0.1:8080/v1/chat/completions", 300_000],
+    ["http://[::1]:8080/v1/chat/completions", 300_000],
+    ["https://localhost.example.com/v1/chat/completions", 60_000],
+    ["https://127.0.0.1.example.com/v1/chat/completions", 60_000]
+  ])("waits for a slow local server and not for a remote one: %s", async (url, bound) => {
+    let settled = false
+    const never = HttpClient.make(() => Effect.never)
+    const error = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const executor = yield* RequestExecutor.makeWith(RequestExecutor.fixed(never), { maxRetries: 0 })
+          const fiber = yield* execute(executor, Request.post(url)).pipe(
+            Effect.flip,
+            Effect.tap(() => Effect.sync(() => (settled = true))),
+            Effect.forkChild
+          )
+          yield* TestClock.adjust(bound - 1)
+          expect(settled).toBe(false)
+          yield* TestClock.adjust(1)
+          return yield* Fiber.join(fiber)
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(HttpClient.TracerDisabledWhen, () => true))
+      )
+    )
+    expect(expectModelError(error).message).toContain(`within ${bound / 1000} s`)
+  })
 })

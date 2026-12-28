@@ -992,8 +992,8 @@ export interface MakeOptions {
   readonly maxRetries?: number | undefined
   /**
    * Milliseconds an attempt may wait for its response to start: the status
-   * line and headers, not the body. Defaults to {@link defaultResponseStartMs};
-   * 0 disarms it.
+   * line and headers, not the body. Defaults to {@link defaultResponseStartMs},
+   * or 300 s when the request goes to a loopback address; 0 disarms it.
    */
   readonly responseStartMs?: number | undefined
 }
@@ -1020,6 +1020,20 @@ export interface MakeOptions {
  * @since 1.0.0
  */
 export const defaultResponseStartMs = 60_000
+
+/**
+ * The same bound for a server on this machine. A local model server such as
+ * llama.cpp sends no headers until its first token, so a long prompt on a CPU
+ * spends minutes reading before it answers. Cutting that off at 60 s throws the
+ * work away and starts it again. This is the default model-call budget.
+ */
+const localResponseStartMs = 300_000
+
+const isLoopback = (request: HttpClientRequest.HttpClientRequest): boolean => {
+  const hostname = URL.parse(request.url)?.hostname
+  return hostname !== undefined &&
+    (hostname === "localhost" || hostname === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(hostname))
+}
 
 /**
  * Scoped provider request executor.
@@ -1070,9 +1084,9 @@ export const RequestExecutor: Context.Service<RequestExecutor, RequestExecutor> 
 export const makeWith = (transport: Transport, options: MakeOptions = {}): Effect.Effect<RequestExecutor> =>
   Effect.gen(function*() {
     const maxRetries = retriesOr(options.maxRetries, MAX_RETRIES)
-    const responseStartMs = options.responseStartMs !== undefined && Number.isFinite(options.responseStartMs)
+    const configuredStartMs = options.responseStartMs !== undefined && Number.isFinite(options.responseStartMs)
       ? Math.max(0, Math.floor(options.responseStartMs))
-      : defaultResponseStartMs
+      : undefined
     let http = transport.client
     /**
      * Which client `http` is: bumped by every replacement, and stamped on each
@@ -1113,6 +1127,8 @@ export const makeWith = (transport: Transport, options: MakeOptions = {}): Effec
         if (failures >= rebuildAfter) yield* replace
         const client = http
         const on = generation
+        const responseStartMs = configuredStartMs ??
+          (isLoopback(request) ? localResponseStartMs : defaultResponseStartMs)
         const redactedNames = [...yield* Headers.CurrentRedactedNames, SENSITIVE_NAME]
         const sentAt = yield* Clock.currentTimeMillis
         options.onTry?.({ type: "sent", at: sentAt })
