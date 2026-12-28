@@ -361,8 +361,8 @@ describe("RunState.scan", () => {
       const root = copyFixture("persisted-db")
       mkdirSync(join(root, "run data"), { recursive: true })
       for (const file of ["workflow.db", "run data/old.db"]) new DatabaseSync(join(root, file)).close()
-      writeFileSync(join(root, "one.ts"), 'export const one = { dbPath: "workflow.db" }\n')
-      writeFileSync(join(root, "two.ts"), 'export const two = { dbPath: "run data/old.db" }\n')
+      writeFileSync(join(root, "one.ts"), "export const one = { dbPath: \"workflow.db\" }\n")
+      writeFileSync(join(root, "two.ts"), "export const two = { dbPath: \"run data/old.db\" }\n")
       const [archive] = (yield* report(root)).instructions
       expect(archive).toContain("&& mv 'run data/old.db'* workflow.db* .smithers-migrate/archive/`")
     }))
