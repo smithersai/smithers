@@ -29,6 +29,7 @@ describe("@smthrs/repo-targets package entry", () => {
       "ReviewJsdocAgainstCode",
       "ReviewTagsMigrationsAndKeys",
       "SdkRules",
+      "TestSources",
       "WorkspaceSources",
       "smithersReviewPrompt"
     ])
