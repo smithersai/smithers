@@ -26,7 +26,7 @@ const flow = flowPackage.lib
 
 const standard = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
-  testData: ["VENDOR.md", "docs/**/*.md", "README.md"],
+  testData: ["VENDOR.md", "docs/**/*.md", "README.md", "PACKAGE.ts"],
   reads: Object.values(workspaceSources),
   // Examples are type-checked and linted. test/examples.test.ts, test/examples/*.test.ts
   // and test/quickstart.test.vibe run them.
@@ -71,7 +71,7 @@ const engineCwd = "packages/smithers/flows/engine"
 
 /** Everything the reference writer may read: sources, README, package docs. */
 const docsSources = Smithers.Filegroup({
-  srcs: [Smithers.glob("src/**/*.ts"), Smithers.file("README.md"), Smithers.glob("docs/*.md")],
+  srcs: [Smithers.glob("src/**/*.{ts,vibe}"), Smithers.file("README.md"), Smithers.glob("docs/*.md")],
   cwd: engineCwd
 })
 

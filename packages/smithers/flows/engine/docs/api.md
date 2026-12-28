@@ -305,10 +305,10 @@ encodes a payload and decodes a result, and requires no implementation at all.
 Both layers log a defect from a served body through `Effect.logError`,
 annotated with the module and the wire operation name.
 
-Returning `undefined` from `ExecutionIdScope` means different things per
-operation: for execute and discard it selects the flow's idempotency key or ambient execution-id source; for resume and interrupt it refuses the request with a
-`Flow.ExecutionIdRequired` defect, because passing the client value through would
-let a client resume outside the namespace the scope confines it to. See
+Returning `undefined` from `ExecutionIdScope` for execute or discard selects the
+flow's idempotency key or ambient execution-id source. For resume or interrupt,
+the scope must return a string. Otherwise the handler reports the internal
+`Flow.ExecutionIdRequired` as a `FlowHandlerDefect` before reaching the engine. See
 [Namespace execution ids per tenant](./guides/namespace-execution-ids.md).
 
 These modules expose flow transport only. They do not ship a server, a router,

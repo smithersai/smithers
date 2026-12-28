@@ -63,11 +63,12 @@ cryptography, so equal unkeyed payloads start independent executions. The
 `Flow.executionId` helper resolves identity the same three ways.
 
 RPC and HTTP execute/discard schemas instead require `{ payload, executionId }`.
-Resume requires `{ executionId }`. Both server adapters validate the mandatory
+Resume and interrupt require `{ executionId }`. Both adapters validate the
 client wire id and pass it through the optional server-owned `executionId`
 scope. A scope may select library identity resolution by returning `undefined`
-for execute/discard. Resume has no payload and requires a scoped string;
-returning `undefined` there raises `Flow.ExecutionIdRequired`.
+for execute/discard. Resume and interrupt have no flow payload and require a
+scoped string. Returning `undefined` raises `Flow.ExecutionIdRequired` internally.
+The handler reports it as `FlowProxyServer.FlowHandlerDefect` with a diagnostic.
 
 A caller that needs reattachment after a crash must retain the execution id
 or declare an idempotency key. Another unkeyed library invocation starts new

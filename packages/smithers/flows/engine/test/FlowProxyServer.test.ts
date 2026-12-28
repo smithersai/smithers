@@ -460,7 +460,7 @@ describe("FlowProxyServer.layerRpcHandlers", () => {
     )
   })
 
-  effect("refuses an RPC resume that the scope declines to namespace", () => {
+  effect("refuses RPC resume and interrupt when the scope returns no id", () => {
     const { layer, suspendsCalls } = makeLayer((value) => Effect.succeed(value))
     const rawId = "unscoped-resume"
     const namespacedId = `tenant-a:${rawId}`
@@ -475,10 +475,12 @@ describe("FlowProxyServer.layerRpcHandlers", () => {
       yield* Effect.yieldNow
       expect(suspendsCalls()).toBe(1)
 
-      const exit = yield* client["Proxy/SuspendsResume"]({ executionId: namespacedId }).pipe(Effect.exit)
+      for (const operation of ["Proxy/SuspendsResume", "Proxy/SuspendsInterrupt"] as const) {
+        const exit = yield* Effect.exit(client[operation]({ executionId: namespacedId }))
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(FlowProxyServer.FlowHandlerDefect)
+        expect(Exit.isFailure(exit) && Cause.pretty(exit.cause).includes("ExecutionIdRequired")).toBe(true)
+      }
       yield* Effect.yieldNow
-      expect(Exit.isFailure(exit)).toBe(true)
-      expect(Exit.isFailure(exit) && Cause.pretty(exit.cause).includes("ExecutionIdRequired")).toBe(true)
       // the id never reached the engine, so tenant A's parked body did not re-run
       expect(suspendsCalls()).toBe(1)
       const state = yield* Suspends.poll(namespacedId)
@@ -881,7 +883,7 @@ describe("FlowProxyServer.layerHttpApi", () => {
     }).pipe(provide(layer, { executionId: scope }))
   })
 
-  effect("refuses an HTTP resume that the scope declines to namespace", () => {
+  effect("refuses HTTP resume and interrupt when the scope returns no id", () => {
     const { layer, suspendsCalls } = makeLayer((value) => Effect.succeed(value))
     const rawId = "http-unscoped-resume"
     const namespacedId = `tenant-http:${rawId}`
@@ -895,11 +897,11 @@ describe("FlowProxyServer.layerHttpApi", () => {
       yield* Effect.yieldNow
       expect(suspendsCalls()).toBe(1)
 
-      const exit = yield* api.flows["Proxy/SuspendsResume"]({ payload: { executionId: namespacedId } }).pipe(
-        Effect.exit
-      )
+      for (const operation of ["Proxy/SuspendsResume", "Proxy/SuspendsInterrupt"] as const) {
+        const exit = yield* Effect.exit(api.flows[operation]({ payload: { executionId: namespacedId } }))
+        expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(FlowProxyServer.FlowHandlerDefect)
+      }
       yield* Effect.yieldNow
-      expect(Exit.isFailure(exit)).toBe(true)
       // the id never reached the engine, so the parked body did not re-run
       expect(suspendsCalls()).toBe(1)
       const state = yield* Suspends.poll(namespacedId)

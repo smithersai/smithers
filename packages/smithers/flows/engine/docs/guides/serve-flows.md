@@ -64,7 +64,7 @@ another produce a server with no matching handlers.
 Set `disableFatalDefects: true` to keep a handler defect scoped to its request
 on a shared RPC connection. See [Troubleshooting](../troubleshooting.md#one-rpc-request-fails-other-pending-requests).
 
-Execute, discard, and resume payloads require an `executionId` with 1 to 4,096
+All four operations require an `executionId` with 1 to 4,096
 UTF-16 code units and no unpaired surrogates. RPC and HTTP schemas reject
 invalid ids before invoking the engine.
 

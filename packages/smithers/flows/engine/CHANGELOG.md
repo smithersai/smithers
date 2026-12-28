@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- The reference writer now reads VibeLang sources, including `StepTrace`.
+  The proxy guides cover interrupt requests and the defect handlers report
+  when a scope declines a resume or interrupt. The retry guide clarifies
+  which engine retries a placed action.
 - Delayed wakes in the memory engine stay with the round that requested
   them. A cancelled parent cancels the child it joined locally. Parked
   runs cancelled during layer shutdown still run their cleanup.
