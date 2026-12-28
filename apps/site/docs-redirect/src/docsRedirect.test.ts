@@ -371,6 +371,8 @@ describe("Smithers Agent", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("content-type")).toStartWith(contentType)
       expect(response.headers.get("content-security-policy")).toContain("default-src 'none'")
+      expect(response.headers.get("content-security-policy")).toContain("script-src 'self'")
+      expect(response.headers.get("cache-control")?.split(", ")).toContain("no-transform")
       expect(await response.text()).not.toContain("NEVER_REFLECT")
       const { response: head } = await run(new Request(url, { method: "HEAD" }), env)
       expect(head.status).toBe(200)

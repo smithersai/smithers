@@ -22,7 +22,8 @@ export const home = (request: Request, url: URL, zone: string): Response | undef
     return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } })
   }
   const headers = new Headers({
-    "cache-control": "public, max-age=0, must-revalidate",
+    // Preserve the self-only script policy when a proxy offers automatic analytics injection.
+    "cache-control": "public, max-age=0, must-revalidate, no-transform",
     "content-type": file.kind + "; charset=utf-8",
     "content-security-policy": "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     "referrer-policy": "no-referrer",
