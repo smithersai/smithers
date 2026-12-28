@@ -1157,8 +1157,10 @@ function personLane(id: string): number
 const collaboratorsCss: string
 ```
 
-Render `CollaboratorCarets` beside its field in a positioned parent. It draws
-other people's carets and selections; an empty list renders nothing.
+Render `CollaboratorCarets` beside its field in a positioned parent. Carets
+and selections follow the field as it resizes or scrolls. In a
+`<Textarea code>` or `<textarea wrap="off">`, only explicit line breaks
+start a new row. An empty collaborator list renders nothing.
 `selectionOf` preserves selection direction. `useSharedSelection` restores a
 focused field's supplied selection after an outside edit; call its returned
 function for each locally typed value. `personLane` maps a stable id to one
