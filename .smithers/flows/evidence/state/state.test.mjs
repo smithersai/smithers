@@ -2967,3 +2967,57 @@ test('seeded final decisions require a fresh reference, exact identity and fresh
     assert.equal(decision.verdict, blocked ? 'blocked' : eligible.length === 2 ? 'verified' : 'unknown', context)
   }
 })
+
+test('a pinned push never follows a newer commit or picks one of several runs', async () => {
+  const headSha = run.head_sha
+  const spec = { ...workflowSpec, headSha, requiredJobs: ['Build'], budgetSeconds: 300 }
+  const stamp = s => new Date(epoch - s * 1000).toISOString().replace('.000Z', 'Z')
+  const finished = { ...run, run_attempt: 1, status: 'completed', conclusion: 'success',
+    created_at: stamp(310), updated_at: stamp(11) }
+  const build = { ...job, run_attempt: 1, name: 'Build', conclusion: 'success', steps: [],
+    started_at: stamp(280), completed_at: stamp(30) }
+  const { reader, calls } = actions({ total_count: 1, jobs: [build] }, finished, spec)
+  const good = await answer(reader)
+  assert.equal(good.verdict, 'verified')
+  assert.equal(good.evidence[0].subject, headSha)
+  assert.equal(calls[0], 'https://api.github.com/repos/example/team/actions/workflows/ci.yml/runs?branch=main&per_page=1&event=push&head_sha=' + headSha)
+  assert.equal(calls.length, 2)
+  for (const [count, rows] of [[0, []], [1, [{ ...finished, head_sha: 'a'.repeat(40) }]],
+    [2, [finished]], [1, [finished, finished]], [undefined, [finished]], [0, [finished]]]) {
+    const requests = []
+    const pinned = githubWorkflow(info('ci'), async url => {
+      requests.push(url)
+      return Response.json({ total_count: count, workflow_runs: rows })
+    }, spec, now)
+    const result = await answer(createReader(options([pinned])))
+    assert.equal(result.verdict, 'unknown')
+    assert.equal(requests.length, 1)
+    if (rows.length === 0) assert.match(result.evidence[0].detail, /No push run reported/)
+  }
+  const wrong = actions({ total_count: 1, jobs: [{ ...build, head_sha: 'd'.repeat(40) }] }, finished, spec)
+  assert.equal((await answer(wrong.reader)).verdict, 'unknown')
+  for (const change of [{ activity: 'queued' }, { event: 'workflow_dispatch' },
+    ...['', 'abcd', headSha.toUpperCase(), headSha + '&event=push', null, [headSha]].map(headSha => ({ headSha }))]) {
+    assert.throws(() => githubWorkflow(info('ci'), async () => {}, { ...spec, ...change }, now), /Invalid workflow selector/)
+  }
+})
+
+test('a pinned workflow cannot inherit a fresh pass for a different commit', async () => {
+  const other = 'd'.repeat(40)
+  const history = {
+    last: () => ({ ...pass(), subject: other }), blocked: () => false,
+    markIssue() {}, record() { assert.fail('a mismatched result must not enter history') }
+  }
+  let reads = 0
+  const pinned = githubWorkflow(info('ci'), async () => {
+    reads++
+    throw Error('offline')
+  }, { ...workflowSpec, headSha: run.head_sha }, now)
+  const reopened = createReader({ ...options([pinned]), history })
+  const result = await answer(reopened)
+  assert.equal(result.verdict, 'unknown')
+  assert.equal(reads, 1)
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(other))
+  const wrong = { ...pinned, read: async () => ({ ...pass(), subject: other }) }
+  assert.equal((await answer(createReader({ ...options([wrong]), history }))).verdict, 'unknown')
+})

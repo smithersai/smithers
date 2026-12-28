@@ -280,6 +280,17 @@ const ci = githubWorkflow(
 )
 ```
 
+To follow one candidate while other commits land, set `headSha` on each
+push selector to the same full, lowercase 40-character commit ID. Supply
+it in trusted host configuration. Keep a separate topic for current main.
+The reader asks GitHub for that exact push with `head_sha`, checks the
+returned revision before reading jobs and requires one matching run. An
+empty response, ambiguous result or another commit cannot pass. Activity
+windows and manual dispatches cannot use this selector. Give different
+revisions distinct source IDs or separate history stores to avoid reusing
+an earlier observation. Combine `requiredJobs` and `budgetSeconds` to
+check a deadline against the original attempt, including its queue time.
+
 Configure exact step names of up to 64 characters in the host allowlist.
 Letters and digits must be ASCII. Spaces and the characters `_ . ( ) , % / + -`
 are also supported. A failure can still link to its job when the step name is

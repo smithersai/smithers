@@ -188,14 +188,15 @@ function trial(scenario) {
         return Response.json({ total_count: jobs.length, jobs })
       }
       calls[0]++
-      return Response.json({ workflow_runs: [{
+      if (!observeStep) assert.ok(url.endsWith('&head_sha=' + revision))
+      return Response.json({ total_count: 1, workflow_runs: [{
         id: 1, head_repository: { full_name: 'example/team' }, head_branch: 'main', event: 'push',
         head_sha: revision, path: '.github/workflows/ci.yml', status: 'pending', run_attempt: 1,
         created_at: new Date(at - 300_000).toISOString().replace('.000Z', 'Z')
       }] })
     }, { repository: 'example/team', file: 'ci.yml', branch: 'main', event: 'push',
       ...(observeStep ? { jobs: ['Linux', 'Test'], steps: ['Install', 'Build', 'Verify'], runningSteps: true }
-        : { requiredJobs: ['Build'], budgetSeconds: 300 }) }, () => at)
+        : { headSha: revision, requiredJobs: ['Build'], budgetSeconds: 300 }) }, () => at)
     sources[1] = recorded({ id: ids[1], label: 'Main', owner: 'release', url: 'https://example.org/main', ttlMs },
       async () => {
         calls[1]++
