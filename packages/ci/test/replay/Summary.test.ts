@@ -1339,6 +1339,19 @@ describe("fast mode's run of one commit", () => {
       predicted: new Set(["//:skip"]),
       unnecessary: new Set(["//:unique"])
     })
+    // A printed plan can name a prerequisite it does not list. That one has no prerequisites of its own.
+    const unlisted = planOfPrinted({
+      verb: "ci",
+      pattern: "//...",
+      roots: ["//:keep", "//:skip"],
+      targets: [target("//:keep", ["//:elsewhere"]), target("//:skip", ["//:elsewhere", "//:own"])]
+    })
+    const both = unlisted.targets.map((t) => ran(t.label))
+    expect(nativeSelection(unlisted, both, new Set(["//:skip"]))).toEqual({
+      roots: ["//:keep"],
+      predicted: new Set(["//:skip"]),
+      unnecessary: new Set(["//:own"])
+    })
   })
 
   it("keeps missing required prerequisites and unnecessary but failing targets red", () => {

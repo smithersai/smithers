@@ -61,6 +61,10 @@ export const requestPlan = (child, request, {
     })
   })
 
+// A batch's first selection also loads the workspace and shares the machine with the other planners. One planner alone
+// took 104 s for it on GitHub, so the limit for a single plan would report a healthy planner as a hung one.
+const batchTimeoutMs = 5 * 60_000
+
 /** One child keeps loaded CLI modules across selections; failed children are never reused. */
 export const createPlanner = ({ inventoryRoot } = {}) => {
   let child
@@ -89,8 +93,9 @@ export const createPlanner = ({ inventoryRoot } = {}) => {
   }
   return {
     plan: request,
-    inventoryPlan: (verb, pattern, workspace, selection) => request(verb, pattern, workspace, undefined, true, selection),
-    verifyInventory: () => request("verify-inventory", [], inventoryRoot),
+    inventoryPlan: (verb, pattern, workspace, selection) =>
+      request(verb, pattern, workspace, batchTimeoutMs, true, selection),
+    verifyInventory: () => request("verify-inventory", [], inventoryRoot, batchTimeoutMs),
     inventory: (workspace) => request("inventory", workspace, workspace, 10 * 60_000),
     close
   }

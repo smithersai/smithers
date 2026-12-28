@@ -58,32 +58,40 @@ const project = async () => {
   return { root, file, invoke, succeeds, refuses }
 }
 
+// What the person typed is data: a shell would run this one.
+const first = "Summarize $(touch ran) src/cart.ts"
+const second = "Then list what to test in src/cart.ts"
+// The only provider configured here is OpenAI, so the person names a model it serves.
+const model = "openai:gpt-4o-mini"
+
+/** Saves the conversation both drafts below start from. */
+const converse = async (root: string, file: string) => {
+  const records = [
+    { type: "session", version: 1, id: "conversation-1", cwd: root, createdAt: 1 },
+    // An older version wrote the first turn, without saying who sent it.
+    { type: "user", at: 1, text: first },
+    { type: "outcome", at: 2, prompt: first, outcome: { _tag: "done", answer: "PRIVATE ANSWER" } },
+    { type: "user", at: 3, text: "Delete it", by: "user" },
+    { type: "outcome", at: 4, prompt: "Delete it", outcome: { _tag: "failed", message: "PRIVATE FAILURE" } },
+    { type: "user", at: 5, text: second, by: "user" },
+    { type: "outcome", at: 6, prompt: second, outcome: { _tag: "done", answer: "PRIVATE ANSWER" } },
+    { type: "user", at: 7, text: "PRIVATE BUTTON src/cart.ts", by: "action" },
+    {
+      type: "outcome",
+      at: 8,
+      prompt: "PRIVATE BUTTON src/cart.ts",
+      outcome: { _tag: "done", answer: "PRIVATE ANSWER" }
+    },
+    { type: "user", at: 9, text: "Read /tmp/PRIVATE", by: "user" },
+    { type: "outcome", at: 10, prompt: "Read /tmp/PRIVATE", outcome: { _tag: "done", answer: "PRIVATE ANSWER" } }
+  ]
+  await writeFile(file, records.map((record) => `${JSON.stringify(record)}\n`).join(""))
+}
+
 it("drafts a flow from a conversation that new processes discover, check and run on new input", async () => {
   const { file, invoke, refuses, root, succeeds } = await project()
   try {
-    // What the person typed is data: a shell would run this one.
-    const first = "Summarize $(touch ran) src/cart.ts"
-    const second = "Then list what to test in src/cart.ts"
-    const records = [
-      { type: "session", version: 1, id: "conversation-1", cwd: root, createdAt: 1 },
-      // An older version wrote the first turn, without saying who sent it.
-      { type: "user", at: 1, text: first },
-      { type: "outcome", at: 2, prompt: first, outcome: { _tag: "done", answer: "PRIVATE ANSWER" } },
-      { type: "user", at: 3, text: "Delete it", by: "user" },
-      { type: "outcome", at: 4, prompt: "Delete it", outcome: { _tag: "failed", message: "PRIVATE FAILURE" } },
-      { type: "user", at: 5, text: second, by: "user" },
-      { type: "outcome", at: 6, prompt: second, outcome: { _tag: "done", answer: "PRIVATE ANSWER" } },
-      { type: "user", at: 7, text: "PRIVATE BUTTON src/cart.ts", by: "action" },
-      {
-        type: "outcome",
-        at: 8,
-        prompt: "PRIVATE BUTTON src/cart.ts",
-        outcome: { _tag: "done", answer: "PRIVATE ANSWER" }
-      },
-      { type: "user", at: 9, text: "Read /tmp/PRIVATE", by: "user" },
-      { type: "outcome", at: 10, prompt: "Read /tmp/PRIVATE", outcome: { _tag: "done", answer: "PRIVATE ANSWER" } }
-    ]
-    await writeFile(file, records.map((record) => `${JSON.stringify(record)}\n`).join(""))
+    await converse(root, file)
 
     const listed = await succeeds("flow", "draft", file)
     expect(listed).toMatchObject({
@@ -101,12 +109,12 @@ it("drafts a flow from a conversation that new processes discover, check and run
     const draft = ["flow", "draft", file, "--name", "cart", "--instructions", "1,3", "--vary", "src/cart.ts"]
     await refuses("--access", draft)
     const unnamed = [...draft, "--example", "src/price.ts", "--access", "read"]
-    // The only provider configured here is OpenAI, so the person names a model it serves.
-    const model = "openai:gpt-4o-mini"
     const complete = [...unnamed, "--model", model]
-    for (const refused of ["1,2", "1,4", "1,5"]) {
-      await refuses("instruction_not_offered", complete.map((each) => each === "1,3" ? refused : each))
-    }
+    await Promise.all(
+      ["1,2", "1,4", "1,5"].map((refused) =>
+        refuses("instruction_not_offered", complete.map((each) => each === "1,3" ? refused : each))
+      )
+    )
     await refuses("model_not_portable", [...unnamed, "--model", `${model}@codex-work`])
     const proposal = await succeeds(...complete)
     expect(proposal).toMatchObject({ status: "proposed", flow: "cart", model, capabilities: ["fs:read:**"] })
@@ -178,8 +186,15 @@ it("drafts a flow from a conversation that new processes discover, check and run
     }
     for (const each of proposal.files) expect(await readFile(join(root, each.path), "utf8")).toBe(each.contents)
     expect(existsSync(join(root, "ran"))).toBe(false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}, 300_000)
 
-    // Two changing texts become two named inputs, each filled where its old text was.
+it("gives each changing text its own named input, filled where its old text was", async () => {
+  const { file, invoke, refuses, root, succeeds } = await project()
+  try {
+    await converse(root, file)
     const several = [
       ...["flow", "draft", file, "--name", "report", "--instructions", "1", "--access", "read", "--model", model],
       ...["--vary", "src/cart.ts", "--vary", "Summarize"]

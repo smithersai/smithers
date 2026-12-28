@@ -164,6 +164,8 @@ describe("chosenFor", () => {
     expect(plans(first, first)).toContain("incomplete")
     expect(plans(first, "smthrs test //:b --shard 1/2")).toContain("incomplete")
     expect(plans("smthrs ci //... --shard 2/2")).toContain("invalid")
+    // A command cut off after the flag names no shard.
+    expect(plans("smthrs ci //... --shard")).toContain("invalid")
     expect(plans("smthrs ci //... --known-red list.json")).toContain("--known-red")
   })
 
