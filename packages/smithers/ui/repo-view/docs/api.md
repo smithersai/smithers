@@ -254,6 +254,13 @@ Images stay inline Markdown images, so their alt text and title round-trip
 unchanged. Crepe's image block is off because it saves its display ratio as
 the alt text.
 
+In the rich editor, `scrollToLine(line)` and `initialLine` find the nearest
+ATX heading (such as `## Plans`) on or above the requested 1-based source
+line. Repeated titles follow their order in the document. Both `# C#` and
+`# C# ###` have the title `C#`. A heading inside a fenced code block is
+ignored. The closing fence must use the same character as the opener, be
+at least as long and have only spaces or tabs after it.
+
 In the fallback textarea, `scrollToLine(line)` moves the caret to the start of
 the requested line, counting from 1. LF, CRLF and lone CR each count as one
 line break. Moving the caret preserves the original Markdown line endings.

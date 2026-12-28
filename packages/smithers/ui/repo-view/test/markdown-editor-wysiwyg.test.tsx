@@ -3,12 +3,13 @@
 //
 // happy-dom computes no layout, so `supportsRichTextEditing()` is false here
 // and the component would otherwise always render its textarea. These tests
-// drive the real path by supplying `fallback={false}` plus a stub
+// drive the real path by supplying `fallback={false}`. The fence and heading
+// test mounts Crepe. The other tests supply a stub
 // `loadEditor`, which is the seam that replaced the old user-agent sniff:
 // listener wiring, echo suppression, readonly, reseed, teardown and the
 // failure path are all reachable without the ProseMirror runtime.
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, type ReactElement } from "react";
+import { act, createRef, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   MARKDOWN_EDITOR_STYLE_ATTR,
@@ -65,7 +66,7 @@ function stubEditor() {
   let immediate: ((markdown: string) => void) | undefined;
   let liveMarkdown = "";
 
-  const module: MarkdownEditorModule = {
+  const module = {
     Crepe: class {
       readonly editor = {
         action: (command: unknown) => {
@@ -102,12 +103,12 @@ function stubEditor() {
       setReadonly(readOnly: boolean) {
         readonlyCalls.push(readOnly);
       }
-    } as unknown as MarkdownEditorModule["Crepe"],
+    },
     replaceAll: (markdown: string) => ({ markdown }),
     listenImmediately: (_editor, handler) => {
       immediate = handler;
     },
-  };
+  } satisfies MarkdownEditorModule;
 
   return {
     module,
@@ -310,7 +311,7 @@ describe("MarkdownEditor scrollToLine (WYSIWYG path)", () => {
             this.options.root.append(heading);
           }
         }
-      } as unknown as MarkdownEditorModule["Crepe"],
+      },
     };
     return { ...stub, load: async () => stub.module };
   };
@@ -350,10 +351,10 @@ describe("MarkdownEditor scrollToLine (WYSIWYG path)", () => {
 
   test("brings the nearest heading at or above the line into view, the nth among equal texts", async () => {
     const stub = headingStub();
-    const seen: string[] = [];
+    const seen: HTMLElement[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
-      seen.push(`${this.tagName.toLowerCase()}:${this.textContent}`);
+      seen.push(this);
     };
     try {
       let handle: MarkdownEditorHandle | null = null;
@@ -372,14 +373,70 @@ describe("MarkdownEditor scrollToLine (WYSIWYG path)", () => {
       expect(document.activeElement).toBe(host().querySelector('[contenteditable="true"]'));
       expect(handle!.scrollToLine(7)).toBe(true);
       expect(handle!.scrollToLine(1)).toBe(true);
-      expect(seen).toEqual(["h2:Next", "h2:Next", "h1:Plans"]);
-      // The second "Next" is the second rendered h2, never the first again.
       const rendered = [...host().querySelectorAll("h2")];
-      expect(rendered.length).toBe(2);
+      expect(rendered).toHaveLength(2);
+      expect(seen).toHaveLength(3);
+      expect(seen.map(heading => heading.textContent)).toEqual(["Next", "Next", "Plans"]);
+      expect(seen[0]).toBe(rendered[1]);
+      expect(seen[1]).toBe(rendered[0]);
+      expect(seen[2]).toBe(host().querySelector("h1")!);
       expect(handle!.scrollToLine(12)).toBe(false);
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+
+  test("Crepe navigation preserves literal hashes and ignores headings inside code fences", async () => {
+    const source = [
+      "# C#",
+      "# C",
+      "````md",
+      "```",
+      "# C#",
+      "~~~~",
+      "# C#",
+      "```` text",
+      "# C#",
+      "    ````",
+      "# C#",
+      "   ````` \t",
+      "  # C# ###",
+      "~~~",
+      "```",
+      "# C",
+      "~~~",
+      "# C#",
+    ];
+    const handle = createRef<MarkdownEditorHandle>();
+    let failure: unknown;
+    await render(
+      <MarkdownEditor
+        ref={handle}
+        value={source.join("\r\n")}
+        readOnly
+        fallback={false}
+        onError={error => { failure = error.cause; }}
+      />,
+    );
+    const deadline = Date.now() + 4_000;
+    while (!host().querySelector('.ProseMirror[aria-readonly="true"]')) {
+      if (failure) throw failure;
+      if (Date.now() > deadline) throw new Error("Crepe never became ready");
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    }
+    const rendered = [...host().querySelectorAll<HTMLElement>(".ProseMirror h1")];
+    expect(rendered.map(heading => heading.textContent)).toEqual(["C#", "C", "C#", "C#"]);
+    const seen: HTMLElement[] = [];
+    for (const heading of rendered) heading.scrollIntoView = () => { seen.push(heading); };
+    const expectJump = (line: number, index: number) => {
+      expect(handle.current!.scrollToLine(line)).toBe(true);
+      expect(seen).toHaveLength(1);
+      expect(rendered.indexOf(seen.pop()!)).toBe(index);
+    };
+    expectJump(1, 0);
+    for (let line = 2; line <= 12; line++) expectJump(line, 1);
+    for (let line = 13; line <= 17; line++) expectJump(line, 2);
+    expectJump(18, 3);
   });
 
   test("a heading line built to backtrack resolves at once", async () => {
@@ -643,7 +700,7 @@ describe("MarkdownEditor reading the document", () => {
           if (torn) throw new Error("editor view destroyed");
           return super.getMarkdown();
         }
-      } as unknown as MarkdownEditorModule["Crepe"],
+      },
     };
     let handle: MarkdownEditorHandle | null = null;
     await render(
@@ -670,7 +727,7 @@ describe("MarkdownEditor reading the document", () => {
             this.options.root.append(heading);
           }
         }
-      } as unknown as MarkdownEditorModule["Crepe"],
+      },
     };
     const seen: string[] = [];
     const original = HTMLElement.prototype.scrollIntoView;

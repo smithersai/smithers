@@ -340,13 +340,14 @@ const releaseTab = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
  * because a pattern whose quantifiers overlap backtracks cubically on a line
  * of spaces that ends in `\r`, and repository content is anyone's to write.
  */
-const headingOf = (source: string): { readonly depth: number; readonly text: string } | undefined => {
-  const match = /^(#{1,6})\s/.exec(source);
+const headingOf = (source: string): string | undefined => {
+  const match = /^ {0,3}#{1,6}(?:[ \t]|\r?$)/.exec(source);
   if (match === null) return undefined;
-  const text = source.slice(match[1]!.length).trim();
+  const text = source.slice(match[0].length).trim();
   let end = text.length;
   while (end > 0 && text[end - 1] === "#") end--;
-  return { depth: match[1]!.length, text: text.slice(0, end).trim() };
+  // A closing run must be separated from the title, as in "# C# ###".
+  return end === 0 || text[end - 1] === " " || text[end - 1] === "\t" ? text.slice(0, end).trimEnd() : text;
 };
 
 const collapse = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -360,23 +361,30 @@ const collapse = (text: string): string => text.replace(/\s+/g, " ").trim();
 const renderedHeadingFor = (host: HTMLElement, markdown: string, line: number): HTMLElement | null | undefined => {
   const lines = markdown.split("\n");
   if (line > lines.length) return undefined;
-  let inFence = false;
-  const headings: Array<{ text: string; line: number }> = [];
+  let fence: string | undefined;
+  const headings: string[] = [];
   for (let i = 0; i < Math.min(line, lines.length); i++) {
     const source = lines[i]!;
-    if (/^\s*(```|~~~)/.test(source)) {
-      inFence = !inFence;
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(source);
+    if (marker) {
+      const run = marker[1]!;
+      const rest = source.slice(marker[0].length);
+      if (fence === undefined) {
+        if (run[0] !== "`" || !rest.includes("`")) fence = run;
+      } else if (run.startsWith(fence) && /^[ \t]*\r?$/.test(rest)) {
+        fence = undefined;
+      }
       continue;
     }
-    if (inFence) continue;
+    if (fence !== undefined) continue;
     const heading = headingOf(source);
-    if (heading) headings.push({ text: collapse(heading.text), line: i + 1 });
+    if (heading !== undefined) headings.push(collapse(heading));
   }
   const target = headings[headings.length - 1];
   if (target === undefined) return null;
   const rendered = [...host.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")];
-  const sameText = headings.filter((heading) => heading.text === target.text).length - 1;
-  const byText = rendered.filter((element) => collapse(element.textContent ?? "") === target.text)[sameText];
+  const sameText = headings.filter((heading) => heading === target).length - 1;
+  const byText = rendered.filter((element) => collapse(element.textContent ?? "") === target)[sameText];
   return byText ?? rendered[headings.length - 1] ?? null;
 };
 
