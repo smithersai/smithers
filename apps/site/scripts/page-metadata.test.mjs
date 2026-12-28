@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
+import { paperTokens } from "../../../packages/smithers/ui/src/design/tokens.ts"
 
 const page = path => readFileSync(new URL(`../dist/${path}`, import.meta.url), "utf8")
 const meta = (html, name) => [...html.matchAll(/<meta\b[^>]*>/g)].find(([tag]) => tag.includes(`name="${name}"`) || tag.includes(`property="${name}"`))?.[0]
@@ -13,6 +14,14 @@ for (const path of ["index.html", "docs/index.html"]) {
     }
     assert.match(meta(html, "og:image"), /content="https:\/\/smithers.sh\/media\/og.png"/)
     assert.equal(readFileSync(new URL("../dist/media/og.png", import.meta.url)).subarray(1, 4).toString(), "PNG")
+  })
+}
+
+for (const path of ["index.html", "404.html", "docs/index.html"]) {
+  test(`${path} tints the browser with Paper in both color schemes`, () => {
+    const colors = [...page(path).matchAll(/<meta\b[^>]*name="theme-color"[^>]*>/g)].map(([tag]) =>
+      [tag.match(/prefers-color-scheme: (\w+)/)?.[1], tag.match(/content="([^"]+)"/)[1]])
+    assert.deepEqual(colors, [["light", paperTokens.light.paper], ["dark", paperTokens.dark.paper]])
   })
 }
 
