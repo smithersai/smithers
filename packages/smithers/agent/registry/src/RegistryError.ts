@@ -97,6 +97,15 @@ export type RegistryFailure = DiscoveryError | RegistryError
 const format = (code: string, module: string, method: string, description?: string): string =>
   `${code}: ${module}.${method}${description ? `: ${description}` : ""}`
 
+/** The missing or unusable native helper behind a failed read, so its message says what to repair. */
+const helperDetail = (cause: unknown): string => {
+  const reason = typeof cause === "object" && cause !== null && "reason" in cause ? cause.reason : undefined
+  return typeof reason === "object" && reason !== null && "description" in reason &&
+      typeof reason.description === "string" && /smithers-jj-export is (?:missing|unusable)/.test(reason.description)
+    ? `: ${reason.description}`
+    : ""
+}
+
 /**
  * Creates a `DiscoveryError` from a failed source-discovery operation.
  *
@@ -112,21 +121,12 @@ export const discoveryError = (options: {
   readonly cause?: unknown
 }): DiscoveryError => {
   const module = options.module ?? "Discovery"
-  const reason = typeof options.cause === "object" && options.cause !== null && "reason" in options.cause
-    ? options.cause.reason
-    : undefined
-  const detail = typeof reason === "object" && reason !== null && "description" in reason &&
-      typeof reason.description === "string" && /smithers-jj-export is (?:missing|unusable)/.test(reason.description)
-    ? reason.description
-    : undefined
   return new DiscoveryError({
     code: options.code,
     module,
     method: options.method,
     path: options.path,
-    message: `${format(options.code, module, options.method, options.description)}${
-      detail === undefined ? "" : `: ${detail}`
-    }`,
+    message: format(options.code, module, options.method, options.description) + helperDetail(options.cause),
     cause: options.cause
   })
 }
@@ -151,7 +151,7 @@ export const registryError = (options: {
     module,
     method: options.method,
     path: options.path,
-    message: format(options.code, module, options.method, options.description),
+    message: format(options.code, module, options.method, options.description) + helperDetail(options.cause),
     cause: options.cause
   })
 }
