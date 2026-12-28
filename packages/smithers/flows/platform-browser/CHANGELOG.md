@@ -54,6 +54,13 @@
 
 ### Fixed
 
+- Closing a browser engine interrupts outstanding requests and prevents later
+  calls from posting to its closed channel.
+- The language server releases completed workspace reads and stops active
+  reads when its worker fails.
+- A pending input that JSON omits leaves the previous snapshot and receipt
+  intact, including when the snapshot has an owner.
+
 - Run-list reads use the shared retry schedule, cancel pending waits on recovery,
   reset the backoff after a successful read, and complete when the engine's scope
   closes. A new leader resumes its database preparation without reporting the
