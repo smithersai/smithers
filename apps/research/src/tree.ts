@@ -2,16 +2,23 @@ import { Schema } from "effect"
 
 const prose = (max: number) => Schema.String.check(Schema.isTrimmed(), Schema.isNonEmpty(), Schema.isMaxLength(max))
 const question = prose(300)
+/**
+ * Limits on what a model writes are three times what its prompt asks for. A model cannot count characters, and a reply
+ * that runs a little over is worth more than the pass it would otherwise cost.
+ */
+const asked = prose(900)
 const priority = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 5 }))
 export const Request = Schema.Struct({
   topic: question,
-  maxResearchers: Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 100 }))
+  maxResearchers: Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 100 })),
+  /** Days before a closed question is searched again. Zero searches on every pass. Absent only rereads the cited pages. */
+  revisitDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 365 })))
 })
 export type Request = typeof Request.Type
 
 export const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim()
 export const Plan = Schema.Struct({
-  briefs: Schema.Array(question).check(Schema.isMinLength(10), Schema.isMaxLength(20))
+  briefs: Schema.Array(asked).check(Schema.isMinLength(1), Schema.isMaxLength(20))
 })
 export type Plan = typeof Plan.Type
 
@@ -21,9 +28,11 @@ const Source = prose(1024).check(Schema.makeFilter((value) => {
   return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".")
 }))
 export const Finding = Schema.Struct({
-  claim: prose(480),
+  claim: prose(1440),
   url: Source,
-  evidence: prose(360),
+  evidence: prose(1080),
+  /** The passage that supports the claim, copied from the page. Without one the finding cannot support an answer. */
+  quote: Schema.optionalKey(prose(600)),
   relevance: priority,
   strength: priority
 })
@@ -32,17 +41,17 @@ export const Report = Schema.Struct({ findings: Schema.Array(Finding).check(Sche
 export type Report = typeof Report.Type
 
 export const Review = Schema.Struct({
-  summary: prose(1800),
+  summary: prose(5400),
   decision: Schema.Literals(["direct", "branch", "prune", "finish"]),
-  reason: prose(400),
+  reason: prose(1200),
   priority,
-  children: Schema.Array(Schema.Struct({ question, priority })).check(Schema.isMaxLength(4))
+  children: Schema.Array(Schema.Struct({ question: asked, priority })).check(Schema.isMaxLength(12))
 })
 export type Review = typeof Review.Type
 export const Lead = Schema.Struct({
   id: Schema.Int,
   parent: Schema.NullOr(Schema.Int),
-  question,
+  question: asked,
   priority,
   status: Schema.Literals(["open", "waiting", "pruned", "finished"]),
   passes: Schema.Int,
@@ -87,7 +96,29 @@ export const lenses = [
   "Trace recent changes, adjacent fields and overlooked alternatives."
 ] as const
 
-export const assignments = (plan: Plan, maxResearchers: number) =>
+/** Ten distinct briefs keep a full pass broad. A smaller pass asks only what its researchers can cover. */
+export const briefsFor = (maxResearchers: number) => {
+  const most = Math.ceil(maxResearchers / lenses.length)
+  return { least: Math.min(10, most), most }
+}
+
+const reopenings = {
+  lost: "A passage the answer relied on is no longer on its page.",
+  due: "The question was due for another look."
+}
+
+/** Puts a closed question back in the queue. Its history and summary stay. */
+export const reopen = (tree: Tree, why: keyof typeof reopenings): Lead => ({
+  ...tree.leads[0]!,
+  status: "open",
+  dry: 0,
+  reason: reopenings[why]
+})
+
+/** Whether the lead was reopened and no pass has reviewed it since. */
+export const revisiting = (lead: Lead) => Object.values(reopenings).includes(lead.reason)
+
+export const assignments = (plan: { readonly briefs: readonly string[] }, maxResearchers: number) =>
   plan.briefs.flatMap((brief) => lenses.map((lens) => ({ brief, lens }))).slice(0, maxResearchers)
 
 export const canonicalUrl = (source: string) => {
@@ -122,7 +153,7 @@ export const apply = (tree: Tree, id: number, review: Review, progress?: Progres
   const exhausted = progress !== undefined && dry >= 2
   const seen = new Set(leads.map((lead) => normalize(lead.question)))
   if (!exhausted && review.decision === "branch") {
-    for (const child of review.children) {
+    for (const child of review.children.slice(0, 4)) {
       const key = normalize(child.question)
       if (seen.has(key)) continue
       seen.add(key)

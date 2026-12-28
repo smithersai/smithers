@@ -58446,6 +58446,22 @@
       },
       {
         "kind": "file",
+        "path": "apps/research/test/quote.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/research/test/ledger.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/research/test/answers.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "apps/research/test/cli.test.ts"
+      },
+      {
+        "kind": "file",
         "path": "apps/research/test/cloudflare.test.ts"
       },
       {
@@ -58459,6 +58475,11 @@
       {
         "kind": "glob",
         "pattern": "apps/research/src/**/*.ts",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/research/local/**/*.ts",
         "exclude": []
       },
       {
