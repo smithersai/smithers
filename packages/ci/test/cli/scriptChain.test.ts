@@ -228,6 +228,7 @@ describe.each(managers)("a repository whose CI runs a chain of scripts with $lab
         root,
         environment
       )
+      expect(outcome.code, outcome.stderr).toBe(0)
       expect(outcome.stderr).not.toContain("reads are not observed")
       const report = JSON.parse(outcome.stdout) as ReplayReport
       const subjects = git(root, "log", "--reverse", "--format=%H %s", "-3").trim().split("\n")
@@ -262,7 +263,12 @@ describe.each(managers)("a repository whose CI runs a chain of scripts with $lab
       })
       expect(docs.normal).toMatchObject({ failed: 0, skipped: 0 })
       expect((docs.normal?.hit ?? 0) + (docs.normal?.ran ?? 0)).toBe(4)
-      if (manager.kept) expect(docs.normal).toEqual({ hit: 1, ran: 3, failed: 0, skipped: 0 })
+      if (manager.kept) {
+        // A missing hit can mean the base result was never stored, or that a
+        // later read changed. Preserve the reasons from both commits on failure.
+        const reasons = JSON.stringify(report.commits.map(({ normal }) => normal.notReused))
+        expect(docs.normal, reasons).toEqual({ hit: 1, ran: 3, failed: 0, skipped: 0 })
+      }
       // `spell` fails, so `types` does not run and the step fails, as `&&` has it in the repository's own CI. The
       // loose step goes on past the failure and passes on its last script, in both.
       expect(at("a misspelt word in the docs")).toEqual({
@@ -274,7 +280,6 @@ describe.each(managers)("a repository whose CI runs a chain of scripts with $lab
         mismatches: []
       })
       expect(report.mismatches).toBe(0)
-      expect(outcome.code).toBe(0)
     },
     540_000
   )
