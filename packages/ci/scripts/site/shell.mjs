@@ -1,6 +1,7 @@
 import { tokens } from "./theme.ts"
 // Public sites use the same Effect UI server renderer, wordmark and self-hosted fonts.
 import { Html, HtmlServer } from "@effect/ui/html"
+export { Markdown, MarkdownParser } from "@effect/ui/html"
 import { paperTokens } from "@smthrs/ui/design"
 import { Effect, Schema } from "effect"
 import { readFileSync } from "node:fs"
@@ -39,11 +40,13 @@ export function siteHead(title, description, path) {
 <title>${name}</title>`
 }
 
-export const typography = () => "/* " + asset("fonts/OFL.txt") + " */\n" +
-  ["Geist", "GeistMono"].map(family => {
-    const file = join(import.meta.dirname, "fonts", family + ".woff2")
-    return "@font-face{font-family:" + family + ";font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64," +
-      readFileSync(file).toString("base64") + ") format('woff2')}"
+export const fontFamilies = ["Geist", "GeistMono"]
+/** The fonts are in the page itself, or in `directory` when one is given. */
+export const typography = directory => "/* " + asset("fonts/OFL.txt") + " */\n" +
+  fontFamilies.map(family => {
+    const url = directory ? directory + "/" + family + ".woff2"
+      : "data:font/woff2;base64," + readFileSync(join(import.meta.dirname, "fonts", family + ".woff2")).toString("base64")
+    return `@font-face{font-family:${family};font-weight:100 900;font-display:${directory ? "optional" : "swap"};src:url(${url}) format('woff2')}`
   }).join("\n")
 
 export async function renderView(name, view) {

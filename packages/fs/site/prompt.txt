@@ -1,0 +1,24 @@
+Install Smithers FS and compare it with git worktrees on this repository.
+
+Rules:
+- Leave this checkout and my other worktrees as they are.
+- Do not sign in to anything or upload anything.
+- If a command fails or asks for admin rights, stop and show me the output.
+
+1. If ~/s, ~/.sfs or ~/.sfs-src exists, stop and tell me. Check for macOS, Git, the Xcode command line tools and Zig 0.17.1. If zig version prints anything else, ask me before you install that one with brew.
+2. Show me every command you plan to run and the disk space it needs. Wait for my yes.
+3. Build sfs. The first build takes about three minutes:
+   git clone https://github.com/smithersai/sfs ~/.sfs-src
+   git -C ~/.sfs-src checkout SFS_COMMIT
+   (cd ~/.sfs-src && zig build -Doptimize=ReleaseFast -p ~/.local)
+   cc -O2 -o ~/.sfs-src/disk-extents ~/.sfs-src/bench/disk-extents.c
+4. In this repository, run: ~/.local/bin/sfs add .
+   It prints this project's folder, named after the remote. Use the one it prints.
+5. Make two branches there with new names, using mkdir. Make two git worktrees from the same commit, outside this repository.
+6. In all four, install dependencies, build, and run the tests that write only inside the folder. Run the two in each pair at the same time, and time each pair.
+7. Wait 60 seconds, then measure disk with disk-extents and compare outsideCachesBytes. Do not use du: it counts a shared file once per folder.
+   ~/.sfs-src/disk-extents ~/.sfs --minus .
+   ~/.sfs-src/disk-extents <worktree 1> <worktree 2> --minus .
+8. Show me a table: disk, install time, build time and test time for each side. End with one line I can share.
+9. Remove the two worktrees and the two branches you made.
+10. Ask whether to keep it. If yes, offer to append ~/.sfs-src/src/ws/agents.md to this repository's AGENTS.md, so that every agent starts in ~/s. If no, run ~/.local/bin/sfs stop, then delete ~/s, ~/.sfs, ~/.sfs-src, ~/.local/bin/sfs and ~/.local/bin/sfsd.

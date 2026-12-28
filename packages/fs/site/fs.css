@@ -1,0 +1,111 @@
+.fs .pitch { padding-top: clamp(40px, 5.5vh, 76px) }
+.fs .hero h1 { font-size: min(7.85vw, 84px); line-height: 1.055; letter-spacing: -.048em }
+.fs .hero h1 em, .fs .hero h1 span { display: block; padding: 0 }
+.fs .hero h1 span { color: var(--green) }
+.fs .hero h1 span::after { content: none }
+.fs .pitch .lead { max-width: 33em }
+.fs .pitch .local-actions { margin-top: 22px; display: flex; flex-direction: row; justify-content: center }
+.fs .pitch .safety { max-width: 60ch; margin: 12px auto 0; font-size: 15px; line-height: 1.5; color: var(--lead); text-wrap: balance }
+.fs [data-copy] { min-width: 232px; white-space: nowrap }
+@media (scripting: none) { .fs [data-copy], .fs .last { display: none } }
+
+/* The number and the prompt side by side, both without a click. */
+.evidence { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(28px, 4vw, 64px); align-items: center; padding: 40px var(--gutter) 60px }
+.proof { margin: 0 }
+.proof h2, #prompt-label { margin: 0; font: 560 16px/1.4 var(--sans); letter-spacing: -.02em }
+.proof dl { margin: 18px 0 20px; display: grid; gap: 20px }
+.proof dt { color: var(--lead) }
+.proof dd { margin: 2px 0 0 }
+.proof dd b { font: 640 clamp(34px, 4vw, 52px)/1.1 var(--sans); letter-spacing: -.05em }
+.proof dd span { color: var(--muted); margin-left: 6px }
+.proof dl > div:last-child b { color: var(--green) }
+.track { height: 10px; margin-top: 8px; background: var(--line) }
+.track > div { height: 100%; background: var(--ink) }
+.proof dl > div:last-child .track > div { background: var(--green) }
+.proof figcaption { color: var(--lead); font-size: 15px; line-height: 1.55; text-wrap: pretty }
+.proof figcaption strong { font-weight: 560; color: var(--ink) }
+.home .proof figcaption a { color: var(--green); text-decoration: underline; text-underline-offset: 3px }
+.prompt-text { border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface); overflow: hidden }
+#prompt-label { padding: 12px 18px; background: var(--wash); border-bottom: 1px solid var(--line) }
+#prompt { margin: 0; padding: 16px 18px; max-height: 330px; overflow: auto; font: 13px/1.6 var(--mono); letter-spacing: -.01em; color: var(--lead); background: none; white-space: pre-wrap; overflow-wrap: anywhere; outline-offset: -3px }
+
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: clamp(28px, 4vw, 64px); align-items: center }
+.split.top { align-items: start }
+.fs .mechanism h2 { margin-top: 0 }
+.fs .mechanism .lead { max-width: 54ch }
+.fs .mechanism dl { margin: 0 }
+.fs .mechanism :is(dt, dd) { margin: 0 }
+.facts > div { display: grid; grid-template-columns: 9.5em 1fr; gap: 16px; padding: 13px 0; border-top: 1px solid var(--line) }
+.facts > div:first-child { border-top: 0 }
+.facts dt, .questions dt { font-weight: 560 }
+.facts dd, .questions dd { color: var(--lead) }
+.fs .mechanism code { font: .92em var(--mono); letter-spacing: -.02em; color: var(--ink) }
+.fs .diagram { margin-block: auto; font-weight: 450 }
+.fs .diagram:hover { filter: none }
+.terminal { list-style: none; margin: 0; padding: 8px 18px; border: 1px solid var(--line); border-radius: var(--r-3); background: var(--surface) }
+.terminal li { display: grid; gap: 2px; padding: 11px 0; border-top: 1px solid var(--line) }
+.terminal li:first-child { border-top: 0 }
+.fs .terminal code { font-size: 14px; overflow-wrap: anywhere }
+.terminal code::before { content: "$ "; color: var(--green) }
+.terminal span { font-size: 14px; color: var(--muted); padding-left: 2ch }
+.fs .questions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px clamp(28px, 4vw, 56px); margin-top: 28px }
+.questions dd { margin-top: 6px; text-wrap: pretty }
+.fs .last { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 20px }
+
+.fs .reader { grid-template-columns: 210px minmax(0,710px); margin-inline: auto; max-width: 1030px; padding-inline: 16px }
+.fs .outline { padding: 0; border: 0; display: grid; gap: 2px; justify-content: stretch }
+.fs nav.outline a, .fs .jump a { display: block; padding: 10px 14px; color: var(--muted); font-weight: 480; min-height: 40px; border-left: 1px solid var(--line) }
+.fs :is(nav.outline,.jump) a[aria-current] { color: var(--green); border-left: 2px solid; background: var(--soft) }
+.fs .docs { font-size: 17px; line-height: 1.62 }
+.fs .docs a:not(.jump a) { color: var(--green); text-decoration: underline; text-decoration-thickness: 1px }
+.fs .docs a:hover { text-decoration-thickness: 2px }
+.fs .docs h2 { margin-top: 1.65em }
+.fs .docs h3 code { background: none; padding: 0 }
+.fs .docs li p { margin-block: 0 }
+.fs .docs :not(pre) > code { box-decoration-break: clone; line-height: 1.4 }
+.fs .docs code.command { display: inline-block; max-width: calc(100% - .8em) }
+.fs .docs pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.fs .docs pre code { font-size: inherit; letter-spacing: -.02em }
+.fs .docs .line { display: inline-block; vertical-align: top; width: 100% }
+.fs .docs .sh .line { padding-left: 2ch }
+.fs .docs .sh .line:not(.comment)::before { content: "$ "; color: #6fe6be; margin-left: -2ch }
+.fs .docs pre .word { display: inline-block; max-width: 100% }
+.fs .docs .tree .line { padding-left: 4ch; text-indent: -4ch }
+.fs .docs .tree .word { text-indent: 0 }
+.fs .docs .table-wrap { overflow-x: auto }
+.fs .docs .table-wrap + p { text-wrap: balance; color: var(--muted); font-size: 14px }
+
+.fs .docs pre:has(+ pre.text) { margin-bottom: 0; border-radius: var(--r-1) var(--r-1) 0 0 }
+.fs .docs pre.text { background: var(--surface); color: var(--lead); border: 1px solid var(--line) }
+.fs .docs pre + pre.text { margin-top: 0; border-radius: 0 0 var(--r-1) var(--r-1) }
+.fs .docs table { display: table }
+.fs .docs :is(td,th) { min-width: 0; overflow-wrap: anywhere }
+.fs .docs tr > :last-child { padding-right: 0 }
+.fs .docs td code { background: none; padding: 0 }
+
+@media (max-width: 960px) {
+  .fs .outline { display: none }
+  .fs .reader { max-width: 740px }
+  .fs .jump { margin-top: 0; border-top: 0; padding-top: 0 }
+  .fs .questions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .fs .diagram text { font-size: 22px }
+}
+@media (max-width: 760px) {
+  .fs .hero h1 { font-size: 8.25vw }
+  .evidence, .split { grid-template-columns: minmax(0, 1fr); gap: 26px }
+  .evidence { padding-block: 32px 44px }
+  .fs .diagram { max-width: 460px }
+}
+@media (max-width: 560px) {
+  .fs .pitch { padding: 32px 0 0 }
+  .fs .hero h1 { font-size: 8.75vw; line-height: 1.09; margin-bottom: 16px }
+  .fs .pitch .lead { max-width: 100%; font-size: 16px }
+  .fs .pitch .safety { font-size: 14px }
+  .fs .questions { grid-template-columns: minmax(0, 1fr); gap: 24px }
+  .facts > div { grid-template-columns: 1fr; gap: 2px }
+  #prompt { font-size: 12px; padding-inline: 14px }
+  .fs .docs { font-size: 16px }
+  .fs .docs :is(td,th) { padding-right: 8px; font-size: 13px }
+  .fs .docs pre { padding: 14px; font-size: 13px }
+  .fs .docs td code { line-height: 1.35 }
+}
