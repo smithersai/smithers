@@ -613,6 +613,7 @@ describe("real repository CI graph tool derivation", () => {
       .map(([id]) => id)
       .sort()
     expect(playwrightJobs).toEqual([
+      "factory",
       "packages-platform-2",
       "packages-platform-4",
       "packages-platform-6",
@@ -622,6 +623,7 @@ describe("real repository CI graph tool derivation", () => {
       "sites",
       "test"
     ])
+    expect(stepRun(jobs["factory"]!, "Install Playwright browsers")).toContain("'chromium'")
     // ui-styleguide:unitTests launches Chromium to verify the CSS cascade.
     expect(stepRun(jobs["packages-platform-2"]!, "Install Playwright browsers")).toContain("'chromium'")
     const webkitJobs = playwrightJobs.filter((id) =>

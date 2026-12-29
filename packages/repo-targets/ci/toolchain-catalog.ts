@@ -112,7 +112,8 @@ export const AUDITED_TARGET_PROFILES: Readonly<Record<string, PartialToolCapabil
   "//.smithers/flows:memory": factoryTools,
   "//.smithers/flows:provider": factoryTools,
   "//.smithers/flows:quality": factoryTools,
-  "//.smithers/flows:recording": factoryTools,
+  // The release recording test captures real frames and a video with Playwright.
+  "//.smithers/flows:recording": { ...factoryTools, playwright: ["chromium"] },
   "//.smithers/flows:wiki": factoryTools,
   "//.smithers/flows:apiBaseline": {},
   "//.smithers/flows:benchmarkGate": {},

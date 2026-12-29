@@ -650,7 +650,6 @@ jobs:
         with:
           "tool": "ripgrep@14.1.1"
       - name: "Install system packages"
-        id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
             SECONDS=0
@@ -666,6 +665,12 @@ jobs:
               sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
             fi
           fi
+        shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium'
         shell: "bash"
       - name: "Coding factory and repository automation"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
