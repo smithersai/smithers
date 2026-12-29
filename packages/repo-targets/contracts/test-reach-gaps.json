@@ -1127,20 +1127,6 @@
     ]
   },
   {
-    "reason": "The Factory host runs this test from a copy installed under RUNNER_TEMP by patterns-browser.yml.",
-    "files": [
-      "apps/mvp/scripts/factory/factory.test.mjs"
-    ]
-  },
-  {
-    "reason": "The standalone Factory tests are outside the app Vitest suite. The browser and proposal cases require the installed host.",
-    "files": [
-      "apps/mvp/scripts/factory/browser.test.mjs",
-      "apps/mvp/scripts/factory/proposal.test.mjs",
-      "apps/mvp/scripts/factory/references.test.mjs"
-    ]
-  },
-  {
     "reason": "Deployment checks are invoked by pnpm test:deploy before the database suite.",
     "files": [
       "apps/mvp/infra/deploy/DeploymentState.test.mjs",

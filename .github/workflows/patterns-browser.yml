@@ -81,3 +81,13 @@ jobs:
         run: |
           FACTORY_ROOT="$RUNNER_TEMP/factory-host" node --test apps/mvp/scripts/factory/journey.test.mjs
           node --test --test-concurrency=1 "$RUNNER_TEMP/factory-host/apps/mvp/scripts/factory/factory.test.mjs"
+      - name: Check proposals and imports on the installed Factory host
+        run: |
+          node --test --test-concurrency=1 "$RUNNER_TEMP/factory-host/apps/mvp/scripts/factory/proposal.test.mjs" "$RUNNER_TEMP/factory-host/apps/mvp/scripts/factory/references.test.mjs"
+      - name: Exercise the Factory review in Chromium
+        # The standalone host supplies the application dependencies. Use
+        # the checkout's pinned Playwright only for the browser test.
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          ln -s "$PWD/node_modules/playwright" "$RUNNER_TEMP/factory-host/node_modules/playwright"
+          node --test "$RUNNER_TEMP/factory-host/apps/mvp/scripts/factory/browser.test.mjs"

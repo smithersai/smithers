@@ -32,6 +32,9 @@ sync when updating either job.
 `test-reach-gaps.json` records individual files that run indirectly or
 lack a hosted job. It cannot exempt a directory. Remove entries as tests
 gain a job, move or disappear. Stale entries fail the same check.
+For the standalone Factory, run the installed test files after
+`apps/mvp/scripts/factory/setup.mjs` in the same required job. A different
+runner does not have the installation under `$RUNNER_TEMP/factory-host`.
 
 ## Resolved CI and runtime policy
 
