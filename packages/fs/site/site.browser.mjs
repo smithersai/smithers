@@ -314,6 +314,50 @@ test("pairing closes the picker once and leaves session controls available", asy
   assert.ok(await p.locator("[data-disconnect]").isVisible())
 })
 
+test("a paired estimate updates the fern chart and branches, then clears on disconnect", async t => {
+  assert.equal(read("dist/compare.py"), read("compare.py"))
+  assert.match(prompt, /Ask before running/)
+  const p = await open(t, { viewport: { width: 320, height: 568 }, reducedMotion: "reduce" })
+  await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
+    sessionId: "preview", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+  } }))
+  let socket
+  await p.routeWebSocket("**/api/sessions/preview/ws", ws => {
+    socket = ws
+    ws.send("connected")
+  })
+  await p.locator(".pitch [data-connect]").click()
+  await p.locator(".pitch").getByText("Agent connected").waitFor()
+  const send = (branches, fullBytes, sharedBytes) => socket.send(JSON.stringify({
+    estimate: { branches, fullBytes, sharedBytes }
+  }))
+  const names = ["feature/login", "fix/checkout", "long/" + "x".repeat(90)]
+  send(names, 800, 400)
+  await p.getByRole("heading", { name: "50% less disk" }).waitFor()
+  assert.deepEqual(await p.locator(".branch-list span").allTextContents(), names)
+  assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), names.slice(0, 2))
+  assert.deepEqual(await p.locator(".proof b").allTextContents(), ["800 B", "400 B"])
+  const [full, shared] = await p.locator(".track svg").evaluateAll(bars => bars.map(b => b.getBoundingClientRect().width))
+  assert.ok(Math.abs(shared / full - .5) < .002)
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(await p.evaluate(() => !JSON.stringify(sessionStorage).includes("feature/login")))
+  await p.getByRole("link", { name: "See branches ↑" }).click()
+  await p.locator(".edit-file").click()
+  assert.match(await p.locator("#bank p[aria-live]").innerText(), /feature\/login gets a new copy/)
+  send(["tiny", "other"], 30, 30)
+  await p.getByRole("heading", { name: "No overlap" }).waitFor()
+  assert.equal(await p.locator("#seeds .branch-name").count(), 2)
+  await p.getByRole("button", { name: "Clear result" }).click()
+  assert.equal(await p.locator("#ferns-title").textContent(), "70% less disk")
+  assert.equal(await p.locator("#seeds .branch-name").count(), 3)
+  send(["main"], 300, 100)
+  await p.getByText("3 agents on main").waitFor()
+  socket.close({ code: 4003, reason: "Closed" })
+  await p.getByRole("heading", { name: "70% less disk" }).waitFor()
+  assert.equal(await p.locator(".branch-list").count(), 0)
+  assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), ["fix-login", "add-tests"])
+})
+
 test("both entry points offer the guide when live pairing is unavailable", async t => {
   const p = await open(t, { permissions: ["clipboard-read", "clipboard-write"] })
   await p.keyboard.press("Tab")

@@ -32,6 +32,7 @@
     }
   }
   function save(value) {
+    clearEstimate()
     session = value
     try {
       if (value) sessionStorage.setItem(key, JSON.stringify(value))
@@ -80,6 +81,11 @@
         if (connected && dismissOnConnect && panel.matches(":popover-open")) panel.hidePopover()
         dismissOnConnect = !connected
         report()
+      } else if (typeof data === "string" && data.startsWith("{")) {
+        const { estimate } = JSON.parse(data)
+        if (!estimate) return
+        if (panel.matches(":popover-open")) panel.hidePopover()
+        showEstimate(estimate)
       } else if (["water", "bank", "ferns", "seeds", "forest"].includes(data)) {
         panel.hidePopover()
         document.getElementById(data).scrollIntoView()

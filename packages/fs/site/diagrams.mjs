@@ -32,7 +32,7 @@ function folder(x, y, name) {
   return `<g transform="translate(${x + (name === "main" ? 25 : 0)} ${y})">
     <path fill="#df9842" d="M-88 -15H-78L-74 -11H-61V7H-88Z"/>
     <path fill="#ffe89b" d="M-88 -8H-58L-61 8H-88Z"/>
-    <text x="${name === "main" ? -10 : 19}" y="6">${name}</text>
+    <text class="branch-name" x="${name === "main" ? -10 : 19}" y="6">${name}</text>
   </g>`
 }
 
@@ -136,7 +136,7 @@ function worktrees() {
     ["M107 218 C216 233 206 357 350 352", 352, "add-tests"]
   ]
   return panel("worktrees", "One Git repository branches into three native folders, each with separate dependencies.", `
-    ${lines.map(([d, y, name]) => `<g>
+    ${lines.map(([d, y, name]) => `<g class="worktree">
       ${conduit(d, "#ab8448", 10)}
       ${leaf("worktrees", 305, y + 7, -15, 1.36)}
       ${leaf("worktrees", 282, y + 11, 91, .96)}

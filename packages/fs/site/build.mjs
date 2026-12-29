@@ -72,7 +72,7 @@ ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" 
 </head>
 <body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : "<script>" + ["connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
+${guide ? "" : "<script>" + ["estimate.js", "connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
 </body>
 </html>\n`
 }
@@ -148,6 +148,7 @@ if (import.meta.main) {
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, html)
   }
+  copyFileSync(join(here, "compare.py"), join(out, "compare.py"))
   writeFileSync(join(out, "llms.txt"), agentGuide + "\n")
   for (const agent of ["claude", "codex", "cursor"]) {
     const name = agent + ".svg"

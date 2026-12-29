@@ -11,7 +11,7 @@ function matches(expected, received) {
   return a.length === b.length && crypto.subtle.timingSafeEqual(a, b)
 }
 
-// One private tab per object. Only chapter IDs travel from the tab to the agent.
+// The tab reports only its chapter. Never persist the agent's comparison.
 export class GroveSession extends DurableObject {
   async create(id, origin, fromAgent) {
     const store = this.ctx.storage
@@ -57,10 +57,10 @@ export class GroveSession extends DurableObject {
       }
       return mcp(body, {
         paired: true, state,
-        show(chapter) {
+        show(chapter, estimate) {
           if (!socket) return { error: "Open the paired Grove tab first." }
           state()
-          socket.send(chapter)
+          socket.send(estimate ? JSON.stringify({ estimate }) : chapter)
           return { requested: chapter }
         }
       })

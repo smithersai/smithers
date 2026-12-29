@@ -418,3 +418,21 @@
   .proof dd b { font-size: 28px }
   .proof dt { top: 3px; font-size: 14px }
 }
+
+/* The estimate replaces the sample only in the paired tab. */
+.branch-list {
+  display: flex; flex-wrap: wrap; gap: 5px 16px; margin: 14px 0 0;
+  color: #e0fb8f; font: 510 15px/1.35 var(--mono)
+}
+.branch-list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.branch-list span::before { content: "⑂ "; color: #ffe99e }
+.personal button.learn { background: none; border: none; padding-inline: 0; margin-left: 22px; cursor: pointer }
+.personal .proof dt { font-size: clamp(15px, 1.35vw, 22px) }
+.personal .proof b { font-size: clamp(28px, 3.15vw, 56px) }
+@media (max-width: 760px) and (min-height: 501px), (max-aspect-ratio: 4/5) {
+  .branch-list { justify-content: center; font-size: 14px; margin-top: 10px }
+}
+@media (max-height: 600px) {
+  .branch-list { gap: 3px 9px; font-size: 13px; margin-top: 6px }
+  .personal .measurement .learn { margin-top: 0; font-size: 14px }
+}

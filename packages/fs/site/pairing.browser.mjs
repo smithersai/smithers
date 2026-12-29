@@ -63,8 +63,18 @@ test("pair a browser or an agent, show chapters, rotate and disconnect", { skip:
   await call("show_chapter", { chapter: "ferns" }, first)
   await p.waitForFunction(() => Math.abs(document.querySelector("#ferns").getBoundingClientRect().top) < 2)
   assert.equal((await state(first)).chapter, "ferns")
+  const estimate = { branches: ["feat/fern", "main"], fullBytes: 10000, sharedBytes: 6000 }
+  assert.equal((await call("show_repo_estimate", estimate)).code, -32602)
+  for (const invalid of [{ branches: [] }, { branches: ["bad name"] }, { branches: ["a", "b", "c", "d"] },
+    { branches: ["x".repeat(97)] }, { sharedBytes: 0 }, { sharedBytes: 10001 }, { fullBytes: 7000.1 }, { extra: true }]) {
+    assert.equal((await call("show_repo_estimate", { ...estimate, ...invalid }, first)).code, -32602)
+  }
+  assert.equal((await call("show_repo_estimate", estimate, first)).requested, "ferns")
+  await p.getByRole("heading", { name: "40% less disk" }).waitFor()
+  assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), estimate.branches)
   await p.locator(".last [data-connect]").click()
   await p.locator("[data-rotate]").click()
+  await p.getByRole("heading", { name: "70% less disk" }).waitFor()
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   const next = await copy("Codex")
   assert.ok(next !== first)

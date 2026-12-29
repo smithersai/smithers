@@ -85,3 +85,28 @@ GROVE_TEST_ORIGIN=https://your-worker-preview.example node --test packages/fs/si
 
 Ship the Worker and generated assets together. The build uses the agent marks
 in `apps/patterns-site/site` alongside the shared fonts and site shell.
+
+## Optional repo estimate
+
+After pairing, the agent offers a read-only comparison. Approval covers running
+the reviewed [compare.py](compare.py) in the chosen Git repo and sending the
+result to that tab. Run with Python 3.9+ and Git. Use `--anonymous` for numbered
+labels. The script uses local Git metadata, never switches branches and makes
+no network requests.
+
+The check uses the current branch, then recent local checkouts, then recently
+committed local branches, up to three. One branch models three agents starting
+from the same snapshot. `fullBytes` sums committed blob sizes across those
+snapshots. `sharedBytes` counts each distinct blob once. The difference estimates
+the potential savings in file content. Physical disk allocation, Git storage,
+uncommitted changes, dependency installs and build outputs are outside this
+comparison. The original Hono result is a separate benchmark.
+
+Only paired agents can call `show_repo_estimate`. The Worker validates and
+relays up to three labels and the two byte counts to the live browser. The
+results stay out of durable and browser storage. **Clear result**, reloading,
+rotating the token or disconnecting restores the Hono example.
+
+Run `python3 -I packages/fs/site/compare.test.py` for a disposable Git fixture.
+The browser tests cover display and reset. The integration test also checks
+permission and input bounds using synthetic data.
