@@ -1,4 +1,5 @@
 import { NodeCrypto } from "@effect/platform-node"
+import * as DurableWriter from "@smthrs/database/DurableWriter"
 import * as TestDatabase from "@smthrs/database/test/TestDatabase"
 import { FlowEngine } from "@smthrs/engine"
 import { DurableEngineState } from "@smthrs/engine-store"
@@ -667,6 +668,12 @@ for (const refusal of ["reserved_candidate_rebased", "reserved_candidate_changed
 }
 
 /** One durable store two engine processes share, so a restart reclaims a dead owner's run. */
+const testDatabase = "Bun" in globalThis
+  ? Layer.provideMerge(
+    DurableWriter.layer(),
+    (await import("@smthrs/database/bun/BunDatabase")).layer({ filename: ":memory:" })
+  )
+  : TestDatabase.layer
 const durableStores = Layer.mergeAll(
   SqlJournal.layer({ capacity: 1024, overflow: "reject" }),
   RunStore.layer,
@@ -675,7 +682,7 @@ const durableStores = Layer.mergeAll(
   DurableEngineState.layer
 ).pipe(
   Layer.provideMerge(Layer.effectDiscard(Migrations.run)),
-  Layer.provideMerge(Layer.merge(TestDatabase.layer, NodeCrypto.layer))
+  Layer.provideMerge(Layer.merge(testDatabase, NodeCrypto.layer))
 )
 const jj = Jj.make({
   snapshot: () => Effect.succeed({ commitId: "landing" as never, changeId: "landing" as never }),

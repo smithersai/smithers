@@ -286,14 +286,22 @@ test("configured entry loads explicit project data before host initialization; h
   const directory = await mkdtemp(join(tmpdir(), "coding-project-entry-"))
   t.after(() => rm(directory, { recursive: true, force: true }))
   await writeFile(join(directory, "invalid.json"), JSON.stringify({ ...valid(), password: "do-not-print-this-value" }))
-  const entry = process.env.SMITHERS_CODING_HOST_BINARY ?? fileURLToPath(new URL("../coding/serve.ts", import.meta.url))
+  const binary = process.env.SMITHERS_CODING_HOST_BINARY
+  const entry = binary ?? fileURLToPath(new URL("../coding/serve.ts", import.meta.url))
+  // The source host starts in an unrelated temporary directory. Resolve the
+  // workspace loader here so both runtimes can import VibeLang modules.
+  const loader = binary !== undefined
+    ? []
+    : process.versions.bun
+    ? ["--preload", fileURLToPath(import.meta.resolve("vibelang/bun"))]
+    : ["--import", import.meta.resolve("vibelang/register"), "--experimental-strip-types"]
   const run = (
     args: string[],
     projectFilename: string | null = "invalid.json",
     systemNames: string | null = JSON.stringify(systemFlows)
   ) =>
     spawnSync(process.execPath, [
-      ...(process.versions.bun ? [] : ["--experimental-strip-types"]),
+      ...loader,
       entry,
       ...args
     ], {

@@ -22,6 +22,14 @@ export const sourceArgs = (test, bun) => {
   return bun ? ["test", file] : ["--import", "vibelang/register", "--experimental-strip-types", "--test", "--test-concurrency=1", file]
 }
 
+// The build entry imports source modules before esbuild takes over. Node
+// needs the same VibeLang hook as the source fixtures. Bun uses bunfig.toml.
+export const bundleArgs = (mode, bun) => [
+  ...(bun ? [] : ["--import", "vibelang/register"]),
+  ".smithers/flows/test/coding-host-bundle.mjs",
+  mode
+]
+
 const digest = async path => {
   const hash = createHash("sha256")
   for await (const chunk of createReadStream(path)) hash.update(chunk)
@@ -62,7 +70,7 @@ export const main = async (mode = "source", selected) => {
     helperSha256: await digest(helper) }))
   const env = { ...process.env, SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: resolve(helper) }
   if (mode === "bundle") {
-    for (const mode of ["plan", "request"]) await run([".smithers/flows/test/coding-host-bundle.mjs", mode], env)
+    for (const mode of ["plan", "request"]) await run(bundleArgs(mode, Boolean(process.versions.bun)), env)
   } else {
     for (const test of selected === undefined ? available : [selected]) {
       console.log(`Native coding gate: ${test}`)

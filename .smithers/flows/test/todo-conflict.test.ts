@@ -180,14 +180,18 @@ test("conflict Done survives a cold host restart without repeating the spent rep
       Layer.provideMerge(Layer.mergeAll(StepBoundary.layerTest(), Layer.succeed(Jj.Jj, jj), OwnerIdentity.layer)),
       Layer.provideMerge(persistence)
     )
+    // A human wait needs the same admitting principal and approval authority on delivery, even after restart.
+    const authority = SqlControlRuntime.layer({ principal: { id: "local", kind: "operator" } }).pipe(Layer.orDie)
     const bridge = Layer.effect(ControlExecutor.ControlExecutor)(Effect.gen(function*() {
-      const services = yield* Effect.context<DurableEngineState.DurableEngineState | FlowRuntime.FlowRuntime>()
+      const services = yield* Effect.context<
+        DurableEngineState.DurableEngineState | FlowRuntime.FlowRuntime | ControlRuntime
+      >()
       return ControlExecutor.makeNoop({ deliverSignal: (signal) => Effect.provide(deliverSignal(signal), services) })
-    }))
+    })).pipe(Layer.provide(authority))
     const plane = ControlLive.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
-          SqlControlRuntime.layer({}).pipe(Layer.orDie),
+          authority,
           NotificationQueue.layer,
           Registry.layerNoop(),
           bridge

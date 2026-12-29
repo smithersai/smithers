@@ -67,6 +67,18 @@
         "packages/smithers/flows/platform-bun/src/BunRuntime.ts",
         "packages/smithers/flows/platform-bun/test/NativeRuntimeParity.test.ts"
       ],
+      "excerpts": {
+        "packages/smithers/flows/src/Runtime.ts": [
+          {
+            "start": 1,
+            "end": 27
+          },
+          {
+            "start": 65,
+            "end": 209
+          }
+        ]
+      },
       "related": [
         "flows",
         "storage",
@@ -101,6 +113,18 @@
         "packages/smithers/build/docs/reference/targets/filegroup.md",
         ".smithers/flows/wiki/PACKAGE.ts"
       ],
+      "excerpts": {
+        "packages/smithers/build/targets/docs/README.md": [
+          {
+            "start": 17,
+            "end": 40
+          },
+          {
+            "start": 66,
+            "end": 170
+          }
+        ]
+      },
       "related": [
         "wiki-generation",
         "flows",

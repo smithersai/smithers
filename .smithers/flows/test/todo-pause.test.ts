@@ -42,12 +42,16 @@ const database = Layer.mergeAll(
   Layer.provideMerge(Layer.effectDiscard(Migrations.run)),
   Layer.provideMerge(Layer.merge(TestDatabase.layer, NodeCrypto.layer))
 )
+// A human wait needs the same admitting principal and approval authority on delivery, even after restart.
+const authority = SqlControlRuntime.layer({ principal: { id: "local", kind: "operator" } }).pipe(Layer.orDie)
 const bridge = Layer.effect(ControlExecutor.ControlExecutor)(Effect.gen(function*() {
-  const services = yield* Effect.context<DurableEngineState.DurableEngineState | FlowRuntime.FlowRuntime>()
+  const services = yield* Effect.context<
+    DurableEngineState.DurableEngineState | FlowRuntime.FlowRuntime | ControlRuntime
+  >()
   return ControlExecutor.makeNoop({ deliverSignal: (input) => Effect.provide(deliverSignal(input), services) })
-}))
+})).pipe(Layer.provide(authority))
 const plane = ControlLive.layer.pipe(Layer.provideMerge(Layer.mergeAll(
-  SqlControlRuntime.layer({}).pipe(Layer.orDie),
+  authority,
   NotificationQueue.layer,
   Registry.layerNoop(),
   bridge
@@ -113,6 +117,15 @@ for (const generation of [null, 1, 2]) {
               assert.equal(summary.pendingWaits?.[0]?.attempt, generation)
             }
             const control = yield* Control
+            if (name.startsWith("resume")) {
+              const denied: { readonly _tag: string } = yield* Effect.flip(control.signal({
+                runId: run,
+                signal: { name, payload: generation },
+                principal: { id: "worker", kind: "agent", stampedAt: 0 },
+                idempotencyKey: `${run}/refused/${name}`
+              }))
+              assert.equal(denied._tag, "/control/Unauthorized")
+            }
             const receipt: { readonly _tag: string } = yield* control.signal({
               runId: run,
               signal: { name, payload: generation },

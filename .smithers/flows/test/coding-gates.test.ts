@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { workspacePackages } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import { Package } from "../PACKAGE.ts"
-import { bunNativeTests, nativeTests, sourceArgs } from "./coding-native-gate.mjs"
+import { bundleArgs, bunNativeTests, nativeTests, sourceArgs } from "./coding-native-gate.mjs"
 
 test("coding gates track source-only groups at every Smithers package boundary", () => {
   const metadata = Target.metadata(Package.codingPolicy)
@@ -115,6 +115,14 @@ test("every native source fixture names a real path under the hidden flows direc
       "--test-concurrency=1",
       `./.smithers/flows/test/${fixture}`
     ])
+  }
+})
+
+test("the bundle acceptance child can load the deployment builder under each runtime", () => {
+  const entry = ".smithers/flows/test/coding-host-bundle.mjs"
+  for (const mode of ["plan", "request"]) {
+    assert.deepEqual(bundleArgs(mode, false), ["--import", "vibelang/register", entry, mode])
+    assert.deepEqual(bundleArgs(mode, true), [entry, mode])
   }
 })
 

@@ -217,9 +217,10 @@ const dies = async (pid: number, what: string) => {
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
-const until = async (path: string, ms = 3000) => {
+const until = async (path: string, ms = 3000, check?: () => void) => {
   const deadline = Date.now() + ms
   while (!existsSync(path) || readFileSync(path, "utf8").trim() === "") {
+    check?.()
     assert.ok(Date.now() < deadline, `${path} never appeared`)
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
@@ -429,16 +430,23 @@ test("the flow runs memory, records the session, launches through the runtime, t
 })
 
 test("a second launch of the same task with other memory never breaks resuming the first", async () => {
-  const { fake, repo, succeeded } = flowHarness()
-  const task = "What does src/greeting.ts export?"
-  const first = await succeeded({ harness: "claude-code", task, cwd: repo }, "wrapped-a")
+  const { fake, memories, repo, succeeded } = flowHarness()
+  // Drive both evaluations with the same candidates. The confined harness
+  // cannot list Git metadata, so incidental neighboring files are unreliable.
+  const payload = {
+    harness: "claude-code" as const,
+    task: "What does src/greeting.ts export?",
+    cwd: repo,
+    memory: supplied
+  }
+  const first = await succeeded(payload, "wrapped-a", { evaluator: unneededRelease })
+  assert.equal(memories[0]!.context, MemorySource.render([supplied[0]!, supplied[2]!]))
+  assert.deepEqual(memories[0]!.kept.map((item) => item.decided), ["jev", "jev"])
   const firstBytes = readFileSync(first.extra.path, "utf8")
-  // Jev is down now: memory keeps only the seeds, so the block differs and says why.
-  const second = await succeeded(
-    { harness: "claude-code", task, cwd: repo },
-    "wrapped-b",
-    { evaluator: Evaluator.layerUnavailable() }
-  )
+  // An unavailable evaluator leaves the supplied block whole and marked unjudged.
+  const second = await succeeded(payload, "wrapped-b", { evaluator: Evaluator.layerUnavailable() })
+  assert.equal(memories[1]!.context, MemorySource.render(supplied))
+  assert.deepEqual(memories[1]!.kept.map((item) => item.decided), ["unjudged", "unjudged", "unjudged"])
   assert.notEqual(second.session, first.session)
   assert.notEqual(second.extra.digest, first.extra.digest)
   assert.notEqual(second.extra.path, first.extra.path)
@@ -450,6 +458,7 @@ test("a second launch of the same task with other memory never breaks resuming t
     { harness: "claude-code", task: "And the first?", cwd: repo, session: first.session },
     "wrapped-c"
   )
+  assert.equal(memories.length, 2, "resuming the first session must not evaluate either block again")
   assert.deepEqual([resumed.extra, resumed.memory], [first.extra, first.memory])
   assert.equal(fake.call(2).argv.at(-1), firstBytes)
 })
@@ -574,6 +583,13 @@ test("the harness inherits the environment minus the withheld names", async () =
   }
 })
 
+const wrappedEntry = [
+  "--import",
+  import.meta.resolve("vibelang/register"),
+  "--experimental-strip-types",
+  join(import.meta.dirname, "..", "wrapped", "main.ts")
+]
+
 test("a host stopped by SIGINT, SIGTERM or SIGHUP kills the harness and the processes it started", async () => {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
     const { fake, repo } = flowHarness()
@@ -582,8 +598,7 @@ test("a host stopped by SIGINT, SIGTERM or SIGHUP kills the harness and the proc
     const host = spawn(
       process.execPath,
       [
-        "--experimental-strip-types",
-        join(import.meta.dirname, "..", "wrapped", "main.ts"),
+        ...wrappedEntry,
         "--cwd",
         repo,
         "--task",
@@ -592,7 +607,10 @@ test("a host stopped by SIGINT, SIGTERM or SIGHUP kills the harness and the proc
       { env: { ...fake.env("tree"), HOME: home, AI_GATEWAY_API_KEY: "" }, stdio: "ignore" }
     )
     const exited = new Promise<void>((resolve) => host.once("exit", () => resolve()))
-    await until(join(fake.log, "grandchild"), 60_000)
+    await until(join(fake.log, "grandchild"), 60_000, () => {
+      assert.equal(host.exitCode, null, `wrapped exited before launching the harness with status ${host.exitCode}`)
+      assert.equal(host.signalCode, null, `wrapped stopped on ${host.signalCode} before launching the harness`)
+    })
     const [harness, grandchild] = [fake.pid("pid.0"), fake.pid("grandchild")]
     assert.ok(alive(harness) && alive(grandchild))
     host.kill(signal)
@@ -909,8 +927,7 @@ test("the Codex dry-run CLI resumes the vendor session without probing or rewrit
   const path = sessionPath(fake.dir, prepared.session)!
   const before = readFileSync(path, "utf8")
   const result = spawnSync(process.execPath, [
-    "--experimental-strip-types",
-    join(import.meta.dirname, "..", "wrapped", "main.ts"),
+    ...wrappedEntry,
     "--harness",
     "codex",
     "--cwd",

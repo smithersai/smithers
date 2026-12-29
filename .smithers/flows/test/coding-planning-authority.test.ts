@@ -37,7 +37,7 @@ import * as AtomicFileSystem from "../../../packages/smithers/flows/platform-nod
 import * as ProcessConfinement from "../../../packages/smithers/flows/platform-node/src/ProcessConfinement.ts"
 import { evidenceOnly } from "../coding/planning-authority.ts"
 
-const all = [new CapabilityPattern({ action: "*", resource: "*" })]
+const all = [new CapabilityPattern({ action: "*", resource: "**" })]
 const Output = Schema.Struct({
   read: Schema.Boolean,
   write: Schema.Boolean,

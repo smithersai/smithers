@@ -1,4 +1,4 @@
-import { Effect, Exit, Fiber, ManagedRuntime, Redacted } from "effect"
+import { Clock, Duration, Effect, Exit, ManagedRuntime, Redacted } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { TestClock } from "effect/testing"
 import assert from "node:assert/strict"
@@ -367,14 +367,23 @@ const pullRepository = (statuses: Array<object>, main: string) =>
       next_cursor: ""
     })
   })
-/** Runs the wait on a test clock, advancing it until the fiber settles. */
-const pinned = (effect: Effect.Effect<string, unknown>) =>
+// Advance only the two-second wait between pull observations. Advancing
+// the HTTP deadline while a real socket is active can time out a healthy
+// request before the server gets a turn on the event loop.
+const pinned = (effect: Effect.Effect<string, unknown>, waits: Array<number> = []) =>
   Effect.runPromise(
-    Effect.gen(function*() {
-      const fiber = yield* Effect.forkChild(effect)
-      for (let step = 0; step < 400 && fiber.pollUnsafe() === undefined; step++) yield* TestClock.adjust("1 second")
-      return yield* Fiber.join(fiber)
-    }).pipe(Effect.provide(TestClock.layer()))
+    Effect.scoped(Effect.gen(function*() {
+      const live = yield* Clock.Clock
+      const clock = yield* TestClock.make()
+      return yield* effect.pipe(Effect.provideService(Clock.Clock, {
+        ...clock,
+        sleep: (duration) => {
+          const ms = Duration.toMillis(duration)
+          if (ms !== 2_000) return live.sleep(duration)
+          return Effect.andThen(Effect.sync(() => waits.push(ms)), clock.adjust(duration))
+        }
+      }))
+    }))
   )
 const routes = (calls: ReadonlyArray<HttpClientRequest.HttpClientRequest>) =>
   calls.map((call) => `${call.method} ${call.url.replace(`${options.apiBaseUrl}/repos/owner/repo`, "")}`)
@@ -458,7 +467,9 @@ test("a pull repository refuses a pull that stays pending", async () => {
     Array.from({ length: 200 }, () => ({ state: "running", pending: true })),
     newMain
   )
-  await assert.rejects(pinned(service.pinMain), /GitHub main pull is still pending/)
+  const waits: Array<number> = []
+  await assert.rejects(pinned(service.pinMain, waits), /GitHub main pull is still pending/)
+  assert.deepEqual(waits, Array<number>(150).fill(2_000))
 })
 test("actual HTTP base pin waits for a missed GitHub push, refuses pull failure and leaves non-GitHub main alone", async (t) => {
   let mode = "pull", main = oldMain, observations = 0
@@ -518,7 +529,9 @@ test("actual HTTP base pin waits for a missed GitHub push, refuses pull failure 
   const runtime = ManagedRuntime.make(platform)
   t.after(() => runtime.dispose())
   const service = await runtime.runPromise(make({ ...options, apiBaseUrl: `http://127.0.0.1:${address.port}/api` }))
-  assert.equal(await runtime.runPromise(service.pinMain), newMain)
+  const waits: Array<number> = []
+  assert.equal(await pinned(service.pinMain, waits), newMain)
+  assert.deepEqual(waits, [2_000, 2_000])
   assert.deepEqual(calls, [
     "GET /contents/.smithers/factory.json",
     "POST /github/main-pull",
@@ -528,11 +541,12 @@ test("actual HTTP base pin waits for a missed GitHub push, refuses pull failure 
   ])
   calls.length = 0
   mode = "failure"
-  await assert.rejects(runtime.runPromise(service.pinMain), /GitHub authentication failed/)
+  await assert.rejects(pinned(service.pinMain, waits), /GitHub authentication failed/)
   assert.ok(!calls.includes("GET /bookmarks"), "failed pulls cannot pin even an existing local main")
   calls.length = 0
   mode = "local"
-  assert.equal(await runtime.runPromise(service.pinMain), newMain)
+  assert.equal(await pinned(service.pinMain, waits), newMain)
+  assert.deepEqual(waits, [2_000, 2_000, 2_000])
   assert.deepEqual(calls, ["GET /contents/.smithers/factory.json", "GET /bookmarks"])
 })
 const tip = preparation.source_commit_id
