@@ -3,6 +3,7 @@ import {
   ImportRules,
   ReviewDocsAgainstCode,
   ReviewJsdocAgainstCode,
+  TestSources,
   WorkspaceSources
 } from "@smthrs/repo-targets"
 /** Standard package targets plus package-owned documentation generation. */
@@ -18,8 +19,22 @@ const controlStacks = Smithers.Filegroup({
   ]
 })
 
+// Tests import this declaration. Their compiler also resolves the workspace
+// inventory used by the build macros, outside the library's dependencies.
+const declarationSources = TestSources({ cwd, imports: ["@smthrs/repo-targets"] })
+const testDeclarations = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("PACKAGE.ts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.mjs")
+  ]
+}).provide(...Object.values(declarationSources))
+
 const { bench, check, circular, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
-  checkDeps: [controlStacks],
+  checkDeps: [controlStacks, testDeclarations],
   reads: [...Object.values(workspaceSources)],
   cwd,
   // examples/ is type-checked and formatted with the tests, and run by
@@ -53,7 +68,7 @@ const test = Smithers.Vitest({
   passWithNoTests: false,
   env: { SMITHERS_MODEL_STEP_TEMPORARY_POSTGRES: "1" },
   sandbox: { network: "loopback" }
-}).provide(lib, controlStacks)
+}).provide(lib, controlStacks, testDeclarations)
 
 /**
  * The quickstart's VibeLang tab is held to `examples/quickstart.vibe`; `docs`
@@ -378,6 +393,8 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    testDeclarations,
+    ...declarationSources,
     controlStacks,
     circular,
     docs,

@@ -1,4 +1,4 @@
-import { BuildAndCheckTypeScriptPackage, WorkspaceSources } from "@smthrs/repo-targets"
+import { BuildAndCheckTypeScriptPackage, TestSources, WorkspaceSources } from "@smthrs/repo-targets"
 /** Standard package targets. */
 import { Smithers } from "@smthrs/targets"
 import { Package as buildCli } from "../smithers/build/build-cli/PACKAGE.ts"
@@ -130,7 +130,29 @@ const recorderDeclarations = [
   Smithers.file("//packages/smithers/build/build-cli/TestPolicy.ts")
 ]
 
+// Tests import this declaration. Their compiler also resolves the workspace
+// inventory used by the build macros, outside the library's dependencies.
+const declarationSources = TestSources({ cwd, imports: ["@smthrs/repo-targets"] })
+const testDeclarations = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("PACKAGE.ts"),
+    // tsconfig.test.json includes the evaluation programs. The coverage
+    // and concurrency tests import the four part configs and their base.
+    Smithers.glob("evals/**/*.{ts,vibe}"),
+    Smithers.file("vitest.config.ts"),
+    Smithers.glob("vitest.part-*.config.ts"),
+    Smithers.file("vitest.shortfall.ts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.mjs"),
+    ...recorderDeclarations
+  ]
+}).provide(...Object.values(declarationSources))
+
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [testDeclarations],
   reads: [...workspaceSources, cacheModule],
   buildExtraDirs: ["bundle", "vendor"],
   // Full union of package test data kept at the package level for bunTest and default fallback.
@@ -377,6 +399,8 @@ export const Package = Smithers.Package({
     benchHeavy,
     cacheModule,
     check,
+    testDeclarations,
+    ...declarationSources,
     circular,
     cliSources,
     docs,

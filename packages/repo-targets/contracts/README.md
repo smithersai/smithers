@@ -25,6 +25,11 @@ Playwright to list the local specs selected by the real config. Listing
 does not launch Chromium. Only a test report can tell you whether a
 selected test ran or skipped.
 
+For `scripts/reference-docs.test.mjs`, declare a `referenceDocs` NodeTest
+with the test file in its runner. Provide that same target to `docs`.
+The wiring check requires the named test in CI and the dependency from
+`docs`. Run all of them with `pnpm exec smthrs test '//packages/...:referenceDocs'`.
+
 If a new file fails the check, declare the test in its package and select
 the target in a required job. The `factory` job runs the coding and issue
 workflows, including `codingNative` with JJ and the workspace exporter.
@@ -45,8 +50,11 @@ runner does not have the installation under `$RUNNER_TEMP/factory-host`.
 Run `pnpm exec smthrs test //packages/repo-targets:testScriptWiring` after
 regenerating the target index. The compiler check traces static imports,
 re-exports and type queries such as `typeof import("../lib/test/Harness.ts")`.
-Declare script declarations, JSON fixtures, package policies, tests from
-another package and shared testing helpers on the check or a dependency.
+Include script types, JSON fixtures, package policies, imported Vitest and
+evaluation files, cross-package tests and shared helpers in the check or a
+dependency. When tests import their own `PACKAGE.ts`, include that file and
+the macros it loads. Use `TestSources` for imports outside the workspace
+manifest's dependency tree.
 Include any local helpers that a cross-package harness imports in turn.
 A successful build can still say it failed in the declared tree. Review
 the linked evidence and confirm that a second unchanged run hits the cache.

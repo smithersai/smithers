@@ -23,3 +23,9 @@ report a discarded attempt in the declared tree.
 Linux tests cover remote search with both path services, the native
 filesystem and simulated Windows failures. The hosted Windows job
 remains the authority for actual grants, handles and process exits.
+
+The test compiler checks also cover the package declaration, evaluation
+programs and Vitest settings imported by tests. Keep the macro sources
+and their workspace inventory on the check, outside the library build.
+The workflow preflight in CONTRIBUTING.md passed all 18 workflows and
+caught the original bare glob when it was restored in a temporary copy.

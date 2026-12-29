@@ -16,8 +16,11 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/agent/integrations"
 const workspaceSources = WorkspaceSources({ cwd })
+// ReadmeCommands checks the actual Vitest selection against the documented commands.
+const testConfig = Smithers.Filegroup({ cwd, srcs: [Smithers.file("vitest.config.ts")] })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [testConfig],
   testData: ["README.md", "docs/guides/webhook-ingress.md"],
   testEnv: { SMITHERS_TEST_BAIL: "0" },
   testProgram: Smithers.file("//packages/smithers/flows/database/scripts/test-matrix.mjs"),
@@ -204,6 +207,7 @@ export const Package = Smithers.Package({
     bench,
     importRules,
     check,
+    testConfig,
     circular,
     docs,
     docsFiles,

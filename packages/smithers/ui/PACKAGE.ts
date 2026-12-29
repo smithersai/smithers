@@ -167,24 +167,24 @@ const docsFiles = Smithers.Filegroup({
 })
 
 /** Every public entry needs API documentation, including erased props types. */
+const referenceDocs = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("scripts/reference-docs.test.mjs")]),
+  srcs: [
+    Smithers.file("scripts/reference-docs.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/source-readers.mjs"),
+    Smithers.file("design/paper.css"),
+    Smithers.file("package.json"),
+    ...sources,
+    Smithers.glob("src/**/*.vibe"),
+    Smithers.glob("docs/**/*.md")
+  ],
+  cwd
+})
+
 const docs = Smithers.DocsParity({
   readme: Smithers.file("README.md"),
   cwd
-}).provide(
-  Smithers.Shell.Test({
-    shell: "node --test packages/smithers/ui/scripts/reference-docs.test.mjs",
-    data: [
-      Smithers.file("scripts/reference-docs.test.mjs"),
-      Smithers.file("scripts/reference-docs.mjs"),
-      Smithers.file("//packages/repo-targets/test-utils/source-readers.mjs"),
-      Smithers.file("design/paper.css"),
-      Smithers.file("package.json"),
-      ...sources,
-      Smithers.glob("src/**/*.vibe"),
-      Smithers.glob("docs/**/*.md")
-    ]
-  })
-)
+}).provide(referenceDocs)
 
 /**
  * The component sources as a file group, for the packages that compose these
@@ -392,6 +392,7 @@ export const Package = Smithers.Package({
     check,
     checkTests,
     docs,
+    referenceDocs,
     docsFiles,
     sourceFiles,
     importRules,

@@ -97,6 +97,40 @@ After changing the shard partition or regenerating either workflow,
 update the `workspace*` and `packages*` commands in
 `.github/scripts/ci/cloud.sh` and run `bun test .github/scripts/ci/cloud.test.ts`.
 
+### Check workflows before a push
+
+Run this from the repository root in Bash with actionlint and ShellCheck on
+`PATH`. Each Linux workspace shard validates workflows before running tests.
+One bad shell expansion can stop all nine before any tests start.
+
+```bash
+(
+  set -eu
+  shopt -s nullglob
+  workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+  test "${#workflows[@]}" -gt 0
+  shellcheck --version
+  actionlint -shellcheck "$(command -v shellcheck)" "${workflows[@]}"
+)
+```
+
+The explicit version check makes a missing ShellCheck fail locally.
+For a finding in generated YAML, fix its source and regenerate the workflow.
+Run `pnpm exec smthrs lint //:ci //:platformCi //:driftCi` to check for drift.
+
+After pushing, check both workflow runs for the commit you delivered. Use
+the last commit of the push when it contains several commits. Replace
+`$(git rev-parse HEAD)` with that commit ID if your checkout has moved.
+
+```bash
+gh run list --commit "$(git rev-parse HEAD)" --event push --limit 100 \
+  --json workflowName,status,conclusion,url
+```
+
+Open CI and Platform CI and inspect their jobs. A newer push can replace a
+pending run before GitHub creates any jobs. A green commit summary alone
+does not prove the Linux, Windows or macOS suites ran.
+
 ## Changing a root file
 
 Some files at the repository root are generated from `PACKAGE.ts` and then

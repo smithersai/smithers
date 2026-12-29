@@ -1207,14 +1207,5 @@
     "files": [
       ".smithers/flows/test/moved-off-agent-dispatch.test.ts"
     ]
-  },
-  {
-    "reason": "The package docs targets invoke these reference checks through unlabelled shell commands.",
-    "files": [
-      "packages/smithers/build/scripts/reference-docs.test.mjs",
-      "packages/smithers/flows/crypto/scripts/reference-docs.test.mjs",
-      "packages/smithers/scripts/reference-docs.test.mjs",
-      "packages/smithers/ui/scripts/reference-docs.test.mjs"
-    ]
   }
 ]

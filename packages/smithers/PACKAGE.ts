@@ -219,23 +219,22 @@ const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = 
 }).provide(tuiSources, ...tuiDependencies)
 
 /** Registered operator commands must remain in the package reference. */
+const referenceDocs = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("scripts/reference-docs.test.mjs")]),
+  srcs: [
+    Smithers.file("docs/reference/cli/README.md"),
+    Smithers.file("src/internal/backend/catalog.mvp.json"),
+    Smithers.file("src/internal/backend/Definitions.ts"),
+    Smithers.file("src/cli/ControlCommands.ts"),
+    Smithers.file("src/cli/StepCacheCommands.ts")
+  ],
+  cwd: "packages/smithers"
+})
+
 const docs = Smithers.DocsParity({
   readme: Smithers.file("README.md"),
   cwd: "packages/smithers"
-}).provide(
-  readmeDocs,
-  Smithers.Shell.Test({
-    shell: "node --test packages/smithers/scripts/reference-docs.test.mjs",
-    data: [
-      Smithers.file("scripts/reference-docs.test.mjs"),
-      Smithers.file("docs/reference/cli/README.md"),
-      Smithers.file("src/internal/backend/catalog.mvp.json"),
-      Smithers.file("src/internal/backend/Definitions.ts"),
-      Smithers.file("src/cli/ControlCommands.ts"),
-      Smithers.file("src/cli/StepCacheCommands.ts")
-    ]
-  })
-)
+}).provide(readmeDocs, referenceDocs)
 
 /**
  * Changed public APIs and commands against the package README, every docs
@@ -723,6 +722,7 @@ export const Package = Smithers.Package({
     testCompilerInputs,
     circular,
     docs,
+    referenceDocs,
     docsFiles,
     faults,
     fmt,

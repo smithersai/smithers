@@ -68,8 +68,8 @@ function groveFiles(script, collect) {
     "site=" + grove,
     'node "$site/build.mjs"',
     'node --test --experimental-test-coverage --test-coverage-include="$site/agent.mjs" ' +
-      '--test-coverage-include="$site/oauth.mjs" --test-coverage-lines=100 --test-coverage-functions=100 ' +
-      '--test-coverage-branches=100 "$site"/*.test.mjs',
+      '--test-coverage-include="$site/oauth.mjs" --test-coverage-include="$site/storage.mjs" ' +
+      '--test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 "$site"/*.test.mjs',
     'python3 -I "$site/compare.test.py"',
     'node --test --test-concurrency=1 "$site"/*.browser.mjs',
     'GROVE_LIVE=0 node_modules/.bin/playwright test --config "$site/playwright.config.mjs"'
@@ -227,6 +227,26 @@ describe("test reach", () => {
     checkGaps(unreached, gaps)
   })
 
+  it("runs reference checks both by name in CI and through their package docs", () => {
+    const files = listFiles(repoRoot, { includeUntracked: true, projectedTree: true })
+      .filter((file) =>
+        file.startsWith("packages/") && file.endsWith("/scripts/reference-docs.test.mjs") && !fixture.test(file)
+      )
+    assert.ok(files.length > 0, "no package reference tests found")
+    const ci = Yaml.parse(readFileSync(join(repoRoot, ".github/workflows/ci.yml"), "utf8"))
+    const labels = requiredCommands(ci).flatMap(({ command }) => testLabels(command))
+    const rows = JSON.parse(readFileSync(join(repoRoot, ".smithers/target-index.json"), "utf8"))
+    for (const file of files) {
+      const pkg = posix.dirname(posix.dirname(file))
+      const runner = rows.find((row) => row.label === `//${pkg}:referenceDocs`)
+      assert.equal(runner?.rule, "NodeTest", file)
+      assert.deepEqual(runner.inputs[0], { kind: "file", path: file }, file)
+      assert.ok(labels.some((label) => selects(label, pkg, runner.name, runner.exclusive)), file)
+      const docs = rows.find((row) => row.label === `//${pkg}:docs`)
+      assert.ok(docs?.dependencies.includes(runner.label), `${pkg}:docs must run ${runner.label}`)
+    }
+  })
+
   it("rejects new files in a known directory, stale entries and unexplained gaps", () => {
     const file = "legacy/old.test.ts"
     const group = { reason: "Needs a separate test stack", files: [file] }
@@ -292,6 +312,7 @@ describe("test reach", () => {
     for (const changed of [
       script.replace("set -e", "set +e"),
       script.replace("*.test.mjs", "agent.test.mjs"),
+      script.replace('--test-coverage-include="$site/storage.mjs"', ""),
       script.replace("branches=100", "branches=99"),
       script.replace("playwright test", "playwright test --list"),
       script.replace("node --test", "exit 0\nnode --test")

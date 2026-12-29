@@ -21,7 +21,7 @@ const covers = (input, name) => input.path === name || (
 function imports(file, text, tracked) {
   // Limit parsing to candidate source files. Only actual module specifiers
   // count, never examples in comments or source strings written by a test.
-  if (!/\.mjs|\.json|\/testing\/src\/|Policy\.ts|\/test\//.test(text)) return []
+  if (!/\.mjs|\.json|\/testing\/src\/|Policy\.ts|PACKAGE\.ts|vitest\.|\/evals\/|\/test\//.test(text)) return []
   const root = file.slice(0, file.indexOf("/test/"))
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false)
   const paths = []
@@ -30,7 +30,9 @@ function imports(file, text, tracked) {
     const name = posix.join(posix.dirname(file), ref.text).replace(/\.mjs$/, ".d.mts")
     const support = name.endsWith(".d.mts") ||
       (name.includes("/test/") && name.endsWith(".json")) ||
-      (posix.dirname(name) === root && name.endsWith("Policy.ts")) ||
+      (name.startsWith(root + "/evals/") && name.endsWith(".ts")) ||
+      (posix.dirname(name) === root && /^vitest\..+\.ts$/.test(posix.basename(name))) ||
+      (posix.dirname(name) === root && (name.endsWith("Policy.ts") || posix.basename(name) === "PACKAGE.ts")) ||
       (name.includes("/test/") && !name.startsWith(root + "/test/") && name.endsWith(".ts")) ||
       (name.startsWith("packages/testing/src/") && name.endsWith(".ts"))
     if (support && tracked.has(name)) paths.push(name)
@@ -86,19 +88,35 @@ describe("test compiler inputs", () => {
     assert.deepEqual(missingInputs(rows, files, (file) => readFileSync(join(repoRoot, file), "utf8")), [])
   })
 
-  it("requires the package test policy and fixtures reached across package boundaries", () => {
+  it("requires package declarations, test policies and fixtures reached across package boundaries", () => {
     const root = "packages/example"
     const file = root + "/test/example.test.ts"
+    const declaration = root + "/PACKAGE.ts"
     const policy = root + "/TestPolicy.ts"
     const fixture = root + "/lib/test/fixtures/handler.ts"
     const row = {
       label: "//packages/example:check", name: "check", rule: "Typecheck", package: root,
       inputs: [{ path: file }]
     }
-    const source = 'import "../TestPolicy.ts"\nimport "../lib/test/fixtures/handler.ts"'
-    const check = () => missingInputs([row], [file, policy, fixture], () => source)
-    assert.deepEqual(check(), [policy, fixture].map((name) => `${row.label}: ${file} needs ${name}`))
-    row.inputs.push({ path: policy }, { path: fixture })
+    const source = 'import { Package } from "../PACKAGE.ts"\nimport "../TestPolicy.ts"\nimport "../lib/test/fixtures/handler.ts"'
+    const check = () => missingInputs([row], [file, declaration, policy, fixture], () => source)
+    assert.deepEqual(check(), [declaration, policy, fixture].map((name) => `${row.label}: ${file} needs ${name}`))
+    row.inputs.push({ path: declaration }, { path: policy }, { path: fixture })
+    assert.deepEqual(check(), [])
+  })
+
+  it("tracks imported Vitest settings and evaluation sources alongside test files", () => {
+    const root = "packages/example"
+    const file = root + "/test/settings.test.ts"
+    const files = [file, root + "/evals/score.ts", root + "/vitest.config.ts"]
+    const row = {
+      label: "//packages/example:check", name: "check", rule: "Typecheck", package: root,
+      inputs: [{ path: file }]
+    }
+    const source = 'import config from "../vitest.config.ts"\nimport { score } from "../evals/score.ts"'
+    const check = () => missingInputs([row], files, () => source)
+    assert.deepEqual(check(), files.slice(1).map((name) => `${row.label}: ${file} needs ${name}`))
+    row.inputs.push({ path: files[2] }, { pattern: root + "/evals/**/*.ts" })
     assert.deepEqual(check(), [])
   })
 

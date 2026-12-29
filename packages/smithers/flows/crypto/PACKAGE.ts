@@ -21,20 +21,19 @@ const { bench, bunTest, check, circular, docs: readmeDocs, docsFiles, fmt, lib, 
   })
 
 /** The API's every-public-export promise includes wildcard root exports. */
+const referenceDocs = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("scripts/reference-docs.test.mjs")]),
+  srcs: [
+    Smithers.file("docs/api.md"),
+    Smithers.glob("src/*.{ts,vibe}")
+  ],
+  cwd
+})
+
 const docs = Smithers.DocsParity({
   readme: Smithers.file("README.md"),
   cwd: "packages/smithers/flows/crypto"
-}).provide(
-  readmeDocs,
-  Smithers.Shell.Test({
-    shell: "node --test packages/smithers/flows/crypto/scripts/reference-docs.test.mjs",
-    data: [
-      Smithers.file("scripts/reference-docs.test.mjs"),
-      Smithers.file("docs/api.md"),
-      Smithers.glob("src/*.{ts,vibe}")
-    ]
-  })
-)
+}).provide(readmeDocs, referenceDocs)
 
 /** Security review: `security` reviews the diff, `securityAudit` audits every file. */
 const securityReview = Smithers.SecurityReview({
@@ -155,6 +154,7 @@ export const Package = Smithers.Package({
     check,
     circular,
     docs,
+    referenceDocs,
     docsFiles,
     fmt,
     lib,

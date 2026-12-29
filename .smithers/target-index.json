@@ -66358,7 +66358,8 @@
       "//packages/ci:sources-packages-smithers-ui",
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
-      "//packages/ci:sources-packages-smithers-ui-views"
+      "//packages/ci:sources-packages-smithers-ui-views",
+      "//packages/ci:testDeclarations"
     ],
     "source": {
       "file": "packages/ci/PACKAGE.ts"
@@ -66959,6 +66960,35 @@
       {
         "kind": "glob",
         "pattern": "packages/fuzz/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/ci/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/ci:sources-packages-repo-targets",
+    "package": "packages/ci",
+    "name": "sources-packages-repo-targets",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -68652,6 +68682,73 @@
     "hosts": [
       "linux",
       "darwin"
+    ],
+    "source": {
+      "file": "packages/ci/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/ci:testDeclarations",
+    "package": "packages/ci",
+    "name": "testDeclarations",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/ci/PACKAGE.ts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/ci/evals/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/vitest.config.ts"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/ci/vitest.part-*.config.ts",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/vitest.shortfall.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/SourceInputs.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/TestPolicy.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//packages/ci:sources-packages-repo-targets"
     ],
     "source": {
       "file": "packages/ci/PACKAGE.ts"
@@ -88730,7 +88827,8 @@
       "//packages/smithers/agent/integrations:sources-packages-smithers-flows-step-cache",
       "//packages/smithers/agent/integrations:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent/integrations:sources-packages-smithers-flows-time-travel",
-      "//packages/smithers/agent/integrations:sources-packages-smithers-notifications"
+      "//packages/smithers/agent/integrations:sources-packages-smithers-notifications",
+      "//packages/smithers/agent/integrations:testConfig"
     ],
     "source": {
       "file": "packages/smithers/agent/integrations/PACKAGE.ts"
@@ -90255,6 +90353,25 @@
       "//packages/smithers/agent/integrations:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/agent/integrations:sources-packages-smithers-notifications"
     ],
+    "source": {
+      "file": "packages/smithers/agent/integrations/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/integrations:testConfig",
+    "package": "packages/smithers/agent/integrations",
+    "name": "testConfig",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/integrations/vitest.config.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/agent/integrations/PACKAGE.ts"
     }
@@ -104372,7 +104489,8 @@
       "//packages/smithers/agent:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/agent:sources-packages-smithers-notifications",
-      "//packages/smithers/agent:sources-packages-testing"
+      "//packages/smithers/agent:sources-packages-testing",
+      "//packages/smithers/agent:testDeclarations"
     ],
     "source": {
       "file": "packages/smithers/agent/PACKAGE.ts"
@@ -104985,6 +105103,35 @@
     }
   },
   {
+    "label": "//packages/smithers/agent:sources-packages-repo-targets",
+    "package": "packages/smithers/agent",
+    "name": "sources-packages-repo-targets",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/agent:sources-packages-smithers-agent-harness",
     "package": "packages/smithers/agent",
     "name": "sources-packages-smithers-agent-harness",
@@ -105179,6 +105326,97 @@
         "kind": "glob",
         "pattern": "packages/smithers/agent/std/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent:sources-packages-smithers-agent-triggers",
+    "package": "packages/smithers/agent",
+    "name": "sources-packages-smithers-agent-triggers",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/triggers/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent:sources-packages-smithers-build",
+    "package": "packages/smithers/agent",
+    "name": "sources-packages-smithers-build",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent:sources-packages-smithers-build-targets",
+    "package": "packages/smithers/agent",
+    "name": "sources-packages-smithers-build-targets",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/targets/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/targets/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/test-support/plan.ts"
       }
     ],
     "outputs": [],
@@ -105975,6 +106213,35 @@
     }
   },
   {
+    "label": "//packages/smithers/agent:sources-packages-smithers-ui-views",
+    "package": "packages/smithers/agent",
+    "name": "sources-packages-smithers-ui-views",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/views/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/views/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/views/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/agent:sources-packages-testing",
     "package": "packages/smithers/agent",
     "name": "sources-packages-testing",
@@ -106084,7 +106351,49 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/agent:controlStacks",
-      "//packages/smithers/agent:lib"
+      "//packages/smithers/agent:lib",
+      "//packages/smithers/agent:testDeclarations"
+    ],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent:testDeclarations",
+    "package": "packages/smithers/agent",
+    "name": "testDeclarations",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//packages/smithers/agent:sources-packages-repo-targets",
+      "//packages/smithers/agent:sources-packages-smithers-agent-triggers",
+      "//packages/smithers/agent:sources-packages-smithers-build",
+      "//packages/smithers/agent:sources-packages-smithers-build-targets",
+      "//packages/smithers/agent:sources-packages-smithers-ui-views"
     ],
     "source": {
       "file": "packages/smithers/agent/PACKAGE.ts"
@@ -113443,7 +113752,9 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/build:referenceDocs"
+    ],
     "source": {
       "file": "packages/smithers/build/PACKAGE.ts"
     }
@@ -113746,7 +114057,15 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/build/vitest.config.ts"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/build/infra/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/PACKAGE.ts"
       },
       {
         "kind": "file",
@@ -113754,7 +114073,84 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/build/build-cli/TestPolicy.ts"
+      },
+      {
+        "kind": "file",
         "path": "packages/ci/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-root.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//packages/smithers/build:sources-packages-repo-targets",
+      "//packages/smithers/build:sources-packages-smithers-agent-harness",
+      "//packages/smithers/build:sources-packages-smithers-agent-model",
+      "//packages/smithers/build:sources-packages-smithers-agent-registry",
+      "//packages/smithers/build:sources-packages-smithers-agent-std",
+      "//packages/smithers/build:sources-packages-smithers-agent-triggers",
+      "//packages/smithers/build:sources-packages-smithers-build-targets",
+      "//packages/smithers/build:sources-packages-smithers-control",
+      "//packages/smithers/build:sources-packages-smithers-flows",
+      "//packages/smithers/build:sources-packages-smithers-flows-artifacts",
+      "//packages/smithers/build:sources-packages-smithers-flows-core",
+      "//packages/smithers/build:sources-packages-smithers-flows-database",
+      "//packages/smithers/build:sources-packages-smithers-flows-engine",
+      "//packages/smithers/build:sources-packages-smithers-flows-engine-store",
+      "//packages/smithers/build:sources-packages-smithers-flows-jj",
+      "//packages/smithers/build:sources-packages-smithers-flows-journal",
+      "//packages/smithers/build:sources-packages-smithers-flows-kernel",
+      "//packages/smithers/build:sources-packages-smithers-flows-observability",
+      "//packages/smithers/build:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/build:sources-packages-smithers-flows-platform-node",
+      "//packages/smithers/build:sources-packages-smithers-flows-run-store",
+      "//packages/smithers/build:sources-packages-smithers-flows-sandbox",
+      "//packages/smithers/build:sources-packages-smithers-flows-step-cache",
+      "//packages/smithers/build:sources-packages-smithers-flows-sync",
+      "//packages/smithers/build:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/build:sources-packages-smithers-notifications",
+      "//packages/smithers/build:sources-packages-smithers-ui-views"
+    ],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:referenceDocs",
+    "package": "packages/smithers/build",
+    "name": "referenceDocs",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/scripts/reference-docs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/docs/reference/cli.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/src/Cli.ts"
       }
     ],
     "outputs": [],
@@ -113962,6 +114358,300 @@
     }
   },
   {
+    "label": "//packages/smithers/build:sources-packages-repo-targets",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-repo-targets",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/repo-targets/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-agent-harness",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-agent-harness",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/harness/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/harness/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/harness/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-agent-model",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-agent-model",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/model/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/model/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-agent-registry",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-agent-registry",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/registry/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/registry/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/registry/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-agent-std",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-agent-std",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/std/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/std/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/std/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-agent-triggers",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-agent-triggers",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/triggers/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/triggers/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-build-targets",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-build-targets",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/targets/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/targets/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/targets/test-support/plan.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-control",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-control",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/control/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/control/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/control/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-artifacts",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-artifacts",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/artifacts/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/artifacts/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/artifacts/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/build:sources-packages-smithers-flows-canonical",
     "package": "packages/smithers/build",
     "name": "sources-packages-smithers-flows-canonical",
@@ -114020,6 +114710,35 @@
     }
   },
   {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-core",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-core",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/core/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/core/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/build:sources-packages-smithers-flows-crypto",
     "package": "packages/smithers/build",
     "name": "sources-packages-smithers-flows-crypto",
@@ -114039,6 +114758,93 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/crypto/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-database",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-database",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/database/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/database/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/database/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-engine",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-engine",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-engine-store",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-engine-store",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine-store/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine-store/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/engine-store/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -114078,6 +114884,97 @@
     }
   },
   {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-jj",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-jj",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/jj/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/jj/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/jj/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/jj/wasm/flows_jj.wasm"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-journal",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-journal",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/journal/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/journal/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/journal/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-kernel",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-kernel",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/kernel/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/kernel/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/kernel/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/build:sources-packages-smithers-flows-keys",
     "package": "packages/smithers/build",
     "name": "sources-packages-smithers-flows-keys",
@@ -114107,6 +115004,35 @@
     }
   },
   {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-observability",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-observability",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/observability/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/observability/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/observability/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/build:sources-packages-smithers-flows-plan",
     "package": "packages/smithers/build",
     "name": "sources-packages-smithers-flows-plan",
@@ -114126,6 +115052,267 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/plan/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-plan-store",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-plan-store",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan-store/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/plan-store/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/plan-store/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-platform-node",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-platform-node",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-node/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-node/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-node/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-run-store",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-run-store",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/run-store/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/run-store/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/run-store/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-sandbox",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-sandbox",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sandbox/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sandbox/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sandbox/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-step-cache",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-step-cache",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/step-cache/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/step-cache/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/step-cache/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-sync",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-sync",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/sync/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/sync/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-flows-time-travel",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-flows-time-travel",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/time-travel/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/time-travel/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-notifications",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-notifications",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/notifications/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/notifications/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/notifications/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build:sources-packages-smithers-ui-views",
+    "package": "packages/smithers/build",
+    "name": "sources-packages-smithers-ui-views",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/views/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/views/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/views/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -120836,6 +122023,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/crypto:check",
+      "//packages/smithers/flows/crypto:referenceDocs",
       "//packages/smithers/flows/crypto:test"
     ],
     "source": {
@@ -121000,6 +122188,36 @@
     "dependencies": [
       "//packages/smithers/flows/crypto:sources-packages-fuzz"
     ],
+    "source": {
+      "file": "packages/smithers/flows/crypto/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/crypto:referenceDocs",
+    "package": "packages/smithers/flows/crypto",
+    "name": "referenceDocs",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/crypto/scripts/reference-docs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/crypto/docs/api.md"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/crypto/src/*.{ts,vibe}",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/flows/crypto/PACKAGE.ts"
     }
@@ -160488,7 +161706,9 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/ui:referenceDocs"
+    ],
     "source": {
       "file": "packages/smithers/ui/PACKAGE.ts"
     }
@@ -160588,6 +161808,63 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/ui/tests/**/*.test.{ts,tsx}",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/ui/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/ui:referenceDocs",
+    "package": "packages/smithers/ui",
+    "name": "referenceDocs",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/scripts/reference-docs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/scripts/reference-docs.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/source-readers.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/paper.css"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/src/**/*.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/src/**/*.tsx",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/src/**/*.vibe",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/ui/docs/**/*.md",
         "exclude": []
       }
     ],
@@ -161856,7 +163133,9 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers:referenceDocs"
+    ],
     "source": {
       "file": "packages/smithers/PACKAGE.ts"
     }
@@ -162409,6 +163688,47 @@
       {
         "kind": "file",
         "path": ".smithers/flows/release/release-registry.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers:referenceDocs",
+    "package": "packages/smithers",
+    "name": "referenceDocs",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/scripts/reference-docs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/docs/reference/cli/README.md"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/src/internal/backend/catalog.mvp.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/src/internal/backend/Definitions.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/src/cli/ControlCommands.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/src/cli/StepCacheCommands.ts"
       }
     ],
     "outputs": [],

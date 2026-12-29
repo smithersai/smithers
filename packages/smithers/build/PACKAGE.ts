@@ -2,6 +2,7 @@ import {
   BuildAndCheckTypeScriptPackage,
   ReviewDocsAgainstCode,
   ReviewJsdocAgainstCode,
+  TestSources,
   WorkspaceSources
 } from "@smthrs/repo-targets"
 /**
@@ -33,32 +34,40 @@ const lib = standard.lib
 // PackageTargets imports this declaration, which imports the infrastructure
 // suite and its CI launcher inputs. The no-emit test project therefore spans
 // packages/. The production compiler still emits only from src/.
+const declarationSources = TestSources({ cwd: "packages/smithers/build", imports: ["@smthrs/repo-targets"] })
 const packageDeclarations = Smithers.Filegroup({
   cwd: "packages/smithers/build",
   srcs: [
     Smithers.file("PACKAGE.ts"),
+    // CoverageGate checks the package's real thresholds.
+    Smithers.file("vitest.config.ts"),
     Smithers.file("infra/PACKAGE.ts"),
+    Smithers.file("build-cli/PACKAGE.ts"),
     Smithers.file("build-cli/SourceInputs.ts"),
-    Smithers.file("//packages/ci/PACKAGE.ts")
+    Smithers.file("build-cli/TestPolicy.ts"),
+    Smithers.file("//packages/ci/PACKAGE.ts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.d.mts"),
+    Smithers.file("//packages/repo-targets/scripts/workspace-root.mjs")
   ]
-})
+}).provide(...Object.values(declarationSources))
 const check = standard.check.provide(packageDeclarations)
 const fmt = standard.fmt
 /** Every registered build command needs an inventory link and a section. */
+const referenceDocs = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("scripts/reference-docs.test.mjs")]),
+  srcs: [
+    Smithers.file("docs/reference/cli.md"),
+    Smithers.file("build-cli/src/Cli.ts")
+  ],
+  cwd: "packages/smithers/build"
+})
+
 const docs = Smithers.DocsParity({
   readme: Smithers.file("README.md"),
   cwd: "packages/smithers/build"
-}).provide(
-  standard.docs,
-  Smithers.Shell.Test({
-    shell: "node --test packages/smithers/build/scripts/reference-docs.test.mjs",
-    data: [
-      Smithers.file("scripts/reference-docs.test.mjs"),
-      Smithers.file("docs/reference/cli.md"),
-      Smithers.file("build-cli/src/Cli.ts")
-    ]
-  })
-)
+}).provide(standard.docs, referenceDocs)
 const circular = standard.circular
 
 /**
@@ -498,6 +507,7 @@ export const Package = Smithers.Package({
     check,
     circular,
     docs,
+    referenceDocs,
     docsFiles,
     fmt,
     lib,
@@ -507,6 +517,7 @@ export const Package = Smithers.Package({
     reviewDocsAgainstCode,
     reviewJsdocAgainstCode,
     test,
+    ...declarationSources,
     ...workspaceSources,
     ...securityReview
   }
