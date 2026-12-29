@@ -13,7 +13,7 @@ const dir = import.meta.dirname
 const documents = globSync("**/*.md", { cwd: join(dir, "../docs") })
 const files = new Map()
 const failures = []
-const types = { ".txt": "text/plain", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp" }
+const types = { ".mjs": "text/javascript", ".css": "text/css", ".txt": "text/plain", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp" }
 const server = createServer((req, res) => {
   const file = files.get(req.url)
   const type = types[extname(req.url)] ?? "text/html; charset=utf-8"
@@ -28,7 +28,7 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt,app/*.mjs,app/*.css}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
@@ -305,9 +305,9 @@ test("pairing closes the picker once and leaves session controls available", asy
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   await p.locator("#connect summary").click()
   socket.send("connected")
-  await toggle.getByText("Agent connected").waitFor()
+  await toggle.getByText("Enter Grove").waitFor()
   assert.ok(await p.locator("#connect").isHidden())
-  await toggle.click()
+  await p.locator("#agent-controls").click()
   assert.ok(await p.locator("#prompt").isHidden())
   socket.send("connected")
   await p.waitForTimeout(100)
@@ -327,7 +327,7 @@ test("a paired estimate updates the fern chart and branches, then clears on disc
     ws.send("connected")
   })
   await p.locator(".pitch [data-connect]").click()
-  await p.locator(".pitch").getByText("Agent connected").waitFor()
+  await p.locator(".pitch").getByText("Enter Grove").waitFor()
   const send = (branches, fullBytes, sharedBytes) => socket.send(JSON.stringify({
     estimate: { branches, fullBytes, sharedBytes }
   }))
@@ -356,6 +356,76 @@ test("a paired estimate updates the fern chart and branches, then clears on disc
   await p.getByRole("heading", { name: "70% less disk" }).waitFor()
   assert.equal(await p.locator(".branch-list").count(), 0)
   assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), ["fix-login", "add-tests"])
+})
+
+test("entering Grove by button and agent supports captions and reduced motion", async t => {
+  const p = await open(t, { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })
+  await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
+    sessionId: "entrance", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+  } }))
+  let socket
+  await p.routeWebSocket("**/api/sessions/entrance/ws", ws => {
+    socket = ws
+    ws.send("connected")
+  })
+  await p.locator(".pitch [data-connect]").click()
+  await p.locator(".pitch").getByText("Enter Grove").click()
+  await p.locator("#grove-space").waitFor()
+  assert.equal(await p.locator("#connect").isHidden(), true)
+  assert.equal(await p.locator("#passage").isHidden(), true)
+  assert.ok(await p.locator("#sign-out").isHidden())
+  assert.ok(await p.locator("#workspace").isHidden())
+  assert.ok(await p.locator("[data-login=email]").isVisible())
+  assert.equal(new URL(p.url()).pathname, "/app/")
+  socket.send(JSON.stringify({ subtitle: "Welcome to your workspace" }))
+  await p.getByText("Welcome to your workspace").waitFor()
+  await p.getByRole("button", { name: "Dismiss subtitle" }).click()
+  assert.ok(await p.locator("#captions").isHidden())
+  await p.locator("#agent-controls").click()
+  assert.ok(await p.locator("[data-disconnect]").isVisible())
+  await p.keyboard.press("Escape")
+  await p.locator("#back-home").click()
+  await p.emulateMedia({ reducedMotion: "no-preference" })
+  socket.send("app")
+  await p.locator("#passage").waitFor()
+  await p.locator("#grove-space").waitFor()
+  socket.send("water")
+  await p.locator('.rail a[aria-current][href="#water"]').waitFor()
+  assert.ok(await p.locator("#grove-space").isHidden())
+})
+
+test("the preview forks local text without editing the original branch", async t => {
+  const p = await open(t, { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })
+  await p.route("**/app/authkit-0.20.5.mjs", route => route.fulfill({
+    contentType: "text/javascript",
+    body: 'export async function createClient() { return { getUser() {return { firstName: "Fern" }} } }'
+  }))
+  await p.evaluate(() => window.history.pushState({}, "", "/app/"))
+  await p.evaluate(() => window.dispatchEvent(new PopStateEvent("popstate")))
+  await p.getByText("Welcome, Fern").waitFor()
+  assert.ok(await p.locator("#sign-out").isVisible())
+  assert.ok(await p.locator(".gate").isHidden())
+  assert.ok(await p.locator('#workspace input[type=file]').isHidden())
+  await p.locator('#workspace input[type=file]').evaluate(input => {
+    const file = new File(["original"], "notes.txt")
+    Object.defineProperty(file, "webkitRelativePath", { value: "garden/notes.txt" })
+    const files = new DataTransfer()
+    files.items.add(file)
+    input.files = files.files
+    input.dispatchEvent(new Event("change"))
+  })
+  const editor = p.getByRole("textbox", { name: "File content" })
+  await p.waitForFunction(() => document.querySelector("#workspace textarea")?.value === "original")
+  await p.getByRole("button", { name: "Fork branch" }).click()
+  await p.getByLabel("New branch name").fill("sapling")
+  await p.getByRole("button", { name: "Create branch" }).click()
+  await p.getByText(/8 B saved by sharing/).waitFor()
+  await editor.fill("changed")
+  await p.getByLabel("Select branch").selectOption("main")
+  await p.waitForFunction(() => document.querySelector("#workspace textarea").value === "original")
+  await p.getByLabel("Select branch").selectOption("sapling")
+  await p.waitForFunction(() => document.querySelector("#workspace textarea").value === "changed")
+  assert.ok(await p.locator("#grove-space").evaluate(el => el.scrollWidth <= innerWidth))
 })
 
 test("both entry points offer the guide when live pairing is unavailable", async t => {

@@ -1,0 +1,41 @@
+#workspace { min-height: 100svh; display: grid; place-items: center; padding: 88px var(--edge) 86px;
+  background: linear-gradient(#011c18a8,#051f1df2), url(/art/ferns.webp) center / cover }
+#workspace .desk { width: min(100%, 530px); text-align: center }
+#workspace h2 { font: 400 clamp(46px,6vw,78px)/1 var(--serif); letter-spacing: -.05em; margin-bottom: 18px }
+#workspace p { font-size: 16px; margin-block: 12px; color: #e4ebd7 }
+#workspace form { display: flex; gap: 9px; margin: 26px 0 14px; justify-content: center }
+#workspace :is(input,select,textarea,button) {
+  min-width: 0; padding: 11px 15px; background: #032b28f2; color: #fff7da; border: 1px solid #b7c89966;
+  border-radius: 10px; font: 510 15px/1.5 var(--sans)
+}
+#workspace input { flex: 1 }
+#workspace input::placeholder { color: #b9c9b8 }
+#workspace button { cursor: pointer }
+#workspace form button { background: #fff6ce; color: #143831 }
+#workspace button:hover { background: #daf49e; color: #103732 }
+#workspace .privacy { max-width: 365px; margin: 24px auto 48px; font-size: 14px; color: #cadac7 }
+#workspace a { color: #f1f8ac; text-decoration: underline; text-underline-offset: 4px }
+#workspace small { display: block; margin-top: 8px; color: #bed3c0 }
+.worktree-desk { width: min(100%, 1450px); min-width: 0; display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 12px; text-align: left }
+#workspace .worktree-desk > :is(.branch-bar,form,p) { grid-column: 1/-1; margin: 0 }
+.branch-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.branch-bar strong { margin-right: auto; overflow-wrap: anywhere }
+.branch-bar select { max-width: 50% }
+#workspace .worktree-desk > p { color: #d2efa7; font: 500 14px/1.5 var(--mono) }
+.tree-pane, .source-pane { display:flex; flex-direction: column; gap: 8px; min-width: 0; height: 60svh }
+#workspace .tree-pane input { flex: none; width: 100% }
+#workspace .paths { overflow-y: auto }
+#workspace .paths button {
+  display: block; width: 100%; padding: 8px 11px; text-align: left; background: none; color: #fff7da;
+  border: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 13px
+}
+#workspace .paths button:hover { background: #225746 }
+.source-pane strong { overflow-wrap: anywhere; font: 520 14px/1.5 var(--mono) }
+#workspace .source-pane textarea { resize: none; flex: 1; min-height: 0; font: 13px/1.6 var(--mono); tab-size: 2 }
+.source-pane button { align-self: flex-end }
+@media (max-width: 680px) {
+  #workspace { grid-template-columns: minmax(0,1fr) }
+  .worktree-desk { grid-template-columns: minmax(0,1fr) }
+  .tree-pane { height: 22svh }
+  #workspace :is(input,select,textarea,button) { padding: 9px 10px; font-size: 14px }
+}

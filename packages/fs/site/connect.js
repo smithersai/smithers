@@ -27,12 +27,20 @@
     find(".manage").hidden = !session
     find(".choose").hidden = !!session && !session.mcpToken
     find("[data-rotate]").hidden = !session?.mcpToken
+    document.querySelector("#agent-controls").hidden = !connected
     for (const button of document.querySelectorAll("[data-connect]")) {
-      button.querySelector("span").textContent = connected ? "Agent connected" : "Connect agent"
+      button.querySelector("span").textContent = connected ? "Enter Grove" : "Connect agent"
+      if (connected) button.removeAttribute("popovertarget")
+      else button.setAttribute("popovertarget", "connect")
+      button.onclick = connected ? grove.enter : null
     }
+    document.querySelector(".last > p").textContent = connected
+      ? "Your agent is connected. Step into your workspace."
+      : "Connect your agent or ask it to open grovefs.org."
   }
   function save(value) {
     clearEstimate()
+    grove.caption("")
     session = value
     try {
       if (value) sessionStorage.setItem(key, JSON.stringify(value))
@@ -58,12 +66,13 @@
       const box = el.getBoundingClientRect()
       return box.top <= center && box.bottom > center
     })
-    const value = chapter?.id ?? "cover"
+    const value = grove.open ? "app" : chapter?.id ?? "cover"
     if (socket.chapter !== value) {
       socket.chapter = value
       socket.send(value)
     }
   }
+  window.addEventListener("grove-view", report)
   window.addEventListener("scrollend", report)
   window.addEventListener("resize", report)
   function openSocket() {
@@ -82,12 +91,17 @@
         dismissOnConnect = !connected
         report()
       } else if (typeof data === "string" && data.startsWith("{")) {
-        const { estimate } = JSON.parse(data)
+        const { estimate, subtitle } = JSON.parse(data)
+        if (typeof subtitle === "string") return grove.caption(subtitle)
         if (!estimate) return
+        grove.leave()
         if (panel.matches(":popover-open")) panel.hidePopover()
         showEstimate(estimate)
+      } else if (data === "app") {
+        grove.enter()
       } else if (["water", "bank", "ferns", "seeds", "forest"].includes(data)) {
-        panel.hidePopover()
+        grove.leave()
+        if (panel.matches(":popover-open")) panel.hidePopover()
         document.getElementById(data).scrollIntoView()
       }
     }

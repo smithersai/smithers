@@ -68,11 +68,13 @@ ${previewHead(name, summary, "https://grovefs.org" + path, card, cardAlt)}
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
 ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-${style}.woff2" crossorigin>`).join("\n")}
-<style>${styles}\n${read(guide ? "fs.css" : "forest.css")}</style>
+<style>${styles}\n${read(guide ? "fs.css" : "forest.css")}
+${guide ? "" : read("portal.css")}</style>
 </head>
 <body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : "<script>" + ["estimate.js", "connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
+${guide ? "" : read("portal.html").replace("{{sprout}}", sprout)}
+${guide ? "" : "<script>" + ["portal.js", "estimate.js", "connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
 </body>
 </html>\n`
 }
@@ -147,6 +149,11 @@ if (import.meta.main) {
     const file = join(out, path, "index.html")
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, html)
+  }
+  mkdirSync(join(out, "app"), { recursive: true })
+  writeFileSync(join(out, "app/index.html"), pages.get("/").replace("<head>", '<head><meta name="robots" content="noindex">'))
+  for (const asset of ["workspace.mjs", "browser.mjs", "workspace.css", "vendor/authkit-0.20.5.mjs", "vendor/authkit.LICENSE.txt"]) {
+    copyFileSync(join(here, asset), join(out, "app", posix.basename(asset)))
   }
   copyFileSync(join(here, "compare.py"), join(out, "compare.py"))
   writeFileSync(join(out, "llms.txt"), agentGuide + "\n")

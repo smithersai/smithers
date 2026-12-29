@@ -110,3 +110,25 @@ rotating the token or disconnecting restores the Hono example.
 Run `python3 -I packages/fs/site/compare.test.py` for a disposable Git fixture.
 The browser tests cover display and reset. The integration test also checks
 permission and input bounds using synthetic data.
+
+## Entrance and account preview
+
+After pairing, either **Enter Grove** button or the paired `enter_grove` tool opens
+`/app/`. The camera passes through the canopy. Reduced motion skips the transition.
+Use the small **Agent connected** control to manage the session. A paired guide
+can scroll to a chapter, add a temporary plain-text caption with
+`show_subtitle`, or dismiss it with `clear_subtitle`. Captions are capped at 180
+characters. Account data and file contents do not cross the pairing channel.
+
+Grove uses its own WorkOS AuthKit public client at https://grovefs.org. The
+callback is https://grovefs.org/app/ and the sign-out destination is
+https://grovefs.org/. The vendored browser SDK and its MIT license come from
+the published @workos-inc/authkit-js 0.20.5 package (dist/index.mjs and LICENSE).
+Only enable social buttons when their matching production OAuth clients have
+been registered with WorkOS. Do not add provider secrets to this application.
+
+The signed-in preview reads local files selected by the user or a public repo
+from GitHub. Forks share unchanged file objects in memory. Edits replace a
+single object in the active branch and can be downloaded. Closing or refreshing
+the tab discards the workspace. The existing Cloud terminal has its own sign-in
+and authorization. No production Cloud permissions come from this preview.

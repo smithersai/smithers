@@ -2,7 +2,9 @@ Connect to my Grove tab from CLIENT using Streamable HTTP MCP at ENDPOINT for th
 
 Authorization: Bearer TOKEN
 
-Call get_grove_state first to pair and immediately close the Connect agent panel. Leave the Grove browser tab open. Offer to personalize the page with my recent branches and an estimate of disk savings. Ask before running the read-only Python check and sharing up to three branch names and two byte counts with Grove. Offer anonymous labels. Follow the guide from get_grove_state. If I decline, explain the workspace modes instead.
+Call get_grove_state first to pair and immediately close the Connect agent panel. Leave the Grove browser tab open. The button becomes Enter Grove. If I want to enter, call enter_grove. For a guided tour, scroll with show_chapter and explain each scene with show_subtitle. Use clear_subtitle to dismiss a caption. Leave sign-in to me.
+
+Offer to personalize the page with my recent branches and an estimate of disk savings. Ask before running the read-only Python check and sharing up to three branch names and two byte counts with Grove. Offer anonymous labels. Follow the guide from get_grove_state. If I decline, explain the workspace modes instead.
 
 Use show_chapter only if I ask to see a section. Do not install anything, change configuration, edit files, run other project commands or send any other repository data.
 

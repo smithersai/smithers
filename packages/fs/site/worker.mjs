@@ -57,10 +57,10 @@ export class GroveSession extends DurableObject {
       }
       return mcp(body, {
         paired: true, state,
-        show(chapter, estimate) {
+        show(chapter, payload) {
           if (!socket) return { error: "Open the paired Grove tab first." }
           state()
-          socket.send(estimate ? JSON.stringify({ estimate }) : chapter)
+          socket.send(payload ? JSON.stringify(payload) : chapter)
           return { requested: chapter }
         }
       })
