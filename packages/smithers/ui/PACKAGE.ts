@@ -110,7 +110,8 @@ const check = Smithers.Typecheck({
  */
 const unitTests = Smithers.NodeTest({
   runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
-  runner: Smithers.testSuite(["tests"]),
+  // Give each file a fresh document for portals and focus handlers in the happy-dom preload.
+  runner: Smithers.testSuite(["tests"], { isolate: true }),
   srcs: [
     ...sources,
     ...generatedViewInputs,

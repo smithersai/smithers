@@ -118,7 +118,7 @@
   ],
   "scripts": {
     "check": "vibelang -p tsconfig.json --noEmit && vibelang -p tsconfig.test.json --noEmit",
-    "test": "bun test tests",
+    "test": "bun test --isolate tests",
     "screenshots:timeline": "bun tests/timeline-screenshots.browser.ts",
     "test:browser": "bun test browser",
     "design:build": "node design/build.mjs",
