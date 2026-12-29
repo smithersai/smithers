@@ -90,8 +90,22 @@ jobs:
             }
             Write-Host "WSL2 kernel: $($Kernel.Trim())"
           }
-          wsl --update --web-download
-          if ($LASTEXITCODE -ne 0) { throw 'WSL update failed' }
+          # Install Microsoft's versioned x64 package. On the hosted image
+          # the updater's discovery request can fail with HTTP 403 before
+          # WSL starts. Refresh the release URL and asset digest together.
+          # https://learn.microsoft.com/windows/wsl/install#offline-install
+          function Assert-WslInstaller([string] $Path, [string] $Expected) {
+            $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+            if ($actual -ne $Expected) { throw "WSL installer digest mismatch: $actual" }
+          }
+          $url = 'https://github.com/microsoft/WSL/releases/download/3.0.5/wsl.3.0.5.0.x64.msi'
+          $sha256 = '2313efc5873e3f8552f42e77f950fabd913c0289078fa89d2100f3421a525eaa'
+          $installer = Join-Path $env:RUNNER_TEMP 'wsl.x64.msi'
+          curl.exe --fail --location --retry 3 --output $installer $url
+          if ($LASTEXITCODE -ne 0) { throw 'WSL download failed' }
+          Assert-WslInstaller $installer $sha256
+          $install = Start-Process -FilePath msiexec.exe -ArgumentList "/i `"$installer`" /quiet /norestart" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "WSL installation failed: $($install.ExitCode)" }
           wsl --set-default-version 2
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 is unavailable' }
           wsl --install --distribution Ubuntu-24.04 --no-launch --web-download

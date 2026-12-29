@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,6 +8,56 @@ import { test } from "node:test"
 
 const workflow = readFileSync(new URL("../workflows/windows-confinement.yml", import.meta.url), "utf8")
 const provision = workflow.split("      - name: Provision WSL2\n")[1]?.split("      - name:")[0]
+
+test("downloads the pinned Microsoft package and verifies it before installation or launch", () => {
+  assert.ok(provision)
+  const release = provision.match(/\$url = 'https:\/\/github\.com\/microsoft\/WSL\/releases\/download\/(\d+\.\d+\.\d+)\/wsl\.(\d+\.\d+\.\d+)\.0\.x64\.msi'/)
+  assert.ok(release, "use a versioned x64 release")
+  assert.equal(release[1], release[2])
+  assert.match(provision, /\$sha256 = '[0-9a-f]{64}'/)
+  const steps = [
+    "curl.exe --fail --location --retry 3 --output $installer $url",
+    "if ($LASTEXITCODE -ne 0) { throw 'WSL download failed' }",
+    "Assert-WslInstaller $installer $sha256",
+    "Start-Process -FilePath msiexec.exe",
+    "-Wait -PassThru",
+    "if ($install.ExitCode -ne 0) { throw",
+    "wsl --set-default-version 2"
+  ]
+  let previous = -1
+  for (const step of steps) {
+    const index = provision.indexOf(step)
+    assert.ok(index > previous, `missing or out-of-order provisioning step: ${step}`)
+    previous = index
+  }
+})
+
+test("the actual PowerShell guard accepts a matching digest and refuses changed bytes", () => {
+  const guard = provision?.match(/^          function Assert-WslInstaller[\s\S]*?^          \}/m)?.[0]
+  assert.ok(guard)
+  const directory = mkdtempSync(join(tmpdir(), "wsl release "))
+  const path = join(directory, "package.msi")
+  const check = () => spawnSync(process.env.SMITHERS_PWSH ?? "pwsh", [
+    "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+    `${guard}\nAssert-WslInstaller $env:SMITHERS_TEST_PATH $env:SMITHERS_TEST_DIGEST`
+  ], {
+    encoding: "utf8",
+    env: { ...process.env, SMITHERS_TEST_PATH: path, SMITHERS_TEST_DIGEST: createHash("sha256").update("original").digest("hex") }
+  })
+  try {
+    writeFileSync(path, "original")
+    const valid = check()
+    assert.ifError(valid.error)
+    assert.equal(valid.status, 0, valid.stderr)
+    writeFileSync(path, "changed")
+    const changed = check()
+    assert.ifError(changed.error)
+    assert.notEqual(changed.status, 0)
+    assert.match(changed.stderr, /WSL installer digest mismatch/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 // Conversion is not an idempotent assertion: WSL returns
 // WSL_E_VM_MODE_INVALID_STATE when the distro is already at version 2 (#4166).
