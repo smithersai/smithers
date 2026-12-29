@@ -7,6 +7,7 @@ async function requestTab(page, grove) {
   await page.goto("/app/")
   const connect = button(page, "Connect agent")
   await connect.press("Enter")
+  await page.locator("[data-hosted]").press("Enter")
   await expect(page.getByText("Waiting for agent", { exact: true })).toBeVisible()
   await page.getByText("View prompt").click()
   const prompt = await page.locator("#prompt").innerText()

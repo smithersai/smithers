@@ -22,3 +22,9 @@ Start with the version that works on this device without an account, login, sync
 Give errors a recovery path. Describe the failed step, known cause, any work retained or affected, and a safe next action. Suppress superseded errors and private values. Exercise recovery and prove that retries preserve edits.
 
 Use [the control library](CONTROLS.md) and [live gallery](https://grovefs.org/components/) for shared UI. Verify the working product at /app/ as well as isolated controls. Treat gallery data as examples only.
+
+### Verify local and hosted pairing independently
+
+Open /app/ in a fresh profile. Choosing **This computer** must create no hosted invitation and must never scan ports, store credentials, open a file or call GitHub. A user-supplied port and a comparison approved in that one top-level tab are required. Keep the local tool set limited to status, sections, captions, workspace navigation and disconnect. No repo estimate or filesystem bridge. The browser and helper must both enforce this scope. A local browser permission is independent of the temporary Grove grant. The agent's own access to tools and model providers is also separate.
+
+Run local.spec.mjs with Bun and Chromium. It launches the standalone stdio server with real loopback WebSockets, denies external access, checks an unaffected second tab and verifies revocation. Run pairing.spec.mjs and pairing.browser.mjs against the local Worker for Grove Cloud. Never test by connecting to a user's open tab, reading their clipboard or using a real account. See [the mode matrix](README.md#local-first-checklist).

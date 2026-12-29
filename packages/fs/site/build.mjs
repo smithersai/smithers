@@ -165,6 +165,7 @@ if (import.meta.main) {
   writeFileSync(join(out, "components/index.html"), read("components.html")
     .replace("{{fonts}}", fonts).replace("{{portal}}", read("portal.css")).replace("{{meter}}", meter))
   for (const asset of ["components.mjs", "components.css"]) copyFileSync(join(here, asset), join(out, "components", asset))
+  copyFileSync(join(here, "grove-local.mjs"), join(out, "grove-local.mjs"))
   copyFileSync(join(here, "compare.py"), join(out, "compare.py"))
   writeFileSync(join(out, "llms.txt"), agentGuide + "\n")
   for (const agent of ["claude", "codex", "cursor"]) {

@@ -37,6 +37,7 @@ test("OAuth discovery, grant isolation, tab approval, refresh, navigation and re
   const p = await tab(1440)
   await p.goto(origin)
   await p.locator(".pitch [data-connect]").click()
+  await p.locator("[data-hosted]").click()
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   async function copy(label) {
     await p.getByRole("button", { name: label, exact: true }).click()

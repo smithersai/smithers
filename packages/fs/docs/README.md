@@ -11,7 +11,7 @@ Fork a branch in the browser workspace. **Tab files** shows the content used and
 ## Pages
 
 - [Quickstart](quickstart.md): Install `sfs`, add a repository, make a branch, remove it.
-- [Connect an agent](mcp.md) with the Grove MCP server.
+- [Connect an agent](mcp.md) on this computer or through Grove Cloud.
 - [How it works](how-it-works.md): Branches, disk sharing, removal and generated files.
 - [Worktrees CLI](worktrees.md): Daemonless copy-on-write worktrees on macOS and Linux with `smthrs worktrees`.
 - [Commands](commands.md): `sfs` commands, `--json`, exit codes and variables.

@@ -262,6 +262,24 @@
 #connect .choices button:is(:hover,.copied), #connect .dismiss:hover { background: #e2efc7 }
 #connect .choices button:disabled { opacity: .6; cursor: wait }
 #connect .choices img, #connect .symbol { width: 22px; height: 22px; object-fit: contain; text-align: center; font: 500 22px/1 var(--sans) }
+#connect .routes button {
+  grid-template-columns: 1fr auto; padding-block: 14px; border-radius: 24px 17px 26px 18px;
+  background: #ffffff82; font-size: 17px
+}
+#connect .routes button:first-child { background: #e7f0cc; border-color: #b9ce9c }
+#connect .routes button::after { content: "→"; font-size: 21px }
+#connect .routes button:hover { background: #d9e9ba }
+#connect .routes small { margin-top: 4px; font-weight: 430; line-height: 1.45 }
+#connect .local-setup p { margin-block: 9px }
+#connect .local-setup a, #connect #other-method { color: #166142; text-decoration: underline; text-underline-offset: 3px }
+#connect #other-method { display: block; font-size: 14px }
+#connect #other-method[hidden] { display: none }
+#local-form { display: grid; grid-template-columns: minmax(74px, 1fr) auto; gap: 9px; margin: 14px 0 10px }
+#local-form label { grid-column: 1 / -1 }
+#local-port { min-width: 0; font: 16px var(--mono); padding: 8px; border-radius: 12px; color: inherit; background: white; border: 1px solid #67836e }
+#connect #local-copy, #connect #local-form button { padding: 8px 14px; background: #17543c; color: #fffbe7; border-radius: 16px 11px 17px 13px }
+#connect #local-copy:hover, #connect #local-form button:hover { background: #287547 }
+#connect #grant-length { margin-top: 7px }
 #connect .choices svg { width: 17px; height: 17px }
 #connect .choices .copied svg { display: none }
 #connect .choices .copied::after { content: "✓"; color: #177241 }
@@ -280,20 +298,20 @@
 #connect [data-disconnect] { color: #893926; margin-left: auto }
 #connect .direct { padding-top: 12px; font-size: 14px }
 #connect .direct a { color: inherit; text-decoration: underline }
-#prompt {
+#prompt, #local-prompt {
   font: 13px/1.6 var(--mono); letter-spacing: -.015em; font-variant-ligatures: none; margin: 0 0 10px;
   padding: 12px; color: #f7f9d2; background: #103930; border-radius: 12px;
   max-height: 30svh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; overscroll-behavior: contain
 }
 @media (scripting: none) {
-  #connect .connection-status, #connect .choose { display: none }
+  #connect .connection-status, #connect .choose, #connect .routes { display: none }
 }
 @media (max-width: 700px) {
   .start-links { font-size: 14px }
   .chapter { padding-block: 64px 40px }
   .chapter-label { margin-bottom: 18px }
   .trees .action.primary .twig { width: 53px; height: 53px; left: -16px; top: -6px }
-  #prompt { font-size: 12px }
+  #prompt, #local-prompt { font-size: 12px }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .chapter { padding-block: 16px }

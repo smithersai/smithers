@@ -32,7 +32,7 @@ Open [the local workspace](http://127.0.0.1:8080/app/) directly. The static serv
 
 The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Grove costs in time beside what it saves in disk. Keep it that way.
 
-Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The connection prompt requests only the project’s remote MCP configuration and browser OAuth. It never contains executable code or private credentials.
+Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The hosted connection prompt requests only the project’s remote MCP configuration and browser OAuth. It never contains executable code or private credentials.
 
 The docs share the [CI site](../../ci/scripts/site) shell and typography. Screenshots go to `screenshots/`, which is not committed.
 
@@ -96,7 +96,17 @@ appear immediately. Without JavaScript, the agent guide and chapters still work.
 
 ## Agent pairing
 
-**Connect agent** copies a short [setup prompt](prompt.txt). The agent adds
+**Connect agent** shows two explicit options. Opening the picker starts neither a local connection nor a new hosted session. The public [setup guide](../docs/mcp.md) covers prerequisites, consent and recovery.
+
+### This computer
+
+[grove-local.mjs](grove-local.mjs) is a single reviewed file, served unchanged. Use Bun 1.4.1 and a client with stdio MCP support. Invoke it in a trusted directory. The helper has no imports, subprocesses or file APIs. The OS still grants the Bun process ordinary user privileges. Local pairing is a limited presentation channel, separate from a native file agent. Only the MCP client has the subprocess's stdio pipe. No private header, OAuth credential or file selection is needed.
+
+Only start_local_pairing binds an ephemeral port on 127.0.0.1. One request from an allowed Grove origin with the exact host, path and WebSocket subprotocol can claim that listener. Origin validation protects browser use. The trust boundary includes the local computer and agent process. The short public code lets the user compare both ends. It cannot be presented to obtain a grant. Approval is bound to that socket. A declined, expired or closed socket needs a new invitation. The server checks expiry at each action. The browser independently restricts messages to known sections and short plain captions. No storage, file, branch, repo or account context is included. A local model is needed to keep the agent's own traffic offline.
+
+### Grove Cloud
+
+**Grove Cloud** offers the [hosted prompt](prompt.txt). The agent adds
 [the remote server](https://grovefs.org/mcp) to the project and opens its
 built-in browser login. See the [setup guide](../docs/mcp.md). The public
 [agent guide](https://grovefs.org/llms.txt) works without an account.
@@ -141,7 +151,7 @@ Read [Storage and sharing](../docs/storage.md) before changing workspace behavio
 
 ## Optional repo estimate
 
-After pairing, the agent offers a read-only comparison. Approval covers running
+After hosted pairing, the agent may offer a read-only comparison. Approval covers running
 the reviewed [compare.py](compare.py) in the chosen Git repo and sending the
 result to that tab. Run with Python 3.9+ and Git. Use `--anonymous` for numbered
 labels. The script uses local Git metadata, never switches branches and makes
@@ -155,7 +165,7 @@ the potential savings in file content. Physical disk allocation, Git storage,
 uncommitted changes, dependency installs and build outputs are outside this
 comparison. The original Hono result is a separate benchmark.
 
-Only paired agents can call `show_repo_estimate`. The Worker validates and
+Only hosted, paired agents can call `show_repo_estimate`. The Worker validates and
 relays up to three labels and the two byte counts to the live browser. The
 results stay out of durable and browser storage. **Clear result**, reloading,
 creating a new invite or disconnecting restores the Hono example.
@@ -197,3 +207,27 @@ Web-first review applies to shared productivity experiences. The homepage illust
 **Choose a folder** uses a browser picker and reads previews locally. **Advanced** sends the chosen repository name and tree and blob requests directly to GitHub without credentials. Its tree and new blob reads need network access. Files already replaced by edits are in-memory blobs. The browser never pushes those changes. A failed preview can be retried without reimporting the project. Avoid reloading a tab with edits.
 
 [github.mjs](github.mjs) distinguishes network, request limits, public visibility and service errors. Display only known causes. GitHub may return a 404 for a repository unavailable to anonymous users. Show the later applicable reset or retry time in local time when exposed. Never copy a response body into the page. The tests in github.test.mjs and workspace.spec.mjs simulate failed public requests and lost local access, then check retry, privacy and intact edits.
+
+## Local-first checklist
+
+For every feature, explain connectivity and data use before opt-in. Document the mode, prerequisites, transfer, offline behavior and recovery test. Keep shared productivity UX web first and preserve the native client's platform capabilities.
+
+| Feature and prerequisites | What leaves the device | Offline and verification |
+| --- | --- | --- |
+| Browser shell and component gallery | Static page and asset requests on first load. Production hosting may also collect page performance metrics. | Load /app/ first. No offline cold start is promised. Run components.spec.mjs and workspace.spec.mjs. |
+| User-selected folder, edits, forks, storage meter and individual downloads | No selected files, edits, paths or totals sent by Grove | Work in the loaded tab without login or pairing. Check folder selection, failed local reads and edits offline. Save downloads before reloading. |
+| Optional public GitHub import | Anonymous owner, repository, tree and selected blob requests directly to GitHub. No edits or Grove credential. | Network needed for new reads. Mock access denial, throttling, missing sizes and recovery in workspace.spec.mjs. |
+| This computer | After downloading the helper, the only Grove pairing traffic is between the same machine's tab and stdio helper. No model is bundled. | Requires a trusted desktop, Bun, a local MCP client and browser loopback permission. Test with local.spec.mjs. No cloud fallback. |
+| Grove Cloud pairing | Grove handles hosted invitations, OAuth, tab state and guide actions. Repo estimate labels and sizes require separate permission. | Needs the relay and sign-in. The open workspace remains usable when disconnected. Run pairing.browser.mjs and pairing.spec.mjs with local credentials. |
+| Agent or model provider | An external provider may receive conversation and tool context under the client's settings. | Choose a fully local agent and model for offline inference. Pairing tests use a local client without a model. |
+| Remote Git, collaboration and sync | Optional network operations use the selected remote or authorized service. The browser preview has no branch publishing or team sync. | Local forks never require a remote. Verify isolation and the absence of uploads with disposable fixtures. See [Storage](../docs/storage.md) for other clients. |
+
+Use the built [helper](grove-local.mjs) with a supported desktop browser at a production HTTPS origin. This version accepts grovefs.org, www.grovefs.org and trees.smithers.sh. The plain HTTP development server is for workspace work. The local MCP tests serve the build at the exact HTTPS origin inside an isolated browser context. Do not relax the origin check for testing. Run from the repo root with Bun on PATH.
+
+```sh
+node packages/fs/site/build.mjs
+pnpm exec playwright test --config packages/fs/site/playwright.config.mjs local.spec.mjs
+GROVE_LIVE=1 pnpm exec playwright test --config packages/fs/site/playwright.config.mjs local.spec.mjs
+```
+
+The second test run loads public assets into a new browser context and uses the local reviewed helper. Both runs deny hosted session and auth requests, use normal browser permission handling and exercise real loopback traffic. The loaded workspace works without cloud services. A first transition from the marketing page may still require fetching the workspace assets. Chromium is covered. Test other browsers before claiming support.

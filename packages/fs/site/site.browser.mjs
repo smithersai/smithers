@@ -28,7 +28,7 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt,app/*.mjs,app/*.css,app/index.html}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,grove-local.mjs,llms.txt,app/*.mjs,app/*.css,app/index.html}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
@@ -275,6 +275,7 @@ test("reduced motion and chapters work on a phone", async t => {
   await p.locator('.rail a[href="#forest"]').tap()
   assert.equal(new URL(p.url()).hash, "#forest")
   await p.locator(".last [data-connect]").tap()
+  await p.locator("[data-hosted]").click()
   await p.locator('[data-client="codex"]').tap()
   await p.locator("#prompt").waitFor()
   assert.match(await p.evaluate(() => getSelection().toString()), /Open https:\/\/grovefs.org/)
@@ -303,6 +304,7 @@ test("pairing closes the picker once and leaves session controls available", asy
   })
   const toggle = p.locator(".pitch [data-connect]")
   await toggle.click()
+  await p.locator("[data-hosted]").click()
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   await p.locator("#connect summary").click()
   const invitation = await p.locator("#prompt").textContent()
@@ -335,6 +337,7 @@ test("a stale code disappears without approving or connecting", async t => {
     ws.send(JSON.stringify({ code: "1234ABCD", until: Date.now() - 1000 }))
   })
   await p.locator(".pitch [data-connect]").click()
+  await p.locator("[data-hosted]").click()
   await p.getByText(/Code expired/).waitFor()
   assert.ok(await p.locator("[data-approve]").isHidden())
   assert.ok(await p.locator("[data-client=codex]").isVisible())
@@ -354,6 +357,7 @@ test("a paired estimate updates the fern chart and branches, then clears on disc
     ws.send("connected")
   })
   await p.locator(".pitch [data-connect]").click()
+  await p.locator("[data-hosted]").click()
   await p.locator(".pitch").getByText("Enter Grove").waitFor()
   const send = (branches, fullBytes, sharedBytes) => socket.send(JSON.stringify({
     estimate: { branches, fullBytes, sharedBytes }
@@ -396,6 +400,7 @@ test("entering Grove by button and agent supports captions and reduced motion", 
     ws.send("connected")
   })
   await p.locator(".pitch [data-connect]").click()
+  await p.locator("[data-hosted]").click()
   await p.locator(".pitch").getByText("Enter Grove").click()
   await p.locator("#grove-space").waitFor()
   assert.equal(await p.locator("#connect").isHidden(), true)
@@ -461,6 +466,7 @@ test("the browser workspace opens without an account or agent and edits branches
   assert.ok(await p.locator("#workspace-connect").isVisible())
   assert.deepEqual(loginRequests, [])
   await p.locator("#workspace-connect").click()
+  await p.locator("[data-hosted]").click()
   await p.getByText("Live pairing unavailable").waitFor()
   assert.ok(await p.locator("#use-browser").isHidden())
   await p.keyboard.press("Escape")
@@ -498,6 +504,7 @@ test("both entry points offer the guide when live pairing is unavailable", async
   await p.keyboard.press("Tab")
   assert.ok(await p.locator(".pitch [data-connect]:focus").count())
   await p.keyboard.press("Enter")
+  await p.locator("[data-hosted]").click()
   await p.getByText("Live pairing unavailable").waitFor()
   await p.getByRole("button", { name: "Claude Code" }).press("Enter")
   const publicPrompt = await p.evaluate(() => window.copied)
@@ -506,6 +513,7 @@ test("both entry points offer the guide when live pairing is unavailable", async
   await p.keyboard.press("Escape")
   await p.evaluate(() => window.copied = "")
   await p.locator(".last [data-connect]").click()
+  await p.locator("[data-hosted]").click()
   await p.getByRole("button", { name: "Cursor" }).click()
   assert.equal(await p.locator(".flurry").count(), 0)
   assert.equal(await p.evaluate(() => window.copied), publicPrompt)

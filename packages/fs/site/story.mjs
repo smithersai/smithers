@@ -137,7 +137,25 @@ export function connectPanel(h) {
         .attr("popovertargetaction", "hide").children(draw(h, "close")),
       h.h2.attr("id", "connection-title").children("Connect agent"),
       h.p.class("connection-status").attr("role", "status").children("Connect to this tab"),
-      h.div.class("choose").children(
+      h.div.class("routes choices").children(
+        button().attr("data-local", "").children(h.span.children("This computer",
+          h.small.children("Use a local helper with Bun. No Grove account or relay. Your model may need internet."))),
+        button().attr("data-hosted", "").children(h.span.children("Grove Cloud",
+          h.small.children("Sign in online. Grove relays the section, navigation and captions to an agent on any device.")))),
+      h.div.class("local-setup").attr("hidden", "").children(
+        h.p.children("1. ", h.a.attr("download", "grove-local.mjs").attr("href", "/grove-local.mjs").children("Download the helper"),
+          " for your agent. You’ll need Bun and a desktop browser that allows loopback connections."),
+        h.p.children("2. Send your agent these instructions."),
+        button().attr("id", "local-copy").children("Copy local instructions"),
+        h.pre.attr("id", "local-prompt").attr("hidden", "").attr("tabindex", "0").children(
+          "Pair this Grove tab locally. With my approval, use the reviewed grove-local.mjs I downloaded as a session-only stdio MCP server. Run bun --no-env-file --no-install with the absolute path to that file. No project changes, installs, file scans or Grove login. Call start_local_pairing and show me the port and comparison code. Wait for me to compare and approve in Grove. Then check get_grove_state. Never approve for me or switch to a hosted connection."),
+        h.form.attr("id", "local-form").children(
+          h.label.attr("for", "local-port").children("3. Enter the port your agent shows you."),
+          h.input.attr("id", "local-port").attr("aria-label", "Local port").attr("inputmode", "numeric")
+            .attr("maxlength", "5").attr("autocomplete", "off").attr("placeholder", "Port"),
+          h.button.attr("type", "submit").children("Compare code")),
+        h.small.children("Only allow loopback on a trusted device. Grove shares your current section after you approve.")),
+      h.div.class("choose").attr("hidden", "").children(
         h.p.attr("id", "instruction").attr("aria-live", "polite").children("Choose your agent, then paste the prompt in your project."),
         h.div.class("choices").children(...clients.map(([id, name]) =>
           button().attr("data-client", id).children(
@@ -151,13 +169,15 @@ export function connectPanel(h) {
       h.div.class("confirm-pair").attr("hidden", "").children(
         h.p.children("Does your agent show this code?"),
         h.div.attr("id", "pair-code").attr("aria-live", "polite").children(""),
-        h.small.children("Only approve a match. Your agent can guide this tab, show subtitles and open Grove. It can’t read your files."),
+        h.small.children("Only approve a match. Share this tab’s current section and allow navigation, opening the workspace and showing captions. No file access."),
+        h.small.attr("id", "grant-length").children(""),
         h.div.class("pair-actions").children(
           button().attr("data-decline", "").children("Decline"),
           button().attr("data-approve", "").children("Approve match"))),
       h.div.class("manage").attr("hidden", "").children(
         button().attr("data-rotate", "").children("New invite"),
         button().attr("data-disconnect", "").children("Disconnect")),
+      button().attr("id", "other-method").attr("hidden", "").children("← Connection options"),
       button().attr("id", "use-browser").children("Open workspace without an agent →"),
       h.p.class("direct").children(h.a.attr("href", "/docs/mcp/").children("Setup guide"), " · ", h.a.attr("href", "/llms.txt").children("Agent guide")))
 }
