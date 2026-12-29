@@ -55,7 +55,7 @@ jobs:
             --test-coverage-include=main.mjs --test-coverage-include=report.mjs \
             --test-coverage-include=flow.ts \
             --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \
-            *.test.mjs
+            ./*.test.mjs
           for source in campaign.mjs io.mjs main.mjs report.mjs flow.ts
           do
             grep -Fx "SF:$source" "$RUNNER_TEMP/campaign.info" || exit 1

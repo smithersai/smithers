@@ -172,7 +172,7 @@ it("measures each campaign module and refuses a report with missing sources", ()
   const sources = ["campaign.mjs", "io.mjs", "main.mjs", "report.mjs", "flow.ts"]
   for (const source of sources) assert.ok(run.includes(`--test-coverage-include=${source} `))
   assert.ok(run.endsWith(
-    `*.test.mjs for source in ${sources.join(" ")} do grep -Fx "SF:$source" "$RUNNER_TEMP/campaign.info" || exit 1 done`
+    ` ./*.test.mjs for source in ${sources.join(" ")} do grep -Fx "SF:$source" "$RUNNER_TEMP/campaign.info" || exit 1 done`
   ))
   const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
   assert.equal(upload.with.path, "${{ runner.temp }}/campaign.info")
