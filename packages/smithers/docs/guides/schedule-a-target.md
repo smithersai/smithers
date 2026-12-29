@@ -13,7 +13,10 @@ installed: no cron line, no service unit, no lock file.
 ```ts
 import { Smithers as S } from "@smthrs/targets"
 
-const census = S.Shell.Run({ shell: "node scripts/coverage-census.mjs" })
+const census = S.Shell.Run({
+  shell: "node scripts/coverage-census.mjs",
+  data: [S.file("scripts/coverage-census.mjs")]
+})
 
 export const Package = S.Package({
   targets: {
@@ -22,6 +25,9 @@ export const Package = S.Package({
   }
 })
 ```
+
+Put your script in `scripts/coverage-census.mjs`. The build makes the files
+listed in `data` available in the sandbox. Include any other files your script reads.
 
 `run` lists targets, not label strings, and every entry must be listed in a
 `Package` map so it has a label. `refresh` targets, when declared, run first;
