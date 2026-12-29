@@ -299,10 +299,12 @@ export const attach = (terminalId: string, sink: Sink) =>
     const connected = scoped(effect {
       const connection = try TerminalSocket.connect(socketUrl(store.origin, terminalId), {
         onOutput: (chunk) => {
+          // TerminalFrame can transfer the buffer, detaching it from this tab.
+          const size = chunk.byteLength
           sink.output(chunk)
           record(Effect.andThen(
             recordFirstByte,
-            Metric.update(Metric.withAttributes(bytes, { direction: "out" }), chunk.length),
+            Metric.update(Metric.withAttributes(bytes, { direction: "out" }), size),
           ))
         },
       })
@@ -341,13 +343,16 @@ const recordFirstByte = effect {
 /** Lets go of the socket this tab holds. */
 export const detach = Effect.flatMap(TerminalStore, (store) => FiberHandle.clear(store.attached))
 
+const encoder = new TextEncoder()
+
 /** What the person typed: sent while the terminal is open to them for writing, dropped otherwise. */
 export const input = (data: string) =>
   effect {
     const connection = try Ref.get((try TerminalStore).connection)
     if (connection === undefined) return
-    try connection.send(data)
-    try Metric.update(Metric.withAttributes(bytes, { direction: "in" }), data.length)
+    const chunk = encoder.encode(data)
+    try connection.send(chunk)
+    try Metric.update(Metric.withAttributes(bytes, { direction: "in" }), chunk.byteLength)
   }
 
 /** The frame's size: the shell follows the owner's. */

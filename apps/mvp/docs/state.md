@@ -84,7 +84,7 @@ When a second frontend (the TUI) starts using a feature's machine, the framework
 | `retry()` | Retry on the pill: syncs and sends now. The browser's `online` event does the same |
 | `lead()` | this tab leads the outbox at once: the window's `focus` and any `focusin` in it run it, and so does asking in a tab that doesn't lead |
 | `loadEarlier()` | widens the window by a page; the device has every row, so it needs no network |
-| `openComposer(via)`, `closeComposer()`, `setDraft(text)` | the composer; `via` is `shortcut` or `button`. ⌘K (Ctrl+K) toggles and Esc hides (`chatShortcuts`) |
+| `openComposer(via)`, `toggleComposer(via)`, `closeComposer()`, `setDraft(text)` | Pass `shortcut` or `button` as `via`. ⌘K (Ctrl+K) toggles the composer from the page or the terminal frame. Esc on the page hides it. |
 | `reload()` | reloads the page: a page restored from the back/forward cache |
 
 Asking, in order:

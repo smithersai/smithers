@@ -134,6 +134,15 @@ test("branch terminal: Open terminal runs git log on the branch's machine in a f
 
   // The terminal: our xterm in an opaque-origin frame, on the branch's own machine, checked out at the branch through
   // the forge proxy. The person's terminal there is theirs again if it is still open.
+  let attached = false
+  let typed = 0
+  page.on("websocket", (socket) => {
+    if (!new URL(socket.url()).pathname.startsWith("/api/terminals/")) return
+    attached = true
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload !== "string") typed += payload.byteLength
+    })
+  })
   await step("Switch to the Terminal view", async () => {
     await page.getByRole("navigation", { name: "Branch" }).getByRole("link", { name: "Terminal" }).click()
     await expect(page).toHaveURL(/[?&]terminal=me/)
@@ -147,6 +156,18 @@ test("branch terminal: Open terminal runs git log on the branch's machine in a f
   })
   await openTerminal(page)
   await expect(page.locator('iframe[title="Terminal"]')).toHaveAttribute("sandbox", "allow-scripts")
+  await step("Show and hide chat from the terminal", async () => {
+    expect(attached).toBe(true)
+    const before = typed
+    const terminal = terminalRows(page).locator(".xterm textarea")
+    const chat = page.getByRole("button", { name: /^Chat\b/ })
+    await expect(chat).toBeVisible()
+    await terminal.press("Control+k")
+    await expect(page.getByRole("textbox", { name: "Message Smithers", exact: true })).toBeFocused()
+    await terminal.press("Meta+k")
+    await expect(chat).toBeVisible()
+    expect(typed, "no shortcut bytes reach the shell").toBe(before)
+  })
   // The terminal fills its screen, not an 18 rem strip of it (the 2026-10-20 re-record showed the strip).
   const screen = (await page.locator(".terminal-panel-screen").boundingBox())!
   const frame = (await page.locator(".terminal-panel-frame").boundingBox())!
