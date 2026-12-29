@@ -51,6 +51,48 @@ const attachments = [
   { label: "Styles", path: "src/shape-stream.css" },
 ]
 
+test("compact code tools keep their action names when comments change", async (t) => {
+  const page = await openItem(t, { kind: "code", files: [{ path: "src/shape-stream.ts" }] })
+  await page.locator(".q-code.outlined").waitFor()
+  const tool = (name) => page.getByRole("button", { name, exact: true })
+  for (const width of [390, 900]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const name of ["c Hide comments", "z Fold all", "Z Unfold all", "O Outline"]) {
+      await expect(tool(name)).toBeVisible()
+    }
+    await tool("c Hide comments").click()
+    await expect(tool("c Show comments")).toBeVisible()
+    await page.keyboard.press("c")
+    await expect(tool("c Hide comments")).toBeVisible()
+  }
+})
+
+test("failed saves have readable contrast in both themes", async (t) => {
+  const page = await openItem(t, { kind: "design" })
+  // The fixture server is read-only, so an approval returns a real save error.
+  await page.keyboard.press("a")
+  const toast = page.getByRole("status")
+  await expect(toast).toHaveText(/^Not saved:/)
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme })
+    const ratio = await toast.evaluate((element) => {
+      const luminance = (rgb) => {
+        if (!rgb.startsWith("rgb(")) throw new Error(`Expected an opaque sRGB color, got ${rgb}`)
+        const [r, g, b] = rgb.match(/\d+/g).map((channel) => {
+          const value = Number(channel) / 255
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const style = getComputedStyle(element)
+      const text = luminance(style.color)
+      const background = luminance(style.backgroundColor)
+      return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)
+    })
+    assert.ok(ratio >= 4.5, `${colorScheme} save error contrast was ${ratio}:1`)
+  }
+})
+
 test("queue dialogs keep keyboard input off the card until dismissed", async (t) => {
   const page = await openItem(t, { kind: "design", links: attachments })
   const answers = []
