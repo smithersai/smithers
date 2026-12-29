@@ -311,7 +311,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         ...recorderDeclarations
       ],
       reads: [...workspaceSources, cacheModule],
-      deps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows],
+      deps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows, buildCli.observe],
       units: "file"
     }
   },
@@ -329,7 +329,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
   // smithers-ci runs on Linux and macOS (docs/getting-started/quickstart.md), so its suite does too: on Windows the
   // package suites leave it out, as a person on Windows cannot run the program it tests.
   testHosts: ["linux", "darwin"],
-  testDeps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows],
+  testDeps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows, buildCli.observe],
   cwd
 })
 

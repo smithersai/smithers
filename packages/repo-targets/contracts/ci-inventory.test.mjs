@@ -167,7 +167,7 @@ test("replay suites and the miss benchmark build the recorder on a fresh worker"
   const targets = new Map(index.targets().map(({ label, target }) => [label, target]))
   const observe = targets.get("//packages/smithers/build/build-cli:observe")
   assert.ok(observe)
-  for (const name of ["testCli", "testNative", "testReplay", "benchHeavy"]) {
+  for (const name of ["testCli", "testNative", "testReplay", "testRest", "benchHeavy"]) {
     const label = "//packages/ci:" + name
     const suite = targets.get(label)
     assert.ok(suite, label)

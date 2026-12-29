@@ -34,12 +34,12 @@ test("coding gates track source-only groups at every Smithers package boundary",
   assert.ok(metadata.inputs.some((input) => input._tag === "PnpmWorkspace" && input.path === "//pnpm-workspace.yaml"))
 })
 
-// A rebased stack replays these verdicts, so their declarations must name what
-// the fixtures read: `coding-host.test.ts` loads the project configuration.
-test("the fast coding checks replay unchanged verdicts over their declared inputs", () => {
+// These fixtures also read host state. Keep the project inputs for selection,
+// but never reuse a verdict on those declarations alone.
+test("coding checks track project inputs without promising unconditional cache reuse", () => {
   for (const target of [Package.codingPolicy, Package.codingRuntime]) {
     const metadata = Target.metadata(target)
-    assert.equal(metadata.cacheable, true)
+    assert.equal(metadata.cacheable, false)
     assert.ok(
       metadata.inputs.some((input) => input._tag === "File" && input.path === "//.smithers/coding-project.json")
     )

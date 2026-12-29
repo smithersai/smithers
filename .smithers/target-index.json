@@ -69405,7 +69405,8 @@
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
       "//packages/ci:sources-packages-smithers-ui-views",
-      "//packages/ci:toolCaches"
+      "//packages/ci:toolCaches",
+      "//packages/smithers/build/build-cli:observe"
     ],
     "hosts": [
       "linux",
