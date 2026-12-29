@@ -207,6 +207,7 @@ describe("@smthrs/effect-tanstack-db Wave 7 deep fuzz (outboxStored codec + Coll
       )
       assertPassed(report)
     },
-    45_000
+    // Up to 80 cases, each persistence case opening a real SQLite file twice on the Windows runner.
+    process.platform === "win32" ? 120_000 : 45_000
   )
 })

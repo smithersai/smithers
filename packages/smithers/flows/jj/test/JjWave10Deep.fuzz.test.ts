@@ -4,7 +4,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import { execFileSync } from "node:child_process"
 import * as fsModule from "node:fs"
 import { hostname, tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, win32 } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as BrowserJj from "../src/browser/BrowserJj.ts"
 import { Errno as E, make as makeWasi } from "../src/browser/WasiPreview1.ts"
@@ -205,7 +205,18 @@ describe("@smthrs/jj Wave10 Deep Fuzzing", () => {
         const uninit = makeWasi({ fs: fsModule, root: dir })
         expect(() => (uninit.imports as any).fd_filestat_get(0, 0)).toThrow()
 
-        const wasi = makeWasi({ fs: fsModule, root: dir })
+        // WASI reads guest paths. Windows readlink can return a drive and backslashes for /seed.txt.
+        const guestTarget = (target: string) => {
+          const root = win32.parse(target).root
+          return root === "" ? target : "/" + target.slice(root.length).replaceAll("\\", "/")
+        }
+        expect(guestTarget("C:\\seed.txt")).toBe("/seed.txt")
+        expect(guestTarget("\\seed.txt")).toBe("/seed.txt")
+        expect(guestTarget("loop_a")).toBe("loop_a")
+        const wasi = makeWasi({
+          fs: { ...fsModule, readlinkSync: (path) => guestTarget(fsModule.readlinkSync(path)) },
+          root: dir
+        })
         const memory = new WebAssembly.Memory({ initial: 2 })
         wasi.initialize(memory)
         const u8 = new Uint8Array(memory.buffer)
