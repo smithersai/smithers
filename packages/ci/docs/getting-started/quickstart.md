@@ -248,9 +248,12 @@ bunx smithers-ci@1.0.0-rc.29 --commits 10 --json
 A partial or shallow clone works too. In a clone made with
 `git clone --filter=blob:none`, the replay fetches the files the replayed
 commits need from the clone's remote, says how many, and leaves your clone as it
-was. In a shallow clone, such as the one `actions/checkout` makes, it replays
-the commits the clone holds, says how many that is, and prints the
-`git fetch --deepen` command that gets the rest.
+was. In a shallow clone, replay checks the first-parent history. If it
+lacks requested commits, replay reports how many are available, runs those
+commits and suggests a `git fetch --deepen` command. If only the warmup is
+missing, it skips the warmup and suggests `git fetch --deepen=1`. A shallow
+branch elsewhere in the clone triggers no warning when the first-parent
+history is complete.
 
 ## What it needs on your machine
 

@@ -196,18 +196,24 @@ The original `smthrs tui` entry runs edits, shell commands and network calls wit
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
 them. The flag wins over the variable, and `-p` cannot `ask`. Under `ask`, an
 edit's row shows the lines it changes and a command reads `? run <command>`.
-Each run remembers its answers: `y` allows that identical request again, `n`
-denies the change for the rest of the run through edit, write, apply_patch and
-any shell command that names the file or declares a write covering it, and `a`
-allows every edit (except to `.git` or `.jj`) or every command for the rest of
-the run. After a file denial, every other command asks again, even under `a`.
-A command that declares `mode: "hermetic"` with `writes: []` runs unasked
-while the run has denied nothing when it is exactly `git status`, `git diff`,
-`git log`, `git show`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc` or `grep`, with
-only plain paths inside the repository and a few listed options: no quotes,
-expansion, pipes, redirection or chaining. Git commands ask again once `a`
-allows anything. Interpreters and test runners always ask. Every turn is told
-whether the repository uses jj or git.
+Each run remembers its answers. `y` allows that same request again. For file
+edits, `a` covers the rest of the workspace except `.git` and `.jj`. It does
+not extend to another run or a file outside the workspace.
+
+Use `n` to refuse a file change for the rest of the run. The refusal covers
+edits, writes, patches and commands that can change the file by naming it or
+declaring a write that covers it. Other commands ask again even after `a` or
+a previous `y`, with one exception for declared reads.
+
+A local command declared with `mode: "hermetic"` and `writes: []` can still
+read a file whose change you refused. The allowed programs are `git status`,
+`git diff`, `git log`, `git show`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc` and
+`grep`. Use plain paths inside the repository and supported options. You can
+join listed reads with `&&` or `;`. Quotes, expansion, pipes and redirection
+require approval. Refusing a command ends automatic approval for declared
+reads in that run. Git reads also ask once `a` grants permission in any run.
+Interpreters and test runners always ask. Every turn is told whether the
+repository uses jj or git.
 
 `--box owner/repo/workspace-id` (or `SMITHERS_BOX`) runs every worker's
 filesystem and shell flows in that Smithers Cloud workspace, over its SSH
@@ -271,7 +277,7 @@ agent tab's do; pasting returns to it.
 | Ctrl+C                                                | Clear the editor; twice within 500 ms to exit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Ctrl+D                                                | Exit when the editor is empty                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Up, Down                                              | Prompt history                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `/`                                                   | Commands: Up/Down choose, Tab inserts, Enter runs, Esc closes the menu                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `/`                                                   | Up/Down choose, Tab inserts, Enter runs a command without arguments or inserts one that needs an argument, Esc closes the menu                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `@`                                                   | Mention a file (`git ls-files`, else `rg --files`, else visible files in a plain folder), fuzzy-matched                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Ctrl+K                                                | Search: commands, actions that apply now beside their keys (undo, diff, stop, resume, steer, a monitor's stop, custom views, Run Claude Code…, Run Codex…), and files; `/` commands, `text:` file text (rg, `text:/re/` for a regex), `conversation:` resumes, `tab:` opens a worker, `?` lists prefixes. Enter inserts `@path` or `@path:line`, or runs or opens the item. Replaces the editor's Ctrl+K (delete to line end); Ctrl+U and Ctrl+W remain                                                                                                                                                                                                                          |
 | Ctrl+L                                                | Model dialog; type to filter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
