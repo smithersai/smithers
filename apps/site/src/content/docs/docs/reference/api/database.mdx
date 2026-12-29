@@ -417,6 +417,14 @@ A failing migration takes the whole pass with it: the partial DDL and the
 ledger rows roll back, and it surfaces as a `Failed` `MigrationError` in the
 typed error channel.
 
+### runWithLedger
+
+Use `runWithLedger({ table, loader })` for an existing package ledger such as
+`flows_scorers_migrations`. It retries the entire Effect migrator pass on
+transient write conflicts and returns the applied ID and name pairs.
+The loader must be safe to replay. New migration sets should use `run` to
+share the namespaced ledger.
+
 ### layer
 
 ```ts
