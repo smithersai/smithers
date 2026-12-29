@@ -8,8 +8,10 @@ if (process.env.GROVE_LIVE === "1") test.use({ baseURL: "https://grovefs.org" })
 async function checkWelcome(page) {
   await expect(page.locator('#workspace a[href="https://smithers.sh/app"]')).toHaveCount(0)
   await expect(page.locator("#workspace")).not.toContainText(/Cloud terminal|Requires separate Cloud access|Branches and edits stay|Download changes before/)
-  await expect(page.getByRole("button", { name: "Open repo" })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Choose local folder" })).toBeVisible()
+  await expect(page.getByLabel("Public GitHub repository")).toBeHidden()
+  await expect(page.locator(".advanced button")).toBeHidden()
+  await expect(page.getByText("Advanced", { exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Choose a folder" })).toBeVisible()
   await expect(page.locator("#workspace-connect")).toBeVisible()
 }
 
@@ -21,7 +23,7 @@ async function choose(page, info, files) {
     await writeFile(path, data)
   }))
   const picker = page.waitForEvent("filechooser")
-  await page.getByRole("button", { name: "Choose local folder" }).click()
+  await page.getByRole("button", { name: "Choose a folder" }).click()
   await (await picker).setFiles(root)
   return root
 }
@@ -32,6 +34,28 @@ async function fork(page, name) {
   await page.getByRole("button", { name: "Create branch" }).click()
   await expect(page.getByLabel("Select branch")).toHaveValue(name)
 }
+
+test("folder picker and public repo disclosure work with keyboard on desktop and mobile", async ({ page }) => {
+  const requests = []
+  await page.route("https://api.github.com/**", route => { requests.push(route.request().method()); return route.abort() })
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    await page.goto("/app/")
+    await checkWelcome(page)
+    const picker = page.waitForEvent("filechooser")
+    await page.getByRole("button", { name: "Choose a folder" }).press("Enter")
+    expect(await (await picker).element().evaluate(input => input.webkitdirectory)).toBe(true)
+    const summary = page.locator(".advanced summary")
+    await summary.press("Space")
+    await page.keyboard.press("Tab")
+    await expect(page.getByLabel("Public GitHub repository")).toBeFocused()
+    await expect(page.getByRole("button", { name: "Open repo" })).toBeVisible()
+    expect(await page.locator("#grove-space").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await summary.press("Enter")
+    await checkWelcome(page)
+  }
+  expect(requests).toEqual([])
+})
 
 test("offline folder import, nested forks, UTF-8 accounting, download and discard", async ({ page, context, baseURL }, info) => {
   const requests = []
@@ -94,7 +118,7 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
   await expect(editor).toHaveCount(0)
   await expect(stats).toHaveText("No project open")
   await expect(page.locator("#storage dd")).toHaveText(["", "", "", "", ""])
-  await expect(page.getByRole("button", { name: "Choose local folder" })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Choose a folder" })).toBeEnabled()
   expect(requests).toEqual([])
   await context.setOffline(false)
   await page.reload()
@@ -158,6 +182,7 @@ test("a slow GitHub response cannot replace a folder opened and edited in the me
     } else await route.fulfill({ json: { default_branch: "trunk" } })
   })
   await page.goto("/app/")
+  await page.locator(".advanced summary").click()
   await page.getByLabel("Public GitHub repository").fill("grove/sample")
   const open = page.getByRole("button", { name: "Open repo" })
   // The project picker is detached while editing. Wait for its original
@@ -188,6 +213,7 @@ test("invalid repositories stay local and failed or truncated imports recover", 
     return route.fulfill({ json: { truncated: true, tree: [] } })
   })
   await page.goto("/app/")
+  await page.locator(".advanced summary").press("Enter")
   const repo = page.getByLabel("Public GitHub repository")
   const open = page.getByRole("button", { name: "Open repo" })
   for (const invalid of ["orchard", "org/../trees", "org/.", "https://example.org/org/trees"]) {
@@ -257,6 +283,7 @@ test("GitHub metadata deduplicates aliases without fetching extra blobs and miss
   await page.goto("/app/")
   const meter = page.locator("#storage summary")
   for (const project of ["aliases", "missing"]) {
+    await page.locator(".advanced summary").click()
     await page.getByLabel("Public GitHub repository").fill("grove/" + project)
     await page.getByRole("button", { name: "Open repo" }).click()
     await expect(page.getByLabel("File content")).toHaveValue("hello\n")

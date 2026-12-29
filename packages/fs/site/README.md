@@ -17,7 +17,7 @@ Open [the local workspace](http://127.0.0.1:8080/app/) directly. The static serv
 
 ### Example handoff to native
 
-1. Capture the empty workspace at 1280 × 780 and 390 × 780 logical pixels. Try the repository and folder controls with keyboard and pointer. Check invalid input, recovery and focus. Repeat with an agent connected when relevant.
+1. Capture the empty workspace at 1280 × 780 and 390 × 780 logical pixels. Use **Choose a folder** with keyboard and pointer. Expand **Advanced**, check public GitHub import, then collapse it. Capture both states. Check invalid input, recovery and focus. Repeat with an agent connected when relevant.
 2. Open a disposable folder containing only README.md with the four UTF-8 bytes “seed” and no newline. Fork a branch and observe 4 B used and 4 B saved. Replace its text with “oak”. Expect 7 B used and 0 B saved. Switch back and confirm the original contents. Expand the meter and compare the breakdown.
 3. After deployment, hand off the exact web commit and URL, screenshots, dimensions, inputs and outcomes to the native owner in smithersai/hub under grove/desktop. Repeat the scenario at comparable window sizes. Compare layout, wording, controls, transitions, focus, errors and state changes side by side. Report unsupported steps as gaps.
 4. Record the reason for each intentional difference, such as a native folder picker, persistent local work, Git permissions or a different storage scope. Keep native performance and OS integration. Differences in capability do not justify unrelated design drift.
@@ -183,5 +183,5 @@ email login appear during the agent's OAuth flow, outside the workspace.
 The browser preview reads local files selected by the user or a public repo
 from GitHub. Forks share unchanged file objects in memory. Edits replace a
 single object in the active branch and can be downloaded. Closing or refreshing
-the tab discards the workspace. The welcome screen offers local folders
-and public repositories. Cloud access remains separate from this preview.
+the tab discards the workspace. **Choose a folder** opens the local picker immediately.
+**Advanced** reveals the optional public GitHub import. Cloud access remains separate from this preview.

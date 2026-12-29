@@ -15,6 +15,34 @@
 #workspace button { cursor: pointer }
 #workspace form button { background: #fff6ce; color: #143831 }
 #workspace button:hover { background: #daf49e; color: #103732 }
+#workspace .choose-folder {
+  display: inline-flex; align-items: center; justify-content: center; gap: 11px; min-height: 54px;
+  margin-top: 10px; padding: 13px 28px; border-radius: 31px 22px 33px 21px / 24px 29px 23px 27px;
+  border: 1px solid #f4d880; background: #fff4c6; color: #113c2f; font-size: 17px; font-weight: 590;
+  box-shadow: 0 5px 24px #00161545
+}
+#workspace .choose-folder:hover { background: #f3ffc8 }
+#workspace .choose-folder::before {
+  content: ""; width: 24px; height: 24px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23113c2f' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 18V6q0-2 2-2h4l3 3h7q2 0 2 2v2M5 20q-2 0-2-2l2-7h18l-2 7q-.5 2-3 2z'/%3E%3C/svg%3E") center / contain no-repeat
+}
+#workspace .advanced { width: min(100%, 430px); margin: 9px auto 0 }
+#workspace .advanced summary {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 13px;
+  list-style: none; cursor: pointer; font-size: 15px; color: #e3ecd8
+}
+#workspace .advanced summary::-webkit-details-marker { display: none }
+#workspace .advanced summary::after {
+  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg)
+}
+#workspace .advanced[open] summary::after { transform: translateY(2px) rotate(225deg) }
+#workspace .advanced summary:hover { color: #fff5c2 }
+#workspace .desk :focus-visible { outline: 2px solid #f3db83; outline-offset: 3px }
+#workspace .advanced label { display: block; margin-top: 16px; font-size: 16px }
+#workspace .advanced form { margin: 12px 0 }
+#workspace .advanced input { font-size: 16px }
+#workspace .advanced p { font-size: 14px; color: #d7e4d2; text-wrap: balance }
 .worktree-desk { width: min(100%, 1450px); min-width: 0; display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 12px; text-align: left }
 #workspace .worktree-desk > :is(.branch-bar,form) { grid-column: 1/-1; margin: 0 }
 .branch-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }

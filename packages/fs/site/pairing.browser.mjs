@@ -103,7 +103,7 @@ test("OAuth discovery, grant isolation, tab approval, refresh, navigation and re
   await p.getByText("Each agent gets a file system.", { exact: true }).waitFor()
   await first.call("enter_grove", {})
   await p.locator("#grove-space").waitFor()
-  await p.getByRole("button", { name: "Choose local folder" }).waitFor()
+  await p.getByRole("button", { name: "Choose a folder" }).waitFor()
   assert.ok(await p.locator("#workspace-connect").isHidden())
   assert.ok(p.url() === origin + "/app/")
   await first.call("clear_subtitle", {})

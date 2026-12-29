@@ -15,7 +15,7 @@ const files = new Map()
 const failures = []
 const types = { ".mjs": "text/javascript", ".css": "text/css", ".txt": "text/plain", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp" }
 const server = createServer((req, res) => {
-  const file = files.get(req.url)
+  const file = files.get(req.url === "/app/" ? "/app/index.html" : req.url)
   const type = types[extname(req.url)] ?? "text/html; charset=utf-8"
   res.writeHead(file ? 200 : 404, { "Content-Type": type })
   res.end(file)
@@ -28,7 +28,7 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt,app/*.mjs,app/*.css}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt,app/*.mjs,app/*.css,app/index.html}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
@@ -54,7 +54,7 @@ async function open(t, { freezeTime, ...options } = {}, path = "/") {
   await p.route("**/*", route => {
     const url = new URL(route.request().url())
     if (url.origin === origin && url.pathname === "/api/sessions") return route.fulfill({ status: 503 })
-    if (url.origin === origin && files.has(url.pathname)) return route.continue()
+    if (url.origin === origin && (url.pathname === "/app/" || files.has(url.pathname))) return route.continue()
     failures.push(url.href)
     return route.abort()
   })
@@ -400,7 +400,7 @@ test("entering Grove by button and agent supports captions and reduced motion", 
   await p.locator("#grove-space").waitFor()
   assert.equal(await p.locator("#connect").isHidden(), true)
   assert.equal(await p.locator("#passage").isHidden(), true)
-  await p.getByRole("button", { name: "Choose local folder" }).waitFor()
+  await p.getByRole("button", { name: "Choose a folder" }).waitFor()
   assert.ok(await p.locator("#workspace-connect").isHidden())
   assert.ok(await p.locator("#workspace").isVisible())
   assert.equal(new URL(p.url()).pathname, "/app/")
@@ -441,7 +441,7 @@ test("direct entry opens the workspace without loading a login flow", async t =>
     return body ? route.fulfill({ contentType: types[extname(url.pathname)], body }) : route.abort()
   })
   await p.goto(app)
-  const folder = p.getByRole("button", { name: "Choose local folder" })
+  const folder = p.getByRole("button", { name: "Choose a folder" })
   await folder.waitFor()
   assert.equal(authLoads, 0)
   assert.equal(await p.getByRole("button", { name: "Sign in" }).count(), 0)

@@ -69,7 +69,7 @@ test("retry an interrupted approval without changing the code or leaving the wor
   await expect(page.getByRole("status").filter({ hasText: "Saved by sharing" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByText("Saved by sharing")).toBeHidden()
-  await expect(page.getByLabel("Public GitHub repository")).toBeEditable()
+  await expect(button(page, "Choose a folder")).toBeEnabled()
 })
 
 test("two approved tabs on the same account keep navigation, captions and disconnect independent", async ({ page, context, grove }) => {
@@ -129,7 +129,7 @@ test("cancel a cinematic entrance and re-enter with keyboard and browser history
   await page.locator(".pitch [data-connect]").press("Enter")
   await page.locator("#use-browser").press("Enter")
   await expect(page.locator("#workspace")).toBeFocused()
-  await expect(page.getByLabel("Public GitHub repository")).toBeEditable()
+  await expect(button(page, "Choose a folder")).toBeEnabled()
   await page.goBack()
   await expect(page.locator(".pitch [data-connect]")).toBeVisible()
   await page.goForward()

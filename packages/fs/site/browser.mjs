@@ -31,8 +31,12 @@ export function mount(root) {
   form.append(repo, open)
   const notice = el("p")
   notice.setAttribute("role", "status")
-  home.append(welcome, el("p", "Open a public GitHub repo or a local folder."), form,
-    button("Choose local folder", () => local.click(), "choose-folder"), local, notice)
+  const advanced = el("details", "", "advanced")
+  const githubLabel = el("label", "Public GitHub repository")
+  repo.id = githubLabel.htmlFor = "github-repo"
+  advanced.append(el("summary", "Advanced"), githubLabel, form,
+    el("p", "Grove requests the file list and selected files directly from GitHub."))
+  home.append(welcome, button("Choose a folder", () => local.click(), "choose-folder"), local, advanced, notice)
   root.replaceChildren(home)
 
   const meter = document.querySelector("#storage")
@@ -255,6 +259,7 @@ export function mount(root) {
     bar.append(button("← Projects", () => {
       if (reading && !confirm("Close this workspace? Branches and edits in this tab will be discarded.")) return
       showStorage(0, null)
+      advanced.open = false
       root.replaceChildren(home)
     }), el("strong", name), branches, button("Fork branch", () => {
       fork.hidden = !fork.hidden
