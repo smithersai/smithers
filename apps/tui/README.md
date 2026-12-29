@@ -212,6 +212,10 @@ Each run remembers its answers. `y` allows that same request again. For file
 edits, `a` covers the rest of the workspace except `.git` and `.jj`. It does
 not extend to another run or a file outside the workspace.
 
+The preview shows a UTF-8 byte order mark as `[BOM]`. For example, replacing
+a file with the same text minus its mark shows one removed line and one added
+line. Targeted edits preserve the existing mark.
+
 Use `n` to refuse a file change for the rest of the run. The refusal covers
 edits, writes, patches and commands that can change the file by naming it or
 declaring a write that covers it. Other commands ask again even after `a` or
