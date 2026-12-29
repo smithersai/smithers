@@ -176,7 +176,7 @@ export const rows = (
     return picker.plan.entries.map((entry) => ({
       key: entry.path,
       label: `${picker.checked.has(entry.path) ? "[x]" : "[ ]"} ${entry.path}`,
-      hint: entry.refused === undefined ? Undo.counts(entry) : Undo.words[entry.refused],
+      hint: Undo.hint(entry),
       value: entry.path
     }))
   }

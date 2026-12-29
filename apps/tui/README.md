@@ -471,9 +471,13 @@ and Enter undoes the checked ones; Space unchecks one. In an agent tab these
 are **Alt+V** and **Alt+U**. Files a shell command
 wrote undo from the call's captured receipt; a named write another worker made
 during that command stays out of it, even one that reached its file through a
-symlink. A file changed since the run, a path outside the working directory
-(directly or through a symlink), and a binary or large change are listed
-unchecked with the reason; the other files still undo.
+symlink. Files with conflicting edits, paths outside the working directory
+(including symlinks that lead outside) and binary or large changes appear
+unchecked with a reason. A file with only a permission change stays unchecked
+and reads `permissions only`. The other files still undo.
+Undo matches line endings exactly. If a later edit changes the final newline
+of a matched line, the checklist shows `changed since`. Unrelated lines outside
+the matched section stay intact.
 Undo preserves a UTF-8 byte order mark and restores permissions after deletion
 or a combined text and permission change. A later permission change blocks
 that restoration. If rollback fails, the warning names the affected files.

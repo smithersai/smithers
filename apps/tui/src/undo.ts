@@ -6,7 +6,7 @@
  * person kept checked, rolling back on an IO error.
  */
 import * as SubagentCard from "@smthrs/rpc/SubagentCard"
-import { applyPatch, reversePatch } from "diff"
+import { parsePatch } from "diff"
 import { randomUUID } from "node:crypto"
 import { chmod, mkdir, realpath, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import { basename, dirname, join, resolve } from "node:path"
@@ -14,6 +14,7 @@ import { within } from "./approvals.ts"
 import * as Changes from "./changes.ts"
 import * as Log from "./log.ts"
 import type * as Transcript from "./transcript.ts"
+import { undoText } from "./undoText.ts"
 
 interface Rollback {
   readonly restored?: boolean
@@ -75,6 +76,7 @@ export interface Entry extends Partial<File> {
   readonly removed: number
   readonly state?: State
   readonly refused?: Refusal
+  readonly modeOnly?: true
   /** The paths undone only together with this one: both sides of a move. */
   readonly with: ReadonlyArray<string>
 }
@@ -191,6 +193,12 @@ const outside = (cwd: string, path: string): boolean => {
   return inside === undefined || inside === ""
 }
 
+const modeOnly = ({ patch }: Changes.Patch) => {
+  const [one, more] = parsePatch(patch)
+  return more === undefined && one?.hunks.length === 0 && one.isBinary !== true &&
+    one.oldMode !== undefined && one.newMode !== undefined && one.oldMode !== one.newMode
+}
+
 /**
  * Each file's restored content, reading only. A file changed since the run, a
  * path outside the workspace, and a binary or large change are refused one by
@@ -256,7 +264,7 @@ export const plan = async (
       ? false
       : parsed.hunks.length === 0
       ? content ?? ""
-      : applyPatch(content ?? "", reversePatch(parsed))
+      : undoText(content ?? "", parsed)
     if (restored === false || (before === undefined && restored !== "")) {
       refuse(path, "changed")
       continue
@@ -303,7 +311,9 @@ export const plan = async (
     const why = reason(path)
     if (why !== undefined) {
       const was = stateOf(patches)
-      kept.push({ ...shared, ...(was === undefined ? {} : { state: was }), refused: why })
+      const permissions = why === "unrendered" && patches.length > 0 && patches.every(modeOnly)
+      const detail = permissions ? { modeOnly: true as const } : {}
+      kept.push({ ...shared, ...detail, ...(was === undefined ? {} : { state: was }), refused: why })
       continue
     }
     const current = seeded.get(resolve(cwd, path))
@@ -528,10 +538,11 @@ const because: Readonly<Record<string, string>> = {
 }
 
 /** A refused row's words. */
-export const words: Readonly<Record<Refusal, string>> = {
+export const words: Readonly<Record<Refusal | "permissions", string>> = {
   changed: "changed since",
   outside: "outside workspace",
   unrendered: "binary or large",
+  permissions: "permissions only",
   redacted: "held a credential"
 }
 
@@ -560,11 +571,17 @@ export const message = (failure: Failure): string => {
   }
 }
 
+const reason = (entry: Entry) => entry.modeOnly === true ? "permissions" : entry.refused
+export const hint = (entry: Entry) => {
+  const why = reason(entry)
+  return why === undefined ? counts(entry) : words[why]
+}
+
 /** Toast text when every file of a plan is refused. */
 export const refusal = (plan: Plan): string =>
   `Not undone · ${
-    (["changed", "outside", "unrendered", "redacted"] as const).flatMap((why) => {
-      const paths = plan.entries.filter((entry) => entry.refused === why).map((entry) => entry.path)
+    (["changed", "outside", "unrendered", "permissions", "redacted"] as const).flatMap((why) => {
+      const paths = plan.entries.filter((entry) => reason(entry) === why).map((entry) => entry.path)
       return paths.length === 0 ? [] : [`${words[why]}: ${paths.join(", ")}`]
     }).join(" · ")
   }`
