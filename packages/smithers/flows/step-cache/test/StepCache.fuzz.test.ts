@@ -2,6 +2,7 @@ import * as TestDatabase from "@smthrs/database/test/TestDatabase"
 import { Fuzz } from "@smthrs/fuzz"
 import { Arbitrary, Effect, Layer, Logger, Option, Result, Schema } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
+import * as SqlClient from "effect/sql/SqlClient"
 import { describe, expect, it } from "vitest"
 import { CacheStore, CombinedCacheStore, Migrations, RemoteCacheStore } from "../src/index.ts"
 import * as SqlCacheStore from "../src/internal/SqlCacheStore.ts"
@@ -11,7 +12,7 @@ const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFF
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261122")
 
 describe("@smthrs/step-cache comprehensive SQLite, Combined & Remote fuzz invariants", () => {
-  it("SqlCacheStore put/get/evict/importHead/sweepExpired/maxAgeMs/rebuildHeads match an exact reference model over real in-memory SQLite", async () => {
+  it("SqlCacheStore put/get/evict/importHead/sweepExpired/maxAgeMs/rebuildHeads match an exact reference model on the matrix database", async () => {
     const keyArb = Schema.Literals(["key_a", "key_b", "key_c", "key_d"])
     const opArb = Schema.Union([
       Schema.Struct({
@@ -60,6 +61,18 @@ describe("@smthrs/step-cache comprehensive SQLite, Combined & Remote fuzz invari
         Arbitrary.schema(Schema.Array(opArb).pipe(Schema.check(Schema.isMaxLength(28)))),
         (ops) =>
           Effect.gen(function*() {
+            // Each sample (including a shrink or replay) starts with a new
+            // service and both tables empty. Keep real transaction boundaries
+            // without paying for a PostgreSQL schema and migrations per sample.
+            const sql = yield* SqlClient.SqlClient
+            yield* sql`DELETE FROM flows_step_cache`
+            yield* sql`DELETE FROM flows_step_cache_recorded`
+            const remaining = yield* sql`
+              SELECT key_digest FROM flows_step_cache
+              UNION ALL SELECT key_digest FROM flows_step_cache_recorded
+              LIMIT 1
+            `
+            if (remaining.length !== 0) return false
             const store = yield* CacheStore.CacheStore
             const head = new Map<string, RefRow>()
             const ledger = new Map<string, { readonly val: number; readonly ts: number }>()
@@ -182,15 +195,10 @@ describe("@smthrs/step-cache comprehensive SQLite, Combined & Remote fuzz invari
             const badSweep = yield* Effect.result(store.sweepExpired(-1))
             if (Result.isSuccess(badSweep)) return false
             return true
-          }).pipe(
-            Effect.provide(
-              Layer.mergeAll(
-                CacheStore.layer.pipe(Layer.provideMerge(Layer.provideMerge(Migrations.layer, TestDatabase.layer))),
-                Logger.layer([])
-              )
-            )
-          ),
+          }).pipe(Effect.provide(CacheStore.layer)),
         { seed, executions }
+      ).pipe(
+        Effect.provide(Layer.mergeAll(Layer.provideMerge(Migrations.layer, TestDatabase.layer), Logger.layer([])))
       )
     )
     const failure = Fuzz.formatReport(report)
