@@ -100,9 +100,11 @@ test("social card selection updates the preview and the download together", asyn
   }
 })
 
-test("card downloads are available before scripts load", async ({ browser, baseURL }) => {
-  const page = await browser.newPage({ javaScriptEnabled: false, baseURL })
-  await page.goto("/brand")
-  await expect(page.locator("#cards").getByRole("link", { name: "Trees" })).toHaveAttribute("href", "/brand-assets/smithers-trees.png")
-  await page.close()
+test.describe("Without JavaScript", () => {
+  test.use({ javaScriptEnabled: false })
+
+  test("card downloads are available before scripts load", async ({ page }) => {
+    await page.goto("/brand")
+    await expect(page.locator("#cards").getByRole("link", { name: "Trees" })).toHaveAttribute("href", "/brand-assets/smithers-trees.png")
+  })
 })
