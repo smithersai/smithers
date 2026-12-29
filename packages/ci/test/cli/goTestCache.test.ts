@@ -24,6 +24,11 @@ import { compiledCode } from "../../src/generate/Render.ts"
 import { probe } from "../../src/replay/Jail.ts"
 import { bin, commit, git, head, hostRunner, observes, remove, spawn } from "./repo.ts"
 
+// Go creates a cache file and updates its timestamps from different threads.
+// Use the guarded syscall trace here for completed calls. The supervisor must
+// refuse reuse when it cannot order those operations.
+const recording = { SMTHRS_OBSERVE_WITH: "strace" }
+
 const made: Array<string> = []
 afterAll(() => made.forEach(remove))
 
@@ -136,6 +141,7 @@ const runner = (base: string, source: string) => {
       maxBuffer: 64 * 1024 * 1024,
       env: {
         ...process.env,
+        ...recording,
         HOME: home,
         CI: "true",
         GITHUB_ACTIONS: "true",
@@ -189,7 +195,10 @@ describe.skipIf(!hasGo)("a Go test that reads a file through a child process", (
     const { source } = repository("go-stale-replay", ["go test ./..."], hostRunner)
     commit(source, "docs only", { "docs/readme.md": "# Fixture\n\nMore words.\n" })
     commit(source, "value broken", { "testdata/value.txt": "bad\n" })
-    const outcome = await spawn(bin, ["--commits", "2", "--no-trial", "--no-apply-check", "--json"], source)
+    const outcome = await spawn(bin, ["--commits", "2", "--no-trial", "--no-apply-check", "--json"], source, {
+      ...process.env,
+      ...recording
+    })
     expect(outcome.code, outcome.stderr).toBe(0)
     const report = JSON.parse(outcome.stdout) as ReplayReport
     // Oldest first: the commit that changes a file no step reads, then the one that breaks the value.
