@@ -1,10 +1,10 @@
-// Native scrolling drives the story even when the cover is paused.
+// Native scrolling drives the story even when motion is reduced.
 {
   const one = selector => document.querySelector(selector)
   const cover = one(".cover")
   const panorama = one(".panorama")
   const forest = one(".canopy")
-  const motion = one("[data-motion]")
+  const explore = one(".explore")
   const reduced = matchMedia("(prefers-reduced-motion: reduce)")
   const portrait = matchMedia("(max-aspect-ratio: 4/5)")
   const wind = one(".wind").getContext("2d")
@@ -88,7 +88,7 @@
       limb(root, top + sh * .84, sh * .99, side * .045, sw * .093,
         (time - 1.34 - side * .08) / 1.85, 3, side * 4)
     }
-    // Let the near bank develop as one piece around the explorer and birds.
+    // Let the near bank develop as one piece around the pond and birds.
     growth.save()
     const bank = growth.createLinearGradient(0, h * .53, 0, h * .68)
     bank.addColorStop(0, "transparent")
@@ -106,40 +106,40 @@
   }
 
   // A seed hangs under its parachute. Its fine hairs open and flex separately.
-  function seed(px, py, scale, angle, phase, opacity) {
+  function seed(px, py, scale, angle, phase, opacity, ctx = wind) {
     if (opacity < .01) return
-    wind.save()
-    wind.translate(px, py)
-    wind.rotate(angle)
-    wind.scale(scale, scale)
-    wind.globalAlpha = opacity
-    wind.strokeStyle = "#fff8cf"
-    wind.lineWidth = 1.2
-    wind.beginPath()
-    wind.moveTo(0, 0)
-    wind.quadraticCurveTo(-2, 13, 2.5, 27)
-    wind.stroke()
-    wind.fillStyle = "#df9c40"
-    wind.beginPath()
-    wind.ellipse(3, 31, 2.5, 7, -.22, 0, PI * 2)
-    wind.fill()
-    wind.stroke()
-    wind.strokeStyle = "#fffce8"
+    ctx.save()
+    ctx.translate(px, py)
+    ctx.rotate(angle)
+    ctx.scale(scale, scale)
+    ctx.globalAlpha = opacity
+    ctx.strokeStyle = "#fff8cf"
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.quadraticCurveTo(-2, 13, 2.5, 27)
+    ctx.stroke()
+    ctx.fillStyle = "#df9c40"
+    ctx.beginPath()
+    ctx.ellipse(3, 31, 2.5, 7, -.22, 0, PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeStyle = "#fffce8"
     for (let j = 0; j < 44; j++) {
       const a = j * 2.4, spread = 25 + 4 * cos(j * 19)
       const u = cos(a) * spread, v = sin(a) * 8 - 15 - 3 * sin(j * 7)
-      wind.globalAlpha = opacity * (.49 + .4 * cos(j * 13))
-      wind.lineWidth = .85
-      wind.beginPath()
-      wind.moveTo(0, 0)
-      wind.quadraticCurveTo(u * .44, v + 5, u + 2 * sin(a + phase), v)
-      wind.stroke()
-      wind.fillStyle = "#fffcec"
-      wind.beginPath()
-      wind.ellipse(u + 2 * sin(a + phase), v, 2.3, .85, Math.atan2(v * .37, u), 0, PI * 2)
-      wind.fill()
+      ctx.globalAlpha = opacity * (.49 + .4 * cos(j * 13))
+      ctx.lineWidth = .85
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.quadraticCurveTo(u * .44, v + 5, u + 2 * sin(a + phase), v)
+      ctx.stroke()
+      ctx.fillStyle = "#fffcec"
+      ctx.beginPath()
+      ctx.ellipse(u + 2 * sin(a + phase), v, 2.3, .85, Math.atan2(v * .37, u), 0, PI * 2)
+      ctx.fill()
     }
-    wind.restore()
+    ctx.restore()
   }
 
   const trail = []
@@ -217,9 +217,54 @@
     backdrop.style.setProperty("--depth-x", (1 - 2 * event.clientX / innerWidth) * 1.2 + "%")
     backdrop.style.setProperty("--depth-y", (1 - 2 * event.clientY / innerHeight) * .9 + "%")
   })
+  // Paint each seed once. A tap sends them up in a fan before the breeze
+  // catches them. Keep the flight anchored to the painting as it scrolls.
+  function scatter(event) {
+    if (paused || event.target.closest("a, button, code, [popover]")) return
+    const scene = event.currentTarget
+    const rect = scene.getBoundingClientRect()
+    const px = event.clientX - rect.left, py = event.clientY - rect.top
+    const size = Math.min(1.1, Math.max(.78, rect.width / 1100))
+    const direction = py < 128 * size ? 1 : -1
+    const phase = Math.random() * 2 * PI
+    const flurry = document.createElement("span")
+    flurry.className = "flurry"
+    flurry.setAttribute("aria-hidden", "true")
+    const previous = scene.querySelectorAll(".flurry")
+    if (previous.length >= 3) previous[0].remove()
+    scene.append(flurry)
+    const flight = (dx, dy, turn, scale) =>
+      "translate(" + dx * size + "px," + dy * size + "px) rotate(" + turn + "rad) scale(" + scale + ")"
+    for (let i = 0; i < 8; i++) {
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = 144
+      seed(72, 72, size * (1.24 + .42 * cos(i * 5 + phase)), 0, phase + i, 1, canvas.getContext("2d"))
+      canvas.style.left = px + "px"
+      canvas.style.top = py + "px"
+      flurry.append(canvas)
+      const side = (i - 3.5) / 3.5
+      const rise = direction * (100 + 75 * sin(i * 4 + phase) ** 2 - 44 * side ** 2)
+      const animation = canvas.animate([
+        { transform: flight(0, 0, 0, .2), easing: "cubic-bezier(.18,.68,.32,1)" },
+        { transform: flight(side * 134, rise, side * 1.3, 1), offset: .38, opacity: 1 },
+        { transform: flight(side * 165 + 80, 48 + rise, .4 + sin(i), .8), opacity: 0 }
+      ], { duration: 1450 + i * 80, fill: "forwards" })
+      if (i === 7) animation.onfinish = () => flurry.remove()
+    }
+  }
+  for (const scene of document.querySelectorAll(".cover, .chapter:not(#water)")) scene.addEventListener("click", scatter)
+
   let current = -1
   function scrollStory() {
     const box = story.getBoundingClientRect()
+    // The paintings meet at both ends of the scroll. In between, lift the
+    // underwater scene by at most a quarter of a screen, never past the top.
+    const entering = box.top > 0 && box.top < height
+    backdrop.classList.toggle("diving", entering)
+    const progress = clamp(1 - box.top / height)
+    if (entering) backdrop.style.setProperty("--overlap", (paused ? .48 : .96) * box.top * progress + "px")
+    explore.style.setProperty("--cue", 1 - ramp(progress, 0, .15))
+    explore.classList.toggle("submerged", progress >= .15)
     if (box.top > innerHeight || box.bottom < 0) return
     // Chapter heights vary with the benchmark and with large text settings.
     const centers = chapters.map(node => node.offsetTop + node.offsetHeight / 2)
@@ -280,26 +325,18 @@
     paint()
     scrollStory()
   }
-  function label(button, active, name) {
-    button.setAttribute("aria-pressed", active)
-    button.setAttribute("aria-label", name)
-    button.title = name
-  }
   function setPaused(value) {
     paused = value
+    if (paused) document.querySelectorAll(".flurry").forEach(node => node.remove())
     backdrop.classList.toggle("still", paused)
-    for (const button of [motion, swim]) label(button, paused, paused ? "Play animation" : "Pause animation")
+    swim.setAttribute("aria-pressed", paused)
+    swim.title = paused ? "Play animation" : "Pause animation"
+    swim.setAttribute("aria-label", swim.title)
     startSwimming()
     schedule()
     scrollStory()
   }
-  motion.onclick = swim.onclick = () => setPaused(!paused)
-  one("[data-replay]").onclick = () => {
-    elapsed = 0
-    trail.length = 0
-    resize()
-    setPaused(false)
-  }
+  swim.onclick = () => setPaused(!paused)
   reduced.addEventListener("change", () => {
     if (reduced.matches) {
       elapsed = duration
@@ -331,28 +368,4 @@
   forest.addEventListener("load", resize)
   resize()
   setPaused(paused)
-
-  // Audio is fetched only after a gesture. Show the actual playback state.
-  const sound = one("[data-audio]")
-  const ambience = new Audio()
-  ambience.loop = true
-  ambience.volume = .55
-  function audioState() {
-    const playing = !ambience.paused
-    label(sound, playing, playing ? "Turn sound off" : "Turn sound on")
-    sound.lastElementChild.textContent = playing ? "Sound on" : "Sound off"
-  }
-  sound.onclick = async () => {
-    if (!ambience.src) ambience.src = "/art/grove.mp3"
-    if (!ambience.paused) return ambience.pause()
-    try {
-      await ambience.play()
-    } catch {
-      label(sound, false, "Sound unavailable. Try again")
-      sound.lastElementChild.textContent = "Try sound again"
-      ambience.removeAttribute("src")
-    }
-  }
-  ambience.onplaying = ambience.onpause = audioState
-  audioState()
 }

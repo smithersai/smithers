@@ -1,4 +1,4 @@
-import { prompt, promptNote, proof } from "./content.mjs"
+import { proof } from "./content.mjs"
 
 const chapters = [
   {
@@ -22,16 +22,12 @@ const chapters = [
   },
   {
     scene: "forest", label: "Try it on your repo", title: "Room to branch out",
-    body: (h, copyButton) => h.div.class("last").children(
-      h.p.children(promptNote),
-      h.div.class("local-actions").children(copyButton(h)),
+    body: (h, connectButton) => h.div.class("last").children(
+      h.p.children("Connect your coding agent to this tab, or ask it to open grovefs.org."),
+      h.div.class("local-actions").children(connectButton(h)),
       h.div.class("start-links").children(
-        h.button.attr("type", "button").attr("popovertarget", "install").children("View prompt"),
-        h.a.attr("href", "/docs/quickstart/").children("Quickstart →")),
-      h.div.attr("id", "install").attr("popover", "auto").attr("aria-labelledby", "prompt-label").children(
-        h.div.children(h.b.attr("id", "prompt-label").children("Install prompt"),
-          h.button.attr("type", "button").attr("popovertarget", "install").attr("popovertargetaction", "hide").children("Close")),
-        h.pre.attr("id", "prompt").attr("tabindex", "0").attr("aria-labelledby", "prompt-label").children(prompt)))
+        h.a.attr("href", "/llms.txt").children("Agent guide ↗"),
+        h.a.attr("href", "/docs/quickstart/").children("Quickstart →")))
   }
 ]
 
@@ -52,11 +48,9 @@ function comparison(h) {
 
 const paths = {
   arrow: "M12 3v17m-7-7 7 7 7-7",
-  external: "M5 19 19 5M6 5h13v13",
-  replay: "M3 10a9 9 0 1 1 1.9 8M3 4v6h6",
+  close: "M5 5l14 14M5 19L19 5",
   pause: "M8 5v14m8-14v14",
   play: "M6 4v16l13-8Z",
-  sound: "M2 10v4m4-7v10m4-14v18m4-13v8m4-11v14m4-9v4",
 }
 
 export function draw(h, icon) {
@@ -64,16 +58,11 @@ export function draw(h, icon) {
 }
 
 export function icons(html) {
-  return html.replace(/{{(arrow|external|replay|pause|play|sound)}}/g, (_, name) =>
+  return html.replace(/{{(arrow|close|pause|play)}}/g, (_, name) =>
     `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${name === "pause" ? 3 : 1.7}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`)
 }
 
-function control(h, name, label, ...children) {
-  return h.button.attr("type", "button").attr("aria-label", label).attr("title", label)
-    .attr("data-" + name, "").children(...children)
-}
-
-export function cover(h, copyButton, lead) {
+export function cover(h, connectButton, lead) {
   return h.div.class("cover").children(
     h.div.class("landscape").attr("aria-hidden", "true").children(
       h.div.class("panorama").children(
@@ -82,21 +71,15 @@ export function cover(h, copyButton, lead) {
         h.canvas.class("growth")),
       h.canvas.class("wind")),
     h.div.class("pitch").children(
-      h.h1.children("Grove"),
+      h.h1.attr("aria-label", "Grove").children(...[..."Grove"].map(letter => h.span.children(letter))),
       h.p.class("lead").children(lead),
-      h.div.class("local-actions").children(copyButton(h),
-        h.p.class("copied-note").attr("hidden", "").attr("aria-live", "polite").children("Paste into Claude Code or Codex in your repo."))
+      h.div.class("local-actions").children(connectButton(h))
     ),
-    h.div.class("foot").children(
-      control(h, "audio", "Turn sound on", draw(h, "sound"), h.span.children("Sound off")),
-      h.a.class("explore").attr("href", "#water").children("Scroll to explore", draw(h, "arrow")),
-      h.div.class("playback").children(
-        control(h, "replay", "Replay growth", draw(h, "replay")),
-        control(h, "motion", "Pause animation", draw(h, "pause"), draw(h, "play"))))
+    h.a.class("explore").attr("href", "#water").children("Scroll to explore", draw(h, "arrow"))
   )
 }
 
-export function story(h, copyButton) {
+export function story(h, connectButton) {
   return h.section.class("story").attr("id", "product").attr("aria-label", "How Grove works").children(
     h.div.class("plates").attr("aria-hidden", "true").children(
       ...chapters.map(({ scene }) => h.img.attr("alt", "").attr("loading", "lazy")
@@ -111,9 +94,39 @@ export function story(h, copyButton) {
         h.div.children(
           h.p.class("chapter-label").children(label),
           h.h2.attr("id", scene + "-title").children(title),
-          body(h, copyButton),
-          ...(scene === "water" ? [control(h, "swim", "Pause animation", draw(h, "pause"), draw(h, "play"))] : []),
+          body(h, connectButton),
+          ...(scene === "water" ? [h.button.attr("type", "button").attr("data-swim", "")
+            .attr("aria-label", "Pause animation").children(draw(h, "pause"), draw(h, "play"))] : []),
           ...(next ? [h.a.class("next").attr("href", "#" + next.scene)
             .attr("aria-label", next.title).children(draw(h, "arrow"))] : [])))
     })))
+}
+
+const clients = [
+  ["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"],
+  ["agy", "Antigravity"], ["other", "Other agent"]
+]
+export function connectPanel(h) {
+  const button = () => h.button.attr("type", "button")
+  return h.div.attr("id", "connect").attr("popover", "auto").attr("role", "dialog")
+    .attr("aria-labelledby", "connection-title").children(
+      button().class("dismiss").attr("aria-label", "Close").attr("popovertarget", "connect")
+        .attr("popovertargetaction", "hide").children(draw(h, "close")),
+      h.h2.attr("id", "connection-title").children("Connect agent"),
+      h.p.class("connection-status").attr("role", "status").children("Connect to this tab"),
+      h.div.class("choose").children(
+        h.p.attr("id", "instruction").attr("aria-live", "polite").children("Choose your agent, then paste the prompt in your project."),
+        h.div.class("choices").children(...clients.map(([id, name]) =>
+          button().attr("data-client", id).children(
+            ["claude", "codex", "cursor"].includes(id)
+              ? h.img.attr("alt", "").attr("src", "/" + id + ".svg").attr("width", "22").attr("height", "22")
+              : h.span.attr("aria-hidden", "true").class("symbol").children(id === "agy" ? "✧" : "⌘"),
+            h.span.children(name), "{{copy}}"))),
+        h.details.children(h.summary.children("View prompt"),
+          h.pre.attr("id", "prompt").attr("tabindex", "0").children("")),
+        h.small.children("Keep the prompt private. Your agent can see and show chapters in this tab. Nothing gets installed.")),
+      h.div.class("manage").attr("hidden", "").children(
+        button().attr("data-rotate", "").children("New token"),
+        button().attr("data-disconnect", "").children("Disconnect")),
+      h.p.class("direct").children("Or ask your agent to open ", h.a.attr("href", "/llms.txt").children("grovefs.org"), "."))
 }

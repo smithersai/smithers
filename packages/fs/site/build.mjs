@@ -2,8 +2,9 @@ import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:f
 import { dirname, join, posix } from "node:path"
 import { deviceHead as sharedDeviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
-import { copyLabel, description, lead, read, title } from "./content.mjs"
-import { cover, draw, icons, story } from "./story.mjs"
+import { agentGuide } from "./agent.mjs"
+import { description, lead, prompt, read, title } from "./content.mjs"
+import { connectPanel, cover, icons, story } from "./story.mjs"
 
 const sprout = read("sprout.svg")
 const deviceHead = sharedDeviceHead.replace('href="https://smithers.sh/apple-touch-icon.png"', 'href="/apple-touch-icon.png"')
@@ -14,15 +15,16 @@ const cardAlt = "Grove · Give each agent a folder without copying the whole rep
 const here = import.meta.dirname
 const docs = join(here, "../docs")
 
-function copyButton(h) {
-  return h.button.class("action primary").attr("type", "button").attr("data-copy", "")
-    .children("{{copy}}", h.span.attr("aria-live", "polite").children(copyLabel))
+function connectButton(h) {
+  return h.button.class("action primary").attr("type", "button").attr("data-connect", "")
+    .attr("popovertarget", "connect").children("{{leaf}}", "{{twig}}", h.span.children("Connect agent"), "{{branch-arrow}}")
 }
 
 function landing(h) {
   return h.main.class("hero").attr("id", "main").children(
-    cover(h, copyButton, lead),
-    story(h, copyButton)
+    cover(h, connectButton, lead),
+    story(h, connectButton),
+    connectPanel(h)
   )
 }
 
@@ -34,13 +36,17 @@ async function page(name, summary, view, path = "/") {
       h.a.class("logo").attr("href", "/").attr("aria-label", "Grove home").children("{{mark}}", h.b.children("Grove")),
       h.nav.attr("aria-label", "Resources").children(...(guide ? [] : [link(h, "#product", "How it works")]),
         link(h, "/docs/", "Docs"),
-        guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("GitHub", draw(h, "external")))
+        guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("{{star}}", "Star on GitHub"))
     ), view(h)
   ))
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)
     .map(name => name === "fonts" ? typography("/fonts") : sheet(name)).join("\n")
   const body = icons(illustrations(html
     .replace("{{mark}}", sprout)
+    .replace("{{star}}", read("star.svg"))
+    .replaceAll("{{leaf}}", read("leaf.svg"))
+    .replaceAll("{{twig}}", read("twig.svg"))
+    .replaceAll("{{branch-arrow}}", '<svg class="branch-arrow" width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12H22L15 5M22 12L15 19"/><path fill="currentColor" stroke="none" d="M10 12Q3 11 3 5Q10 6 10 12ZM13 12Q12 19 6 19Q6 13 13 12Z"/></svg>')
     .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>')))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
@@ -49,6 +55,7 @@ async function page(name, summary, view, path = "/") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${deviceHead}
+${guide ? "" : '<link rel="alternate" type="text/markdown" title="Grove for coding agents" href="/llms.txt"><meta name="referrer" content="no-referrer">'}
 ${previewHead(name, summary, "https://grovefs.org" + path, card, cardAlt)}
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
@@ -57,7 +64,7 @@ ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" 
 </head>
 <body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : "<script>" + ["copy.js", "shoal.js", "forest.js"].map(read).join("\n") + "</script>"}
+${guide ? "" : "<script>" + ["connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
 </body>
 </html>\n`
 }
@@ -133,6 +140,11 @@ if (import.meta.main) {
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, html)
   }
+  writeFileSync(join(out, "llms.txt"), agentGuide + "\n")
+  for (const agent of ["claude", "codex", "cursor"]) {
+    const name = agent + ".svg"
+    copyFileSync(join(here, "../../../apps/patterns-site/site", name), join(out, name))
+  }
   mkdirSync(join(out, "fonts"), { recursive: true })
   for (const family of fontFamilies) {
     const font = "fonts/" + family + ".woff2"
@@ -144,7 +156,7 @@ if (import.meta.main) {
   }
   copyFileSync(join(type, "OFL.txt"), join(out, "fonts/newsreader-OFL.txt"))
   mkdirSync(join(out, "art"), { recursive: true })
-  for (const file of globSync("*.{webp,mp3}", { cwd: join(here, "art") })) {
+  for (const file of globSync("*.webp", { cwd: join(here, "art") })) {
     copyFileSync(join(here, "art", file), join(out, "art", file))
   }
   for (const file of ["og.png", "apple-touch-icon.png"]) copyFileSync(join(here, "art", file), join(out, file))

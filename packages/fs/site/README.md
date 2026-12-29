@@ -1,6 +1,6 @@
 # Grove site
 
-A static page and docs for **Grove** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
+A painted homepage, live agent connections and docs for **Grove** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
 
 ```sh
 node packages/fs/site/build.mjs
@@ -16,7 +16,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
 
 The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Grove costs in time beside what it saves in disk. Keep it that way.
 
-The prompt and the quickstart install one pinned revision, `commit` in `content.mjs`. Before you move it, check that the `macOS workspace` workflow passed on the new one: the Linux jobs do not build this part of the program.
+Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The connection prompt must never ask an agent to install software or change local configuration.
 
 The docs share the [CI site](../../ci/scripts/site) shell and typography. Screenshots go to `screenshots/`, which is not committed.
 
@@ -29,29 +29,51 @@ Commit both generated PNGs in `art/`. Grove serves the link preview and home scr
 
 ## Forest homepage
 
-The Effect UI shell renders all five chapters and the install prompt at build time.
+The Effect UI shell renders all five chapters and the agent picker at build time.
 [story.mjs](story.mjs) holds the chapter text and controls. [forest.js](forest.js)
 draws windblown seeds and a branching mask over the paintings in [art](art/).
 [shoal.js](shoal.js) draws fish, moving light and bubbles in the first chapter.
 [forest.css](forest.css) sets the layout, including a separate portrait composition.
 Newsreader and its license come from the [Factory site](../../../apps/factory-site/fonts).
-The forest recording loads only when a visitor turns on sound. All assets are served locally.
+All assets are served locally. The page is silent.
 
 To check a build, open the local URL above. Watch seeds reach the banks and the
-forest grow. Move the pointer, pause and replay. Follow **Scroll to explore**
+forest grow. Click or tap the painting to scatter seeds. Scroll partway down and
+back up to see the pond blend into the underwater scene. Follow **Scroll to explore**
 or **How it works** to see separate branch folders, shared files, the three-agent
 disk comparison and native Git worktrees. Move the pointer through a school of
-fish or tap the water. The fish scatter and return, and bubbles rise from the
-contact point. The pause controls on the cover and in the water stay in sync.
-The last forest scene has the
-quickstart and the install prompt. No separate product section follows it.
+fish or tap the water. Ripples spread, bubbles rise and nearby fish dart away
+before returning to the school. The pause button in the water stops motion
+throughout the page. The last forest scene has the quickstart and another
+**Connect agent** button. With reduced motion, the finished painting and text
+appear immediately. Without JavaScript, the agent guide and chapters still work.
 
-Verify that **View prompt** opens the pinned prompt, and that **Copy install
-prompt** copies the same text. Clipboard access needs localhost or HTTPS.
-If access is denied, the page opens and selects the prompt for manual copying.
+## Agent pairing
 
-With reduced motion, expect the finished painting on arrival and instant chapter
-changes. With scripting off, expect a static page with readable chapters and
-the complete prompt. The animation makes no changes to repository or browser
-storage. Ship the generated HTML, fonts and art together. Restore the previous
-static build together if a rollback is needed.
+**Connect agent** creates a private session for this tab. Choosing an agent copies
+a prompt for the session. **View prompt** shows the same text. If clipboard access
+fails the page selects the prompt for manual copying. A static server has no
+session bridge and offers the public guide prompt instead.
+
+Agents can also start with [the guide](https://grovefs.org/llms.txt) and call
+`get_grove_state` at the public [MCP endpoint](https://grovefs.org/mcp) over
+Streamable HTTP. The `create_grove_session` tool returns a one-time browser
+link and a separate agent token. Keep both private.
+
+[worker.mjs](worker.mjs) pairs a browser WebSocket to its own Durable Object.
+The browser stores session credentials in tab-scoped session storage. The
+agent uses its bearer token to read the guide, check the current chapter or
+request a chapter change. No repository access or command execution is exposed.
+**New token** replaces the agent credential. **Disconnect** revokes the whole
+session. Sessions expire after 24 hours.
+
+Run the integration test against a Worker preview with the session and rate limit
+bindings from [alchemy.run.ts](alchemy.run.ts). The test creates its own sessions,
+verifies both directions, rotates the credential and disconnects.
+
+```sh
+GROVE_TEST_ORIGIN=https://your-worker-preview.example node --test packages/fs/site/pairing.browser.mjs
+```
+
+Ship the Worker and generated assets together. The build uses the agent marks
+in `apps/patterns-site/site` alongside the shared fonts and site shell.

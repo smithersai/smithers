@@ -13,7 +13,7 @@ const dir = import.meta.dirname
 const documents = globSync("**/*.md", { cwd: join(dir, "../docs") })
 const files = new Map()
 const failures = []
-const types = { ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp", ".mp3": "audio/mpeg" }
+const types = { ".txt": "text/plain", ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp" }
 const server = createServer((req, res) => {
   const file = files.get(req.url)
   const type = types[extname(req.url)] ?? "text/html; charset=utf-8"
@@ -28,11 +28,10 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png,*.svg,llms.txt}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
-  files.set("/favicon.svg", read("./dist/favicon.svg"))
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
   origin = "http://127.0.0.1:" + server.address().port
   const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH
@@ -47,17 +46,23 @@ after(async () => {
   assert.deepEqual(failures, [])
 })
 
-async function open(t, options = {}, path = "/") {
+async function open(t, { freezeTime, ...options } = {}, path = "/") {
   const p = await browser.newPage(options)
   t.after(() => p.close())
   p.setDefaultTimeout(4500)
   p.on("pageerror", e => failures.push(e.message))
   await p.route("**/*", route => {
     const url = new URL(route.request().url())
+    if (url.origin === origin && url.pathname === "/api/sessions") return route.fulfill({ status: 503 })
     if (url.origin === origin && files.has(url.pathname)) return route.continue()
     failures.push(url.href)
     return route.abort()
   })
+  if (freezeTime) {
+    const now = Date.now()
+    await p.clock.install({ time: now })
+    await p.clock.pauseAt(now + 1000)
+  }
   await p.goto(origin + path)
   await p.evaluate(() => document.fonts.ready)
   return p
@@ -84,22 +89,22 @@ test("every Grove page previews its own address and Grove artwork", async () => 
   }
 })
 
-test("the painted walkthrough includes both modes, the comparison and the full prompt without JavaScript", async t => {
+test("the painted walkthrough includes both modes, the comparison and the agent guide without JavaScript", async t => {
   for (const javaScriptEnabled of [true, false]) {
     const p = await open(t, { javaScriptEnabled, viewport: { width: 1440, height: 900 } })
     assert.equal(await p.locator("h1").textContent(), "Grove")
-    assert.match(await p.locator(".pitch .lead").textContent(), /Git branch without copying/)
+    assert.match(await p.locator(".pitch .lead").textContent(), /filesystem without copying the filesystem/)
     assert.deepEqual(await p.locator(".chapter a[href^='/docs/']").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
-    assert.equal(await p.locator("#prompt").textContent(), prompt)
+    assert.match(files.get("/llms.txt").toString(), /create_grove_session/)
     assert.deepEqual(await p.locator(".chapter h2").allTextContents(), [
       "A folder for every branch", "One copy on disk", "Disk used by three agents", "Native Git worktrees", "Room to branch out"
     ])
     assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
-    assert.ok(await p.locator("#prompt").isHidden())
-    await p.getByRole("button", { name: "View prompt" }).click()
-    assert.ok(await p.locator("#prompt").isVisible())
+    await p.locator(".cover [data-connect]").click()
+    assert.ok(await p.locator("#connect .direct a").isVisible())
+    assert.equal(await p.locator("#connect .direct a").getAttribute("href"), "/llms.txt")
     await p.getByRole("button", { name: "Close" }).click()
-    assert.ok(await p.locator("#prompt").isHidden())
+    assert.ok(await p.locator("#connect").isHidden())
     assert.deepEqual(await p.locator(".proof dd b").allTextContents(), ["3.4 GB", "1.0 GB"])
     assert.deepEqual(await p.locator(".proof dd span").allTextContents(), ["1.1 GB each", "0.3 GB each"])
     const [worktree, fs] = await p.locator(".track > div").evaluateAll(bars => bars.map(bar => bar.getBoundingClientRect().width))
@@ -107,35 +112,89 @@ test("the painted walkthrough includes both modes, the comparison and the full p
     assert.ok(Math.abs(fs / worktree - now / before) < .005)
     // The bar and the number must not hide what it costs.
     assert.ok(await p.locator(".proof").getByText(proof.cost).isVisible())
-    assert.equal(await p.locator("[data-copy]:visible").count(), javaScriptEnabled ? 2 : 0)
-    assert.deepEqual(await p.locator("header nav a").allTextContents(), ["How it works", "Docs", "GitHub"])
+    assert.equal(await p.locator("[data-connect]:visible").count(), 2)
+    assert.deepEqual((await p.locator("header nav a").allTextContents()).map(text => text.trim()), ["How it works", "Docs", "Star on GitHub"])
   }
 })
 
-test("seeds, pointer depth, pause, replay and the finished forest", async t => {
-  const p = await open(t)
-  await p.locator("[data-replay]").click()
+test("the cover grows on arrival and responds to the pointer without playback controls", async t => {
+  const p = await open(t, { freezeTime: true })
+  assert.equal(await p.locator(".cover button:not([data-connect]), audio, [data-audio]").count(), 0)
+  assert.doesNotMatch(files.get("/"), /new Audio|\.mp3/)
+  assert.equal(files.has("/art/grove.mp3"), false)
   await p.waitForSelector(".growing")
   await p.mouse.move(75, 150)
-  await p.waitForFunction(() => document.querySelector(".panorama").style.transform.startsWith("translate3d(1"))
-  await p.locator("[data-motion]").click()
-  const still = () => p.locator(".wind").evaluate(canvas => canvas.toDataURL())
-  const stopped = await still()
-  await p.mouse.move(1200, 300)
-  await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  assert.ok(await still() === stopped, "seeds should stay still")
-  await p.locator(".cover").getByRole("button", { name: "Play animation" }).click()
-  await p.waitForFunction(() => {
-    const canvas = document.querySelector(".growth")
-    return canvas.width > 0 && canvas.getContext("2d")
-      .getImageData(0, Math.floor(canvas.height * .72), canvas.width, 2).data.some(value => value)
-  })
+  // Inspect the mask partway through the opening even on slower hosts.
+  for (let i = 0; i < 20; i++) await p.clock.fastForward(100)
+  assert.match(await p.locator(".panorama").evaluate(node => node.style.transform), /^translate3d\(1/)
+  assert.ok(await p.locator(".growth").evaluate(canvas =>
+    canvas.width > 0 && canvas.getContext("2d")
+      .getImageData(0, Math.floor(canvas.height * .72), canvas.width, 2).data.some(value => value)))
+  await p.clock.resume()
   await p.waitForSelector(".growing", { state: "detached", timeout: 12000 })
-  assert.ok(await still() !== stopped, "wind should resume")
+  await p.mouse.click(125, 285)
+  await p.locator(".cover .flurry canvas").first().waitFor()
+  assert.ok(await p.locator(".flurry canvas").first().evaluate(canvas =>
+    canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data.some(value => value)))
+  await p.locator(".cover .flurry").waitFor({ state: "detached" })
   assert.ok(await p.locator(".canopy").evaluate(img => img.naturalWidth > 0 && getComputedStyle(img).visibility === "visible"))
 })
 
-test("the shoal moves, pauses with the forest and resumes on the water", async t => {
+test("the pond and water overlap on scroll and separate again at both ends", async t => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const p = await open(t, { viewport, hasTouch: true })
+    const move = async fraction => p.evaluate(async fraction => {
+      const cover = document.querySelector(".cover")
+      const plates = document.querySelector(".plates")
+      scrollTo({ top: cover.clientHeight * fraction, behavior: "instant" })
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const edge = cover.getBoundingClientRect().bottom
+      const rect = plates.getBoundingClientRect()
+      return { overlap: edge - rect.top, bottom: rect.bottom, mask: getComputedStyle(plates).maskImage,
+        cue: getComputedStyle(document.querySelector(".explore")).opacity }
+    }, fraction)
+    const start = await move(0)
+    assert.equal(start.overlap, 0)
+    assert.equal(start.cue, "1")
+    const halfway = await move(.5)
+    assert.ok(halfway.overlap > viewport.height * .15)
+    assert.ok(halfway.bottom >= viewport.height)
+    assert.match(halfway.mask, /gradient/)
+    assert.equal(halfway.cue, "0")
+    const water = await move(1)
+    assert.equal(water.overlap, 0)
+    assert.equal(water.mask, "none")
+    assert.deepEqual(await move(.5), halfway)
+    assert.deepEqual(await move(0), start)
+    await p.touchscreen.tap(44, 260)
+    await p.locator(".cover .flurry").waitFor()
+    await p.emulateMedia({ reducedMotion: "reduce" })
+    await p.locator(".cover .flurry").waitFor({ state: "detached" })
+    await p.touchscreen.tap(44, 260)
+    assert.equal(await p.locator(".flurry").count(), 0)
+  }
+})
+
+test("a tap creates ripples at the contact point in the water", async t => {
+  const p = await open(t, { freezeTime: true, hasTouch: true, viewport: { width: 390, height: 844 } }, "/#water")
+  const brightPixels = () => p.locator(".shoal").evaluate(canvas => {
+    const data = canvas.getContext("2d").getImageData(140, 372, 100, 100).data
+    let count = 0
+    for (let i = 3; i < data.length; i += 4) if (data[i] > 140) count++
+    return count
+  })
+  await p.evaluate(() => document.querySelector("#water").scrollIntoView({ behavior: "instant" }))
+  await p.clock.runFor(100)
+  assert.equal(await p.locator("#water").evaluate(el => el.getBoundingClientRect().top), 0)
+  const before = await brightPixels()
+  await p.touchscreen.tap(190, 422)
+  await p.clock.runFor(100)
+  assert.ok(await brightPixels() > before + 40)
+  await p.clock.runFor(2100)
+  assert.equal(await brightPixels(), before)
+})
+
+test("the shoal moves, pauses and resumes on the water", async t => {
   const p = await open(t, { viewport: { width: 900, height: 600 } }, "/#water")
   await p.locator('.rail a[aria-current][href="#water"]').waitFor()
   const water = p.locator(".shoal")
@@ -158,23 +217,19 @@ test("the shoal moves, pauses with the forest and resumes on the water", async t
   assert.ok(await changes())
   const control = p.locator("[data-swim]")
   await control.click()
-  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "true")
+  assert.equal(await control.getAttribute("aria-pressed"), "true")
   await p.mouse.click(680, 180)
   assert.equal(await changes(), false)
   await control.click()
-  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "false")
+  assert.equal(await control.getAttribute("aria-pressed"), "false")
   assert.ok(await changes())
 })
 
-test("reduced motion, chapters and opt-in sound work on a phone", async t => {
+test("reduced motion and chapters work on a phone", async t => {
   const p = await open(t, { permissions: [], reducedMotion: "reduce", viewport: { width: 390, height: 844 }, hasTouch: true })
   assert.equal(await p.locator(".growing").count(), 0)
-  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "true")
+  assert.equal(await p.locator("[data-swim]").getAttribute("aria-pressed"), "true")
   assert.ok(await p.locator(".canopy").evaluate(img => img.currentSrc.endsWith("/mobile.webp") && img.naturalHeight > img.naturalWidth))
-  assert.equal(await p.evaluate(() => performance.getEntriesByType("resource").some(r => r.name.endsWith(".mp3"))), false)
-  await p.getByRole("button", { name: "Turn sound on" }).tap()
-  await p.getByRole("button", { name: "Turn sound off" }).tap()
-  await p.getByRole("button", { name: "Turn sound on" }).waitFor()
   await p.locator(".explore").tap()
   for (const id of ["water", "bank", "ferns", "seeds", "forest"]) {
     await p.locator('.rail a[aria-current][href="#' + id + '"]').waitFor()
@@ -199,47 +254,57 @@ test("reduced motion, chapters and opt-in sound work on a phone", async t => {
   await p.locator('.rail a[aria-current][href="#bank"]').waitFor()
   await p.locator('.rail a[href="#forest"]').tap()
   assert.equal(new URL(p.url()).hash, "#forest")
-  await p.locator(".last [data-copy]").tap()
+  await p.locator(".last [data-connect]").tap()
+  await p.locator('[data-client="codex"]').tap()
   await p.locator("#prompt").waitFor()
-  assert.equal(await p.evaluate(() => getSelection().toString()), prompt)
+  assert.match(await p.evaluate(() => getSelection().toString()), /Open https:\/\/grovefs.org/)
 })
 
 test("the page promises nothing that is not there", async t => {
   const p = await open(t)
   const words = (await p.locator("body").innerText()) + documents.map(name => read("../docs/" + name)).join("\n")
   assert.doesNotMatch(words, /pending|waitlist|sandbox|npx|\$\d|\{\{|\/Users\/(?!you\/)/i)
-  // A moving branch would install code that nobody tested with this page.
+  // Installation belongs only in the separate, versioned manual guide.
   assert.match(commit, /^[0-9a-f]{40}$/)
-  assert.ok(prompt.includes("checkout " + commit))
+  assert.doesNotMatch(prompt, /git clone|checkout|zig build|brew |mcp add/)
+  assert.match(prompt, /Do not install anything/)
   assert.ok(read("../docs/quickstart.md").includes("checkout " + commit))
 })
 
-test("both buttons copy the prompt, by mouse and keyboard", async t => {
+test("both entry points offer the guide when live pairing is unavailable", async t => {
   const p = await open(t, { permissions: ["clipboard-read", "clipboard-write"] })
   await p.keyboard.press("Tab")
   assert.ok(await p.locator(".skip:focus").count())
   await p.keyboard.press("Enter")
   await p.keyboard.press("Tab")
-  assert.ok(await p.locator(".pitch [data-copy]:focus").count())
+  assert.ok(await p.locator(".pitch [data-connect]:focus").count())
   await p.keyboard.press("Enter")
-  await p.getByRole("button", { name: "Copied" }).waitFor()
-  assert.ok(await p.locator(".copied-note").isVisible())
-  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), prompt)
+  await p.getByText("Live pairing unavailable").waitFor()
+  await p.getByRole("button", { name: "Claude Code" }).press("Enter")
+  const publicPrompt = await p.evaluate(() => navigator.clipboard.readText())
+  assert.match(publicPrompt, /grovefs.org\/llms.txt/)
+  assert.doesNotMatch(publicPrompt, /Authorization|TOKEN/)
+  await p.keyboard.press("Escape")
   await p.evaluate(() => navigator.clipboard.writeText(""))
-  const last = p.locator(".last [data-copy]")
-  await last.click()
-  await last.getByText("Copied").waitFor()
-  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), prompt)
-  await last.getByText("Copy install prompt").waitFor()
+  await p.locator(".last [data-connect]").click()
+  await p.getByRole("button", { name: "Cursor" }).click()
+  assert.equal(await p.locator(".flurry").count(), 0)
+  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), publicPrompt)
 })
 
-test("a refused clipboard selects the prompt and never says that it copied", async t => {
-  const p = await open(t, { permissions: [] })
-  await p.locator(".pitch [data-copy]").click()
-  await p.getByText("Press ⌘C to copy").waitFor()
-  assert.equal(await p.evaluate(() => getSelection().toString()), prompt)
-  assert.equal(await p.getByText("Copied").count(), 0)
-  assert.ok(await p.locator(".copied-note").isHidden())
+test("title, subtitle and Connect agent appear in order unless motion is reduced", async t => {
+  const p = await open(t)
+  const [first, last, subtitle, connect] = await p.locator("h1 span:first-child, h1 span:last-child, .pitch .lead, .pitch .local-actions")
+    .evaluateAll(nodes => nodes.map(node => {
+      const style = getComputedStyle(node)
+      return [parseFloat(style.animationDelay), parseFloat(style.animationDuration)]
+    }))
+  assert.ok(first[0] < last[0] && last[1] > 0)
+  assert.ok(last[0] + last[1] <= subtitle[0] + .001 && subtitle[1] > 0)
+  assert.ok(subtitle[0] + subtitle[1] < connect[0] && connect[1] > 0)
+  await p.emulateMedia({ reducedMotion: "reduce" })
+  assert.ok(await p.locator("h1 span, .pitch .lead, .pitch .local-actions, .pitch .twig").evaluateAll(nodes => nodes.every(node =>
+    getComputedStyle(node).animationName === "none" && getComputedStyle(node).opacity === "1")))
 })
 
 test("every page has the Grove name and icon, and code shows every character", async t => {
@@ -322,13 +387,13 @@ test("responsive geometry, zero load shift and screenshots", async t => {
         }
         if (document.querySelector(".pitch") && document.querySelector("h1").getBoundingClientRect().height >
             2.1 * parseFloat(getComputedStyle(document.querySelector("h1")).lineHeight)) bad.push("headline wrap")
-        const button = document.querySelector(".pitch [data-copy]"), number = document.querySelector(".proof dl")
+        const button = document.querySelector(".pitch [data-connect]"), number = document.querySelector(".proof dl")
         if (button && button.getBoundingClientRect().bottom > innerHeight) bad.push("button below fold")
         const box = button?.getBoundingClientRect()
         if (box && Math.abs(box.x + box.width / 2 - document.documentElement.clientWidth / 2) > 1) bad.push("button off center")
         if (number) {
           const hero = document.querySelector(".cover").getBoundingClientRect()
-          const foot = document.querySelector(".foot").getBoundingClientRect()
+          const foot = document.querySelector(".explore").getBoundingClientRect()
           if (hero.height !== innerHeight || foot.bottom > hero.bottom || box?.bottom > foot.top) bad.push("cover fit")
           if (number.getBoundingClientRect().bottom > document.querySelector("#ferns").getBoundingClientRect().bottom) bad.push("clipped benchmark")
         }

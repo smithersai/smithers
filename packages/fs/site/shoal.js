@@ -5,7 +5,7 @@ function shoal(canvas, chapter, isPaused) {
   const tau = PI * 2
   let w, h, unit, time = 0, previous, frame, inView = false
   let pointer = null
-  const ripples = []
+  const bubbles = [], waves = []
   const fish = Array.from({ length: 29 }, (_, i) => ({
     // Two schools move in opposite directions, at different depths.
     school: i < 12 ? 0 : 1,
@@ -77,6 +77,15 @@ function shoal(canvas, chapter, isPaused) {
       ax = dx / dist * force * 1700
       ay = dy / dist * force * 4900
     }
+    // The pressure front reaches more distant fish a little later.
+    for (const wave of waves) {
+      const dx = x + f.dx - wave.x, dy = y + f.dy - wave.y
+      const dist = Math.max(1, Math.hypot(dx, dy))
+      const radius = (time - wave.start) * 540 * unit
+      const force = Math.max(0, 1 - Math.abs(dist - radius) / (45 * unit)) * Math.max(0, 1 - dist / (300 * unit))
+      ax += dx / dist * force * 5200 * unit
+      ay += dy / dist * force * 5200 * unit
+    }
     f.vx += (ax - 8 * f.dx - 5 * f.vx) * dt
     f.vy += (ay - 8 * f.dy - 5 * f.vy) * dt
     f.dx += f.vx * dt
@@ -136,17 +145,30 @@ function shoal(canvas, chapter, isPaused) {
   function draw(dt) {
     ctx.clearRect(0, 0, w, h)
     light()
+    while (waves.length && time - waves[0].start > 1.1) waves.shift()
     for (const f of fish) swim(f, dt)
+    for (const wave of waves) {
+      for (let i = 0; i < 3; i++) {
+        const t = time - wave.start - i * .12
+        if (t < 0 || t > .85) continue
+        ctx.globalAlpha = .87 * (1 - t / .85) ** 2
+        ctx.lineWidth = 2.5 - 2 * t
+        ctx.strokeStyle = "#c4fff5"
+        ctx.beginPath()
+        ctx.arc(wave.x, wave.y, (6 + 158 * (1 - Math.exp(-3.5 * t))) * unit, 0, tau)
+        ctx.stroke()
+      }
+    }
     for (let i = 1; i <= 54; i++) {
       const side = i % 2 ? .14 : .85
       const x = w * (side + .122 * sin(i * 18)) + unit * 16 * sin(i + time * .96)
       const y = h * (1 - ((i * .618 + time * (.04 + .034 * sin(i) ** 2)) % 1))
       bubble(x, y, unit * (1 + 4 * cos(i * 3.9) ** 6), .28 + .3 * sin(i + time) ** 2)
     }
-    for (const b of ripples) {
+    for (const b of bubbles) {
       const age = time - b.start
-      if (age < 1.8) bubble(b.x + 14 * sin(age * 4 + b.phase), b.y - age * b.speed,
-        (2 + b.speed / 26) * unit, .8 * (1 - age / 1.8))
+      if (age < 1.8) bubble(b.x + 14 * sin(age * 4 + b.phase) + b.drift * (1 - Math.exp(-6 * age)),
+        b.y - age * b.speed, (2 + b.speed / 26) * unit, .9 * (1 - age / 1.8))
     }
     ctx.globalAlpha = 1
   }
@@ -165,19 +187,28 @@ function shoal(canvas, chapter, isPaused) {
     if (!frame && inView && !isPaused() && !document.hidden) frame = requestAnimationFrame(tick)
   }
   function disturb(event) {
-    if (isPaused()) return
+    if (isPaused() || event.target.closest("a, button")) return
+    const click = event.type === "click"
+    if (!click && event.pointerType === "touch") return
     const rect = canvas.getBoundingClientRect()
-    if (event.target.closest("a, button")) return
-    pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top }
-    if (event.type === "pointermove" && ripples.length && time - ripples.at(-1).start < .075) return
-    const count = event.type === "pointerdown" ? 10 : 1
+    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+    if (click) {
+      waves.push({ ...point, start: time })
+      if (waves.length > 4) waves.shift()
+    } else {
+      pointer = point
+      if (bubbles.length && time - bubbles.at(-1).start < .075) return
+    }
+    const count = click ? 16 : 1
     for (let i = 0; i < count; i++) {
-      ripples.push({ ...pointer, phase: time * 13 + i, start: time, speed: 32 + 43 * sin(i + time * 15) ** 2 })
-      if (ripples.length > 36) ripples.shift()
+      const drift = click ? 64 * unit * cos(i * 2.4) : 0
+      const speed = 32 + (click ? 126 : 43) * sin(i + time * 15) ** 2
+      bubbles.push({ ...point, phase: time * 13 + i, start: time, speed, drift })
+      if (bubbles.length > 36) bubbles.shift()
     }
   }
   chapter.addEventListener("pointermove", disturb)
-  chapter.addEventListener("pointerdown", disturb)
+  chapter.addEventListener("click", disturb)
   chapter.addEventListener("pointerleave", () => { pointer = null })
   new ResizeObserver(resize).observe(canvas)
   new IntersectionObserver(([entry]) => {

@@ -25,6 +25,12 @@ export const deployment = Effect.gen(function*() {
     domain: domain === "grovefs.org" || domain === "trees.smithers.sh"
       ? { name: "grovefs.org", aliases: ["www.grovefs.org", "trees.smithers.sh"] }
       : domain,
+    main: "worker.mjs",
+    env: {
+      GROVE_SESSIONS: Cloudflare.DurableObject("GroveSession"),
+      MCP_LIMIT: Cloudflare.RateLimit("MCP_LIMIT", { namespaceId: 71031, simple: { limit: 240, period: 60 } }),
+      SESSION_LIMIT: Cloudflare.RateLimit("SESSION_LIMIT", { namespaceId: 71032, simple: { limit: 30, period: 60 } })
+    },
     assets: { directory: "dist" },
     compatibility: { date: "2026-11-01" },
     workersDev: true,
