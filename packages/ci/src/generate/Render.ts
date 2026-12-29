@@ -1356,7 +1356,7 @@ const renderWorkflow = (
   for (const leg of plan.legs) {
     for (const tool of leg.toolchains) {
       if (tool.setup === undefined) continue
-      const key = JSON.stringify([tool.setup, tool.with ?? {}])
+      const key = JSON.stringify([tool.setup, tool.with ?? {}, tool.version !== undefined])
       const seen = carried.get(tool.name)
       if (seen === undefined) carried.set(tool.name, { key, count: 1 })
       else if (seen.key !== key) separate.add(tool.name)

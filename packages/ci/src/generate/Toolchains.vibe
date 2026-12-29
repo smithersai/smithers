@@ -125,7 +125,8 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     if (first?.action === undefined || carriedSetup(first.action)?.tool !== name) return undefined
     const keys = new Map<string, string>()
     for (const tool of steps) {
-      const key = JSON.stringify([tool.action, tool.with ?? {}])
+      // A missing version asks for the action's default. It cannot share a version input with a pinned release.
+      const key = JSON.stringify([tool.action, tool.with ?? {}, tool.version !== undefined])
       if (!tool.job || !tool.action || carriedSetup(tool.action)?.tool !== name || key.includes("${{")) return "differs"
       const prior = keys.get(tool.job)
       if (prior !== undefined && prior !== key) return "differs"
@@ -205,7 +206,7 @@ export const chooseToolchains = (inventory: Ci): Choice => {
       continue
     }
     const variants = variantsOf(job)
-    if (variants.every((variant) => filledOf(toolchain, variant) === undefined)) {
+    if (!separate.has(name) && variants.every((variant) => filledOf(toolchain, variant) === undefined)) {
       notes.push(`${name}: ${job.id} sets it up with no version smithers-ci can read, so its steps run with ${runs}.`)
     }
     for (const variant of variants) {

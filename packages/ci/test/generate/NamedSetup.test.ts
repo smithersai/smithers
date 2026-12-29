@@ -457,6 +457,28 @@ describe("setup steps repeated from the repository", () => {
     expect(text).not.toContain("has no known setup action")
   })
 
+  it("keeps a channel default when another job pins a release of the same action", () => {
+    const uses = "subosito/flutter-action@v2"
+    const latest = { uses, with: { channel: "stable" } }
+    const pinned = { uses, with: { channel: "stable", "flutter-version": "3.32.5" } }
+    for (const [a, b] of [[latest, pinned], [pinned, latest]] as const) {
+      const inventory = select({ a: job([a]), b: job([b]) })
+      const plan = planSteps(inventory)
+      assert(plan._tag === "Success")
+      expect(plan.success.legs).toHaveLength(2)
+      const { workflow, text, notes } = workflowOf(inventory)
+      const steps = workflow.jobs.ci!.steps.filter((step) => step.uses === uses)
+      expect(steps).toHaveLength(2)
+      expect(text).not.toContain("version-flutter")
+      expect(notes.join("\n")).not.toContain("sets it up with no version")
+      for (const t of plan.success.targets) {
+        const leg = plan.success.legs.find((l) => l.labels.includes(t.label))
+        assert(leg)
+        expect(steps).toContainEqual({ ...(t.job === "ci.yml:a" ? a : b), if: `matrix.leg == ${leg.id}` })
+      }
+    }
+  })
+
   it("gives each matrix leg its own release through one step", () => {
     const { workflow } = workflowOf(select({ test: job([java("${{ matrix.java }}")], { java: ["17", "21"] }) }))
     expect(emittedSetup(workflow.jobs.ci!.steps, java(""))).toEqual([

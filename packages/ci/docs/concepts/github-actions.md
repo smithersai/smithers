@@ -326,7 +326,9 @@ The generated workflow installs Java, .NET, Ruby, uv, Poetry, sbt, Gradle,
 Terraform, Flutter, Buf and R with your own setup action, at the version each
 matrix variant asks for and with your other inputs, such as a Java
 `distribution`. Jobs that request different action pins or literal inputs get
-separate matrix legs. If one job requests conflicting setups or only the
+separate matrix legs. A job that leaves the version to its setup action
+keeps that default even when a second job pins a release of the same tool.
+If one job requests conflicting settings or only the
 original workflow can supply an input, the generated workflow leaves the tool
 out and `NOT-REPRODUCED.txt` says so.
 
