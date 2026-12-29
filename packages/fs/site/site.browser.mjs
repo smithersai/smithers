@@ -13,7 +13,7 @@ const dir = import.meta.dirname
 const documents = globSync("**/*.md", { cwd: join(dir, "../docs") })
 const files = new Map()
 const failures = []
-const types = { ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp", ".mp3": "audio/mpeg" }
+const types = { ".png": "image/png", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".webp": "image/webp", ".mp3": "audio/mpeg" }
 const server = createServer((req, res) => {
   const file = files.get(req.url)
   const type = types[extname(req.url)] ?? "text/html; charset=utf-8"
@@ -28,7 +28,7 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
@@ -63,8 +63,13 @@ async function open(t, options = {}, path = "/") {
   return p
 }
 
-test("every Trees page previews its own address with the shared card", () => {
-  const image = "https://smithers.sh/brand-assets/smithers-trees.png"
+test("every Trees page previews its own address with the shared card", async () => {
+  const image = "https://trees.smithers.sh/og.png"
+  const response = await fetch(origin + new URL(image).pathname)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get("content-type"), "image/png")
+  const source = readFileSync(join(dir, "../../../apps/sh/public/brand-assets/smithers-trees.png"))
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), source)
   for (const [path, html] of files) {
     if (!path.endsWith("/")) continue
     const url = "https://trees.smithers.sh" + path
@@ -138,8 +143,13 @@ test("the shoal moves, pauses with the forest and resumes on the water", async t
   })
   const changes = () => water.evaluate(async canvas => {
     const before = canvas.toDataURL()
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    return before !== canvas.toDataURL()
+    // The first tick after resume initializes the clock with zero elapsed time.
+    // Allow the next paint to advance, and check every sampled frame when paused.
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      if (before !== canvas.toDataURL()) return true
+    }
+    return false
   })
   await p.mouse.move(200, 130)
   assert.ok(await changes())

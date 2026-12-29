@@ -22,6 +22,8 @@ The docs share the [CI site](../../ci/scripts/site) shell and typography. Screen
 
 Deployed to `trees.smithers.sh` via [alchemy.run.ts](alchemy.run.ts) (`fs.smithers.sh` redirects to `@smthrs/fs` docs).
 
+The build copies the [Trees social card](../../../apps/sh/public/brand-assets/smithers-trees.png) to `/og.png` so previews work even when the brand page ships separately.
+
 ## Forest homepage
 
 The Effect UI shell renders all five chapters and the install prompt at build time.

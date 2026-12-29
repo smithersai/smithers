@@ -7,7 +7,7 @@ import { cover, draw, icons, story } from "./story.mjs"
 
 const github = "https://github.com/smithersai/sfs"
 const link = (h, href, text) => h.a.attr("href", href).children(text)
-const card = "https://smithers.sh/brand-assets/smithers-trees.png"
+const card = "https://trees.smithers.sh/og.png"
 const cardAlt = "Smithers Trees · Give each agent a folder without copying the whole repo."
 const here = import.meta.dirname
 const docs = join(here, "../docs")
@@ -144,5 +144,6 @@ if (import.meta.main) {
   for (const file of globSync("*.{webp,mp3}", { cwd: join(here, "art") })) {
     copyFileSync(join(here, "art", file), join(out, "art", file))
   }
+  copyFileSync(join(here, "../../../apps/sh/public/brand-assets/smithers-trees.png"), join(out, "og.png"))
   writeFileSync(join(out, "favicon.svg"), read("../../../apps/site/public/favicon.svg"))
 }

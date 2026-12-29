@@ -42,4 +42,5 @@ social cards as individual PNGs and one ZIP. Trees and its seven guides use
 page-specific titles and URLs with the same Trees card. The renderer keeps
 the spacing between letters in headlines consistent across cards and slide
 covers and disables ligatures in monospace text. These changes ship with each
-site's next deployment. Publish the brand assets before the Trees metadata.
+site's next deployment. Trees ships its own copy of the card at
+`/og.png` so a separate website release cannot break its previews.
