@@ -352,7 +352,7 @@ const nativeSources = Smithers.Filegroup({
  */
 const docsSources = Smithers.Filegroup({
   srcs: [
-    Smithers.glob("src/**/*.ts"),
+    Smithers.glob("src/**/*.{ts,vibe}"),
     Smithers.file("README.md"),
     Smithers.file("package.json"),
     Smithers.glob("docs/*.md")

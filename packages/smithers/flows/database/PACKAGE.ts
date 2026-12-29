@@ -37,7 +37,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint } = BuildAndChec
     test: Input.file("test/quickstart.test.vibe")
   }],
   cwd,
-  tests: Smithers.glob("test/**/*.test.ts"),
+  tests: Smithers.glob("test/**/*.test.{ts,vibe}"),
   buildProgram: Smithers.file("//packages/repo-targets/scripts/build.mjs"),
   eslintConfigs: [
     Smithers.file("eslint.config.js"),
@@ -63,7 +63,7 @@ const bunTest = Smithers.NodeTest({
   runner: Smithers.testSuite(["./test/bun"]),
   srcs: [
     Smithers.glob("src/**/*.ts"),
-    Smithers.glob("test/**/*.ts"),
+    Smithers.glob("test/**/*.{ts,vibe}"),
     Smithers.file("bunfig.toml"),
     Smithers.file("package.json")
   ],
@@ -124,9 +124,11 @@ const test = Smithers.Shell.Test({
     ...artifactFixtures,
     Smithers.file("scripts/test-matrix.mjs"),
     Smithers.glob("src/**/*.ts"),
-    Smithers.glob("test/**/*.ts"),
-    Smithers.glob("examples/**/*.ts"),
+    Smithers.glob("test/**/*.{ts,vibe}"),
+    Smithers.glob("examples/**/*.{ts,vibe}"),
     Smithers.file("package.json"),
+    Smithers.file("tsconfig.json"),
+    Smithers.file("tsconfig.test.json"),
     Smithers.file("vitest.config.ts"),
     Smithers.file("//packages/repo-targets/test-utils/effect-property.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),

@@ -36,7 +36,7 @@ const reads = Object.values(workspaceSources)
 
 /** The component sources the suite drives. */
 const sources = [
-  Smithers.glob("//packages/smithers/ui/src/**/*.ts"),
+  Smithers.glob("//packages/smithers/ui/src/**/*.{ts,vibe}"),
   Smithers.glob("//packages/smithers/ui/src/**/*.tsx")
 ]
 
@@ -114,6 +114,7 @@ const unitTests = Smithers.NodeTest({
   srcs: [
     ...sources,
     ...generatedViewInputs,
+    Smithers.file("bunfig.toml"),
     Smithers.file("//packages/repo-targets/scripts/import-rules.mjs"),
     Smithers.file("//packages/repo-targets/src/ImportRulesCheck.ts"),
     Smithers.file("//packages/repo-targets/src/ImportAnalysis.ts"),
@@ -191,7 +192,7 @@ const docs = Smithers.DocsParity({
  * glob in another package cannot reach them; a label can.
  */
 const sourceFiles = Smithers.Filegroup({
-  srcs: [Smithers.glob("src/**/*.ts"), Smithers.glob("src/**/*.tsx")],
+  srcs: [Smithers.glob("src/**/*.{ts,tsx,vibe}")],
   cwd
 })
 

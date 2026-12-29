@@ -67,8 +67,8 @@ const browserTest = Smithers.Shell.Test({
     "cd packages/smithers/flows/platform-browser && node ./node_modules/vitest/vitest.mjs run --config vitest.browser.config.ts",
   data: [
     lib,
-    Smithers.glob("src/**/*.ts"),
-    Smithers.glob("test/**/*.ts"),
+    Smithers.glob("src/**/*.{ts,vibe}"),
+    Smithers.glob("test/**/*.{ts,vibe}"),
     Smithers.file("package.json"),
     Smithers.file("vitest.browser.config.ts")
   ],

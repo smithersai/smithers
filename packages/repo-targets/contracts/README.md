@@ -1,5 +1,18 @@
 # Repo-contract gates
 
+## Checking test inputs
+
+Run `pnpm exec smthrs test '//packages/repo-targets:testScriptWiring'`
+after adding a source file. If a TypeScript glob misses a tracked VibeLang
+file in the same scope, the error names the target, glob and file. Declare
+both extensions with a glob such as `src/**/*.{ts,vibe}` or include the
+file through a dependency. The check respects exclusions and skips dprint,
+which cannot format VibeLang.
+
+Run `pnpm exec smthrs test '//packages/repo-targets:cloudContract'` to
+compare the Cloud runner with the hosted commands and the Nix image.
+Use `pnpm exec smthrs lint '//:ci'` to check the generated workflow.
+
 ## Resolved CI and runtime policy
 
 `node packages/repo-targets/contracts/ci-inventory.mjs <output.json>` plans the actual commands in the
@@ -10,10 +23,10 @@ target and platform: runner argv, input declarations, config, CI job/step,
 trigger, installed runtime versions, required/advisory status and cache policy.
 The `ci //packages/...` and `test //packages/...` selections must agree on every
 package test root. A `unitTests` target cannot sit in an E2E step. `browserE2e`
-must invoke the real Playwright entrypoint; every `faults` root must invoke its
+must invoke the real Playwright entrypoint. Every `faults` root must invoke its
 actual serial Vitest fault config. The former `browserContract` is now named
 `webBundleContract`, with a compilation-only displayed job name. The historical
-job id `browser` is pinned by the release roster test; it does not claim E2E
+job id `browser` is pinned by the release roster test. It does not claim E2E
 execution. Every selected browser/E2E/faults suite name must map to its real
 Playwright or serial fault runner.
 
@@ -62,7 +75,7 @@ production denominator across Worker, CLI, React and static assets.
 | Owner | Required behavior | Missing coverage evidence |
 | --- | --- | --- |
 | `.smithers/flows/review` | Strict source/test typechecks, host registry integration and seeded review contracts | Live model review quality remains separate from deterministic coverage. |
-| `apps/tui` | Bun unit and terminal assertions | Explicit source roster is measured by the Istanbul collector; no numeric floor until TUI child-launch paths and complete behavior coverage are qualified. |
+| `apps/tui` | Bun unit and terminal assertions | Explicit source roster is measured by the Istanbul collector. The numeric floor awaits qualified TUI child-launch paths and complete behavior coverage. |
 | `apps/bug-worker` | Real fetch handler against in-memory KV | Complete Worker branch measurement, including transport failures. |
 
 These are explicit transitional exceptions owned by the corresponding app, not
@@ -71,7 +84,7 @@ first measure all production sources, add missing behavior tests and establish
 a baseline. Existing package floors and ignore rationales remain in
 [`conformance/coverage.test.ts`](../conformance/coverage.test.ts) and the flows coverage-isolation suite. The lower
 build-cli, std, migrate and CLI branch floors remain behavioral test debt owned
-by those packages; this lane changes none of their thresholds or exclusions.
+by those packages. This lane changes none of their thresholds or exclusions.
 
 ### Failure propagation and cache identity
 
@@ -95,17 +108,16 @@ implementations, actual runtime and seeds have a complete identity. A separate
 cacheable Shell.Test fixture proves a genuine warmed result-cache hit, then
 independent helper, fixture, config and declared seed changes must each fail
 instead of returning the previous pass. Scheduled campaigns run directly and
-never consult build-result caches. This establishes the current safe policy;
-it does not claim complete cacheability for all workspace rules.
+never consult build-result caches. This check covers the listed rules.
 The `codingHostSize` NodeTest explicitly stays uncached so the current host
-bundle is measured on every CI execution; its planner regression pins that policy.
+bundle is measured on every CI execution. Its planner regression pins that policy.
 
-Workflow drift uses `pnpm exec smthrs lint '//:ci'`. Regeneration uses
+After changing a target, regenerate the index first with
+`pnpm exec smthrs target '//:targetIndex' --write`. The workflow generator
+reads that index to decide which tools each job needs. Then run
 `node --import vibelang/register packages/repo-targets/contracts/generate-ci.mjs`,
-which calls `GithubCiGen.render` in its declared
-`write` mode and the generated-file writer. This legacy rule keeps its explicit
-`mode: "check"` even when the CLI receives `target --write`; that command was
-verified to check drift without applying it. The YAML is never edited by hand.
+which calls `GithubCiGen.render` in write mode. For workflows, `target --write`
+still checks for drift. Use the generator to update the YAML.
 For Drift, pass `'//:driftCi'` to that command.
 Its native filesystem helper shares CI's `cargoBinaries` declaration: a locked
 build installs under `RUNNER_TEMP` and exports its path through `GITHUB_ENV`.
@@ -121,7 +133,7 @@ fault case that has quietly not run since somebody focused a test in it.
 
 Two records sit beside the suites rather than inside them.
 [`fault-gaps.md`](./fault-gaps.md) is what the fault matrix does not cover and
-what closing each entry would cost; [`fault-flake-log.md`](./fault-flake-log.md)
+what closing each entry would cost. [`fault-flake-log.md`](./fault-flake-log.md)
 is the hand-kept flake history. Both used to live in the standalone `e2e/`
 workspace member. The cases moved into the packages they test, and these two are
 the part of that directory that belongs to no single package: they are read
@@ -144,14 +156,14 @@ site's own gate, `//apps/site:smithersLinks`.
 | `package-contract.test.mjs` | One version across the release line, a declared publishable surface, the `next` dist-tag, the scripts every gate invokes, and no published `dependencies`, `peerDependencies` or `optionalDependencies` edge to a private package. |
 | `barrels.test.mjs` | `@smthrs/flows` re-exports exactly the namespaces it lists, declares every package it re-exports, and every published root export points at a file that exists. |
 | `public-export-maps.test.mjs` | Explicit development/publication allowlists retain reviewed entrypoints, deny internal migrations and future files, and resolve equivalently through Node's ESM and CommonJS resolvers. |
-| `packages/repo-targets/contracts/test-script-wiring.test.mjs` | Every workspace member with tests owns a `test` target that a required `ci.yml` job selects, or a reasoned exemption; no required job is advisory in any spelling of `continue-on-error`; and the pnpm workspace and the root manifest name the same members. |
-| `reliability-workflow.test.mjs` | The scheduled `signal-state-machine` job in `reliability.yml` records its seed, preserves histories and results on failure, verifies the evidence and proves mutation sensitivity. The nightly fault matrix runs the Linux host only; the reference host, which refuses every case, runs only when a dispatch selects `faults-reference`. |
+| `packages/repo-targets/contracts/test-script-wiring.test.mjs` | Every workspace member with tests owns a `test` target that a required `ci.yml` job selects, or a reasoned exemption. Required jobs reject every spelling of `continue-on-error`. The pnpm workspace and the root manifest name the same members. |
+| `reliability-workflow.test.mjs` | The scheduled `signal-state-machine` job in `reliability.yml` records its seed, preserves histories and results on failure, verifies the evidence and proves mutation sensitivity. The nightly fault matrix runs the Linux host only. The reference host, which refuses every case, runs only when a dispatch selects `faults-reference`. |
 | `project-copy-changes.test.mjs` | The root `projectCopy` target's `changes` list names exactly the files `apps/site/scripts/generate-project-copy.mjs` writes and deletes, found by running the generator in a copy of the tree where each is out of date. |
 | `packages/repo-targets/contracts/ci-inventory.test.mjs` | The planned CI commands cover every package, app, script, eval and fault root, with a retained row per selected target and platform. |
 | `cli-verbs.test.mjs` | The CLI reference indexes every canonical command, retains the compatibility pages, and documents only flags the public parser accepts. |
-| `apps/site/scripts/smithers-links.test.mjs` | Every smithers.sh URL a published package ships or prints lands on a built page about the URL's own path, fragment included; a redirect that drops a path segment fails. Rules: `apps/site/scripts/published-links.mjs`. |
-| `fault-skips.test.mjs` | No focused, parked, or inverted test in any package's `test/faults` tree, every conditional skip declared with its reason, every required gate still in the matrix — including the ones that are red — and every package carrying fault cases wired to a `faults` target, a serial fault config, and the CI step that runs them. |
-| `machine-paths.test.mjs` | No tracked file under `evals/`, `scripts/`, or a package's `test/faults` tree names one machine's home directory (`/Users/<name>`, `/home/<name>`, the superuser's `root` home, or `C:\Users\<name>`). Recorded material — wave reports, archives, the authoring corpus — is exempt, because rewriting it would falsify a record. |
+| `apps/site/scripts/smithers-links.test.mjs` | Every smithers.sh URL a published package ships or prints lands on a built page about the URL's own path, fragment included. A redirect that drops a path segment fails. Rules: `apps/site/scripts/published-links.mjs`. |
+| `fault-skips.test.mjs` | No focused, parked, or inverted test in any package's `test/faults` tree, every conditional skip declared with its reason, every required gate still in the matrix, including the ones that are red, and every package carrying fault cases wired to a `faults` target, a serial fault config, and the CI step that runs them. |
+| `machine-paths.test.mjs` | No tracked file under `evals/`, `scripts/`, or a package's `test/faults` tree names one machine's home directory (`/Users/<name>`, `/home/<name>`, the superuser's `root` home, or `C:\Users\<name>`). Recorded material (wave reports, archives, the authoring corpus) is exempt, because rewriting it would falsify a record. |
 
 ## Retired-suite coverage
 
@@ -161,13 +173,13 @@ obsolete checks were removed.
 
 | Retired suite | Outcome |
 | --- | --- |
-| `package-and-build-contract`, `package-and-build-process-contract` | Ported into `package-contract.test.mjs`. The half that asserted a `tsup` entry-point layout, a `dist/` shape, and a bin shim went with the build system; the manifest claims survived. |
+| `package-and-build-contract`, `package-and-build-process-contract` | Ported into `package-contract.test.mjs`. The half that asserted a `tsup` entry-point layout, a `dist/` shape, and a bin shim went with the build system. The manifest claims survived. |
 | `barrels`, `umbrella-agent-exports` | Ported into `barrels.test.mjs`. The 0.x umbrella is now a migration notice that throws, so "re-exports the agent surface" became "refuses to run". |
-| `test-script-wiring-gate` | Ported into `test-script-wiring.test.mjs`. The 0.x version drove `scripts/check-smithers-test-script.mjs` against synthetic workspaces; the script is gone, so the claim is checked against the real tree. |
-| `fault-skip-audit-gate`, `fault-only-todo-audit` | Ported into `fault-skips.test.mjs`. The 0.x ratchet pinned a per-file skip *count*; this one requires a declared reason instead, which is the thing a reviewer can act on. It also refuses `.fails`, which the 0.x gate had no rule about, and it pins the required gates by title. The two rules are one rule: when the product does not meet a requirement the matrix covers, the sanctioned form is a plain test that fails, kept in the matrix with its owner cited and reported as a failure in the gate line. `.fails` turns that test into a pass and deletion turns it into prose; `requiredRedGates` refuses the deletion and the `.fails` rule refuses the marking. `fault-gaps.md` beside it records the shipped limitation next to the red gate, not instead of it. |
+| `test-script-wiring-gate` | Ported into `test-script-wiring.test.mjs`. The 0.x version drove `scripts/check-smithers-test-script.mjs` against synthetic workspaces. The script is gone, so the claim is checked against the real tree. |
+| `fault-skip-audit-gate`, `fault-only-todo-audit` | Ported into `fault-skips.test.mjs`. The 0.x ratchet pinned a per-file skip *count*. This one requires a declared reason instead, which is the thing a reviewer can act on. It also refuses `.fails`, which the 0.x gate had no rule about, and it pins the required gates by title. The two rules are one rule: when the product does not meet a requirement the matrix covers, the sanctioned form is a plain test that fails, kept in the matrix with its owner cited and reported as a failure in the gate line. `.fails` turns that test into a pass and deletion turns it into prose. `requiredRedGates` refuses the deletion and the `.fails` rule refuses the marking. `fault-gaps.md` beside it records the shipped limitation next to the red gate, not instead of it. |
 | `effect-version-gate` | Dropped. It unit-tested `packages/repo-targets/contracts/check-single-effect-version.mjs` against synthetic lockfiles. That script survived the migration and is executed against the real tree as `//packages/repo-targets:effectVersion`, which is a stronger check than a fixture. |
-| `version-bump-propagation` | Dropped. It tested `scripts/bump.mjs`, which is gone; version propagation is now `.smithers/flows/release/set-release-version.mjs` and has its own suite at `//scripts:releaseVersion`. |
+| `version-bump-propagation` | Dropped. It tested `scripts/bump.mjs`, which is gone. Version propagation is now `.smithers/flows/release/set-release-version.mjs` and has its own suite at `//scripts:releaseVersion`. |
 | `release-tag-guard` | Dropped. `scripts/release-tag-guard.mjs` has no successor: the RC release flow is `release.yml`, whose dry-run and tag-push paths are covered by `//scripts:releaseRehearsal`. |
 | `coverage-script-gate` | Dropped. It tested `scripts/coverage.mjs` and the Bun LCOV merge, neither of which exists. Coverage is vitest's, and the gate that keeps its denominator honest is `packages/repo-targets/conformance/coverage.test.ts`. |
-| `workspace-test-sharding` | Dropped. `scripts/run-workspace-tests.mjs` and the Windows shard runner are gone; the Windows lane runs `//packages/...` directly. |
+| `workspace-test-sharding` | Dropped. `scripts/run-workspace-tests.mjs` and the Windows shard runner are gone. The Windows lane runs `//packages/...` directly. |
 | `bin-smithers-delegation`, `bin-dangling-workspace-link-hint`, `dangling-many-links` | The dangling-workspace-link diagnosis is `packages/smithers/bin/dangling-workspace-links.mjs`, driven by `packages/smithers/test/DanglingWorkspaceLinks.test.ts`, and the executable resolution order is pinned by `packages/smithers/test/Bin.test.ts`. Delegation to a locally installed CLI has no successor because `@smthrs/cli` runs `dist/esm/bin.js` or `src/bin.ts` in its own package and delegates to nothing. |

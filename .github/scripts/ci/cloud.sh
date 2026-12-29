@@ -746,7 +746,7 @@ run_gate() {
       pnpm exec smthrs test '//packages/ci:testCli' '//packages/repo-targets:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/std:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     cloud-contract)
-      bun test ./.github/scripts/ci/cloud.test.ts
+      bun test ./.github/scripts/ci/cloud.test.ts ./.github/scripts/ci/environment-nix.test.ts
       ;;
     *)
       local target verb=test

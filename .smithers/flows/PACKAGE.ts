@@ -16,7 +16,7 @@ const pack = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/pack.test.mjs")]),
   srcs: [
     Smithers.glob("//.smithers/flows/**/flow.mdx"),
-    Smithers.glob("//.smithers/flows/**/flow.ts"),
+    Smithers.glob("//.smithers/flows/**/flow.{ts,vibe}"),
     Smithers.file("//.smithers/factory.json"),
     Smithers.file("//.smithers/home.json")
   ]
@@ -30,7 +30,7 @@ const vibelangFuzzSources = Smithers.Filegroup({
 
 const cwd = ".smithers/flows"
 const workspaceSources = WorkspaceSources({ cwd })
-const sources = Smithers.glob("//.smithers/flows/**/*.ts")
+const sources = Smithers.glob("//.smithers/flows/**/*.{ts,vibe}")
 // The repository automation modules flows import and run (release, evidence,
 // issue claims, landing).
 const automationModules = Smithers.Filegroup({ cwd: ".smithers/flows", srcs: [Smithers.glob("**/*.mjs")] })
@@ -1212,7 +1212,7 @@ const securityReview = Smithers.SecurityReview({
   include: [
     // The lane gates are bash; they were reviewed under scripts/ before.
     Smithers.glob("land/**/*.sh"),
-    Smithers.glob("**/*.{ts,mjs,js,mdx}", {
+    Smithers.glob("**/*.{ts,vibe,mjs,js,mdx}", {
       exclude: ["wiki/**", "test/**", "node_modules/**", "migrate-smithers-v1/test/**", "**/*.test.ts", "**/*.test.mjs"]
     }),
     Smithers.glob("checks/*.sh"),
@@ -1584,6 +1584,8 @@ const issueClaim = Smithers.NodeTest({
     Smithers.glob("//.smithers/flows/issue-claim/*.mjs"),
     Smithers.glob("//.smithers/flows/evidence/*.mjs"),
     Smithers.file("//.smithers/flows/evidence/check-commands.json"),
+    // Receipts name CI jobs, so the names must follow the generated workflow.
+    Smithers.file("//.github/workflows/ci.yml"),
     Smithers.file("//packages/smithers/test/support/reference-hosts.json"),
     Smithers.file("//packages/smithers/scripts/host-process-sampler.mjs"),
     // The proxy imports `@smthrs/integrations` through this export map.

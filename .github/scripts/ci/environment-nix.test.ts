@@ -11,9 +11,7 @@
  * So every version here is read from the file that owns it and compared with
  * the expression. Nothing is written twice.
  *
- * Run it with `bun test .github/scripts/ci/environment-nix.test.ts`. It is not yet one
- * of cloud.sh's gates; adding it there is one line in `gate_tools` and one in
- * `run_gate`, in the same shape as `cloud-contract`.
+ * `//packages/repo-targets:cloudContract` and cloud.sh's `cloud-contract` gate run it.
  */
 import { describe, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
@@ -185,6 +183,9 @@ const ruleTools: Record<string, string[]> = {
   // `pnpm exec dprint` execs the npm package's prebuilt glibc build.
   Dprint: ["node", "pnpm", "ld-linux"], EsLint: ["node", "pnpm"], Vitest: ["node", "pnpm"],
   Typecheck: ["node", "pnpm"], TsBuild: ["node", "pnpm"], NodeTest: ["node", "pnpm"],
+  NodeBench: ["node", "pnpm"], VitestBench: ["node", "pnpm"], JevLint: ["node", "pnpm"],
+  // A suite only groups other targets, which name their own rules.
+  Suite: [],
   NodeBinary: ["node", "pnpm"], Generate: ["node", "pnpm"], ToolRun: ["node", "pnpm"],
   ToolBuild: ["node", "pnpm"], Install: ["node", "pnpm"],
   "Shell.Test": ["node", "pnpm"], "Shell.Diff": ["node", "pnpm"], "Shell.Build": ["node", "pnpm"], "Shell.Run": ["node", "pnpm"],
@@ -230,7 +231,9 @@ describe("the Cloud machine carries every tool the checks execute", () => {
   })
 
   test("every toolchain cloud.sh gates on is in the image", () => {
-    const gates = [...cloud.matchAll(/^\s+[a-z-]+\) echo '([^']+)' ;;$/gm)].flatMap((m) => m[1]!.split(" "))
+    // Only this table names tools; `release_target` above it maps gates to targets in the same shape.
+    const table = only(cloud, /^gate_tools\(\) \{\n([\s\S]*?)^\}/m, "gate_tools in cloud.sh")
+    const gates = [...table.matchAll(/^\s+[a-z0-9|-]+\) echo '([^']+)' ;;$/gm)].flatMap((m) => m[1]!.split(" "))
     const alias: Record<string, string[]> = { js: ["node", "pnpm", "bun"], rust: ["cargo"] }
     const tools = new Set(gates.flatMap((tool) => alias[tool] ?? [tool]))
     expect(tools.size).toBeGreaterThan(4)
