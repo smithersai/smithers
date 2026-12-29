@@ -159,14 +159,34 @@ else {
       const line = `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
       const config = { ...options(extra), input: typed }
       if (hidden !== undefined) {
-        rmSync(join(log, "hidden"), { force: true })
+        for (const marker of ["hidden", "restored"]) rmSync(join(log, marker), { force: true })
         const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", `read -r header || read -r header; ${line}`]
           : ["-q", "-e", "-c", line, "/dev/null"]
-        const feed = `{ printf '%s' "$1"; while [ ! -e ${quote(join(log, "hidden"))} ]; do /bin/sleep 0.1; done; printf '%s' "$2"; }`
+        // Keep the pipe open while the terminal reads the line. Closing it early lets
+        // BSD script send EOF during the prompt. Send any next menu choice only after
+        // the real stty has restored the terminal, including on Ctrl+C.
+        const feed = `{
+          wait_for() {
+            left=200
+            while [ ! -e "$LOG/$1" ]; do
+              [ "$left" -gt 0 ] || exit 1
+              left=$((left - 1))
+              /bin/sleep 0.05
+            done
+          }
+          printf '%s' "$1"
+          wait_for hidden
+          printf '%s' "$2"
+          wait_for restored
+          printf '%s' "$3"
+        }`
+        const end = hidden.includes("\n") ? hidden.indexOf("\n") + 1 : hidden.length
         const result = spawnSync("/bin/sh", [
-          "-c", `${feed} | { shift 2; exec "$@"; }`, "sh", (process.platform === "darwin" ? "\n" : "") + typed, hidden, pty, ...args
+          "-c", `${feed} | { shift 3; exec "$@"; }`, "sh", (process.platform === "darwin" ? "\n" : "") + typed,
+          hidden.slice(0, end), hidden.slice(end), pty, ...args
         ], { ...config, input: "" })
         assert.ifError(result.error)
+        assert.ok(existsSync(join(log, "restored")), "terminal echo was not restored")
         return { status: result.status, screen: result.stdout.replaceAll("\r\n", "\n"), started: started() }
       }
       // macOS script rejects Node's socket as stdin. Give it a pipe, then consume
