@@ -215,6 +215,28 @@ describe("a remembered reach outside the run", () => {
 describe("a remembered failed attempt", () => {
   const build: CacheEvidence.Writer = { build: "build-1" }
 
+  it("retains a buried compiler error and the tail within the same evidence budget", async () => {
+    const root = await workspace()
+    const identity = "e".repeat(64)
+    const diagnostic = "test/Case.ts(6,70): error TS2307: Cannot find module '../TestPolicy.ts'"
+    const warnings = "warning EK38130: unstable API\n".repeat(400)
+    const rendered = JSON.stringify({ stdout: warnings + diagnostic + "\n" + warnings })
+    const cases = [diagnostic, warnings, warnings + diagnostic, rendered, "error EK123: invalid input\n" + warnings]
+    await CacheEvidence.rememberFailedAttempt(root, ".flows", identity, build, {
+      label: "//:check",
+      denied: [],
+      output: cases
+    })
+    const file = CacheEvidence.attemptPath(root, ".flows", identity)
+    const { output } = JSON.parse(await Fs.readFile(file, "utf8")) as { output: Array<string> }
+    expect(output.map((item) => item.length)).toEqual([diagnostic.length, 8000, 8000, 8000, 8000])
+    expect(output.slice(0, 3)).toEqual([diagnostic, warnings.slice(-8000), (warnings + diagnostic).slice(-8000)])
+    expect(output[3]).toContain(diagnostic)
+    expect(output[3]!.endsWith(rendered.slice(-6000))).toBe(true)
+    expect(output[4]!.startsWith("error EK123: invalid input")).toBe(true)
+    expect(output[4]!.endsWith(warnings.slice(-6000))).toBe(true)
+  })
+
   it("only trusts a complete failed test hint without a denied read", async () => {
     const root = await workspace()
     const identity = "d".repeat(64)

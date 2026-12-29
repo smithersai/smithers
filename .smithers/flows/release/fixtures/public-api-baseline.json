@@ -1447,7 +1447,7 @@
         "internal/ArchiveSections.d.ts": "f08bd19bdbc285dad820588eafa62d2194b8815e762f6204b9ee898a6070bcb6",
         "internal/Attrs.d.ts": "4b28e19a538a9da3b535d5f674f42c698e039b18ce5a0035ccf187d596d5d8fa",
         "internal/CacheCredentials.d.ts": "36f071979c1ba12c9a3d77f89d46c2e886c09329c1feb263d01c9f08e76d9f40",
-        "internal/CacheEvidence.d.ts": "c8ee6774b0eb220bcc2024de742738e00097d56cd2b6f07cd545b4408f94ef09",
+        "internal/CacheEvidence.d.ts": "d87ab9ff8c31f91eb30608391390860ba5bf9169cf73667e2e4185bc3963c34e",
         "internal/CacheLocation.d.ts": "6918d1fa85079831f2d696ef8c574c7db1d95987339798a213f4ea792fc78d7d",
         "internal/Cobuild.d.ts": "2a25fe8b36838d2ea680f5603cf6f9e697ca58b79141e826f49e1980c87b86eb",
         "internal/CobuildLease.d.ts": "eebe385801a75877a3d1ad971e3a5e91a5342f202254072ff035d9a5cb38fc7d",

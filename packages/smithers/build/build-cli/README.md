@@ -123,6 +123,13 @@ at the tested revision to investigate why the result could not be stored.
 The fallback still determines the verdict. The portable receipt retains only
 the hash of the first failed test path, without the line or column.
 
+For a compiler check, open the local evidence file named by the cache
+diagnostic. Each output excerpt keeps up to 8,000 characters. When a long
+list of warnings would hide the first TypeScript or Effect error, the
+excerpt includes its location and message before the tail. Check the
+named input in the package declaration, then repeat the unchanged build
+and confirm a cache hit.
+
 When the recorder build needs to download Zig, it tries the pinned archive
 up to three times on transient network errors or HTTP 408, 502, 503 and 504.
 A checksum mismatch rejects the archive immediately, before extraction.

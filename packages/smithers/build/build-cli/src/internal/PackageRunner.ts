@@ -2706,8 +2706,6 @@ const executeWith = (
         return undefined
       })
 
-    /** How much of a failed confined attempt's failure text is kept beside its record. */
-    const attemptOutputCharacters = 8_000
     /** Why a result whose confined attempt failed is not stored. */
     const failedConfined = "it passed, but failed when confined to its declared inputs"
     let unprovableNoted = false
@@ -2819,7 +2817,7 @@ const executeWith = (
               ...(key !== undefined && digest !== undefined ? { test: { key, digest } } : {}),
               label: node.label,
               denied,
-              output: [failure.slice(-attemptOutputCharacters)]
+              output: [failure]
             }).catch(() => undefined)
           )
           unstored(
@@ -5169,7 +5167,7 @@ const executeWith = (
                     ? guardFailure
                     : storm
                     ? ObservedReads.signalStorm
-                    : attempt.error.slice(-attemptOutputCharacters)
+                    : attempt.error
                 ]
               }).catch(() => undefined)
             )

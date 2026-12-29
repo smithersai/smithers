@@ -294,10 +294,23 @@ export const attemptFailed = async (
   now: number = Date.now()
 ): Promise<boolean> => await attemptFailedAt(root, cacheDirectory, identity, writer, now) !== undefined
 
+// A compiler may print thousands of warnings after its only error. Keep
+// that diagnostic and its source location inside the existing output budget.
+// The message can be rendered JSON, with escaped line breaks.
+const attemptOutput = (text: string): string => {
+  const limit = 8_000
+  if (text.length <= limit) return text
+  const error = text.search(/\berror (?:TS|EK)\d+:/)
+  if (error < 0 || error >= text.length - limit) return text.slice(-limit)
+  const context = text.slice(Math.max(0, error - 256), error + 1_024)
+  const marker = "\n...\n"
+  return context + marker + text.slice(context.length + marker.length - limit)
+}
+
 /**
  * Remembers that an attempt of this declaration made by `writer` failed while
- * the same run passed plainly. `output` is the end of the attempt's failure,
- * the text a failed target prints.
+ * the same run passed plainly. Each output keeps the end of the failure
+ * and, when needed, the first compiler error within the same limit.
  *
  * @category attempts
  * @since 1.0.0
@@ -321,7 +334,8 @@ export const rememberFailedAttempt = async (
     at: now,
     build: writer.build,
     ...(writer.recorder === undefined ? {} : { recorder: writer.recorder }),
-    ...record
+    ...record,
+    output: record.output.map(attemptOutput)
   })
 }
 
