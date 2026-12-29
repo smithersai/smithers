@@ -31,17 +31,26 @@ export function RunCardView(props: {
     stringWidth(clockMetadata) < room
     ? clockMetadata
     : ""
-  const outcome = card.failure !== undefined ?
-    ` · failed: ${card.failure}` :
+  const flowFailure = card.failure === undefined ? undefined : `failed: ${card.failure}`
+  const outcome = flowFailure !== undefined ?
+    ` · ${flowFailure}` :
     card.result !== undefined
     ? ` → ${card.result}`
     : ""
-  // Reserve the outcome first, with room for a recognizable title and the clock.
-  const tail = SubagentCard.clip(
-    outcome,
-    Math.max(1, room - stringWidth(metadata) - Math.min(16, stringWidth(card.title)))
-  )
+  // Keep a recognizable title and clock. Move a failure that would be cut off
+  // to the rail, whether it came from a flow's result or a worker's status.
+  const tailRoom = room - stringWidth(metadata) - Math.min(16, stringWidth(card.title))
+  const failure = flowFailure !== undefined && stringWidth(outcome) > tailRoom ?
+    stringWidth(flowFailure) <= room ? flowFailure : card.failure
+    : metadata !== fullMetadata && card.outcome.startsWith("failed: ")
+    ? card.outcome
+    : undefined
+  const tail = failure === undefined ? SubagentCard.clip(outcome, Math.max(1, tailRoom)) : ""
   const title = SubagentCard.clip(card.title, Math.max(1, room - stringWidth(metadata) - stringWidth(tail)))
+  const failureLines = failure === undefined ? [] : summary(failure, room)
+  // The rail takes two cells. The full action row needs 26 more, Open alone needs 10.
+  const columnGap = props.width < 28 ? 1 : 2
+  const openLabel = props.width < 12 ? "⏎ Open" : "enter Open"
   return (
     <box id={props.id} style={{ marginBottom: 1, flexShrink: 0 }}>
       <box {...(props.focused ? { backgroundColor: color.selected } : {})}>
@@ -52,7 +61,8 @@ export function RunCardView(props: {
           {tail === "" ? null : <span fg={color.text}>{tail}</span>}
         </text>
       </box>
-      {card.modelSwitch === undefined && card.steps.length === 0 && card.answer === undefined &&
+      {failure === undefined && card.modelSwitch === undefined && card.steps.length === 0 &&
+          card.answer === undefined &&
           card.receipts.length === 0 &&
           (card.result !== undefined || !card.settled)
         ? null :
@@ -63,6 +73,9 @@ export function RunCardView(props: {
             borderColor={props.lane}
             {...(props.focused ? { backgroundColor: color.selected } : {})}
           >
+            {failureLines.map((line, index) => (
+              <text key={`failure:${index}`} fg={card.tone} wrapMode="none">{line}</text>
+            ))}
             {card.modelSwitch === undefined ? null : <text fg={color.faint} wrapMode="word">{card.modelSwitch}</text>}
             {card.steps.map((line, index) => (
               <text key={index} fg={color.text} wrapMode="none">{SubagentCard.clip(line, room)}</text>
@@ -75,15 +88,15 @@ export function RunCardView(props: {
               : <text fg={color.muted} wrapMode="word">{card.receipts.join(" · ")}</text>}
             {card.evidence === undefined ? null : <text fg={color.muted} wrapMode="word">{card.evidence}</text>}
             {!card.settled ? null : (
-              <box style={{ flexDirection: "row", height: 1 }}>
-                {card.diff ? <text fg={color.muted} onMouseDown={props.onDiff}>{"d Diff  "}</text> : null}
-                {card.undo ? <text fg={color.muted} onMouseDown={props.onUndo}>{"u Undo  "}</text> : null}
+              <box style={{ flexDirection: "row", flexWrap: "wrap", columnGap }}>
+                {card.diff ? <text fg={color.muted} onMouseDown={props.onDiff}>d Diff</text> : null}
+                {card.undo ? <text fg={color.muted} onMouseDown={props.onUndo}>u Undo</text> : null}
                 <text
                   fg={color.muted}
                   onMouseDown={props.onOpen}
                   {...(props.focused ? { backgroundColor: color.selected } : {})}
                 >
-                  enter Open
+                  {openLabel}
                 </text>
               </box>
             )}

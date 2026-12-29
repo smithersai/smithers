@@ -99,6 +99,24 @@ test.each([[110, 32], [80, 24]])(
   }
 )
 
+test.each([8, 11, 12, 13, 20, 24, 25, 26, 27, 28])("whole actions stay clickable at %s columns", async (width) => {
+  const calls: string[] = []
+  const view = await mount(RunCard.worker(tab, changed, 90_000), width, 24, {
+    onOpen: () => calls.push("open"),
+    onDiff: () => calls.push("diff"),
+    onUndo: () => calls.push("undo")
+  })
+  const rows = view.captureCharFrame().split("\n").map((line) => line.trimEnd()).filter(Boolean)
+  const actions = rows.slice(rows.findIndex((line) => line.includes("d Diff")))
+  const labels = actions.map((line) => line.replace(/^▌ /, "")).join(" ").replaceAll(/ +/g, " ")
+  expect(labels).toBe(width < 12 ? "d Diff u Undo ⏎ Open" : "d Diff u Undo enter Open")
+  expect(actions).toHaveLength(width < 15 ? 3 : width < 26 ? 2 : 1)
+  await click("Diff")
+  await click("Undo")
+  await click("Open")
+  expect(calls).toEqual(["diff", "undo", "open"])
+})
+
 test("a scalar flow result uses the same card as one compact line", async () => {
   const card = RunCard.flow({
     id: "words",
@@ -200,6 +218,49 @@ test.each([
   expect(rows[0]).toContain("report-")
   expect(stringWidth(rows[0]!)).toBeLessThanOrEqual(78)
   if (status === "done") expect(rows).toHaveLength(1)
+})
+
+test.each([13, 26, 30, 40])("a narrow failed flow shows its reason at %s columns", async (width) => {
+  const card = RunCard.flow({
+    id: "long",
+    flow: "test-校验".repeat(5),
+    by: "user",
+    input: {},
+    requested: "{}",
+    startedAt: 0,
+    endedAt: 41_000,
+    status: "failed",
+    failure: "Check exited 7."
+  }, 90_000)
+  const opened: string[] = []
+  const view = await mount(card, width, 8, { onOpen: () => opened.push(card.surface) })
+  const rows = view.captureCharFrame().split("\n").map((line) => line.trimEnd()).filter(Boolean)
+  expect(rows[0]).toContain("✗ te")
+  expect(rows[0]).toContain("41s")
+  if (width >= 26) expect(rows[1]).toContain("failed: Check exited 7.")
+  expect(rows.map((line) => line.replace(/^▌ /, "")).join(" ")).toContain("Check exited 7.")
+  await click("enter Open")
+  expect(opened).toEqual(["flow:long"])
+})
+
+test("a narrow worker card keeps its safe failure when only the clock fits beside the title", async () => {
+  const card = RunCard.worker({ ...tab, status: "failed", message: "private detail" }, Transcript.empty, 90_000)
+  const view = await mount(card, 26, 8, { onOpen: () => {} })
+  const frame = view.captureCharFrame()
+  expect(frame).toContain("Worker stopped")
+  expect(frame).toContain("unexpectedly")
+  expect(frame).not.toContain("private detail")
+})
+
+test("a narrow stopped worker has no failure or unavailable actions", async () => {
+  const card = RunCard.worker(
+    { ...tab, title: "停止", status: "cancelled", answer: undefined },
+    Transcript.empty,
+    90_000
+  )
+  const view = await mount(card, 13, 8, { onOpen: () => {} })
+  const rows = view.captureCharFrame().split("\n").map((line) => line.trimEnd()).filter(Boolean)
+  expect(rows).toEqual(["■ 停止 · 41s", "▌ enter Open"])
 })
 
 test.each([[80, 24], [40, 16]])(
