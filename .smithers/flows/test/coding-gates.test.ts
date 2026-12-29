@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { workspacePackages } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import { Package } from "../PACKAGE.ts"
-import { bunNativeTests, nativeTests } from "./coding-native-gate.mjs"
+import { bunNativeTests, nativeTests, sourceArgs } from "./coding-native-gate.mjs"
 
 test("coding gates track source-only groups at every Smithers package boundary", () => {
   const metadata = Target.metadata(Package.codingPolicy)
@@ -98,6 +98,24 @@ test("every flows fixture belongs to a declared gate; native targets stay separa
   }
   assert.ok(!bunNativeTests.includes("wiki-citation-uncertainty.test.ts"))
   assert.ok(bunNativeTests.includes("coding-native.test.ts"))
+  assert.ok(ordinary.includes("moved-off-agent-dispatch-driver.test.ts"))
+  for (const tests of [nativeTests, bunNativeTests]) assert.ok(tests.includes("moved-off-agent-dispatch.test.ts"))
+})
+
+test("every native source fixture names a real path under the hidden flows directory", () => {
+  for (const fixture of bunNativeTests) {
+    assert.deepEqual(sourceArgs(fixture, true), ["test", `./.smithers/flows/test/${fixture}`])
+  }
+  for (const fixture of nativeTests) {
+    assert.deepEqual(sourceArgs(fixture, false), [
+      "--import",
+      "vibelang/register",
+      "--experimental-strip-types",
+      "--test",
+      "--test-concurrency=1",
+      `./.smithers/flows/test/${fixture}`
+    ])
+  }
 })
 
 test("Node-hosted security checks belong to the required native gate, never a cached ordinary runner", () => {

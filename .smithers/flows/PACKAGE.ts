@@ -262,6 +262,8 @@ const codingPackages = [
   "packages/smithers/agent/scorers",
   "packages/smithers/agent/std",
   "packages/smithers/agent/triggers",
+  "packages/smithers/app-core",
+  "packages/smithers/app-state",
   "packages/smithers/build",
   "packages/smithers/build/build-cli",
   "packages/smithers/build/infra",
@@ -288,9 +290,11 @@ const codingPackages = [
   "packages/smithers/flows/plan-store",
   "packages/smithers/flows/platform-browser",
   "packages/smithers/flows/platform-bun",
+  "packages/smithers/flows/platform-cloudflare",
   "packages/smithers/flows/platform-node",
   "packages/smithers/flows/run-store",
   "packages/smithers/flows/sandbox",
+  "packages/smithers/flows/secrets",
   "packages/smithers/flows/step-cache",
   "packages/smithers/flows/sync",
   "packages/smithers/flows/time-travel",
@@ -299,7 +303,11 @@ const codingPackages = [
   "packages/smithers/migrate",
   "packages/smithers/notifications",
   "packages/smithers/ui",
-  "packages/smithers/ui/ui-styleguide"
+  "packages/smithers/ui/repo-view",
+  "packages/smithers/ui/terminal-frame",
+  "packages/smithers/ui/ui-css",
+  "packages/smithers/ui/ui-styleguide",
+  "packages/smithers/ui/views"
 ] as const
 const codingBackend = codingPackages.map((cwd) =>
   Smithers.Filegroup({
@@ -440,7 +448,8 @@ const codingRuntime = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-dispatch.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-binding-refusal.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-metered-steps.test.ts"),
-    Smithers.file("//.smithers/flows/test/moved-off-agent-dispatch.test.ts")
+    // The broker session runs in the uncached native gate. Here, exercise the driver's refusal before launch.
+    Smithers.file("//.smithers/flows/test/moved-off-agent-dispatch-driver.test.ts")
   ]),
   srcs: [...codingSources, ...codingProjectInputs],
   cwd,

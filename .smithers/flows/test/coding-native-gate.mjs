@@ -16,6 +16,12 @@ export const nativeTests = [
 const nodeOnly = ["wiki-citation-uncertainty.test.ts", "coding-hosted-tools.test.ts"]
 export const bunNativeTests = nativeTests.filter(name => !nodeOnly.includes(name))
 
+// Explicit relative paths make Bun run a file under .smithers instead of treating it as a discovery filter.
+export const sourceArgs = (test, bun) => {
+  const file = `./.smithers/flows/test/${test}`
+  return bun ? ["test", file] : ["--import", "vibelang/register", "--experimental-strip-types", "--test", "--test-concurrency=1", file]
+}
+
 const digest = async path => {
   const hash = createHash("sha256")
   for await (const chunk of createReadStream(path)) hash.update(chunk)
@@ -60,8 +66,7 @@ export const main = async (mode = "source", selected) => {
   } else {
     for (const test of selected === undefined ? available : [selected]) {
       console.log(`Native coding gate: ${test}`)
-      await run(process.versions.bun ? ["test", `.smithers/flows/test/${test}`]
-        : ["--import", "vibelang/register", "--experimental-strip-types", "--test", "--test-concurrency=1", `.smithers/flows/test/${test}`], env)
+      await run(sourceArgs(test, Boolean(process.versions.bun)), env)
     }
   }
 }
