@@ -91,7 +91,15 @@ describe("command routing before Incur", () => {
     roots.push(root)
     const names = (stdout: string) => JSON.parse(stdout).checks.map((check: { name: string }) => check.name)
     const plain = await invoke(["doctor", "--root", root, "--json"])
-    const led = await invoke(["--token-limit", "500", "doctor", "--root", root, "--json"])
+    // This checks routing, so leave room for the entire report even under a long runner path.
+    const led = await invoke([
+      "--token-limit",
+      String(Buffer.byteLength(plain.stdout)),
+      "doctor",
+      "--root",
+      root,
+      "--json"
+    ])
     expect(led.codes).toEqual([])
     expect(JSON.parse(led.stdout).root).toBe(root)
     expect(names(led.stdout)).toEqual(names(plain.stdout))
