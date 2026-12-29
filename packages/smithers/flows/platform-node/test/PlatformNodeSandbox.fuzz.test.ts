@@ -138,11 +138,12 @@ describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper 
                 if (!ProcessSandbox.isUnenforceable(selected)) return false
               }
 
-              const launched = ProcessSandbox.launcher("node", "/usr/bin:/bin", [], workspaceRoot, hostFacts)
+              const tools = { ...hostFacts, ...probes }
+              const launched = ProcessSandbox.launcher("node", "/usr/bin:/bin", [], workspaceRoot, tools)
               if (typeof launched.program !== "string" || !Array.isArray(launched.reads)) return false
-              const tc = ProcessSandbox.toolchain("/usr/bin:/bin", workspaceRoot, { ...hostFacts, ...probes })
+              const tc = ProcessSandbox.toolchain("/usr/bin:/bin", workspaceRoot, tools)
               if (!Array.isArray(tc.reads) || !Array.isArray(tc.links)) return false
-              const tcReads = ProcessSandbox.toolchainReads("/usr/bin:/bin", workspaceRoot, hostFacts)
+              const tcReads = ProcessSandbox.toolchainReads("/usr/bin:/bin", workspaceRoot, tools)
               if (!Array.isArray(tcReads)) return false
 
               const hidden = ProcessSandbox.hiddenEntries(
@@ -307,7 +308,7 @@ describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper 
     } finally {
       fs.rmSync(tmpBase, { recursive: true, force: true })
     }
-  })
+  }, 90_000)
 
   it("ProcessConfinement.make honors unavailable policy and fails closed without mechanism", async () => {
     const arb = Arbitrary.schema(

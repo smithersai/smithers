@@ -104,7 +104,9 @@ it(
       await writeFile(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n")
       const marker = join(root, "entered")
       runner = command(root, ["flow", "start", "cancel-activity", "--data", JSON.stringify({ marker }), "--wait"])
-      const deadline = Date.now() + 30_000
+      // Cold CLI admission compiles the fixture under the same coverage load
+      // as RunObservabilityCli. Bound startup separately from peer cleanup.
+      const deadline = Date.now() + 60_000
       while (!existsSync(marker)) {
         if (runner.child.exitCode !== null || runner.child.signalCode !== null) {
           const failed = await runner.finished

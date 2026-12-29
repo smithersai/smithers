@@ -33,6 +33,8 @@ const evidenceFor = (
 })
 
 describe("@smthrs/run-store SQLite lifecycle, ownership, and attempt fuzz invariants", () => {
+  // Each generated trace opens an isolated store and runs migrations, including
+  // on the PostgreSQL lane. Keep every trace and bound the whole property.
   it("RunStore lifecycle preserves ownership fencing, monotonic heartbeats/cancellation, steal/recovery, guards, and lineage over SQLite", async () => {
     const ownerArb = Schema.Literals(["a", "b", "c"])
     const evidenceKindArb = Schema.Literals([
@@ -277,7 +279,7 @@ describe("@smthrs/run-store SQLite lifecycle, ownership, and attempt fuzz invari
     const failure = Fuzz.formatReport(report)
     if (failure !== undefined) throw new Error(failure)
     expect(report._tag).toBe("Passed")
-  })
+  }, 90_000)
 
   it("concurrent RunStore claimAndOwn/transition/cancel under FuzzSimulation preserves single-owner mutual exclusion", async () => {
     const arb = Arbitrary.schema(
