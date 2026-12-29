@@ -59137,6 +59137,14 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/ui/design/product-menu.js"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/ui/design/flow-panorama.svg"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/ui/design/type.css"
       },
       {

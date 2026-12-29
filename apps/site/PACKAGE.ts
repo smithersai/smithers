@@ -146,6 +146,9 @@ const build = Smithers.ToolBuild({
     ...sources,
     appDocsImages,
     Smithers.file("//CHANGELOG.md"),
+    // SiteTitle.astro and index.astro import these shared assets as URLs.
+    Smithers.file("//packages/smithers/ui/design/product-menu.js"),
+    Smithers.file("//packages/smithers/ui/design/flow-panorama.svg"),
     // site.css and Starlight load shared styles and fonts outside the site package.
     Smithers.file("//packages/smithers/ui/design/type.css"),
     Smithers.file("//packages/smithers/ui/design/identity.css"),
@@ -393,7 +396,7 @@ const docsTextTest = Smithers.Shell.Test({
   ]
 })
 
-/** Changes to screenshots, stylesheets and fonts must invalidate the site build. */
+/** Changes to the product menu, panorama, styles, fonts and screenshots must invalidate the site build. */
 const buildInputsTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/build-inputs.test.mjs",
   data: [repoTargetsPackage.repositoryInputs]
