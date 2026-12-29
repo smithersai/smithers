@@ -169,7 +169,7 @@ export interface ExecutionServices {
   /** Whether this build itself runs with no new privileges, as inside another program's jail. */
   readonly noNewPrivileges: () => boolean
   /** Directory shared by unjailed commands, where another machine can see a file they leave behind. */
-  readonly sharedTmp: string
+  readonly sharedTmp?: string
   /** The program that ends what a step of a job left running, or nothing where the host has none. */
   readonly reaper: () => string | undefined
   /** The free space and the size of the disk that holds a path, or nothing where the host does not say. */
@@ -209,7 +209,6 @@ export const executionServicesLive: ExecutionServices = {
     }),
   replanner,
   // Asked only where a recorder ran, which is Linux, where every process has the file.
-  sharedTmp: Machine.sharedTmp,
   noNewPrivileges: () => /^NoNewPrivs:\s*1$/m.test(NodeFs.readFileSync("/proc/self/status", "utf8")),
   reaper: () => ObservedReads.reaperPath(),
   diskSpace: FullDisk.spaceOf
@@ -1002,6 +1001,7 @@ const executeWith = (
   Effect.scoped(Effect.gen(function*() {
     const verifiedNode = NodeVerification.make()
     const services = yield* ExecutionServices
+    const sharedTmp = services.sharedTmp ?? Machine.sharedTmp
     const index = options.index
     const root = index.root
     const cacheDirectory = options.cacheDirectory
@@ -3853,16 +3853,16 @@ const executeWith = (
         const machine = machineOf(node)
         if (machine !== undefined && hostEnvironment[Machine.ownTmpVariable] === "required") {
           const other = [...hostTmpLeft].flatMap(([owner, names]) =>
-            owner === machine.name ? [] : names.map((name) => [owner, NodePath.join(services.sharedTmp, name)] as const)
+            owner === machine.name ? [] : names.map((name) => [owner, NodePath.join(sharedTmp, name)] as const)
           ).find(([, path]) => NodeFs.existsSync(path))
           if (other !== undefined) {
             return fail(`${node.label}: ${why}, and machine ${other[0]} left ${other[1]} in this build: ${back}`)
           }
         }
-        const before = new Set(NodeFs.readdirSync(services.sharedTmp))
+        const before = new Set(NodeFs.readdirSync(sharedTmp))
         log(`${node.label}  ${why}; it runs again without the jail`)
         const plain = yield* timed(node.label, "step", spawnConsumer(node, undefined, undefined, undefined, true))
-        const added = NodeFs.readdirSync(services.sharedTmp).filter((name) => !before.has(name))
+        const added = NodeFs.readdirSync(sharedTmp).filter((name) => !before.has(name))
         if (machine !== undefined && added.length > 0) {
           hostTmpLeft.set(machine.name, [...(hostTmpLeft.get(machine.name) ?? []), ...added])
         }
