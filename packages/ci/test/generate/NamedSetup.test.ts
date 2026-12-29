@@ -457,6 +457,27 @@ describe("setup steps repeated from the repository", () => {
     expect(text).not.toContain("has no known setup action")
   })
 
+  it("keeps uv cache inputs off the leg that only asks for the same version", () => {
+    const uses = "astral-sh/setup-uv@v6"
+    const version = "0.9.1"
+    const plain = { uses, with: { version } }
+    const cached = { uses, with: { version, "enable-cache": "true" } }
+    for (const [a, b] of [[plain, cached], [cached, plain]] as const) {
+      const inventory = select({ a: job([a]), b: job([b]) })
+      const plan = planSteps(inventory)
+      assert(plan._tag === "Success")
+      expect(plan.success.legs).toHaveLength(2)
+      const { workflow } = workflowOf(inventory)
+      const steps = workflow.jobs.ci!.steps.filter((step) => step.uses === uses)
+      expect(steps).toHaveLength(2)
+      for (const target of plan.success.targets) {
+        const leg = plan.success.legs.find((entry) => entry.labels.includes(target.label))
+        assert(leg)
+        expect(steps).toContainEqual({ ...(target.job === "ci.yml:a" ? a : b), if: `matrix.leg == ${leg.id}` })
+      }
+    }
+  })
+
   it("keeps a channel default when another job pins a release of the same action", () => {
     const uses = "subosito/flutter-action@v2"
     const latest = { uses, with: { channel: "stable" } }
