@@ -17,4 +17,9 @@ export default [{
   languageOptions: { parser: tseslint.parser, parserOptions: { ecmaFeatures: { jsx: true } } },
   plugins: { frontend: { rules: { "failure-observed": failureObserved } } },
   rules: { "frontend/failure-observed": "error" },
+}, {
+  // A second key silently replaces the first lease before discovery can see it.
+  files: ["e2e/resources.ts"],
+  languageOptions: { parser: tseslint.parser },
+  rules: { "no-dupe-keys": "error" },
 }]

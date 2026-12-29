@@ -1100,47 +1100,10 @@
     ]
   },
   {
-    "reason": "These load harness tests are outside the app's Vitest include list.",
-    "files": [
-      "apps/mvp/bench/cerebras-load/admission.test.ts",
-      "apps/mvp/bench/cerebras-load/budget.test.ts",
-      "apps/mvp/bench/cerebras-load/guard.test.ts",
-      "apps/mvp/bench/cerebras-load/lifecycle.integration.test.ts",
-      "apps/mvp/bench/cerebras-load/lifecycle.test.ts",
-      "apps/mvp/bench/cerebras-load/report.test.ts",
-      "apps/mvp/bench/cerebras-load/stats.test.ts",
-      "apps/mvp/bench/chatapi.test.ts",
-      "apps/mvp/bench/electric-load/protocol.test.ts",
-      "apps/mvp/bench/electric-load/stats.test.ts",
-      "apps/mvp/bench/follower-regressions.test.ts",
-      "apps/mvp/bench/probe.test.ts",
-      "apps/mvp/bench/regressions.test.ts",
-      "apps/mvp/bench/resources.test.ts",
-      "apps/mvp/bench/stats.test.ts"
-    ]
-  },
-  {
     "reason": "The owned database stack cases require Docker Compose on a dedicated test host.",
     "files": [
       "apps/mvp/db/test-stack.cancel.test.mjs",
       "apps/mvp/db/test-stack.compose.test.mjs"
-    ]
-  },
-  {
-    "reason": "Deployment checks are invoked by pnpm test:deploy before the database suite.",
-    "files": [
-      "apps/mvp/infra/deploy/DeploymentState.test.mjs",
-      "apps/mvp/infra/deploy/HostedImage.test.mjs",
-      "apps/mvp/infra/deploy/filter.test.mjs",
-      "apps/mvp/infra/deploy/preflight.test.mjs"
-    ]
-  },
-  {
-    "reason": "The production runner checks use the app's Chromium and WebKit installation.",
-    "files": [
-      "apps/mvp/e2e/browserCapabilities.test.mjs",
-      "apps/mvp/e2e/feed-turn.test.mjs",
-      "apps/mvp/e2e/resource-locks.test.mjs"
     ]
   },
   {

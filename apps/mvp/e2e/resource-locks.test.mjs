@@ -5,6 +5,9 @@ import { tmpdir, hostname } from "node:os"
 import { join } from "node:path"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
+import { fileURLToPath } from "node:url"
+import { Linter } from "eslint"
+import lintConfig from "../eslint.config.js"
 import { Effect, Layer } from "effect"
 import { ResourceLocks, ordered, releaseAll, leasePool, DeadOwner, IncompleteOwner } from "./resource-locks.ts"
 import { joinLegacyFence, whileLeavingFence } from "./legacy-fence.ts"
@@ -393,4 +396,27 @@ test("conversation history and archive exclude every production journey opening 
     await independent.release()
   } finally { await releaseAll(held) }
   await releaseAll(await locks.acquireAll(archive))
+})
+
+test("the coding failure fixture reserves its stack while both notification journeys reserve the same feed", () => {
+  const leases = (file) => resourcesFor(declarations([`${file}.spec.ts`]), { E2E_STACK_REPOSITORY: "Org/Stack" })
+  assert.deepEqual(leases("todo-coding-model"), [read("account:model-connections"), write("repository:org/stack")])
+  assert.deepEqual(leases("branch-chat-attach"), [read("account:model-connections")])
+  for (const name of ["notification-history", "notification-recovery"]) {
+    assert.deepEqual(leases(name), [write("account:notification-feed")])
+  }
+  for (const name of ["projects-add", "projects", "profile", "contributor-onboarding"]) {
+    assert.deepEqual(leases(name), [])
+  }
+})
+
+test("lint rejects a second declaration that would erase a production lease", () => {
+  const linter = new Linter({ cwd: fileURLToPath(new URL("../", import.meta.url)) })
+  const check = (file) => linter.verify(
+    `const resources: Record<string, string[]> = { "a.spec.ts": ["stack"], "${file}": [] }`,
+    lintConfig,
+    { filename: "e2e/resources.ts" }
+  )
+  assert.deepEqual(check("b.spec.ts"), [])
+  assert.deepEqual(check("a.spec.ts").map(({ ruleId, severity }) => [ruleId, severity]), [["no-dupe-keys", 2]])
 })

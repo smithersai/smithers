@@ -18,7 +18,7 @@ SMITHERS_LIVE_MODEL_TESTS=1 INFERENCE_PROVIDER=groq \
 INFERENCE_LEDGER=/absolute/private/path/groq-campaign.json \
 INFERENCE_CONTEXT=agent INFERENCE_CACHE=cold \
 INFERENCE_CONCURRENCY=1,10,25,50 CEREBRAS_LOAD_SECONDS=60 \
-node apps/mvp/bench/cerebras-load/run.ts
+node --import=vibelang/register apps/mvp/bench/cerebras-load/run.ts
 ```
 
 `INFERENCE_PROVIDER` defaults to `cerebras`; only `providers.ts` routes are
@@ -73,7 +73,7 @@ the external judge fixed; record its separate subscription/API spend.
 Offline checks:
 
 ```sh
-node --test apps/mvp/bench/cerebras-load/*.test.ts
+node --import=vibelang/register --test apps/mvp/bench/cerebras-load/*.test.ts
 cd apps/mvp
 pnpm exec vitest run evals --coverage.enabled=false
 pnpm exec tsc -p evals/tsconfig.json --noEmit
