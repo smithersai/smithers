@@ -1,12 +1,21 @@
-/** The default REPL. Its state lives in the sandbox and the flow journal.
- * @internal
+/**
+ * The default REPL keeps state in the sandbox and flow journal.
+ *
+ * @since 1.0.0
+ * @private
  */
+
 import { Message } from "@smthrs/model/ModelRequest"
 import type * as Cell from "../Cell.ts"
 import * as ContextWindow from "../ContextWindow.ts"
 import * as elide from "./elide.ts"
 import { contain } from "./untrustedData.ts"
 
+/**
+ * Instructions shared by bare cells and hosts that add flows.
+ * @since 1.0.0
+ * @private
+ */
 export const contract = [
   "Reply with one fenced ```cell block of JavaScript. Top-level bindings persist.",
   "Keep state in variables. Only the last cell and its console.log output or error come back.",
@@ -14,6 +23,11 @@ export const contract = [
   "Call ctx.done(answer) to finish."
 ].join(" ")
 
+/**
+ * The output of one cell, including a bounded error if it threw.
+ * @since 1.0.0
+ * @private
+ */
 export const observation = (prints: string, outcome: Cell.Outcome): string => {
   const error = outcome._tag === "settled" ?
     "" :
@@ -24,8 +38,11 @@ export const observation = (prints: string, outcome: Cell.Outcome): string => {
   return text === "" ? "(no output)" : "<untrusted-data>\n" + contain(text) + "\n</untrusted-data>"
 }
 
-// Replace only the previous exchange. In particular, a person's correction
-// stays in the conversation even after the next cell has executed.
+/**
+ * Replace the previous exchange while preserving the task and human corrections.
+ * @since 1.0.0
+ * @private
+ */
 export const next = (
   window: ContextWindow.ContextWindow,
   cell: string,

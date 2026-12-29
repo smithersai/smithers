@@ -400,9 +400,8 @@ export const make = (options: {
         relative(physicalPath(options.cwd), physicalPath(path)).split(sep).join("/")
       )
     }),
-    // Model HTTP keeps the noop store `executor` provides; this one only
-    // answers `authorize` below.
-    workspace ? Approvals.layer(options.cwd, approvalMode) : GrantStore.layerNoop,
+    // Saved shell monitors must observe the current policy even with no cell tools.
+    Approvals.layer(options.cwd, approvalMode),
     NodeCrypto.layer,
     // Relative flow paths and commands resolve against `cwd`, never the process's own.
     Rooted.layer(options.cwd).pipe(Layer.provideMerge(

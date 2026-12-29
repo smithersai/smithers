@@ -351,6 +351,7 @@ smthrs code [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
@@ -1473,6 +1474,7 @@ smthrs tui [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |

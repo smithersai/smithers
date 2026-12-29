@@ -6,17 +6,18 @@ Arguments:
   directory  Working directory (defaults to cwd)
 
 Options:
-  --model, -m <string>            Chat model as provider:model
-  --continue, -c                  Continue the latest session in the directory
-  --resume, -r                    Pick a session to continue
-  --print, -p <string>            Answer one prompt, print it, and exit
-  --record                        Print the latest session's change record as JSON without a model call
-  --approve <all|ask|deny>        Approval mode for consequential calls
-  --budget-tokens <string>        Token cap per turn and worker (default 200M, 0 or none disables)
-  --budget-daily-tokens <string>  Token cap per UTC day on this machine (default 2B, 0 or none disables)
-  --box <string>                  Run worker tools in a Smithers Cloud workspace (owner/repo/id)
-  --environment <string>          Run in a saved environment or ssh://[user@]host/absolute/path
-  --verbose                       Show redacted diagnostic details
+  --model, -m <string>             Chat model as provider:model
+  --continue, -c                   Continue the latest session in the directory
+  --resume, -r                     Pick a session to continue
+  --print, -p <string>             Answer one prompt, print it, and exit
+  --record                         Print the latest session's change record as JSON without a model call
+  --plugin <workspace|supervised>  Enable workspace tools or supervised workers
+  --approve <all|ask|deny>         Approval mode for consequential calls
+  --budget-tokens <string>         Token cap per turn and worker (default 200M, 0 or none disables)
+  --budget-daily-tokens <string>   Token cap per UTC day on this machine (default 2B, 0 or none disables)
+  --box <string>                   Run worker tools in a Smithers Cloud workspace (owner/repo/id)
+  --environment <string>           Run in a saved environment or ssh://[user@]host/absolute/path
+  --verbose                        Show redacted diagnostic details
 
 Custom Global Options:
   --audience <auto|human|agent>  Presentation audience; auto detects agent harnesses, CI, and terminals (default: auto)

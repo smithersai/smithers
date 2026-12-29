@@ -453,6 +453,14 @@
               "description": "Print the latest session's change record as JSON without a model call",
               "type": "boolean"
             },
+            "plugin": {
+              "description": "Enable workspace tools or supervised workers",
+              "type": "string",
+              "enum": [
+                "workspace",
+                "supervised"
+              ]
+            },
             "approve": {
               "description": "Defaults to --approve ask interactively and --approve deny with --print",
               "type": "string",

@@ -96,6 +96,10 @@ test("the default has no ambient tools or project context and keeps JavaScript s
     expect(JSON.stringify(requests)).not.toMatch(/secret-workspace-instructions|Example bug fix|Your realm holds/)
     expect(host.judged).toBe(false)
     expect(host.memory).toBeUndefined()
+    const restore = Approvals.restored((requests) => host.approvals!.authorize(requests))
+    await expect(restore({ source: { kind: "shell", command: "tail -5 x.log" } })).rejects.toThrow(
+      "Denied: monitor.create"
+    )
   } finally {
     await host.dispose()
   }

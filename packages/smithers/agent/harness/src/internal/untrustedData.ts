@@ -31,6 +31,9 @@ const control =
  * Every other character stays literal, because the text is mostly source code.
  * With every `<`, `>` and `&` escaped, a model read `a => b` as `a =&gt; b` and
  * wrote `Array&lt;string&gt;` into the file it was editing.
+ *
+ * @since 1.0.0
+ * @private
  */
 export const contain = (text: string): string => text.replace(boundary, "&lt;").replace(control, "&lt;")
 
