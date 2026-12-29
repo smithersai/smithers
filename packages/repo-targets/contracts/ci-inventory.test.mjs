@@ -162,6 +162,19 @@ test("migration units cover every suite file and keep legacy tests as scanner in
   assert.deepEqual(scheduled.sort(), expected)
 })
 
+test("replay suites and the miss benchmark build the recorder on a fresh worker", async () => {
+  const index = await packageIndex()
+  const targets = new Map(index.targets().map(({ label, target }) => [label, target]))
+  const observe = targets.get("//packages/smithers/build/build-cli:observe")
+  assert.ok(observe)
+  for (const name of ["testCli", "testNative", "testReplay", "benchHeavy"]) {
+    const label = "//packages/ci:" + name
+    const suite = targets.get(label)
+    assert.ok(suite, label)
+    assert.ok(Target.metadata(suite).dependencies.includes(observe), label + " needs the native recorder")
+  }
+})
+
 test("Build CLI file units include the nested fixture and share the observer suite’s setup inputs", async () => {
   const index = await packageIndex()
   const targets = new Map(index.targets().map(({ label, target }) => [label, target]))

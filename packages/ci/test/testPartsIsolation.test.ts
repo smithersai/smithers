@@ -220,6 +220,14 @@ describe("//packages/ci testParts isolation and root labels", () => {
       expect(part.sources).toContainEqual(Input.file("test/cli/replayHome.ts"))
     }
 
+    for (const file of ["PACKAGE.ts", "SourceInputs.ts", "TestPolicy.ts"]) {
+      const input = Input.file(`//packages/smithers/build/build-cli/${file}`)
+      expect(parts.testRest.sources).toContainEqual(input)
+      for (const part of [parts.testCli, parts.testNative, parts.testReplay]) {
+        expect(part.sources).not.toContainEqual(input)
+      }
+    }
+
     const testSets = {
       testCli: await expandUnder(root, parts.testCli.tests),
       testReplay: await expandUnder(root, parts.testReplay.tests),

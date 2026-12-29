@@ -66190,7 +66190,8 @@
       "//packages/ci:sources-packages-smithers-ui",
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
-      "//packages/ci:sources-packages-smithers-ui-views"
+      "//packages/ci:sources-packages-smithers-ui-views",
+      "//packages/smithers/build/build-cli:observe"
     ],
     "source": {
       "file": "packages/ci/PACKAGE.ts"
@@ -68613,7 +68614,8 @@
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
       "//packages/ci:sources-packages-smithers-ui-views",
-      "//packages/ci:toolCaches"
+      "//packages/ci:toolCaches",
+      "//packages/smithers/build/build-cli:observe"
     ],
     "hosts": [
       "linux",
@@ -68790,7 +68792,8 @@
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
       "//packages/ci:sources-packages-smithers-ui-views",
-      "//packages/ci:toolCaches"
+      "//packages/ci:toolCaches",
+      "//packages/smithers/build/build-cli:observe"
     ],
     "hosts": [
       "linux",
@@ -69007,7 +69010,8 @@
       "//packages/ci:sources-packages-smithers-ui-ui-css",
       "//packages/ci:sources-packages-smithers-ui-ui-styleguide",
       "//packages/ci:sources-packages-smithers-ui-views",
-      "//packages/ci:toolCaches"
+      "//packages/ci:toolCaches",
+      "//packages/smithers/build/build-cli:observe"
     ],
     "hosts": [
       "linux",
@@ -69325,6 +69329,18 @@
         "kind": "glob",
         "pattern": "packages/ci/PACKAGE.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/SourceInputs.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/TestPolicy.ts"
       },
       {
         "kind": "file",

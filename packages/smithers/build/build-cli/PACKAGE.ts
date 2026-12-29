@@ -7,11 +7,14 @@ import {
   WorkspaceSources
 } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
-import { rootInvariantsConfig, rootJSDocConfig } from "../../../../PACKAGE.ts"
 import { sourceFiles, testHelpers } from "./SourceInputs.ts"
 import { observerSuites } from "./TestPolicy.ts"
 
 const cwd = "packages/smithers/build/build-cli"
+// The root package imports the CI suites that build the recorder. Name
+// both lint inputs directly to keep this package independent of that graph.
+const rootJSDocConfig = Smithers.file("//eslint.jsdoc.js")
+const rootInvariantsConfig = Smithers.file("//eslint.invariants.js")
 const workspaceSources = WorkspaceSources({ cwd })
 const sources = Smithers.glob("src/**/*.ts")
 const javascript = Smithers.glob("src/**/*.js")
