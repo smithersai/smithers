@@ -21,7 +21,7 @@ import { describe, it } from "node:test"
 
 import { parseWorkflow } from "../../../.smithers/flows/release/release-rehearsal.mjs"
 import { repoRoot as root } from "../scripts/workspace-packages.mjs"
-import { advisoryFlags } from "./workflow-jobs.mjs"
+import { advisoryFlags, requiredCommands, selects, testLabels } from "./workflow-jobs.mjs"
 
 const readManifest = (path) => JSON.parse(readFileSync(path, "utf8"))
 
@@ -50,30 +50,11 @@ const inventory = JSON.parse(readFileSync(join(root, ".smithers/target-index.jso
 const ciWorkflow = parseWorkflow(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8"))
 
 /**
- * Whether `pattern`, a label a `smthrs` command names, selects the target
- * `//<pkg>:<name>`: the label itself, `//<pkg>:*`, or `//<dir>/...` at or
- * above the package.
- */
-export const selects = (pattern, pkg, name) => {
-  if (pattern === `//${pkg}:${name}` || pattern === `//${pkg}:*`) return true
-  if (!pattern.endsWith("/...")) return false
-  const base = pattern.slice(2, -"/...".length)
-  return pkg === base || pkg.startsWith(`${base}/`)
-}
-
-/**
  * Every label a required job of `workflow` runs tests for: the patterns of each
  * `smthrs ci` or `smthrs test` step in a job with no `continue-on-error`.
  */
 export const requiredTestPatterns = (workflow) =>
-  Object.values(workflow.jobs).flatMap((job) =>
-    advisoryFlags(job).length > 0
-      ? []
-      : (job.steps ?? []).flatMap((step) => {
-        const command = step.run?.match(/^pnpm exec smthrs (?:ci|test) ((?:'[^']+' ?)+)/)
-        return command ? [...command[1].matchAll(/'(\/\/[^']+)'/g)].map((match) => match[1]) : []
-      })
-  )
+  requiredCommands(workflow).flatMap(({ command }) => testLabels(command))
 
 /**
  * The members with a test directory that CI cannot reach, one message each.
@@ -89,7 +70,7 @@ export const unreachedMembers = (directories, rows, patterns, exempt) =>
     if (tests.length === 0) {
       return [`${directory} has tests and owns no test target in .smithers/target-index.json, so no CI command runs them`]
     }
-    return tests.some((row) => patterns.some((pattern) => selects(pattern, row.package, row.name)))
+    return tests.some((row) => patterns.some((pattern) => selects(pattern, row.package, row.name, row.exclusive)))
       ? []
       : [`${directory} owns test targets and no required job in .github/workflows/ci.yml selects one`]
   })
@@ -141,7 +122,7 @@ describe("test-script wiring", () => {
       const row = inventory.find((candidate) => candidate.label === label)
       assert.ok(row?.kinds.includes("test"), `${label} is no longer a test target`)
       assert.ok(
-        !patterns.some((pattern) => selects(pattern, row.package, row.name)),
+        !patterns.some((pattern) => selects(pattern, row.package, row.name, row.exclusive)),
         `${label} is selected by CI now; drop its entry`
       )
     }
@@ -178,6 +159,30 @@ describe("test-script wiring", () => {
     assert.ok(selects("//apps/a:*", "apps/a", "test"))
     assert.ok(!selects("//apps/a/...", "apps/ab", "test"))
     assert.ok(!selects("//apps/a:unit", "apps/a", "test"))
+  })
+
+  it("counts test executions, excluding disabled, advisory, background and planning commands", () => {
+    const run = "pnpm exec smthrs test '//apps/a:test'"
+    const workflow = { jobs: {
+      disabled: { if: false, steps: [{ run }] },
+      allowedFailure: { steps: [{ run, "continue-on-error": "${{ matrix.allowed }}" }] },
+      required: { steps: [
+        { run, if: "${{ false }}" },
+        { run: "echo " + run },
+        { run: "cat <<EOF\n" + run + "\nEOF" },
+        { run: "set +e\n" + run },
+        ...[" | tee output", " || true", " && echo ok", " &", "; true", " --plan", " --dry-run", " --help"]
+          .map((suffix) => ({ run: run + suffix })),
+        { run: "CI=1 pnpm exec smthrs test '//apps/a:unit' \\\n  '//apps/b:test' --verbose # required" }
+      ] }
+    } }
+    assert.deepEqual(requiredTestPatterns(workflow), ["//apps/a:unit", "//apps/b:test"])
+  })
+
+  it("requires a named selector to reach an exclusive suite", () => {
+    for (const label of ["//apps/a:*", "//apps/...", "//..."]) assert.equal(selects(label, "apps/a", "slow", true), false)
+    for (const label of ["//apps/a:slow", "//apps/...:slow", "//...:slow"]) assert.equal(selects(label, "apps/a", "slow", true), true)
+    assert.equal(selects("//apps/...:slow", "apps/a", "test"), false)
   })
 
   it("keeps the root aggregators fanning out recursively", () => {
@@ -253,9 +258,12 @@ describe("test-file ownership", () => {
     const workflow = ciWorkflow
     assert.deepEqual(advisoryFlags(workflow.jobs.test), [], "test")
     assert.deepEqual(advisoryFlags(workflow.jobs.scripts), [], "scripts")
-    const scripts = workflow.jobs.scripts.steps.flatMap((step) => step.run ? [step.run] : []).join("\n")
+    const scripts = requiredCommands({ jobs: { scripts: workflow.jobs.scripts } })
     for (const label of ["//.smithers/flows:issueClaim", "//.smithers/flows:evidenceBindings", "//.smithers/flows:releaseRehearsal", "//.smithers/flows:releaseVersion"]) {
-      assert.ok(scripts.includes(`smthrs test '${label}'`), label)
+      const owner = scripts.some(({ command }) =>
+        command.startsWith("pnpm exec smthrs test ") && testLabels(command)[0] === label
+      )
+      assert.ok(owner, label)
     }
     // Package suites belong to the required workspace job, which nine shards
     // split by label. Check the emitted selectors against the real target
@@ -266,7 +274,8 @@ describe("test-file ownership", () => {
     const steps = workflow.jobs.test.steps.filter((step) => step.name === "Workspace targets")
     assert.equal(steps.length, 1)
     assert.match(steps[0].run, /^pnpm exec smthrs ci .* --shard \$\{\{ matrix\.shard \}\}\/9 /)
-    const selected = [...steps[0].run.matchAll(/'(\/\/packages\/[^']+)'/g)].map((match) => match[1])
+    const selected = requiredTestPatterns({ jobs: { test: { ...workflow.jobs.test, steps } } })
+      .filter((label) => label.startsWith("//packages/"))
     const eligible = inventory.filter((row) => row.package.startsWith("packages/") &&
       row.kinds.some((kind) => ["build", "test", "lint", "docs"].includes(kind)))
     // A package whose suite runs in parts (an exclusive Suite, as //packages/ci:test is) is
