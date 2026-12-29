@@ -145,6 +145,33 @@ describe("history boundaries and refusal postconditions", () => {
     expect(await readFile(join(root, ".flows", "engine.db"))).toEqual(before)
   })
 
+  it("resolves an untagged cut from one lineage inside its prefix, never from later events or a guess", async () => {
+    const root = await fixture()
+    addOutputs(root, 253)
+    editDatabase(root, "engine", (db) => {
+      db.exec("UPDATE flows_journal_events SET meta_json='null' WHERE seq != 2")
+    })
+    await expect(History.read(root, "run-1", { sequence: 1 }, false)).rejects.toThrow("no addressable")
+    const result = await History.read(root, "run-1", { sequence: 253 }, false)
+    expect(result.position.frame).toEqual({ lineageId: "fixture/root", seq: 253 })
+    editDatabase(root, "engine", (db) => {
+      db.prepare("UPDATE flows_journal_events SET meta_json=? WHERE seq=251").run(
+        JSON.stringify({ lineageId: "other" })
+      )
+    })
+    await expect(History.read(root, "run-1", {}, false)).rejects.toThrow("no addressable")
+  })
+
+  it("names an empty prefix from the first event only", async () => {
+    const root = await fixture()
+    const empty = await History.read(root, "run-1", { sequence: 0 }, false)
+    expect(empty.position.frame).toEqual({ lineageId: "fixture/root", seq: 0 })
+    editDatabase(root, "engine", (db) => {
+      db.exec("UPDATE flows_journal_events SET seq=0, meta_json='null' WHERE seq=1")
+    })
+    await expect(History.read(root, "run-1", { sequence: 0 }, false)).rejects.toThrow("no addressable")
+  })
+
   it("requires an addressable lineage and never silently selects a different one", async () => {
     const root = await fixture()
     await expect(History.read(root, "run-1", { sequence: 2, lineage: "different" }, false)).rejects.toThrow("no frame")

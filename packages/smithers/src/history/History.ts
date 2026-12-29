@@ -153,7 +153,7 @@ const resolvePosition = (runId: string, options: Options) =>
     const journal = yield* Journal.Journal
     let after: Seq | undefined
     let target: Entry | undefined
-    let first: Entry | undefined
+    const lineages = new Set<string>()
     let count = 0
     const limit = options.limit ?? 10_000
     while (true) {
@@ -163,12 +163,17 @@ const resolvePosition = (runId: string, options: Options) =>
         ...(after === undefined ? {} : { after })
       })
       for (const entry of page.entries) {
-        first ??= entry
-        if (options.sequence !== undefined && entry.seq > options.sequence) break
+        const id = lineageOf(entry)
+        if (options.sequence !== undefined && entry.seq > options.sequence) {
+          // Journals starting at one use their first event to name the empty prefix.
+          if (options.sequence === 0 && count === 0 && id !== undefined) lineages.add(id)
+          break
+        }
+        if (id !== undefined) lineages.add(id)
         if (++count > limit) {
           throw new CliError.UsageError({ message: `History exceeds --limit ${limit}; increase it explicitly` })
         }
-        if (options.lineage === undefined || lineageOf(entry) === options.lineage) target = entry
+        if (options.lineage === undefined || id === options.lineage) target = entry
       }
       const tail = page.entries.at(-1)?.seq
       if (!page.hasMore || tail === undefined || (options.sequence !== undefined && tail >= options.sequence)) break
@@ -176,8 +181,9 @@ const resolvePosition = (runId: string, options: Options) =>
       after = tail
     }
     const sequence = options.sequence ?? target?.seq
+    // Untagged events can bookend a run. Only infer a lineage when the prefix identifies one.
     const lineage = options.lineage ?? (target === undefined ? undefined : lineageOf(target)) ??
-      (first === undefined ? undefined : lineageOf(first))
+      (lineages.size === 1 ? lineages.values().next().value : undefined)
     if (sequence === undefined || lineage === undefined) {
       throw refused("user", "history_frame_missing", `Run ${runId} has no addressable execution history`)
     }
