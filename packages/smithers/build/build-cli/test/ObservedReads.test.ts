@@ -1835,7 +1835,7 @@ const traceDirectory = async (): Promise<string> => {
 }
 
 describe("recording what a run read", () => {
-  const setup = async () => {
+  const setup = async (held?: ReturnType<typeof ObservedReads.heldByGit>) => {
     const base = await traceDirectory()
     const root = Path.join(base, "ws")
     await Fs.mkdir(Path.join(root, "src"), { recursive: true })
@@ -1851,7 +1851,15 @@ describe("recording what a run read", () => {
       startedMs = Date.now() + 60_000,
       producers: ReadonlyArray<ObservedReads.Producer> = []
     ) => {
-      const value = ObservedReads.record(ObservedReads.read(() => lines, root), { root, ignore, startedMs, producers })
+      // The Windows fixture can live inside the checkout when TEMP is on
+      // another drive. These synthetic traces have no source index of their own.
+      const value = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore,
+        startedMs,
+        producers,
+        held
+      })
       if ("refusal" in value) return value
       const { id, ...rest } = value
       expect(id).toBe(ObservedReads.idOf(rest))
@@ -1914,7 +1922,7 @@ describe("recording what a run read", () => {
   })
 
   it("takes a file the run moved into place inside a directory for the run's own", async () => {
-    const { record, root, rows } = await setup()
+    const { record, root, rows } = await setup(() => undefined)
     // What a package manager leaves: a directory filled under one name and moved to another.
     await Fs.mkdir(Path.join(root, "cache", "pkg"), { recursive: true })
     await Fs.writeFile(Path.join(root, "cache", "pkg", "RECORD"), "written by the run")
@@ -1927,6 +1935,20 @@ describe("recording what a run read", () => {
     ]
     // The run began before the file was written, and the run wrote it: it is the run's product, not something it read.
     expect(rows(record(filled, [], 0))).toEqual({ reads: [], lists: [], left: true })
+    // A known empty index additionally proves both top-level names are new.
+    const indexed = ObservedReads.record(ObservedReads.read(() => filled, root), {
+      root,
+      ignore: [],
+      startedMs: 0,
+      held: () => new Set()
+    })
+    expect(indexed).toEqual({
+      id: expect.any(String),
+      reads: [],
+      lists: [],
+      left: true,
+      made: [".tmp1", "cache"]
+    })
     // The same file read with no move before it is somebody else's, changed during the run.
     expect(record([open(root, "cache/pkg/RECORD")], [], 0)).toEqual({
       refusal: "cache/pkg/RECORD changed while it ran"
@@ -1988,7 +2010,7 @@ describe("recording what a run read", () => {
   })
 
   it("takes a file the run moved into place for the run's own however the run spelled its directory", async () => {
-    const { record, root, rows } = await setup()
+    const { record, root, rows } = await setup(() => undefined)
     // What uv leaves in its cache: it names each directory it makes with a slash at the end, `pkg/`.
     await Fs.mkdir(Path.join(root, "cache", "pkg"), { recursive: true })
     await Fs.writeFile(Path.join(root, "cache", "pkg", "RECORD"), "written by the run")
