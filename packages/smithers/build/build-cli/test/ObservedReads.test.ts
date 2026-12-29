@@ -436,6 +436,10 @@ describe("reading a trace", () => {
       // So do a stat and an access of a path that ends in a slash, or in `/.`: `[ -d src/f/ ]`.
       "100 newfstatat(AT_FDCWD</w>, \"src/f/\", 0x7ffd0, 0) = -1 ENOTDIR (Not a directory)",
       "100 access(\"src/g/.\", R_OK) = -1 ENOTDIR (Not a directory)",
+      // The same suffix can be printed in octal or hexadecimal. Decode it before classifying the failure.
+      "100 openat(AT_FDCWD</w>, \"src/h\\057\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
+      "100 openat(AT_FDCWD</w>, \"src/i/\\x2e\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
+      "100 openat(AT_FDCWD</w>, \"src/j\\057\", O_RDONLY) = -1 ENOENT (No such file or directory)",
       // A name above the last that is no directory: the path is missing.
       "100 unlink(\"src/a/x\") = -1 ENOTDIR (Not a directory)",
       "100 openat(AT_FDCWD</w>, \"src/a/y\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
@@ -444,8 +448,8 @@ describe("reading a trace", () => {
       ""
     ].join("\n"))
     expect(trace.refusals).toEqual([])
-    expect(paths(trace.found)).toEqual(["a", "b", "c", "d", "e", "f", "g"].map((name) => `/w/src/${name}`))
-    expect(paths(trace.missing)).toEqual(["/w/src/a/x", "/w/src/a/y", "/w/src/a/z"])
+    expect(paths(trace.found)).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => `/w/src/${name}`))
+    expect(paths(trace.missing)).toEqual(["/w/src/a/x", "/w/src/a/y", "/w/src/a/z", "/w/src/j"])
   })
 
   it("sorts each open by what the run learned from it", () => {

@@ -8,9 +8,6 @@
  * The specification states the rules `u2` (a changed file is held only as the run found it) and `u3` (a directory
  * the run looked at is held by its link count). `rules` below says which of them this build of `ObservedReads.ts`
  * has, and the oracle is asked under the same rules: the comparison is exact before and after they land.
- *
- * Where the implementation is known to differ from the specification, the test says so in `gaps` and asserts the
- * exact shape of the difference, so it passes today and still passes once the implementation is fixed.
  */
 import * as A from "effect/Arbitrary"
 import * as Effect from "effect/Effect"
@@ -122,8 +119,6 @@ const rules = {
   u3: typeof exported.dirLinks === "function"
 }
 
-/** Inputs on which the implementation was seen to differ from the specification in a known way, by the way. */
-const gaps = { supplementary: 0 }
 /** Values of the right shape that are no record because `running` or `served` is not of its type. */
 let refusedForPrograms = 0
 /** How often each outcome was seen, so that no property passes on empty cases. */
@@ -551,7 +546,6 @@ describe("reading a line of a trace", () => {
     if (how === "letter" && character === "\t") return "\\t"
     return character
   }
-  const supplementary = /[\u{10000}-\u{10FFFF}]/u
 
   check(
     "reads the path of an open, however the tracer escaped it, as the specification does",
@@ -587,21 +581,6 @@ describe("reading a line of a trace", () => {
             expect(actual).toEqual({
               refused: `its trace holds a path that cannot be read: ${expected.unreadable.slice(0, 80)}`
             })
-            continue
-          }
-          if (supplementary.test(quoted) && quoted.slice(1, -1).includes("\\") && !("other" in expected)) {
-            // Known difference (deferred in ObservedReads.fuzz.test.ts, "keeps an unescaped supplementary character
-            // beside an escape"): `unquote` decodes a string that holds an escape one UTF-16 code unit at a time, so
-            // a character above U+FFFF that the tracer left unescaped becomes two U+FFFD. The specification keeps it.
-            const broken = await oracle.ask<Seen>({
-              op: "openLine",
-              cwd: root,
-              line: call.replace(/[\u{10000}-\u{10FFFF}]/gu, "��")
-            })
-            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-              gaps.supplementary += 1
-              expect(actual).toEqual(broken)
-            }
             continue
           }
           expect(actual, JSON.stringify(call)).toEqual(expected)
@@ -1340,6 +1319,14 @@ describe("holding a record against a file system", () => {
         undefined,
         () => holds === undefined ? undefined : new Set(holds)
       ) ?? null
+    // Both the final and prior states were absent. A path removed by the run has a different prior.
+    const different = "f:" + "0".repeat(64)
+    for (const [prior, expected] of [["-", "f now exists"], [different, "f changed"]] as const) {
+      const row = { id: "", reads: [["f", "-", prior]], lists: [] }
+      expect(hold(row)).toBe(expected)
+      expect(await ask(row)).toBe(expected)
+      cases += 1
+    }
     const made = { id: "", reads: [["d", "d", "-"]], lists: [], made: ["d"], left: true } as const
     for (
       const [holds, expected] of [
@@ -1644,16 +1631,14 @@ describe("holding a record against a file system", () => {
 })
 
 describe("the differential suite", () => {
-  check("ran every case against the oracle, and saw the known differences only where they are known", () => {
+  check("ran every case against the oracle and exercised every outcome", () => {
     expect(cases).toBeGreaterThanOrEqual(3000)
     expect(oracle.asked).toBeGreaterThanOrEqual(cases)
-    // The known difference cannot appear once the implementation is fixed; it may be zero then.
-    expect(gaps.supplementary).toBeGreaterThanOrEqual(0)
     for (const [outcome, count] of Object.entries(seen)) expect(count, outcome).toBeGreaterThan(10)
     if (process.env["LEAN_DIFF_REPORT"] !== undefined) {
       NodeFs.writeFileSync(
         process.env["LEAN_DIFF_REPORT"],
-        JSON.stringify({ rules, cases, asked: oracle.asked, gaps, seen, said: Object.fromEntries(said) })
+        JSON.stringify({ rules, cases, asked: oracle.asked, seen, said: Object.fromEntries(said) })
       )
     }
   })

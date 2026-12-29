@@ -1815,7 +1815,10 @@ const joinedFrom = (directory: string, rest: ReadonlyArray<string>): string => {
 /** A descriptor as the tracer prints it with the file it names: `3</tmp/x>`, `1<pipe:[123]>`. */
 const decorated = /^(\d+)<(.*)>(?:\(deleted\))?$/s
 /** A path that asks for a directory at its end, as a trace quotes it: `"src/"` or `"src/."`. */
-const slashed = (argument: string): boolean => /^".*\/\.?"$/s.test(argument)
+const slashed = (argument: string): boolean => {
+  const path = unquote(argument)
+  return path !== undefined && (path.endsWith("/") || path.endsWith("/."))
+}
 
 /**
  * Why `smthrs-observe` stopped a run: its signals came faster than a
@@ -6324,7 +6327,7 @@ export const changed = (
       if (other === absent && stored.made?.includes(path) === true && heldCreated(path) === true) {
         return `${path}, which the run made, is in the commit now`
       }
-      // A row with a third state is of a path the run wrote: one it left gone was there when the run found it.
+      // A path absent both before and after the run is new. A removed input that reappears changed.
       return state === absent && (other ?? absent) === absent ? `${path} now exists` : `${path} changed`
     }
     const diskNow = measured(abs)

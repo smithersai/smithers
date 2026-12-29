@@ -130,12 +130,12 @@ def readHolds (u2 : Bool) (now state : String) (other : Option String) : Bool :=
       | some held => if held = nameOnly then namePresent now else same now held
 
 /--
-How `changed` says a read no longer holds. A row with a third state is of a path the run wrote: one it left
-gone was there when the run found it, so what is there now is other, not new.
+A path absent before and after the run is new when it appears. A file removed by the run
+had a previous value, so its reappearance is a change.
 -/
 def readMessage (path now state : String) (other : Option String) : String :=
   if now = absent then path ++ " is gone"
-  else if state = absent ∧ other = none then path ++ " now exists"
+  else if state = absent ∧ other.getD absent = absent then path ++ " now exists"
   else path ++ " changed"
 
 /-- Where the checkout supplies a relative name observed missing before the run wrote it. -/
