@@ -152,9 +152,19 @@ if (import.meta.main) {
   }
   mkdirSync(join(out, "app"), { recursive: true })
   writeFileSync(join(out, "app/index.html"), pages.get("/").replace("<head>", '<head><meta name="robots" content="noindex">'))
-  for (const asset of ["workspace.mjs", "browser.mjs", "storage.mjs", "workspace.css"]) {
+  for (const asset of ["workspace.mjs", "browser.mjs", "storage.mjs", "controls.mjs"]) {
     copyFileSync(join(here, asset), join(out, "app", posix.basename(asset)))
   }
+  const paint = name => "data:image/svg+xml," + encodeURIComponent(
+    read(name + ".svg").replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '))
+  const controls = read("controls.css").replace("{{leaf}}", paint("leaf")).replace("{{twig}}", paint("twig"))
+  writeFileSync(join(out, "app/workspace.css"), controls + "\n" + read("workspace.css"))
+  mkdirSync(join(out, "components"), { recursive: true })
+  const meter = read("portal.html").match(/<details id="storage"[\s\S]*?<\/details>/)[0]
+  const fonts = typography("/fonts") + read("forest.css").split(".home.trees")[0]
+  writeFileSync(join(out, "components/index.html"), read("components.html")
+    .replace("{{fonts}}", fonts).replace("{{portal}}", read("portal.css")).replace("{{meter}}", meter))
+  for (const asset of ["components.mjs", "components.css"]) copyFileSync(join(here, asset), join(out, "components", asset))
   copyFileSync(join(here, "compare.py"), join(out, "compare.py"))
   writeFileSync(join(out, "llms.txt"), agentGuide + "\n")
   for (const agent of ["claude", "codex", "cursor"]) {

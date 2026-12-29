@@ -6,39 +6,11 @@
 #workspace h2 { font: italic 400 clamp(45px,6.2vw,82px)/1 var(--serif); letter-spacing: -.05em; margin-bottom: 18px }
 #workspace p { font-size: 16px; margin-block: 12px; color: #e4ebd7 }
 #workspace form { display: flex; gap: 9px; margin: 26px 0 14px; justify-content: center }
-#workspace :is(input,select,textarea,button) {
-  min-width: 0; padding: 11px 15px; background: #032b28f2; color: #fff7da; border: 1px solid #b7c89966;
-  border-radius: 10px; font: 510 15px/1.5 var(--sans)
-}
 #workspace input { flex: 1 }
-#workspace input::placeholder { color: #b9c9b8 }
-#workspace button { cursor: pointer }
-#workspace form button { background: #fff6ce; color: #143831 }
-#workspace button:hover { background: #daf49e; color: #103732 }
-#workspace .choose-folder {
-  display: inline-flex; align-items: center; justify-content: center; gap: 11px; min-height: 54px;
-  margin-top: 10px; padding: 13px 28px; border-radius: 31px 22px 33px 21px / 24px 29px 23px 27px;
-  border: 1px solid #f4d880; background: #fff4c6; color: #113c2f; font-size: 17px; font-weight: 590;
-  box-shadow: 0 5px 24px #00161545
-}
-#workspace .choose-folder:hover { background: #f3ffc8 }
-#workspace .choose-folder::before {
-  content: ""; width: 24px; height: 24px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23113c2f' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3 18V6q0-2 2-2h4l3 3h7q2 0 2 2v2M5 20q-2 0-2-2l2-7h18l-2 7q-.5 2-3 2z'/%3E%3C/svg%3E") center / contain no-repeat
-}
+#workspace form button { flex: none }
+/* Older open shells inherit cream text on every button. */
+#workspace .choose-folder { display: flex; margin: 15px auto 12px; color: var(--grove-pine) }
 #workspace .advanced { width: min(100%, 430px); margin: 9px auto 0 }
-#workspace .advanced summary {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 13px;
-  list-style: none; cursor: pointer; font-size: 15px; color: #e3ecd8
-}
-#workspace .advanced summary::-webkit-details-marker { display: none }
-#workspace .advanced summary::after {
-  content: ""; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
-  transform: translateY(-2px) rotate(45deg)
-}
-#workspace .advanced[open] summary::after { transform: translateY(2px) rotate(225deg) }
-#workspace .advanced summary:hover { color: #fff5c2 }
-#workspace .desk :focus-visible { outline: 2px solid #f3db83; outline-offset: 3px }
 #workspace .advanced label { display: block; margin-top: 16px; font-size: 16px }
 #workspace .advanced form { margin: 12px 0 }
 #workspace .advanced input { font-size: 16px }
@@ -52,11 +24,6 @@
 .tree-pane, .source-pane { display:flex; flex-direction: column; gap: 8px; min-width: 0; height: 60svh }
 #workspace .tree-pane input { flex: none; width: 100% }
 #workspace .paths { overflow-y: auto }
-#workspace .paths button {
-  display: block; width: 100%; padding: 8px 11px; text-align: left; background: none; color: #fff7da;
-  border: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 13px
-}
-#workspace .paths button:hover { background: #225746 }
 .source-pane strong { overflow-wrap: anywhere; font: 520 14px/1.5 var(--mono) }
 #workspace .source-pane textarea { resize: none; flex: 1; min-height: 0; font: 13px/1.6 var(--mono); tab-size: 2 }
 .source-pane button { align-self: flex-end }
@@ -67,5 +34,5 @@
   }
   .worktree-desk { grid-template-columns: minmax(0,1fr) }
   .tree-pane { height: 22svh }
-  #workspace :is(input,select,textarea,button) { padding: 9px 10px; font-size: 14px }
+  #workspace .g-secondary { padding: 9px 11px; font-size: 14px }
 }

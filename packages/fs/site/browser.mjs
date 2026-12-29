@@ -1,20 +1,9 @@
-import { Storage, size } from "./storage.mjs"
+import { Storage } from "./storage.mjs"
+import { button, disclosure, el, empty, fileRow, input, selector, storageMeter } from "./controls.mjs"
 
 // A local browser workspace. File handles, edits and branches live only in this tab.
 // WorkOS identity is never sent to GitHub or exchanged for a Cloud permission.
 export function mount(root) {
-  const el = (tag, text, name) => {
-    const node = document.createElement(tag)
-    if (name) node.className = name
-    if (text) node.textContent = text
-    return node
-  }
-  function button(label, click, name) {
-    const b = el("button", label, name)
-    b.type = "button"
-    b.onclick = click
-    return b
-  }
   const home = el("div", "", "desk")
   const welcome = el("h2", "Your workspace")
   const local = el("input")
@@ -23,56 +12,24 @@ export function mount(root) {
   local.setAttribute("webkitdirectory", "")
   local.hidden = true
   const form = el("form")
-  const repo = el("input")
-  repo.placeholder = "owner/repository"
-  repo.setAttribute("aria-label", "Public GitHub repository")
-  repo.required = true
-  const open = el("button", "Open repo")
+  const repo = input("Public GitHub repository", { placeholder: "owner/repository", required: true })
+  const open = button("Open repo", null, "", { type: "submit" })
   form.append(repo, open)
   const notice = el("p")
   notice.setAttribute("role", "status")
-  const advanced = el("details", "", "advanced")
+  const advanced = disclosure("Advanced")
+  advanced.classList.add("advanced")
   const githubLabel = el("label", "Public GitHub repository")
   repo.id = githubLabel.htmlFor = "github-repo"
-  advanced.append(el("summary", "Advanced"), githubLabel, form,
+  advanced.append(githubLabel, form,
     el("p", "Grove requests the file list and selected files directly from GitHub."))
-  home.append(welcome, button("Choose a folder", () => local.click(), "choose-folder"), local, advanced, notice)
+  home.append(welcome, button("Choose a folder", () => local.click(), "choose-folder", { variant: "primary" }), local, advanced, notice)
   root.replaceChildren(home)
 
   const meter = document.querySelector("#storage")
   // An already-open page can lazy-load a newer editor after deployment.
   const status = meter?.querySelector('[role="status"]') ?? el("p")
-  const idle = meter?.querySelector(".storage-info").textContent
-  function showStorage(count, totals) {
-    const text = totals ? size(totals.used) + " used · " + size(totals.saved) + " saved"
-      : count ? "Usage unavailable" : "No project open"
-    if (status.textContent !== text) status.textContent = text
-    if (!meter) return
-    const scope = meter.querySelector(".storage-scope")
-    const info = meter.querySelector(".storage-info")
-    const details = meter.querySelector("dl")
-    const values = details.querySelectorAll("dd")
-    meter.classList.toggle("empty", !totals?.full)
-    details.hidden = !totals
-    const label = count ? "Tab files · " + count + (count === 1 ? " branch" : " branches") : "Tab storage"
-    if (scope.textContent !== label) scope.textContent = label
-    if (!totals) {
-      info.textContent = count ? "Some file sizes are missing or too large to count reliably." : idle
-      values.forEach(value => value.textContent = "")
-      meter.style.removeProperty("--used")
-      return
-    }
-    const { full, used, shared, private: single, saved, opaque } = totals
-    meter.style.setProperty("--used", (full ? used * 100 / full : 0) + "%")
-    const note = "Compare all branches of this project with separate full copies. Shared versions count once." +
-      (opaque ? " Unmatched local files count separately. Forks reuse them without reading them." : "")
-    if (info.textContent !== note) info.textContent = note
-    const amounts = [full, used, shared, single, saved]
-    amounts.forEach((n, i) => {
-      const value = n.toLocaleString("en-US") + " B"
-      if (values[i].textContent !== value) values[i].textContent = value
-    })
-  }
+  const showStorage = storageMeter(meter, status)
 
   let pendingRepo
   async function github(path, signal) {
@@ -140,31 +97,24 @@ export function mount(root) {
     const copies = new Map([[branch, files]])
     const desk = el("div", "", "worktree-desk")
     const bar = el("div", "", "branch-bar")
-    const branches = el("select")
-    branches.setAttribute("aria-label", "Select branch")
+    const branches = selector("Select branch")
     const storage = new Storage()
     storage.add(branch, files)
     const list = el("div", "", "paths")
-    const search = el("input")
-    search.type = "search"
-    search.placeholder = "Find a file"
-    search.setAttribute("aria-label", search.placeholder)
+    const search = input("Find a file", { type: "search" })
     const side = el("div", "", "tree-pane")
     side.append(search, list)
     const pane = el("div", "", "source-pane")
     const title = el("strong", "Select a file")
-    const editor = el("textarea")
+    const editor = el("textarea", null, "g-input")
     editor.spellcheck = false
     editor.setAttribute("aria-label", "File content")
     editor.disabled = true
     let current, reading = 0
     const fork = el("form")
-    const field = el("input")
-    field.placeholder = "New branch name"
-    field.setAttribute("aria-label", field.placeholder)
+    const field = input("New branch name", { required: true })
     field.maxLength = 96
-    field.required = true
-    fork.append(field, el("button", "Create branch"))
+    fork.append(field, button("Create branch", null, "", { type: "submit" }))
     fork.hidden = true
     field.oninput = () => field.setCustomValidity("")
     fork.onsubmit = event => {
@@ -204,6 +154,10 @@ export function mount(root) {
     async function readFile(path) {
       const index = ++reading
       current = path
+      for (const row of list.querySelectorAll("button")) {
+        if (row.title === path) row.setAttribute("aria-current", "true")
+        else row.removeAttribute("aria-current")
+      }
       const file = copies.get(branch).get(path)
       editor.disabled = download.disabled = true
       title.textContent = path
@@ -238,14 +192,14 @@ export function mount(root) {
       for (const path of copies.get(branch).keys()) {
         if (!path.toLowerCase().includes(query)) continue
         if (++count > 250) {
-          list.append(el("p", "Search to narrow these results."))
+          list.append(empty("Search to narrow these results."))
           break
         }
-        const item = button(path, () => readFile(path))
-        item.title = path
+        const item = fileRow(path, () => readFile(path))
+        if (path === current) item.setAttribute("aria-current", "true")
         list.append(item)
       }
-      if (!count) list.append(el("p", "No matching files."))
+      if (!count) list.append(empty("No matching files."))
     }
     function refresh() {
       branches.replaceChildren(...Array.from(copies.keys(), value => new Option(value, value)))

@@ -44,8 +44,8 @@ html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidde
   z-index: 5; inset: 0; overflow: auto; overscroll-behavior: contain; background: #041e20;
   font: 470 16px/1.5 var(--sans); color: #fffae7; text-align: left
 }
-#grove-space button { cursor: pointer; color: inherit; font: inherit }
-#grove-space button:disabled { opacity: .58; cursor: progress }
+#grove-space button:not(.g-button) { cursor: pointer; color: inherit; font: inherit }
+#grove-space button:not(.g-button):disabled { opacity: .58; cursor: progress }
 .app-bar {
   position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
   min-height: 76px; padding: 10px var(--edge); gap: 16px; font-size: 14px; z-index: 2;

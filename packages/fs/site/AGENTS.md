@@ -10,3 +10,15 @@ Maintain two first-class interfaces. Use standard TypeScript for web development
 4. Preserve native performance, OS integration, permissions and local-first behavior. Explain necessary platform differences explicitly. Browser tab storage, native persistent state and disk measurements have different scopes. Keep unrelated UI changes out of platform adaptations.
 
 See [Storage and sharing](../docs/storage.md) for the CitC model and the limits of each implementation. Keep live tab figures, approved estimates and the measured example distinct.
+
+## Product boundary
+
+Web-first review covers shared productivity features. The multiplayer 3D Grove world is a planned native-only experience. Browser support is irrelevant to the game engine comparison. The website's existing painted canopy, water effects and guided chapters are web artwork. Do not add a browser game, a switch or a placeholder. No engine has been selected here.
+
+## Local-first review for each feature
+
+Start with the version that works on this device without an account, login, sync or a Grove relay. For every feature, document the mode, prerequisites, what leaves the device and why, offline behavior, and a reproducible check. Say what ships today and what is only planned. Explain network use before a person opts in. Distinguish Git hosting, Grove Cloud collaboration and sync, optional agent transport, and the agent's own model provider. None grants permission for the others. Never silently fall back to hosted services.
+
+Give errors a recovery path. Describe the failed step, known cause, any work retained or affected, and a safe next action. Suppress superseded errors and private values. Exercise recovery and prove that retries preserve edits.
+
+Use [the control library](CONTROLS.md) and [live gallery](https://grovefs.org/components/) for shared UI. Verify the working product at /app/ as well as isolated controls. Treat gallery data as examples only.

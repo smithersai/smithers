@@ -185,3 +185,9 @@ from GitHub. Forks share unchanged file objects in memory. Edits replace a
 single object in the active branch and can be downloaded. Closing or refreshing
 the tab discards the workspace. **Choose a folder** opens the local picker immediately.
 **Advanced** reveals the optional public GitHub import. Cloud access remains separate from this preview.
+
+## Shared productivity controls
+
+Browse [Grove components](https://grovefs.org/components/) without an account. See [usage, tokens and inventory](CONTROLS.md). After building the site, the same server as /app/ also serves /components/. Use the real application for workflow review. The example gallery is self-contained.
+
+Web-first review applies to shared productivity experiences. The homepage illustrations are web artwork. The future multiplayer 3D world is native-only. In engine research compare native hardware coverage, frame times, visual fidelity, memory, download size, tooling and integration with the native app. No browser target or in-browser switch is planned. No engine decision is recorded here.
