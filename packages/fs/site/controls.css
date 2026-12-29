@@ -106,7 +106,8 @@ textarea.g-input { line-height: 1.55; padding: 17px; border-radius: var(--grove-
 .g-alert span[role] { flex: 1 1 190px }
 .g-progress { accent-color: var(--grove-shoot); width: min(100%, 260px); height: 13px; border: 0 }
 .g-empty { display: flex; align-items: center; gap: 10px; color: var(--grove-sage) }
-.g-file { width: 100%; justify-content: flex-start; text-align: left; font: 460 14px/1.5 var(--mono); min-height: 44px; padding: 8px 10px }
+.g-button.g-file { width: 100%; justify-content: flex-start; text-align: left; font: 460 14px/1.5 var(--mono); min-height: 44px; padding: 8px 10px }
+.g-button.g-file:focus-visible { outline-offset: -3px }
 .g-file .g-icon { width: 17px; color: var(--grove-shoot) }
 .g-table { width: 100%; text-align: left; border-collapse: collapse; font-variant-numeric: tabular-nums }
 .g-table :is(th,td,caption) { text-align: left; padding: 10px 5px; border-bottom: 1px solid #aac68842; overflow-wrap: anywhere }
