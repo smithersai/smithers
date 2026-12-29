@@ -53,6 +53,34 @@ test("Calendar keeps all six controls usable in a narrow column", async () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     expect(await view.getByRole("button", { name: "Agenda" }).getAttribute("aria-pressed")).toBe("true");
+
+    // An active view already has a decorative shadow. Check the ring while
+    // moving keyboard focus without changing the selection.
+    const state = (name: string) =>
+      view.getByRole("button", { name }).evaluate((button) => ({
+        pressed: button.getAttribute("aria-pressed"),
+        focused: button.matches(":focus-visible"),
+        shadow: getComputedStyle(button).boxShadow,
+      }));
+    const checks = [];
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.keyboard.press("Shift+Tab");
+      const week = await state("Week");
+      const idleAgenda = await state("Agenda");
+      await page.keyboard.press("Tab");
+      const agenda = await state("Agenda");
+      const idleWeek = await state("Week");
+      expect(week).toMatchObject({ focused: true, pressed: "false" });
+      expect(agenda).toMatchObject({ focused: true, pressed: "true" });
+      expect(week.shadow).toContain("0px 0px 0px 3px");
+      expect(week.shadow).not.toBe(idleWeek.shadow);
+      checks.push({ colorScheme, ring: agenda.shadow === week.shadow && agenda.shadow !== idleAgenda.shadow });
+    }
+    expect(checks).toEqual([
+      { colorScheme: "light", ring: true },
+      { colorScheme: "dark", ring: true },
+    ]);
   } finally {
     await browser.close();
   }
