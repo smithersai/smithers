@@ -195,6 +195,9 @@ const importRules = ImportRules({
  * @category lint
  */
 const lint = Smithers.EsLint({
+  // Typed lint exceeded the isolated runner's 2 GiB heap. As in the CLI,
+  // declare the budget on this target so it also applies in confinement.
+  env: { NODE_OPTIONS: "--max-old-space-size=4096" },
   sources: [Smithers.glob("src/**/*.ts"), Smithers.glob("src/**/*.tsx")],
   configs: [Smithers.file("eslint.config.js"), Smithers.file("//eslint.invariants.js")],
   // Typed rules load tsconfig.json and the whole program it includes (src, test, e2e).
