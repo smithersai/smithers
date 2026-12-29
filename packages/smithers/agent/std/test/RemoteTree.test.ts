@@ -73,8 +73,24 @@ describe("RemoteTree.parse", () => {
     expect(RemoteTree.parse(listing(["d/w", "E"], new Uint8Array(512).fill(1)), "/w", path)).toBeUndefined()
   })
 
-  it("names tar's stripped members by their absolute paths again", () => {
-    expect([...RemoteTree.absolute(new Map([["w/.gitignore", new Uint8Array()]])).keys()]).toEqual(["/w/.gitignore"])
+  it("names tar's relative members by their absolute paths", () => {
+    expect([...RemoteTree.absolute(new Map([["./.gitignore", new Uint8Array()]]), "/w", path).keys()])
+      .toEqual(["/w/.gitignore"])
+  })
+
+  it("keys a POSIX shell's relative records by the paths a Windows host looks up", () => {
+    const windows = Effect.runSync(
+      Effect.gen(function*() {
+        return yield* Path.Path
+      }).pipe(Effect.provide(NodePath.layerWin32))
+    )
+    const parsed = RemoteTree.parse(listing(["d.", "d./src", "f./src/a.ts", "E"]), "C:\\w", windows)!
+    const contents = RemoteTree.absolute(new Map([["./src/a.ts", encoder.encode("needle\n")]]), "C:\\w", windows)
+    const served = RemoteTree.fileSystem({ ...parsed, contents }, windows)
+    expect(Effect.runSync(served.readDirectory("C:\\w"))).toEqual(["src"])
+    expect(Effect.runSync(served.readDirectory("C:\\w\\src"))).toEqual(["a.ts"])
+    expect(Effect.runSync(served.stat("C:\\w\\src\\a.ts")).type).toBe("File")
+    expect(Effect.runSync(served.readFileString("C:\\w\\src\\a.ts"))).toBe("needle\n")
   })
 })
 

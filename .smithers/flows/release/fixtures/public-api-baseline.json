@@ -11113,7 +11113,7 @@
         "internal/Paths.d.ts": "178eea4ecbe6800f675c073a624fc605b4a84bebefa46e745b1a1603568082f4",
         "internal/Preserve.d.ts": "d0e267ae07f7098f5c418d97c716ce0cae9bd9ba914fd505fbdcd6cd6a35a57e",
         "internal/Prune.d.ts": "94cfe4dea0205fdfd105702f7d0e9b3da2f9de9eeeb9cc50a4db3cfed4cfa419",
-        "internal/RemoteTree.d.ts": "39735ef589b9742eacc625e7abb67ae655c17a335ae3f1243f7d5117b333659c",
+        "internal/RemoteTree.d.ts": "b113b2e1508c6840fbccc96f7462c84575ae9708d0757bd691b5772ac9563342",
         "internal/SearchContract.d.ts": "4777b02cf90ca990449b74b798ae674da3e7849ea52f1eb66d4a86b0805b0365",
         "internal/Symbols.d.ts": "1dfec34a341ccd38762cfc3b53bf3f00ab140f761597091cb3b089b4e5b0d810",
         "internal/Tar.d.ts": "fbfe9662b04e3907506a196ec757ae704c8fbe7dc23af7a66fa300d871314126",

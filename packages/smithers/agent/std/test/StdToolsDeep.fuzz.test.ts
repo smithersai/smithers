@@ -252,7 +252,8 @@ describe("@smthrs/std SearchContract, SearchConformance, Bash, Read, Checkpoints
                   : cmdKind === "exit_nonzero"
                   ? { mode: "unhermetic", command: "exit 7", cwd: tmpBase, timeoutMs: 5000 }
                   : cmdKind === "stderr_out"
-                  ? { mode: "unhermetic", command: "echo err-msg >&2; echo out-msg", cwd: tmpBase, timeoutMs: 5000 }
+                  // `command` runs in the platform shell, and `cmd.exe` prints `;` instead of splitting on it.
+                  ? { mode: "unhermetic", command: "echo err-msg >&2 && echo out-msg", cwd: tmpBase, timeoutMs: 5000 }
                   : cmdKind === "hermetic_ok"
                   ? {
                     mode: "hermetic",

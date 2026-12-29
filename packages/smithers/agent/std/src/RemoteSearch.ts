@@ -34,6 +34,7 @@ import * as Exec from "./internal/Exec.ts"
 import * as Prune from "./internal/Prune.ts"
 import * as RemoteTree from "./internal/RemoteTree.ts"
 import * as Tar from "./internal/Tar.ts"
+import * as Walk from "./internal/Walk.ts"
 import * as PortableSearch from "./PortableSearch.ts"
 import * as Search from "./Search.ts"
 import * as StdError from "./StdError.ts"
@@ -68,31 +69,38 @@ const requireTools = `for t in find xargs tar head; do command -v "$t" >/dev/nul
  * `$1` is the root, `$2` the byte bound, and `$3` is `1` to send the
  * `.gitignore` files after the listing. Records are NUL-terminated `<kind><path>`;
  * an `E` record ends the listing, and a tar stream of the ignore files follows.
+ *
+ * Every path is relative to the root, which the shell enters first. Git for
+ * Windows' `find` answers `C:\repo` with `C:\repo/src`, and its `tar` drops
+ * the drive and reads `\n` in a name as a newline, so an absolute path does
+ * not come back as it was sent. `./src` means the same to both sides.
  */
 const listing = [
   "set -f",
   requireTools,
   "r=$1",
   "{",
-  "  if [ -d \"$r\" ]; then if [ -r \"$r\" ] && [ -x \"$r\" ]; then printf 'd%s\\0' \"$r\"; else printf 'u%s\\0' \"$r\"; fi",
-  "  elif [ -f \"$r\" ]; then printf 'f%s\\0' \"$r\"",
-  "  elif [ -e \"$r\" ]; then printf 'o%s\\0' \"$r\"",
+  "  if [ -d \"$r\" ]; then if [ -r \"$r\" ] && [ -x \"$r\" ]; then printf 'd.\\0'; else printf 'u.\\0'; fi",
+  "  elif [ -f \"$r\" ]; then printf 'f.\\0'",
+  "  elif [ -e \"$r\" ]; then printf 'o.\\0'",
   "  fi",
+  // Nothing is listed under a root that is not a directory, or that cannot be entered.
+  "  cd \"$r\" 2>/dev/null || { printf 'E\\0'; exit 0; }",
   // No `-exec … {} +` inside parentheses: BusyBox `find` never runs one there.
-  `  find -H "$r" -mindepth 1 ${pruned} -o -type d -exec printf 'd%s\\0' {} + ` +
+  `  find . -mindepth 1 ${pruned} -o -type d -exec printf 'd%s\\0' {} + ` +
   `-o -type f -exec printf 'f%s\\0' {} + ` +
   `-o -type l -exec sh -c 'for p do if [ -d "$p" ]; then k=D; elif [ -f "$p" ]; then k=F; else k=L; fi; ` +
   `printf "%s%s\\0" "$k" "$p"; done' sh {} + -o -exec printf 'o%s\\0' {} + 2>/dev/null`,
   "  printf 'E\\0'",
-  `  if [ "$3" = 1 ]; then find -H "$r" -mindepth 1 ${pruned} -o -type f -name .gitignore -print0 2>/dev/null | ` +
-  "(cd / && COPYFILE_DISABLE=1 xargs -0 -r tar -cf - -- 2>/dev/null); fi",
+  `  if [ "$3" = 1 ]; then find . -mindepth 1 ${pruned} -o -type f -name .gitignore -print0 2>/dev/null | ` +
+  "COPYFILE_DISABLE=1 xargs -0 -r tar -cf - -- 2>/dev/null; fi",
   "} | head -c \"$2\" | base64"
 ].join("\n")
 
-/** `$1` is the byte bound; standard input is the NUL-terminated absolute paths to send. */
+/** `$1` is a directory and `$2` the byte bound; standard input is the NUL-terminated paths under `$1` to send. */
 const fetching = [
   requireTools,
-  "cd / && COPYFILE_DISABLE=1 xargs -0 -r tar -chf - -- 2>/dev/null | head -c \"$1\" | base64"
+  "cd \"$1\" && COPYFILE_DISABLE=1 xargs -0 -r tar -chf - -- 2>/dev/null | head -c \"$2\" | base64"
 ].join("\n")
 
 const failed = (root: string, reason: string): StdError.StdError =>
@@ -204,17 +212,20 @@ export const make = (
         const tree = yield* listed(input.root, input.noIgnore)
         const read = yield* PortableSearch.searched(input).pipe(Effect.provide(copy(tree)))
         const files = [...new Set(read.map((file) => path.resolve(file)))]
+        const resolved = path.resolve(input.root)
+        // A root that names one file is fetched from the directory holding it.
+        const directory = tree.kinds.get(resolved) === "d" ? resolved : path.dirname(resolved)
         const bytes = files.length === 0 ? new Uint8Array() : yield* run(
           input.root,
           fetching,
-          [String(contentBound)],
+          [directory, String(contentBound)],
           contentBound,
-          files.map((file) => `${file}\0`).join("")
+          files.map((file) => `./${Walk.relativeForPattern(path, directory, file)}\0`).join("")
         )
         // `tar` ends every archive it writes, even one whose files it could not read.
         const members = files.length === 0 || bytes.length > 0 ? Tar.files(bytes) : undefined
         if (members === undefined) return yield* Effect.fail(failed(input.root, "the files came back malformed"))
-        const contents = new Map([...tree.contents, ...RemoteTree.absolute(members)])
+        const contents = new Map([...tree.contents, ...RemoteTree.absolute(members, directory, path)])
         return yield* PortableSearch.make(copy({ ...tree, contents })).grep(input)
       }).pipe(Effect.provide(services)),
     glob: (input) =>

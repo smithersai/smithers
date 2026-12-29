@@ -42,19 +42,24 @@ export interface Tree {
 const kinds: ReadonlySet<string> = new Set(["d", "u", "f", "o", "D", "F", "L"])
 
 /**
- * The member names `tar` wrote for absolute paths, which it strips of their
- * leading `/`, as those paths again.
+ * The members `tar` wrote for paths relative to `directory`, by the absolute
+ * paths this process knows them by.
  *
  * @private
  * @since 1.0.0-rc.8
  */
-export const absolute = (members: ReadonlyMap<string, Uint8Array>): ReadonlyMap<string, Uint8Array> =>
-  new Map([...members].map(([name, bytes]) => [`/${name}`, bytes]))
+export const absolute = (
+  members: ReadonlyMap<string, Uint8Array>,
+  directory: string,
+  path: Path.Path
+): ReadonlyMap<string, Uint8Array> =>
+  new Map([...members].map(([name, bytes]) => [path.resolve(directory, name), bytes]))
 
 /**
  * Reads NUL-terminated `<kind><path>` records up to an `E` record, then the
  * tar stream of `.gitignore` files after it. `root` is the listed root, which
- * is nobody's child. `undefined` when the bytes are not that shape.
+ * is nobody's child and which every path is relative to. `undefined` when the
+ * bytes are not that shape.
  *
  * @private
  * @since 1.0.0-rc.8
@@ -72,7 +77,7 @@ export const parse = (bytes: Uint8Array, root: string, path: Path.Path): Tree | 
     if (record === "E") break
     const kind = record.slice(0, 1)
     if (!kinds.has(kind)) return undefined
-    const entry = record.slice(1)
+    const entry = path.resolve(root, record.slice(1))
     listed.set(entry, kind as Kind)
     if (entry === root) continue
     const parent = path.dirname(entry)
@@ -81,7 +86,7 @@ export const parse = (bytes: Uint8Array, root: string, path: Path.Path): Tree | 
     else siblings.push(path.basename(entry))
   }
   const ignores = Tar.files(bytes.subarray(offset))
-  return ignores === undefined ? undefined : { kinds: listed, children, contents: absolute(ignores) }
+  return ignores === undefined ? undefined : { kinds: listed, children, contents: absolute(ignores, root, path) }
 }
 
 const refusal = (tag: PlatformError.SystemErrorTag, method: string, path: string): PlatformError.PlatformError =>
