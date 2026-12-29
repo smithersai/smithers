@@ -27,7 +27,15 @@ export const rootedSyncFs = (hostRoot: string): SyncFsLike => {
     renameSync: (from, to) => fs.renameSync(at(from), at(to)),
     unlinkSync: (path) => fs.unlinkSync(at(path)),
     rmdirSync: (path) => fs.rmdirSync(at(path)),
-    readlinkSync: (path) => fs.readlinkSync(at(path)),
+    // Node on Windows rewrites a target's `/` to `\` and puts an absolute one on
+    // a drive. The namespace is POSIX, where `repo\.jj` is a single filename, so
+    // return the target as the namespace spells it.
+    readlinkSync: (path) => {
+      const target = fs.readlinkSync(at(path))
+      return process.platform === "win32"
+        ? target.replace(/^[A-Za-z]:(?=\\)/, "").replaceAll("\\", "/")
+        : target
+    },
     // The link target is content, not a location: stored verbatim so the wasm
     // side reads back exactly the namespace path it wrote.
     symlinkSync: (target, path) => fs.symlinkSync(target, at(path)),

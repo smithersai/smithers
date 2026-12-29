@@ -975,7 +975,31 @@ export const make = (options: WasiPreview1Options): WasiPreview1 => {
     try {
       // Append flags preserve existing bytes; only the non-append create
       // flags already perform truncation as part of openSync.
-      if (o.trunc && (o.append || !o.creat)) fs.ftruncateSync(osFd, 0)
+      if (o.trunc && (o.append || !o.creat)) {
+        try {
+          fs.ftruncateSync(osFd, 0)
+        } catch (cause) {
+          // A Windows append handle may extend a file but not truncate it, and
+          // answers EPERM. Truncate through a short-lived "r+" handle instead;
+          // the guest keeps the append handle.
+          if (!o.append || codeOf(cause) !== "EPERM") throw cause
+          // Never create or truncate by name on the second open. A backend
+          // with no file identity cannot prove it still names the same file.
+          // Inode numbers are unique only within a device. Node supplies
+          // both fields. Other backends may omit them.
+          type HostStats = SyncStatsLike & { readonly dev?: number }
+          const original: HostStats = fs.fstatSync(osFd)
+          if (!original.ino || original.dev === undefined) throw cause
+          const writable = fs.openSync(path, "r+")
+          try {
+            const candidate: HostStats = fs.fstatSync(writable)
+            if (candidate.ino !== original.ino || candidate.dev !== original.dev) throw cause
+            fs.ftruncateSync(writable, 0)
+          } finally {
+            fs.closeSync(writable)
+          }
+        }
+      }
       return osFd
     } catch (cause) {
       try {

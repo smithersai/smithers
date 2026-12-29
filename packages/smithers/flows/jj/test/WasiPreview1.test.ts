@@ -762,17 +762,16 @@ describe("WasiPreview1 path_open", () => {
     { creat: false, rights: RW, native: false },
     { creat: true, rights: W, native: false },
     { creat: true, rights: RW, native: false },
-    ...process.platform === "win32" ? [] : [
-      { creat: false, rights: W, native: true },
-      { creat: false, rights: RW, native: true },
-      { creat: true, rights: W, native: true },
-      { creat: true, rights: RW, native: true }
-    ]
+    { creat: false, rights: W, native: true },
+    { creat: false, rights: RW, native: true },
+    { creat: true, rights: W, native: true },
+    { creat: true, rights: RW, native: true }
   ])("truncates before appending with creat=$creat rights=$rights native=$native", ({ creat, rights, native }) => {
     const root = freshDir()
     const path = join(root, "append-trunc.txt")
     fsModule.writeFileSync(path, "OLD")
     const modes: Array<string> = []
+    let refusedTruncate = false
     let opened = 0
     let closed = 0
     const h = host({
@@ -789,6 +788,16 @@ describe("WasiPreview1 path_open", () => {
           opened++
           return fd
         },
+        ftruncateSync: (fd, size) => {
+          try {
+            nodeFs.ftruncateSync(fd, size)
+          } catch (cause) {
+            expect(native && process.platform === "win32").toBe(true)
+            expect(cause).toMatchObject({ code: "EPERM" })
+            refusedTruncate = true
+            throw cause
+          }
+        },
         closeSync: (fd) => {
           nodeFs.closeSync(fd)
           closed++
@@ -801,7 +810,8 @@ describe("WasiPreview1 path_open", () => {
       fdflags: 1
     })
     try {
-      expect(modes).toEqual([rights === W ? "a" : "a+"])
+      const append = rights === W ? "a" : "a+"
+      expect(modes).toEqual(refusedTruncate ? [append, "r+"] : [append])
       expect(fsModule.statSync(path).size).toBe(0)
       expect(writeAll(h, fd, "NEW")).toBe(E.success)
       expect(h.sys.fd_seek!(fd, 0n, 0, RET)).toBe(E.success)
@@ -810,7 +820,124 @@ describe("WasiPreview1 path_open", () => {
     } finally {
       expect(h.sys.fd_close!(fd)).toBe(E.success)
     }
-    expect({ opened, closed }).toEqual({ opened: 1, closed: 1 })
+    const count = refusedTruncate ? 2 : 1
+    expect({ opened, closed }).toEqual({ opened: count, closed: count })
+  })
+
+  it.each([
+    { creat: false, rights: W },
+    { creat: false, rights: RW },
+    { creat: true, rights: W },
+    { creat: true, rights: RW }
+  ])("truncates when the append handle refuses to, with creat=$creat rights=$rights", ({ creat, rights }) => {
+    const root = freshDir()
+    const path = join(root, "append-refused.txt")
+    fsModule.writeFileSync(path, "OLD")
+    const live = new Map<number, string>()
+    const h = host({
+      root,
+      fs: {
+        ...nodeFs,
+        openSync: (path, flags) => {
+          const fd = nodeFs.openSync(path, flags)
+          live.set(fd, flags)
+          return fd
+        },
+        // Windows refuses this natively; the fixture refuses it on every host.
+        ftruncateSync: (fd, size) => {
+          if (live.get(fd)!.startsWith("a")) throw codeError("EPERM")
+          nodeFs.ftruncateSync(fd, size)
+        },
+        closeSync: (fd) => {
+          nodeFs.closeSync(fd)
+          live.delete(fd)
+        }
+      }
+    })
+    const fd = open(h, "/append-refused.txt", {
+      oflags: OFLAG.trunc | (creat ? OFLAG.creat : 0),
+      rights,
+      fdflags: 1
+    })
+    try {
+      // The guest holds the append handle, and the truncating one is closed.
+      expect([...live.values()]).toEqual([rights === W ? "a" : "a+"])
+      expect(fsModule.statSync(path).size).toBe(0)
+      expect(writeAll(h, fd, "NEW")).toBe(E.success)
+      expect(h.sys.fd_seek!(fd, 0n, 0, RET)).toBe(E.success)
+      expect(writeAll(h, fd, "!")).toBe(E.success)
+      expect(fsModule.readFileSync(path, "utf8")).toBe("NEW!")
+    } finally {
+      expect(h.sys.fd_close!(fd)).toBe(E.success)
+    }
+    expect(live.size).toBe(0)
+  })
+
+  it.each(["unknown", "changed", "other device", "unknown device"])("refuses a file with %s identity", (identity) => {
+    const root = freshDir()
+    const path = join(root, "identity.txt")
+    fsModule.writeFileSync(path, "OLD")
+    const opened: Array<string> = []
+    const closed: Array<number> = []
+    let attempts = 0
+    const h = host({
+      root,
+      fs: {
+        ...nodeFs,
+        openSync: (path, flags) => {
+          opened.push(flags)
+          return nodeFs.openSync(path, flags)
+        },
+        fstatSync: (fd) => {
+          const stats = fsModule.fstatSync(fd)
+          if (identity === "unknown device") Reflect.deleteProperty(stats, "dev")
+          if (identity === "other device") return Object.assign(stats, { dev: opened.length })
+          return Object.assign(stats, { ino: identity === "unknown" ? 0 : opened.length })
+        },
+        ftruncateSync: () => {
+          attempts++
+          throw codeError("EPERM")
+        },
+        closeSync: (fd) => {
+          closed.push(fd)
+          nodeFs.closeSync(fd)
+        }
+      }
+    })
+    expect(openErrno(h, "/identity.txt", { oflags: OFLAG.trunc, rights: RW, fdflags: 1 })).toBe(E.perm)
+    expect(opened).toEqual(identity.startsWith("unknown") ? ["a+"] : ["a+", "r+"])
+    expect(attempts).toBe(1)
+    expect(closed).toHaveLength(opened.length)
+    expect(fsModule.readFileSync(path, "utf8")).toBe("OLD")
+  })
+
+  it("answers EPERM and closes every handle when no handle may truncate", () => {
+    const root = freshDir()
+    const path = join(root, "append-only.txt")
+    fsModule.writeFileSync(path, "OLD")
+    const opened: Array<string> = []
+    let closed = 0
+    const h = host({
+      root,
+      fs: {
+        ...nodeFs,
+        openSync: (path, flags) => {
+          opened.push(flags)
+          return nodeFs.openSync(path, flags)
+        },
+        ftruncateSync: () => {
+          throw codeError("EPERM")
+        },
+        closeSync: (fd) => {
+          nodeFs.closeSync(fd)
+          closed++
+        }
+      }
+    })
+    expect(openErrno(h, "/append-only.txt", { oflags: OFLAG.trunc, rights: RW, fdflags: 1 })).toBe(E.perm)
+    expect(opened).toEqual(["a+", "r+"])
+    expect(closed).toBe(2)
+    expect(fsModule.readFileSync(path, "utf8")).toBe("OLD")
   })
 
   it.skipIf(process.platform === "win32")("truncates and appends to a write-only POSIX file", () => {

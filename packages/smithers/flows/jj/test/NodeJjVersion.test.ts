@@ -40,7 +40,10 @@ const install = async (root: string, version: string, output?: string) => {
 // Never change permissions on a hard link shared with another case.
 const disable = async (root: string, remove: boolean) => {
   const binary = join(root, executable)
-  await rm(binary)
+  // Windows can briefly keep an executable that just ran open without delete
+  // sharing. Node retries that EBUSY only for a recursive removal; a file that
+  // stays locked still fails the case.
+  await rm(binary, { recursive: true, maxRetries: 10, retryDelay: 50 })
   if (!remove) {
     await copyFile(join(fixture, executable), binary)
     await chmod(binary, 0o644)
