@@ -16,6 +16,7 @@
   "src/changes.ts",
   "src/cli.ts",
   "src/clipboard.ts",
+  "src/compiled.ts",
   "src/complete.ts",
   "src/completion.ts",
   "src/composer.ts",
