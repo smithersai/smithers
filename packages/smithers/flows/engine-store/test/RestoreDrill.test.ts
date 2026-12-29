@@ -402,7 +402,7 @@ describe("restore drill", () => {
           Effect.provide(NodeFileSystem.layer)
         )
       )
-      expect(restored.databaseFile).toBe(join(targetDirectory, DisasterRecovery.databaseFileName))
+      expect(restored.databaseFile).toBe(`${targetDirectory}/${DisasterRecovery.databaseFileName}`)
 
       // Phase 3 — the restored store: fence, prove the old owner is out, resume
       // under a new owner.

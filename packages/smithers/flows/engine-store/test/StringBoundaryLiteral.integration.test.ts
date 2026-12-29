@@ -20,7 +20,16 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as StepBoundary from "../src/StepBoundary.ts"
@@ -127,23 +136,49 @@ describe("a plain string file boundary is one literal path end to end", () => {
       }
     }))
 
-  it.effect("admits, captures, and replays a file literally named with *", () =>
-    Effect.gen(function*() {
-      const descriptor = boundary({ writeSet: ["out/*.js"] })
-      expect(FileSet.overlaps("out/*.js", "out/*.js")).toBe(true)
-      const fixture = run({}, descriptor, { write: ["out/*.js"] })
-      try {
-        const { execution, settled } = yield* fixture.program
-        expect(execution._tag).toBe("Accepted")
-        expect(settled?._tag).toBe("Success")
-        if (settled?._tag !== "Success") throw new Error("expected settlement")
-        expect(outputs(settled.value)).toEqual([{ path: "out/*.js", digest: sha256("bytes of out/*.js") }])
-        yield* fixture.replay(settled.value)
-        expect(readFileSync(join(fixture.replayRoot, "out/*.js"), "utf8")).toBe("bytes of out/*.js")
-      } finally {
-        fixture.dispose()
-      }
-    }))
+  // Square brackets are legal filename characters on both hosts. Win32
+  // rejects a literal star, even when the sandbox admits the declaration.
+  const literals = process.platform === "win32" ? ["[a]"] : ["[a]", "*"]
+  for (const name of literals) {
+    const path = `out/${name}.js`
+    it.effect(`admits, captures, and replays the literal path ${path}`, () =>
+      Effect.gen(function*() {
+        const descriptor = boundary({ writeSet: [path] })
+        expect(FileSet.overlaps(path, path)).toBe(true)
+        const fixture = run({}, descriptor, { write: [path] })
+        try {
+          const { execution, settled } = yield* fixture.program
+          expect(execution._tag).toBe("Accepted")
+          expect(settled?._tag).toBe("Success")
+          if (settled?._tag !== "Success") throw new Error("expected settlement")
+          expect(outputs(settled.value)).toEqual([{ path, digest: sha256(`bytes of ${path}`) }])
+          yield* fixture.replay(settled.value)
+          expect(readFileSync(join(fixture.replayRoot, path), "utf8")).toBe(`bytes of ${path}`)
+        } finally {
+          fixture.dispose()
+        }
+      }))
+  }
+
+  if (process.platform === "win32") {
+    it.effect("refuses a literal star on the host without copying back a match", () =>
+      Effect.gen(function*() {
+        const path = "out/*.js"
+        expect(FileSet.overlaps(path, path)).toBe(true)
+        const fixture = run({}, boundary({ writeSet: [path] }), { write: [path] })
+        try {
+          const refused = yield* Effect.flip(fixture.program)
+          expect(refused).toMatchObject({ _tag: "@smthrs/engine-store/WorkspaceError" })
+          const messages: Array<string> = []
+          for (let error: unknown = refused; error instanceof Error; error = error.cause) messages.push(error.message)
+          expect(messages.join("\n")).toContain("ambiguous or noncanonical Windows path")
+          const files = readdirSync(fixture.root, { recursive: true, encoding: "utf8" })
+          expect(files.filter((file) => file.endsWith(".js"))).toEqual([])
+        } finally {
+          fixture.dispose()
+        }
+      }))
+  }
 
   it.effect("keeps wildcard matching in a Glob, from admission through capture", () =>
     Effect.gen(function*() {
@@ -160,43 +195,46 @@ describe("a plain string file boundary is one literal path end to end", () => {
       }
     }))
 
-  it.effect("removes only the literal path a string removal names, and replays that removal", () =>
-    Effect.gen(function*() {
-      const seed = { "old/*.txt": "star", "old/a.txt": "kept" }
-      const descriptor = boundary({ removes: ["old/*.txt"] })
-      const fixture = run(seed, descriptor, { remove: ["old/*.txt"] })
-      try {
-        const { execution, settled } = yield* fixture.program
-        expect(execution._tag).toBe("Accepted")
-        if (settled?._tag !== "Success") throw new Error("expected settlement")
-        expect(outputs(settled.value)).toEqual([{ path: "old/*.txt", digest: null }])
-        expect(existsSync(join(fixture.root, "old/*.txt"))).toBe(false)
-        expect(readFileSync(join(fixture.root, "old/a.txt"), "utf8")).toBe("kept")
-        yield* fixture.replay(settled.value)
-        expect(existsSync(join(fixture.replayRoot, "old/*.txt"))).toBe(false)
-        expect(readFileSync(join(fixture.replayRoot, "old/a.txt"), "utf8")).toBe("kept")
-      } finally {
-        fixture.dispose()
-      }
+  for (const name of literals) {
+    const path = `old/${name}.txt`
+    it.effect(`removes only the literal path ${path} and replays that removal`, () =>
+      Effect.gen(function*() {
+        const seed = { [path]: "literal", "old/a.txt": "kept" }
+        const descriptor = boundary({ removes: [path] })
+        const fixture = run(seed, descriptor, { remove: [path] })
+        try {
+          const { execution, settled } = yield* fixture.program
+          expect(execution._tag).toBe("Accepted")
+          if (settled?._tag !== "Success") throw new Error("expected settlement")
+          expect(outputs(settled.value)).toEqual([{ path, digest: null }])
+          expect(existsSync(join(fixture.root, path))).toBe(false)
+          expect(readFileSync(join(fixture.root, "old/a.txt"), "utf8")).toBe("kept")
+          yield* fixture.replay(settled.value)
+          expect(existsSync(join(fixture.replayRoot, path))).toBe(false)
+          expect(readFileSync(join(fixture.replayRoot, "old/a.txt"), "utf8")).toBe("kept")
+        } finally {
+          fixture.dispose()
+        }
 
-      // A declared read is visible to the body, but deleting it still needs
-      // a matching write or removal declaration.
-      const concrete = run(
-        seed,
-        boundary({ readSet: [{ path: "old/a.txt", digest: sha256("kept") }], removes: ["old/*.txt"] }),
-        { remove: ["old/a.txt"] }
-      )
-      try {
-        const { execution } = yield* concrete.program
-        expect(execution).toMatchObject({
-          _tag: "Invalidated",
-          violations: [{ kind: "undeclared-write", resource: { kind: "file", id: "old/a.txt" } }]
-        })
-        expect(readFileSync(join(concrete.root, "old/a.txt"), "utf8")).toBe("kept")
-      } finally {
-        concrete.dispose()
-      }
-    }))
+        // A declared read is visible to the body, but deleting it still needs
+        // a matching write or removal declaration.
+        const concrete = run(
+          seed,
+          boundary({ readSet: [{ path: "old/a.txt", digest: sha256("kept") }], removes: [path] }),
+          { remove: ["old/a.txt"] }
+        )
+        try {
+          const { execution } = yield* concrete.program
+          expect(execution).toMatchObject({
+            _tag: "Invalidated",
+            violations: [{ kind: "undeclared-write", resource: { kind: "file", id: "old/a.txt" } }]
+          })
+          expect(readFileSync(join(concrete.root, "old/a.txt"), "utf8")).toBe("kept")
+        } finally {
+          concrete.dispose()
+        }
+      }))
+  }
 })
 
 describe("sandbox output ownership", () => {

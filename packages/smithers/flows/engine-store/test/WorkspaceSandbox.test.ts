@@ -14,6 +14,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as PlatformError from "effect/PlatformError"
 import { TestClock } from "effect/testing"
+import { basename, join, normalize } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as WorkspaceSandbox from "../src/WorkspaceSandbox.ts"
 import * as ChildProcesses from "./ChildProcesses.ts"
@@ -1589,11 +1590,12 @@ describe("WorkspaceSandbox filesystem host confinement", () => {
     })
 
   // A lock create refused because the path exists: another owner holds it.
+  // The confined host spells request paths with the platform separator.
   const contending = (fs: FileSystem.FileSystem, attempted: Deferred.Deferred<void>) =>
     intercept(
       fs,
       (request, proceed) =>
-        request.operation === "writeFileString" && request.path.endsWith("/.smithers-workspace-lock")
+        request.operation === "writeFileString" && basename(request.path) === ".smithers-workspace-lock"
           ? proceed.pipe(Effect.tapError(() => Deferred.succeed(attempted, undefined)))
           : proceed
     )
@@ -1697,17 +1699,18 @@ describe("WorkspaceSandbox filesystem host confinement", () => {
         child.stderr.on("data", (data) => {
           stderr += String(data)
         })
-        const killed = new Promise<NodeJS.Signals | null>((resolve) =>
-          child.once("exit", (_, signal) => resolve(signal))
-        )
+        const killed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+          child.once("exit", (code, signal) => resolve({ code, signal }))
+        })
         yield* Effect.promise(() =>
           new Promise<void>((resolve, reject) => {
             child.stdout.once("data", () => resolve())
             child.once("exit", (code) => reject(new Error(`child exited ${code}: ${stderr}`)))
           })
         )
-        ChildProcesses.killGroup(child)
-        expect(yield* Effect.promise(() => killed)).toBe("SIGKILL")
+        expect(ChildProcesses.killGroup(child)).toBe(true)
+        const exit = yield* Effect.promise(() => killed)
+        expect(ChildProcesses.matchesForcedExit(exit), JSON.stringify(exit)).toBe(true)
         expect(yield* fs.exists(lock)).toBe(true)
         // The killed owner's heartbeat stopped; age its lock past the bound
         // instead of waiting a minute of wall time.
@@ -2024,7 +2027,7 @@ describe("WorkspaceSandbox filesystem host confinement", () => {
         return {
           refused,
           outsideContent: yield* fs.readFileString(`${outside}/notes.txt`),
-          stillLink: (yield* fs.readLink(`${root}/notes.txt`)) === `${outside}/notes.txt`
+          stillLink: (yield* fs.readLink(`${root}/notes.txt`)) === join(outside, "notes.txt")
         }
       })).pipe(Effect.provide(nodeLayer))
 
@@ -2244,7 +2247,8 @@ describe("WorkspaceSandbox copy-back symlink swaps", () => {
         yield* fs.makeDirectory(`${outside}/dir`)
         const host = swapping(
           fs,
-          (operation, path, recursive) => operation === "makeDirectory" && recursive && path.endsWith("/out/deep"),
+          (operation, path, recursive) =>
+            operation === "makeDirectory" && recursive && path.endsWith(normalize("/out/deep")),
           fs.symlink(`${outside}/dir`, `${root}/out`)
         )
         const sandbox = WorkspaceSandbox.makeFileSystem(host, hostPath, yield* ArtifactStore.ArtifactStore, root)
