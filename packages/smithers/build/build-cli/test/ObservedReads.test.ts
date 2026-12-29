@@ -5138,7 +5138,10 @@ describe("a tool's own notes", () => {
     const head = "/w/.git/HEAD"
     const heads = (...lines: ReadonlyArray<string>) => {
       const trace = read(lines.join("\n"))
-      return { asked: [...trace.gitHeads?.keys() ?? []], found: paths(trace.found).filter((path) => path === head) }
+      return {
+        asked: [...trace.gitSetupReads?.keys() ?? []],
+        found: paths(trace.found).filter((path) => path === head)
+      }
     }
     const config = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
     expect(heads(config, open(100, head))).toEqual({ asked: [head], found: [] })
@@ -5149,6 +5152,46 @@ describe("a tool's own notes", () => {
     // Another program that read it read the commit.
     expect(heads(config, open(100, head), start(102, "/usr/bin/git", "git", "rev-parse", "HEAD"), open(102, head)))
       .toEqual({ asked: [head], found: [head] })
+  })
+
+  it("tracks an alternate store probed by git config and still checks every other reader", async () => {
+    const root = await Fs.realpath(await directory())
+    const objects = Path.join(root, ".git", "objects")
+    await Fs.mkdir(objects, { recursive: true })
+    const loose = Path.join(objects, "ab", "object")
+    await Fs.mkdir(Path.dirname(loose))
+    await Fs.writeFile(loose, "before")
+    const git = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
+    const stat = (pid: number, path = objects) =>
+      `${pid} newfstatat(AT_FDCWD, "${path}", {st_mode=S_IFDIR|0755, st_nlink=3}, 0) = 0`
+    const recorded = (...lines: ReadonlyArray<string>) => {
+      const record = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000
+      })
+      if ("refusal" in record) throw new Error(record.refusal)
+      return record
+    }
+    const setup = recorded(git, stat(100), stat(100).replace(", 0)", ", AT_SYMLINK_NOFOLLOW)"))
+    expect(setup.reads).toContainEqual([".git/objects", "d"])
+    const before = recorded(stat(101), git, stat(100))
+    const after = recorded(git, stat(100), stat(101))
+    const opened = recorded(git, stat(100), open(100, objects, "O_RDONLY|O_DIRECTORY"))
+    const listing = recorded(git, stat(100), `100 getdents64(3<${objects}>, 0x55d0 /* 3 entries */, 32768) = 80`)
+    const content = recorded(git, stat(100), open(100, loose))
+    const changed = (record: ObservedReads.Record) => ObservedReads.changed(record, root)
+    await Fs.mkdir(Path.join(objects, "cd"))
+    expect(changed(setup)).toBeUndefined()
+    for (const record of [before, after, opened]) {
+      expect(changed(record)).toBe(".git/objects gained or lost a subdirectory")
+    }
+    expect(changed(listing)).toContain(".git/objects")
+    expect(changed(content)).toBeUndefined()
+    await Fs.writeFile(loose, "after")
+    expect(changed(content)).toBe(".git/objects/ab/object changed")
+    await Fs.rm(objects, { recursive: true })
+    expect(changed(setup)).toContain(".git/objects")
   })
 
   it("hold a run that asked git for its setup to a HEAD on no branch, and one that read HEAD to all of it", async () => {

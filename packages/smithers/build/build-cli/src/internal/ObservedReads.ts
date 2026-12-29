@@ -577,8 +577,8 @@ export interface Trace {
   readonly possiblyCreated?: ReadonlySet<string> | undefined
   /** Of those, the names nothing was at as the first such open began, as `smthrs-observe` saw (`ABSENT`). */
   readonly createdNew?: ReadonlySet<string> | undefined
-  /** When git first opened each `.git/HEAD` only to find a repository or its configuration ({@link asksGitSetup}). */
-  readonly gitHeads?: ReadonlyMap<string, number> | undefined
+  /** When git first checked HEAD or the object store for repository setup ({@link asksGitSetup}). */
+  readonly gitSetupReads?: ReadonlyMap<string, number> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
   readonly required?: ReadonlyMap<string, number> | undefined
   /** Paths of links created or moved into place and later removed or overwritten. */
@@ -2139,9 +2139,9 @@ const readTrace = (
   const buildFetched = new Map<Build, Set<string>>()
   /** Processes that are a tool with notes of its own ({@link bookkeeping}), each with its threads. */
   const noting = new Map<number, RegExp>()
-  /** Processes that are git asked what no commit changes ({@link asksGitSetup}), and each `HEAD` they opened. */
+  /** Processes that are git asked what no commit changes ({@link asksGitSetup}), and the paths they checked. */
   const gitSetups = new Set<number>()
-  const gitHeads = new Map<string, number>()
+  const gitSetupReads = new Map<string, number>()
   /** The first connection of each such build that a lockfile it had read pinned: who reached what. */
   const pinnedConnections = new Map<Build, string>()
 
@@ -2484,8 +2484,12 @@ const readTrace = (
     const saw = (path: string, follow = true): void => {
       if (hushed.has(pid)) return
       if (own(path)) return
-      if (gitSetups.has(pid) && gitHead.test(path)) {
-        first(gitHeads, path, entered)
+      if (
+        gitSetups.has(pid) &&
+        (gitHead.test(path) ||
+          (path.endsWith("/.git/objects") && /^(?:l?stat|statx|newfstatat|access|faccessat2?)$/.test(name)))
+      ) {
+        first(gitSetupReads, path, entered)
         return
       }
       const seen = follow ? found : unfollowed
@@ -3410,7 +3414,7 @@ const readTrace = (
     exclusive: began,
     ...(possiblyCreated.size === 0 ? {} : { possiblyCreated }),
     ...(createdNew.size === 0 ? {} : { createdNew }),
-    ...(gitHeads.size === 0 ? {} : { gitHeads }),
+    ...(gitSetupReads.size === 0 ? {} : { gitSetupReads }),
     required,
     transientLinks,
     renamed,
@@ -3694,7 +3698,7 @@ export const servedBy = (
     exclusive: whole.exclusive,
     possiblyCreated: whole.possiblyCreated,
     createdNew: whole.createdNew,
-    gitHeads: whole.gitHeads,
+    gitSetupReads: whole.gitSetupReads,
     required: whole.required,
     transientLinks: whole.transientLinks,
     renamed: whole.renamed,
@@ -3754,7 +3758,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   const unfollowed = joined((trace) => trace.unfollowed ?? new Map())
   const stated = united((trace) => trace.stated)
   const statedUnfollowed = united((trace) => trace.statedUnfollowed)
-  const gitHeads = joined((trace) => trace.gitHeads ?? new Map())
+  const gitSetupReads = joined((trace) => trace.gitSetupReads ?? new Map())
   const meta = united((trace) => trace.meta)
   // A name a program took away unseen is one the run never looked at either, or it is the run's by its own line.
   const unlinked = new Set(
@@ -3790,7 +3794,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
     // Interleaved traces do not establish which lookup came first.
     possiblyCreated: served.length === 0 ? own.possiblyCreated : undefined,
     createdNew: served.length === 0 ? own.createdNew : undefined,
-    ...(gitHeads.size === 0 ? {} : { gitHeads }),
+    ...(gitSetupReads.size === 0 ? {} : { gitSetupReads }),
     required: joined((trace) => trace.required ?? new Map()),
     transientLinks: united((trace) => trace.transientLinks),
     renamed: united((trace) => trace.renamed),
@@ -5312,7 +5316,7 @@ export const observe = (
   const events: Array<
     readonly [
       at: number,
-      kind: "found" | "name" | "missing" | "made" | "emptied" | "listed" | "walk" | "required",
+      kind: "found" | "gitStore" | "name" | "missing" | "made" | "emptied" | "listed" | "walk" | "required",
       path: string
     ]
   > = []
@@ -5324,10 +5328,16 @@ export const observe = (
   // Git asked for its setup sees no more of the workspace's own HEAD than that it names no branch, as long as the run
   // left the file alone. Any other HEAD it opened is a file it read, in its place among what the run did.
   const head = `${options.root}/.git/HEAD`
-  const askedOfHead = trace.gitHeads?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
+  const askedOfHead = trace.gitSetupReads?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
     io.lstat(NodePath.posix.dirname(head)).isDirectory() && io.lstat(head).ctimeMs < options.startedMs
-  for (const [path, at] of trace.gitHeads ?? []) {
-    if (path !== head || !askedOfHead) events.push([at, "found", path])
+  // Git also checks that its alternate object store exists. A new loose
+  // object can add a fanout directory without affecting that answer.
+  const stores = new Set<string>()
+  for (const [path, at] of trace.gitSetupReads ?? []) {
+    if (path.endsWith("/.git/objects")) {
+      stores.add(path)
+      events.push([at, "gitStore", path])
+    } else if (path !== head || !askedOfHead) events.push([at, "found", path])
   }
   for (const [path, at] of trace.unfollowed ?? []) events.push([at, "name", path])
   for (const [path, at] of trace.missing) events.push([at, "missing", path])
@@ -5376,6 +5386,13 @@ export const observe = (
     const path = kind === "made" || kind === "missing" || kind === "name" ? named(raw) : resolve(raw, [], true)
     if (path === undefined || !visible(path)) continue
     called(path, raw)
+    if (kind === "gitStore") {
+      touch(path, "found")
+      continue
+    }
+    // Compare resolved names so an ordinary reader through a symlink
+    // still observes the directory count, whichever reader ran first.
+    stores.delete(path)
     if (kind === "found") contentReads.add(path)
     if (kind === "required") {
       if (!entries.has(path)) truncated.add(path)
@@ -5759,7 +5776,7 @@ export const observe = (
     }
     if (!entry.listed) {
       if (
-        state === "d" && path !== "/" &&
+        state === "d" && path !== "/" && !stores.has(path) &&
         (path === options.root || under(path, options.root) ||
           (!under(options.root, path) && !temporary.some((dir) => under(dir, path))))
       ) {
