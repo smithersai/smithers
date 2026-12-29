@@ -105,7 +105,8 @@ test(
       ),
       Layer.provideMerge(Action.layerImplementations)
     )
-    const host = NodeRuntime.layerHost({
+    const runtime = process.versions.bun ? (await import("@smthrs/platform-bun")).BunRuntime : NodeRuntime
+    const host = runtime.layerHost({
       filename: join(temporary, "engine.db"),
       workspaceRoot: repositoryPath,
       owner: { hostId: "pr-triage-test" },

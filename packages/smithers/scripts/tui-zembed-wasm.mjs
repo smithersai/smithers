@@ -7,7 +7,7 @@
  * Inside a `bun build --compile` executable, `zembed`'s default disk lookup
  * cannot find `zembed-cell.wasm` inside `$bunfs`. This module embeds the
  * validated WASM file through Bun's `{ type: "file" }` asset import and wraps
- * `"zembed"`'s `Runtime.create` only inside the compiled TUI binary so the
+ * `"zembed"`'s `Runtime.create` in standalone artifacts so the
  * embedded module is compiled lazily on first cell execution while preserving
  * explicit caller-supplied `options.module` and every other export.
  */
@@ -164,27 +164,35 @@ globalThis[Symbol.for(${JSON.stringify(ZEMBED_WASM_GLOBAL_KEY)})] = __smithersZe
 `
 
 /**
- * Virtual ESM wrapper around `"zembed"` used inside compiled TUI binaries.
+ * Virtual ESM wrapper around `"zembed"` for standalone hosts. Bun binaries
+ * store a path in their virtual filesystem. A single-file Node host passes
+ * the validated bytes to the builder and decodes them only on first use.
  * Re-exports every sibling binding and supplies the lazily compiled embedded
  * WASM module when `Runtime.create` is called without an explicit `module`.
  */
 export const zembedWrapperSource = ({
   entrySpecifier = "__smithers_zembed_entry__",
-  globalKey = ZEMBED_WASM_GLOBAL_KEY
-} = {}) => `import { readFileSync } from "node:fs"
+  globalKey = ZEMBED_WASM_GLOBAL_KEY,
+  wasmBytes
+} = {}) => {
+  const inline = wasmBytes !== undefined
+  const source = inline
+    ? `Buffer.from(${JSON.stringify(Buffer.from(wasmBytes).toString("base64"))}, "base64")`
+    : "readFileSync(wasmPath)"
+  return `${inline ? 'import { Buffer } from "node:buffer"' : 'import { readFileSync } from "node:fs"'}
 import * as __zembed from ${JSON.stringify(entrySpecifier)}
 
 export * from ${JSON.stringify(entrySpecifier)}
 
-const __wasmKey = Symbol.for(${JSON.stringify(globalKey)})
+${inline ? "" : `const __wasmKey = Symbol.for(${JSON.stringify(globalKey)})`}
 let __modulePromise
 
 const __loadModule = () => {
   if (__modulePromise === undefined) {
-    const wasmPath = globalThis[__wasmKey]
-    if (typeof wasmPath !== "string" || wasmPath === "") return Promise.resolve(undefined)
+${inline ? "" : `    const wasmPath = globalThis[__wasmKey]
+    if (typeof wasmPath !== "string" || wasmPath === "") return Promise.resolve(undefined)`}
     __modulePromise = Promise.resolve()
-      .then(() => WebAssembly.compile(readFileSync(wasmPath)))
+      .then(() => WebAssembly.compile(${source}))
       .catch((error) => {
         __modulePromise = undefined
         throw error
@@ -219,6 +227,7 @@ const __wrapRuntime = (raw) => {
 
 export const Runtime = __wrapRuntime(__zembed.Runtime)
 `
+}
 
 /** Bun build plugin redirecting `"zembed"` imports to the embedded-WASM wrapper. */
 export const zembedWasmPlugin = ({ entryPath, wasmPath }) => {

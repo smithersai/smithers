@@ -3,8 +3,10 @@ import { build } from "esbuild"
 import vibelang from "vibelang-unplugin/esbuild"
 import { chmod, mkdir, writeFile, readFile, readdir } from "node:fs/promises"
 import { createHash } from "node:crypto"
+import { createRequire } from "node:module"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { resolveZembed, zembedWrapperSource } from "../../../packages/smithers/scripts/tui-zembed-wasm.mjs"
 import { policySources } from "../wiki/reuse.ts"
 import { builtinDefaults, shipsWithDefault } from "./builtin-defaults.ts"
 import { hostModulesSource } from "./host-modules-build.mjs"
@@ -66,11 +68,32 @@ export const bundle = async (entryPoint, outfile) => {
       }
     }
   }
+  // jsonc-parser's UMD build passes require through a factory parameter,
+  // hiding relative imports such as ./impl/format from esbuild. Use the same
+  // installed package's ESM entry for both the probe and the shipped file.
+  alias["jsonc-parser"] = createRequire(resolve(root, "packages/ci/package.json")).resolve("jsonc-parser/lib/esm/main.js")
   const options = {
     alias, absWorkingDir: root,
     define: { __filename: "import.meta.filename", __dirname: "import.meta.dirname" },
     entryPoints: [entryPoint], outfile, write: false, bundle: true, platform: "node", format: "esm", target: "node26.4",
     banner: { js: "#!/usr/bin/env node\nimport {createRequire as __smithersCreateRequire} from 'node:module'; const require=__smithersCreateRequire(import.meta.url);" }
+  }
+  // The deployed host has no node_modules or adjacent zembed-cell.wasm.
+  // Include the harness's own validated asset in the digest and size check.
+  const embeddedZembed = {
+    name: "embedded-zembed",
+    setup(build) {
+      build.onResolve({ filter: /^zembed$/ }, () => ({ path: "zembed", namespace: "embedded-zembed" }))
+      build.onLoad({ filter: /.*/, namespace: "embedded-zembed" }, async () => {
+        const harness = createRequire(resolve(roots["@smthrs/harness"], "package.json"))
+        const { entryPath, wasmPath } = resolveZembed(harness)
+        return {
+          contents: zembedWrapperSource({ entrySpecifier: entryPath, wasmBytes: await readFile(wasmPath) }),
+          loader: "js",
+          resolveDir: root
+        }
+      })
+    }
   }
   const lazyBunSqlite = {
     name: "lazy-bun-sqlite",
@@ -121,7 +144,7 @@ export const bundle = async (entryPoint, outfile) => {
   // The flows tsconfig owns coding/. Workspace dependencies compile with
   // their own tsconfigs when the host bundles their .vibe sources.
   const vibe = () => vibelang({ root: fileURLToPath(new URL("../", import.meta.url)) })
-  const probe = await build({ ...options, metafile: true, plugins: [desktopUnavailable, vibe(), lazyBunSqlite] })
+  const probe = await build({ ...options, metafile: true, plugins: [desktopUnavailable, embeddedZembed, vibe(), lazyBunSqlite] })
   // Only modules the host evaluates at start: sharing a module the host only
   // imports dynamically (Bun's platform layers) would evaluate it eagerly.
   const graph = probe.metafile.inputs, inputs = new Set()
@@ -135,7 +158,7 @@ export const bundle = async (entryPoint, outfile) => {
   }
   const result = await build({
     ...options,
-    plugins: [desktopUnavailable, vibe(), {
+    plugins: [desktopUnavailable, embeddedZembed, vibe(), {
       name: "host-modules",
       setup(build) {
         build.onLoad({ filter: /[\\/]flows[\\/]coding[\\/]host-modules\.ts$/ }, async ({ path }) => ({

@@ -181,9 +181,10 @@ const recording = Smithers.NodeTest({
 // The coding host build's default-file listing, against the build script and
 // the flow sources it may bundle. The bundle shim check itself runs in the
 // uncached `codingRuntime` runner, which says why.
+const zembedBuilder = Smithers.file("//packages/smithers/scripts/tui-zembed-wasm.mjs")
 const codingHostBundle = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/test/coding-default-files.test.ts")]),
-  srcs: [sources, Smithers.file("//.smithers/flows/coding/build.mjs")],
+  srcs: [sources, zembedBuilder, Smithers.file("//.smithers/flows/coding/build.mjs")],
   cwd
 })
 const issueSweep = Smithers.NodeTest({
@@ -235,7 +236,7 @@ const issueSweepVm = Smithers.NodeTest({
 })
 const provider = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/test/provider-runtime.test.ts")]),
-  srcs: [sources],
+  srcs: [sources, Smithers.file("bunfig.toml")],
   cwd
 })
 
@@ -319,6 +320,7 @@ const codingScripts = automationModules
 const codingWiki = Smithers.Filegroup({ cwd: ".smithers/flows/wiki", srcs: [Smithers.glob("**/*.ts")] })
 const codingFiles = [
   sources,
+  zembedBuilder,
   Smithers.glob("//.smithers/flows/**/*.mjs"),
   Smithers.glob("//.smithers/flows/coding/**/*.md"),
   ...codingRegistryInputs,
@@ -489,7 +491,7 @@ const codingConfigBun = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-vibe-landing.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-source-publication.test.ts")
   ]),
-  srcs: [...codingSources, ...codingProjectInputs],
+  srcs: [...codingSources, ...codingProjectInputs, Smithers.file("bunfig.toml")],
   cwd
 }).provide(...codingDependencies)
 
