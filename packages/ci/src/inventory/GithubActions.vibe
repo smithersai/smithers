@@ -1510,7 +1510,9 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       for (const name of setupVariables.get(entry.name) ?? []) state.setupNames.add(name)
       for (const name of setupExports.get(entry.name) ?? []) {
         state.setupNames.add(name)
-        if (state.facts.applied) state.exportedNames.add(name)
+        if (state.facts.applied && (name !== "NIX_PATH" || entry.with?.["nix_path"] !== undefined)) {
+          state.exportedNames.add(name)
+        }
       }
     }
     // "Caching packages data": a setup action may keep its package manager's cache, as a cache step does.

@@ -57,6 +57,7 @@ export const setupExports: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
   ["dart", ["DART_HOME", "PUB_CACHE"]],
   ["dotnet", ["DOTNET_ROOT"]],
   ["flutter", ["FLUTTER_ROOT", "PUB_CACHE"]],
+  ["nix", ["NIX_PATH"]],
   ["php", ["COMPOSER_NO_AUDIT", "COMPOSER_NO_INTERACTION", "COMPOSER_PROCESS_TIMEOUT"]],
   ["poetry", ["VENV"]],
   ["r", ["NOT_CRAN", "RENV_CONFIG_REPOS_OVERRIDE", "RSPM", "R_LIBS_USER", "TZ", "_R_CHECK_SYSTEM_CLOCK_"]],

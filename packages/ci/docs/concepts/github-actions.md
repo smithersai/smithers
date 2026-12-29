@@ -325,9 +325,10 @@ job or give `go-version` in the workflow.
 The generated workflow installs Java, .NET, Ruby, uv, Poetry, sbt, Gradle,
 Terraform, Flutter, Buf and R with your own setup action, at the version each
 matrix variant asks for and with your other inputs, such as a Java
-`distribution`. One step serves every job. When jobs give inputs that differ,
-or an input only the original workflow can fill in, the generated workflow
-leaves the tool out and `NOT-REPRODUCED.txt` says so.
+`distribution`. Jobs that request different action pins or literal inputs get
+separate matrix legs. If one job requests conflicting setups or only the
+original workflow can supply an input, the generated workflow leaves the tool
+out and `NOT-REPRODUCED.txt` says so.
 
 `step-security/harden-runner` with a literal `egress-policy: audit` only
 records traffic, so the job's other steps run without it and the report lists
@@ -357,7 +358,11 @@ in place of the release tag.
   An Elixir build such as `1.17.3-otp-27` needs OTP 27. It can also give
   `version-type`, and numeric `rebar3-version` and `gleam-version`, which only
   the generated workflow installs.
-- `cachix/install-nix-action` accepts tags from `v20` through `v99` without inputs.
+- `cachix/install-nix-action` accepts tags from `v20` through `v99`. Its only optional
+  input is a literal `nix_path`, such as `nixpkgs=channel:nixos-unstable` or
+  `nixpkgs=https://github.com/NixOS/nixpkgs/archive/nixpkgs-unstable.tar.gz`.
+  The job receives the installer's `NIX_PATH`. A local replay leaves that job
+  out because it cannot verify the requested search path.
 - `julia-actions/setup-julia`, `dart-lang/setup-dart`, `haskell-actions/setup`,
   `crystal-lang/install-crystal`, `DeLaGuardo/setup-clojure` and
   `rhysd/action-setup-vim` take their versions and options as plain text or as

@@ -118,28 +118,35 @@ export const chooseToolchains = (inventory: Ci): Choice => {
   // off, even if its version comes from a different job or from build.zig.zon.
   const zig = own.filter((tool) => tool.name === "zig" && ownerOf(tool) !== undefined)
   const disabled = zig.some((tool) => tool.disableZigCache === true)
-  // A tool with no setup step of the generator's own is installed as the repository's jobs install it. One step
-  // serves every job, so they must agree on everything but the version, in text the generated workflow can hold.
-  const setupOf = (name: string): Pick<Toolchain, "setup" | "with"> | "differs" | undefined => {
+  // Share an installation only when the jobs agree on the action pin and literal settings.
+  const setupOf = (name: string): Pick<Toolchain, "setup" | "with"> | "differs" | "per-job" | undefined => {
     const steps = own.filter((tool) => tool.name === name && ownerOf(tool) !== undefined)
     const [first] = steps
     if (first?.action === undefined || carriedSetup(first.action)?.tool !== name) return undefined
-    const stepKey = (tool: Toolchain): string =>
-      JSON.stringify([tool.action?.split("@")[0]?.toLowerCase(), tool.with ?? {}])
-    if (steps.some((tool) => stepKey(tool) !== stepKey(first)) || stepKey(first).includes("${{")) return "differs"
+    const keys = new Map<string, string>()
+    for (const tool of steps) {
+      const key = JSON.stringify([tool.action, tool.with ?? {}])
+      if (!tool.job || !tool.action || carriedSetup(tool.action)?.tool !== name || key.includes("${{")) return "differs"
+      const prior = keys.get(tool.job)
+      if (prior !== undefined && prior !== key) return "differs"
+      keys.set(tool.job, key)
+    }
+    if (new Set(keys.values()).size > 1) return "per-job"
     return { setup: first.action, ...(first.with === undefined ? {} : { with: first.with }) }
   }
+  const separate = new Set<string>()
   const repository = [...chosen.values()]
     .sort((left, right) => left.name < right.name ? -1 : 1)
     .map((toolchain): Toolchain => {
       const version = literalOf(toolchain) ?? fallbackOf(toolchain.name)
       const setup = setupOf(toolchain.name)
+      if (setup === "per-job") separate.add(toolchain.name)
       return {
         name: toolchain.name,
         source: toolchain.source,
         ...(version === undefined ? {} : { version }),
         ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {}),
-        ...(setup === "differs" ? {} : setup)
+        ...(typeof setup === "string" ? {} : setup)
       }
     })
   const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> => {
@@ -148,6 +155,18 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     const defaults = repository.filter((tool) => !local.some((other) => other.name === tool.name))
     return [...defaults.map((tool) => {
       const named = filledFor(job, tool.name, variant)
+      if (separate.has(tool.name)) {
+        const ownStep = named ?? byJob.get(job.id)?.find((entry) => entry.name === tool.name)
+        if (ownStep?.action === undefined) return tool
+        const version = filledOf(ownStep, variant)
+        return {
+          name: tool.name,
+          source: ownStep.source,
+          setup: ownStep.action,
+          ...(version === undefined ? {} : { version }),
+          ...(ownStep.with === undefined ? {} : { with: ownStep.with })
+        }
+      }
       return named === undefined ? tool : {
         ...tool,
         source: named.source,

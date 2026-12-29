@@ -53,7 +53,19 @@ describe("readSetup for Nix", () => {
     expect(readSetup("cachix/install-nix-action", {})).toEqual(rejected)
   })
 
-  it("rejects every supplied option, even empty, default or matrix values", () => {
+  it("preserves a literal nixpkgs channel or archive without assigning a tool version", () => {
+    for (
+      const path of [
+        "nixpkgs=channel:nixos-unstable",
+        "nixpkgs=channel:nixos-24.11",
+        "nixpkgs=https://github.com/NixOS/nixpkgs/archive/nixpkgs-unstable.tar.gz"
+      ]
+    ) {
+      expect(readSetup(uses, { NIX_PATH: path })).toEqual({ tools: [{ name: "nix", with: { nix_path: path } }] })
+    }
+  })
+
+  it("rejects unsupported, duplicate, computed or multiline inputs", () => {
     for (
       const inputs of [
         { extra_nix_config: "experimental-features = nix-command flakes" },
@@ -62,7 +74,14 @@ describe("readSetup for Nix", () => {
         { token: "${{ secrets.TOKEN }}" },
         { install_url: "https://example.invalid/install" },
         { install_options: "--no-daemon" },
-        { nix_path: "nixpkgs=channel:nixos-unstable" },
+        { nix_path: "" },
+        { nix_path: "nixpkgs=channel:nixos-unstable\nOTHER=value" },
+        { nix_path: "nixpkgs=channel:nixos-unstable", NIX_PATH: "nixpkgs=channel:nixos-unstable" },
+        { nix_path: "nixpkgs=channel:nixos-unstable", extra_nix_config: "" },
+        { nix_path: "${{ matrix.path }}" },
+        { nix_path: "nixpkgs=https://user:password@example.invalid/a.tar.gz" },
+        { nix_path: "nixpkgs=https://github.com/NixOS/nixpkgs/archive/main.tar.gz?token=abc" },
+        { nix_path: "nixpkgs=channel:nixos-unstable; echo other" },
         { version: "2.24.0" },
         { "nix-version": "${{ matrix.nix }}" },
         { unknown: false },

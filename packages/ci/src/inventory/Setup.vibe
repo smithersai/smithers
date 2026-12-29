@@ -179,7 +179,16 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
   if (!uses.includes("@") || (!releases.test(ref) && !/^[a-f0-9]{40}$/i.test(ref))) return reject
   const args = languageInputs(inputs)
   if (args === undefined) return reject
-  if (name === nix) return args.size === 0 ? { tools: [{ name: "nix" }] } : reject
+  if (name === nix) {
+    if (args.size === 0) return { tools: [{ name: "nix" }] }
+    // The installer writes this text to GITHUB_ENV. Accept a single named channel or nixpkgs archive.
+    const path = args.get("nix_path")
+    if (args.size !== 1 || !path || path.length > 1_000 || isLiteralSecret("", path)) return reject
+    const channel = /^nixpkgs=channel:[A-Za-z0-9][A-Za-z0-9._-]*$/
+    const archive = /^nixpkgs=https:\/\/github\.com\/NixOS\/nixpkgs\/archive\/[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$/
+    if (!channel.test(path) && !archive.test(path)) return reject
+    return { tools: [{ name: "nix", with: { nix_path: path } }] }
+  }
   const requests = name === php
     ? [["php", "php-version"]] as const
     : [["beam", "otp-version"], ["elixir", "elixir-version"]] as const

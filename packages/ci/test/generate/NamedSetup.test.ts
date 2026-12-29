@@ -357,6 +357,34 @@ describe("setup selections across jobs", () => {
     })
   })
 
+  it("preserves the Nix path per leg and exposes it only to the job requesting it", () => {
+    const setup = { ...nix, with: { nix_path: "nixpkgs=channel:nixos-unstable" } }
+    const inventory = select({ channel: job([setup]), defaults: job([nix]), other: job([]) })
+    expect(inventory.jobs).toHaveLength(3)
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    expect(plan.success.legs).toHaveLength(3)
+    const target = plan.success.targets.find((t) => t.job === "ci.yml:channel")
+    assert(target)
+    expect(target.script).toContain("nix_path=nixpkgs=channel:nixos-unstable")
+    expect(plan.success.targets.filter((t) => t.runEnv.includes("NIX_PATH")).map((t) => t.job))
+      .toEqual(["ci.yml:channel"])
+    const output = renderFiles(inventory, plan.success, {}, () => planSteps(inventory, false))
+    assert(output._tag === "Success")
+    const file = output.success.find((item) => item.path === workflowPath)
+    assert(file)
+    const steps = emittedSetup((parse(file.content) as Workflow).jobs.ci!.steps, nix)
+    const leg = plan.success.legs.find((l) => l.labels.includes(target.label))
+    assert(leg)
+    expect(steps).toHaveLength(2)
+    expect(steps).toContainEqual({ ...setup, if: `matrix.leg == ${leg.id}` })
+    const jobs = { check: job([setup, { run: "echo ${{ env.NIX_PATH }}" }]) }
+    const read = (applied: boolean) =>
+      readWorkflow(".github/workflows/ci.yml", JSON.stringify({ on: "push", jobs }), { applied })
+    expect(read(true).jobs[0]!.steps[0]!.runner).toContain("${NIX_PATH-}")
+    expect(ci(assemble("org/project", "a".repeat(40), [read(false)])).jobs).toHaveLength(0)
+  })
+
   it("keeps distinct Nix action pins separate even without a runtime version", () => {
     const pin = "cachix/install-nix-action@" + "a".repeat(40)
     const plan = planSteps(select({ a: job([nix]), b: job([{ uses: pin }]), c: job([]) }))
@@ -436,18 +464,69 @@ describe("setup steps repeated from the repository", () => {
     ])
   })
 
-  it("says so, and installs nothing, when the jobs disagree or an input is worked out by the workflow", () => {
-    for (
-      const jobs of [
-        { a: job([java("21")]), b: job([java("21", "zulu")]) },
-        { a: job([java("21", "${{ matrix.dist }}")], { dist: ["zulu", "temurin"] }) }
-      ]
-    ) {
-      const { notes, text, workflow } = workflowOf(select(jobs))
-      expect(emittedSetup(workflow.jobs.ci!.steps, java(""))).toEqual([])
-      expect(text).toContain("has no known setup action")
-      expect(notes.some((note) => note.startsWith("java is not installed by the generated workflow"))).toBe(true)
+  it("keeps distinct pins and distributions on their own legs, including in target keys", () => {
+    const pin = "b".repeat(40)
+    const inventory = select({
+      a: job([java("21")]),
+      b: job([java("21", "temurin", pin)]),
+      c: job([java("21", "zulu", pin)])
+    })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    expect(plan.success.legs).toHaveLength(3)
+    const { workflow } = workflowOf(inventory)
+    const steps = emittedSetup(workflow.jobs.ci!.steps, java(""))
+    expect(steps).toHaveLength(3)
+    for (const t of plan.success.targets) {
+      const leg = plan.success.legs.find((l) => l.labels.includes(t.label))
+      assert(leg)
+      const ref = t.job === "ci.yml:a" ? "v5" : pin
+      const distribution = t.job === "ci.yml:c" ? "zulu" : "temurin"
+      expect(steps).toContainEqual({ ...java(21, distribution, ref), if: `matrix.leg == ${leg.id}` })
+      expect(t.script).toContain(`actions/setup-java@${ref}`)
+      expect(t.script).toContain(distribution)
     }
+  })
+
+  it("keeps distinct pins on their own legs without giving either to an unrelated job", () => {
+    const inventory = select({ a: job([java("17", "temurin", "v4")]), b: job([java("21")]), other: job([]) })
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    const { workflow } = workflowOf(inventory)
+    const steps = emittedSetup(workflow.jobs.ci!.steps, java(""))
+    expect(steps).toHaveLength(2)
+    for (const leg of plan.success.legs) {
+      const own = steps.filter((s) => s.if === `matrix.leg == ${leg.id}`)
+      const t = plan.success.targets.find((t) => leg.labels.includes(t.label))
+      assert(t)
+      if (t.job === "ci.yml:other") expect(own).toEqual([])
+      else expect(own[0]?.uses).toBe(t.job === "ci.yml:a" ? "actions/setup-java@v4" : "actions/setup-java@v5")
+    }
+    const [first, ...rest] = plan.success.legs
+    assert(first)
+    expect(
+      renderFiles(inventory, { ...plan.success, legs: [{ ...first, id: "not-a-leg" }, ...rest] }, {}, () => plan)._tag
+    )
+      .toBe("Failure")
+  })
+
+  it("keeps a lone job's setup pin in the target key and ignores unrelated votes", () => {
+    const inventory = select({ test: job([java("21", "temurin", "v5")]) })
+    const tool = inventory.toolchains.find((t) => t.name === "java")!
+    const unrelated = { ...tool, source: "other.yml", job: "other.yml:excluded", action: "actions/setup-java@v4" }
+    const { workflow } = workflowOf({ ...inventory, toolchains: [...inventory.toolchains, unrelated, unrelated] })
+    expect(emittedSetup(workflow.jobs.ci!.steps, java(""))[0]?.uses).toBe("actions/setup-java@v5")
+    const plan = planSteps(inventory)
+    assert(plan._tag === "Success")
+    expect(plan.success.targets[0]!.script).toContain("actions/setup-java@v5")
+  })
+
+  it("says so, and installs nothing, when only the original workflow can supply the input", () => {
+    const inventory = select({ a: job([java("21", "${{ matrix.dist }}")], { dist: ["zulu", "temurin"] }) })
+    const { notes, text, workflow } = workflowOf(inventory)
+    expect(emittedSetup(workflow.jobs.ci!.steps, java(""))).toEqual([])
+    expect(text).toContain("has no known setup action")
+    expect(notes.some((note) => note.startsWith("java is not installed by the generated workflow"))).toBe(true)
   })
 })
 
@@ -693,6 +772,15 @@ describe("runner setup boundaries", () => {
         }],
         [{ ...otp, name: "java", version: "21", action: "actions/setup-java@v5" }],
         [{ name: "java", source: "ci.yml", with: { distribution: "zulu" } }],
+        [{
+          name: "java",
+          source: "ci.yml",
+          setup: "actions/setup-java@v5",
+          with: { "java-version": "20" },
+          version: "21"
+        }],
+        [{ name: "java", source: "ci.yml", setup: "actions/setup-java@${{ matrix.ref }}" }],
+        [{ name: "java", source: "ci.yml", setup: "actions/setup-java@v5", version: "${{ matrix.jdk }}" }],
         [{ name: "java", source: "ci.yml", setup: "ruby/setup-ruby@v1" }],
         [{ name: "node", source: "ci.yml", setup: "actions/setup-node@v5" }],
         [{ name: "java", source: "ci.yml", setup: "actions/setup-java@v5", action: "actions/setup-java@v5" }],

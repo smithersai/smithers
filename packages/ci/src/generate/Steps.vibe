@@ -587,6 +587,10 @@ const givenText = (name: string, held: string): string => `${name}=${/[\s"]/.tes
 
 const versionsText = (tools: ReadonlyArray<Toolchain>): string =>
   tools.flatMap((tool) => {
+    if (tool.setup !== undefined) {
+      // A carried setup changes the runner even when the requested version stays the same.
+      return [JSON.stringify([tool.setup, tool.version, tool.with ?? {}])]
+    }
     if (tool.action !== undefined) {
       const version = tool.version === undefined ? tool.action : `${tool.action} ${tool.name} ${tool.version}`
       // Different PHP environments must not share a matrix leg or target key.
@@ -808,7 +812,10 @@ export const planSteps = (
     // What the setup action of this step's own job exports is on the runner that runs the target.
     const exported = live === undefined
       ? []
-      : inventory.toolchains.flatMap((tool) => tool.job === job.id ? setupExports.get(tool.name) ?? [] : [])
+      : inventory.toolchains.flatMap((tool) => {
+        if (tool.job !== job.id || (tool.name === "nix" && tool.with?.["nix_path"] === undefined)) return []
+        return setupExports.get(tool.name) ?? []
+      })
     const observed = step.runner === undefined
       ? []
       : sorted([...runVariables, ...runnerSoftware, ...tracked, ...exported]).filter(unset)
@@ -1012,7 +1019,9 @@ export const planSteps = (
   // The line changes nothing the script does; it puts the versions in the target's text, and so in its key.
   const keyed = apart ||
     running.some(({ installs }) =>
-      installs.some((tool) => tool.action !== undefined && (tool.with !== undefined || tool.env !== undefined))
+      installs.some((tool) =>
+        tool.setup !== undefined || (tool.action !== undefined && (tool.with !== undefined || tool.env !== undefined))
+      )
     )
   const underVersions = (versions: string, script: string): string =>
     keyed ? `# Runs under ${versions.replace(/[\r\n\u2028\u2029]+/g, " ")}.\n${script}` : script

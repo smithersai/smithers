@@ -11,6 +11,7 @@ import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.
 import { reasonsSentence } from "../contract/Reasons.vibe"
 import { path as targetMapPath, type TargetMap } from "../contract/TargetMap.vibe"
 import {
+  carriedInputs,
   type CarriedSetup,
   carriedSetup,
   isJobSetup,
@@ -744,7 +745,8 @@ const setupActionOf = (toolchain: Toolchain): { readonly uses: string; readonly 
 const renderSetup = (
   toolchain: Toolchain,
   varying: ReadonlySet<string>,
-  refs: ReadonlyMap<string, string>
+  refs: ReadonlyMap<string, string>,
+  leg?: string
 ): Yaml.Item | string => {
   const action = setupActionOf(toolchain)
   if (action === undefined) return `${toolchain.name} (${toolchain.source}) has no known setup action.`
@@ -759,7 +761,8 @@ const renderSetup = (
       : Object.entries(toolchain.with ?? {}).map(([name, held]) => Yaml.entry(name, githubText(held))))
   ]
   return step([
-    Yaml.entry("uses", pinned(action.uses, refs)),
+    ...(leg === undefined ? [] : [Yaml.entry("if", `matrix.leg == ${leg}`)]),
+    Yaml.entry("uses", toolchain.setup ?? pinned(action.uses, refs)),
     ...(inputs.length === 0 ? [] : [Yaml.entry("with", Yaml.mapping(inputs))])
   ])
 }
@@ -773,7 +776,7 @@ const validSetupPlan = (plan: StepPlan): boolean => {
   const groups = plan.legs.length > 0 ? plan.legs : [{ id: "1", toolchains: plan.toolchains }]
   const ids = new Set<string>()
   return groups.every(({ id, toolchains }) => {
-    if (ids.has(id)) return false
+    if (ids.has(id) || !/^[1-9]\d*$/.test(id)) return false
     ids.add(id)
     const names = new Set<string>()
     return toolchains.every((tool) => {
@@ -785,15 +788,22 @@ const validSetupPlan = (plan: StepPlan): boolean => {
       ) return false
       if (tool.setup !== undefined) {
         const carried = carriedSetup(tool.setup)
-        return tool.action === undefined && carried?.tool === tool.name &&
-          Object.values(tool.with ?? {}).every((held) => !held.includes("${{")) &&
-          readSetup(tool.setup, {
-              ...tool.with,
-              ...(tool.version === undefined ? {} : { [carried.input]: tool.version })
-            })?.problem === undefined
+        if (tool.action !== undefined || carried?.tool !== tool.name || !/^[^@]+@[^@\s]+$/.test(tool.setup)) {
+          return false
+        }
+        const inputs = {
+          ...tool.with,
+          ...(tool.version === undefined ? {} : { [carried.input]: tool.version })
+        }
+        if ([tool.setup, ...Object.values(inputs)].some((held) => held.includes("${{"))) return false
+        const read = readSetup(tool.setup, inputs)
+        const kept = carriedInputs(tool.setup, inputs) ?? {}
+        return read !== undefined && read.problem === undefined &&
+          Object.keys(kept).length === Object.keys(tool.with ?? {}).length &&
+          Object.entries(kept).every(([name, held]) => tool.with?.[name] === held)
       }
       if (tool.action === undefined) return tool.with === undefined
-      if (!/^[1-9]\d*$/.test(id) || !isJobSetup(tool.action)) return false
+      if (!isJobSetup(tool.action)) return false
       // Read back, the inputs of the step must set up the planned tools and nothing else.
       const planned = toolchains.filter((other) => other.action === tool.action)
       const inputs = jobSetupInputs(tool.action, planned)
@@ -1339,7 +1349,24 @@ const renderWorkflow = (
   // The jobs that run on a machine of their own: each has a checkout, a home and a temporary directory.
   const machines = new Set(plan.targets.flatMap((target) => target.machine === undefined ? [] : [target.machine]))
   const apart = plan.legs.length > 0
-  const varying = varyingTools(plan.legs)
+  // A single step can vary its version. Different pins or settings require separate steps.
+  const sharedTools = plan.legs[0]?.toolchains ?? plan.toolchains
+  const carried = new Map<string, { readonly key: string; count: number }>()
+  const separate = new Set<string>()
+  for (const leg of plan.legs) {
+    for (const tool of leg.toolchains) {
+      if (tool.setup === undefined) continue
+      const key = JSON.stringify([tool.setup, tool.with ?? {}])
+      const seen = carried.get(tool.name)
+      if (seen === undefined) carried.set(tool.name, { key, count: 1 })
+      else if (seen.key !== key) separate.add(tool.name)
+      else seen.count++
+    }
+  }
+  for (const [name, seen] of carried) {
+    if (seen.count !== plan.legs.length) separate.add(name)
+  }
+  const varying = new Set([...varyingTools(plan.legs)].filter((name) => !separate.has(name)))
   const scheduleFlags = schedule.workflowSerial ? "--jobs 1" : ""
   // Each machine keeps its own results: they were made under its versions.
   // A runner can be a list of labels, which an expression prints only through `join`.
@@ -1427,11 +1454,15 @@ const renderWorkflow = (
     Yaml.entry("SMITHERS_COBUILD_CONTEXT", ""),
     Yaml.entry("SMITHERS_COBUILD_DOMAIN", "")
   ])
-  const shared = plan.toolchains.filter((tool) => tool.action === undefined)
+  const shared = sharedTools.filter((tool) => tool.action === undefined && !separate.has(tool.name))
   const tools = [
     // A repeated step can need a tool the generator installs: Poetry is installed by the Python on the path.
     ...[...shared.filter((tool) => tool.setup === undefined), ...shared.filter((tool) => tool.setup !== undefined)]
       .map((tool) => renderSetup(tool, varying, refs)),
+    ...plan.legs.flatMap((leg) =>
+      leg.toolchains.filter((tool) => tool.setup !== undefined && separate.has(tool.name))
+        .map((tool) => renderSetup(tool, varying, refs, leg.id))
+    ),
     ...(apart
       ? plan.legs.flatMap((leg) => languageSteps(leg.toolchains, leg.id))
       : languageSteps(plan.toolchains))
