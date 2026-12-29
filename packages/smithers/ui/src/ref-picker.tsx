@@ -103,7 +103,7 @@ export function RefPicker({
     event.preventDefault();
     choose(first);
   };
-  const list = (items: ReadonlyArray<RefPickerRef>) =>
+  const list = (kind: "branches" | "tags", items: ReadonlyArray<RefPickerRef>) =>
     items.length === 0 ? <div className="sui-ref-picker-note">No match</div> : (
       <ul className="sui-ref-picker-list">
         {items.map((ref) => (
@@ -115,7 +115,7 @@ export function RefPicker({
               onClick={follow(ref.name)}
             >
               <span className="sui-ref-picker-name">{ref.name}</span>
-              {ref.name === defaultBranch ? <Badge variant="secondary">default</Badge> : null}
+              {kind === "branches" && ref.name === defaultBranch ? <Badge variant="secondary">default</Badge> : null}
               <code className="sui-ref-picker-sha">{ref.sha.slice(0, 7)}</code>
             </a>
           </li>
@@ -148,7 +148,12 @@ export function RefPicker({
             onKeyDown={onKeyDown}
           />
           {commit === undefined ? null : (
-            <a className="sui-ref-picker-item" href={href(commit)} onClick={follow(commit)}>
+            <a
+              className="sui-ref-picker-item"
+              href={href(commit)}
+              aria-current={selected?.toLowerCase() === commit ? "true" : undefined}
+              onClick={follow(commit)}
+            >
               <code className="sui-ref-picker-name">{commit.slice(0, 7)}</code>
             </a>
           )}
@@ -169,8 +174,8 @@ export function RefPicker({
                   <TabsTrigger value="branches" count={refs.branches.length}>Branches</TabsTrigger>
                   <TabsTrigger value="tags" count={refs.tags.length}>Tags</TabsTrigger>
                 </TabsList>
-                <TabsContent value="branches">{list(branches)}</TabsContent>
-                <TabsContent value="tags">{list(tags)}</TabsContent>
+                <TabsContent value="branches">{list("branches", branches)}</TabsContent>
+                <TabsContent value="tags">{list("tags", tags)}</TabsContent>
               </Tabs>
             ) :
             null}
