@@ -24,11 +24,19 @@ export const deviceHead = `<link rel="apple-touch-icon" href="https://smithers.s
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${paperTokens.dark.paper}">`
 
 export function siteHead(title, description, path) {
-  const name = escape(title.startsWith("Smithers CI") ? title : "Smithers CI · " + title)
+  const name = title.startsWith("Smithers CI") ? title : "Smithers CI · " + title
   const url = "https://ci.smithers.sh" + path
   return `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
 ${deviceHead}
-<meta name="description" content="${escape(description)}">
+${previewHead(name, description, url, card, cardAlt)}`
+}
+
+export function previewHead(title, description, canonical, image, alt) {
+  const name = escape(title)
+  const url = escape(canonical)
+  const card = escape(image)
+  const cardAlt = escape(alt)
+  return `<meta name="description" content="${escape(description)}">
 <meta property="og:title" content="${name}">
 <meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website">

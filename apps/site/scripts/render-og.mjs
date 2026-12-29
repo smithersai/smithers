@@ -1,6 +1,7 @@
 // From the repo root, run node apps/site/scripts/render-og.mjs to refresh
 // the published PNGs. Use --cover for a single slide, social card or GitHub
 // repository preview.
+import { writeCardKit } from "../../sh/scripts/card-kit.mjs"
 import { createRequire } from "node:module"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -41,9 +42,9 @@ try {
       svg{display:block}
       section{position:absolute;top:${Math.floor(174 + (canvas - 630) / 2)}px;left:70px;width:540px;height:290px;display:grid;align-content:center;gap:22px}
       h1,p{margin:0;text-wrap:balance;overflow-wrap:anywhere}
-      h1{font-size:90px;letter-spacing:-.06em;line-height:1.03;font-weight:690}
-      p{font-size:35px;letter-spacing:-.03em;line-height:1.22;color:${p.muted};font-weight:450}
-      footer{position:absolute;left:72px;bottom:${Math.min(62, 62 + (canvas - 630) / 2)}px;font:500 22px GeistMono,monospace;color:${p.brand}}
+      h1{font-size:90px;letter-spacing:-.035em;line-height:1.03;font-weight:690}
+      p{font-size:35px;letter-spacing:-.018em;line-height:1.22;color:${p.muted};font-weight:450}
+      footer{position:absolute;left:72px;bottom:${Math.min(62, 62 + (canvas - 630) / 2)}px;font:500 22px GeistMono,monospace;font-variant-ligatures:none;color:${p.brand}}
     </style><main>${copy ? coverArtwork(mode, canvas) + "<section><h1></h1><p></p></section><footer></footer>" : socialCard()}</main>`)
     // User copy always stays plain text, including angle brackets and quotes.
     if (copy) await page.evaluate(async ([title, description, domain]) => {
@@ -70,12 +71,14 @@ try {
     const logo = await render()
     for (const app of ["mvp", "sh"]) writeFileSync(resolve(root, "apps", app, "public/social-card.png"), logo)
     for (const [name, copy] of Object.entries(cards)) {
-      const path = name === "docs" ? "site/public/media/og.png" : "sh/public/brand-assets/smithers-" + name + ".png"
+      const path = "sh/public/brand-assets/smithers-" + name + ".png"
       const png = await render(copy)
       writeFileSync(resolve(root, "apps", path), png)
       // Links shared before the cards moved to smithers.sh still request this file.
+      if (name === "docs") writeFileSync(resolve(root, "apps/site/public/media/og.png"), png)
       if (name === "bazel") writeFileSync(resolve(root, "apps/bazel-site/site/og.png"), png)
     }
+    writeCardKit()
   }
 } finally {
   await browser.close()

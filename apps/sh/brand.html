@@ -36,6 +36,7 @@
       <a href="#colors">Colors</a>
       <a href="#typography">Typography</a>
       <a href="#usage">Usage</a>
+      <a href="#cards">Cards</a>
     </nav>
   </header>
   <main>
@@ -120,6 +121,22 @@
           <p>Use the primary logo, Agent, by default. Choose Signal, the secondary logo, when the yellow bar can stand out. Avoid busy backgrounds, shadows and recoloring.</p>
         </div>
       </div>
+    </section>
+    <section id="cards" aria-labelledby="cards-heading">
+      <div>
+        <h2 id="cards-heading">Social cards</h2>
+        <p>Use these images when sharing Smithers or a specific product. Each PNG is 1200 × 630 px.</p>
+        <div class="card-links">{{cards}}</div>
+        <div class="card-picker" hidden>
+          <label for="card-choice">Product</label>
+          <select id="card-choice"></select>
+          <a class="kit" download href="/social-card.png">
+            <svg aria-hidden="true"><use href="#download"/></svg>Download PNG
+          </a>
+        </div>
+        <a class="all-cards" href="/brand-assets/smithers-social-cards.zip" download>Download all cards (ZIP)</a>
+      </div>
+      <img id="card-preview" loading="lazy" width="1200" height="630" src="/social-card.png" alt="Smithers social card">
     </section>
   </main>
   <footer><a href="/">Smithers</a><a href="#top">Back to top ↑</a></footer>

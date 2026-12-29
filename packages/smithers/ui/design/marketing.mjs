@@ -14,6 +14,7 @@ export const cards = {
   ci: ["CI", "Reuse passing checks across pull requests and agent runs.", "ci.smithers.sh"],
   factory: ["Factory", "Build software from editable prompts.", "factory.smithers.sh"],
   bazel: ["For Bazel engineers", "Explore how Smithers runs and reuses checks.", "smithers.sh"],
+  trees: ["Trees", "Give each agent a folder without copying the whole repo.", "trees.smithers.sh"],
   flows: ["Flows", "Build agent workflows with visual blocks.", "flows.smithers.sh"],
   agent: ["Agent", "Review code and its checks in your terminal.", "agent.smithers.sh"],
   agents: ["Agents", "Give your connected model a task in an isolated session.", "smithers.sh/agents"],

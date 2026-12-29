@@ -63,6 +63,19 @@ async function open(t, options = {}, path = "/") {
   return p
 }
 
+test("every Trees page previews its own address with the shared card", () => {
+  const image = "https://smithers.sh/brand-assets/smithers-trees.png"
+  for (const [path, html] of files) {
+    if (!path.endsWith("/")) continue
+    const url = "https://trees.smithers.sh" + path
+    assert.ok(html.includes(`<link rel="canonical" href="${url}">`), path)
+    assert.ok(html.includes(`<meta property="og:url" content="${url}">`), path)
+    assert.ok(html.includes(`<meta property="og:image" content="${image}">`), path)
+    assert.ok(html.includes(`<meta name="twitter:image" content="${image}">`), path)
+    assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'), path)
+  }
+})
+
 test("the number, the prompt and what it installs show without a click", async t => {
   for (const javaScriptEnabled of [true, false]) {
     const p = await open(t, { javaScriptEnabled, viewport: { width: 1440, height: 900 } })

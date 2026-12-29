@@ -67,6 +67,8 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(main.getByRole("link", { name: "Sign-in options" })).toHaveAttribute("href", "/docs/local-quickstart/#connect-a-model")
     const feature = await ci.boundingBox()
     const project = await main.locator(".landing-project").first().boundingBox()
+    const source = await main.getByRole("link", { name: "Open Source" }).boundingBox()
+    expect(source!.width).toBeCloseTo(feature!.width, 0)
     const local = await main.locator(".landing-local").boundingBox()
     expect(local!.y, "the terminal path follows the featured CI card").toBeGreaterThanOrEqual(feature!.y + feature!.height)
     expect(local!.y, "the terminal path starts on the first screen").toBeLessThan(800)

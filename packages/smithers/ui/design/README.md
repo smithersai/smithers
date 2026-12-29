@@ -140,19 +140,24 @@ on commands and code. A `font` shorthand resets it, so put it after the shorthan
 ## Link previews, slides and videos
 
 [`marketing.mjs`](marketing.mjs) holds the card copy and artwork for every
-product. To change a card, edit `cards` and run:
+product. To change a card, edit `cards` and regenerate the artwork.
 
 ```sh
 node apps/site/scripts/render-og.mjs
 ```
 
-This writes 1200 × 630 PNGs to `apps/sh/public/brand-assets`, the logo cards for
+The renderer writes 1200 × 630 PNGs to `apps/sh/public/brand-assets`, the logo cards for
 the hosted apps and the documentation card. Point `og:image` and `twitter:image`
 at `https://smithers.sh/brand-assets/smithers-<product>.png` and set
 `twitter:card` to `summary_large_image`. Publish smithers.sh before a site that
 uses a new card.
 
-For one slide or card, pass the text and an output path:
+The [social card picker](https://smithers.sh/brand#cards) offers the published
+artwork as individual downloads and a ZIP. The build uses Info-ZIP and
+reads the product names from the same list. Exclude unlisted campaigns in
+`apps/sh/scripts/brand.mjs`.
+
+To generate one slide or card, pass the text and an output path.
 
 ```sh
 node apps/site/scripts/render-og.mjs --cover slide light "Build a flow" "From a first run to a reusable check." cover.png

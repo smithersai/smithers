@@ -228,6 +228,7 @@ html:has(.landing, .sh-gate, .cloud) #root {
 }
 
 .landing-project:not(:has(.project-icon)) { grid-template-columns: 1fr; }
+.landing-project[href="/open-source"]:last-child { grid-column: 1 / -1 }
 .landing-project:is(:hover, :focus-visible) { border-color: var(--landing-brand); box-shadow: var(--landing-shadow); transform: translateY(-1px); }
 .landing-project:is(:hover, :focus-visible) h3,
 .landing-project:is(:hover, :focus-visible)::after { color: var(--landing-brand); }

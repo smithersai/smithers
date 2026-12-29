@@ -1,13 +1,14 @@
 import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
-import { deviceHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
+import { deviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
 import { close, copyLabel, day, description, headline, installs, lead, prompt, promptNote, proof, questions, read, shared, title } from "./content.mjs"
 import { cover, draw, icons, story } from "./story.mjs"
 
 const github = "https://github.com/smithersai/sfs"
 const link = (h, href, text) => h.a.attr("href", href).children(text)
-const escape = s => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;")
+const card = "https://smithers.sh/brand-assets/smithers-trees.png"
+const cardAlt = "Smithers Trees · Give each agent a folder without copying the whole repo."
 const here = import.meta.dirname
 const docs = join(here, "../docs")
 
@@ -74,8 +75,8 @@ function landing(h) {
   )
 }
 
-async function page(name, summary, view, surface = "home") {
-  const guide = surface === "guide"
+async function page(name, summary, view, path = "/") {
+  const guide = path !== "/"
   const html = await renderView("SmithersTrees", h => h.div.children(
     h.a.class("skip").attr("href", "#main").children("Skip to content"),
     h.header.children(
@@ -96,11 +97,10 @@ async function page(name, summary, view, surface = "home") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${deviceHead}
-<meta name="description" content="${escape(summary)}">
+${previewHead(name, summary, "https://trees.smithers.sh" + path, card, cardAlt)}
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
 ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-${style}.woff2" crossorigin>`).join("\n")}
-<title>${escape(name)}</title>
 <style>${styles}\n${read("fs.css")}
 ${guide ? "" : read("forest.css")}</style>
 </head>
@@ -168,7 +168,7 @@ export async function build() {
   for (const [file] of guides) {
     const source = read("../docs/" + file)
     const name = source.match(/^# (.+)/m)?.[1] ?? "Docs"
-    pages.set(route(file), await page(name + " | Smithers Trees docs", description, h => article(h, source, file, guides), "guide"))
+    pages.set(route(file), await page(name + " | Smithers Trees docs", description, h => article(h, source, file, guides), route(file)))
   }
   return pages
 }

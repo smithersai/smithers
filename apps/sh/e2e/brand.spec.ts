@@ -77,3 +77,32 @@ for (const path of ["/", "/pricing"]) {
     expect(joined).toEqual([])
   })
 }
+
+test("social card selection updates the preview and the download together", async ({ page }) => {
+  await page.goto("/brand#cards")
+  const product = page.getByRole("combobox", { name: "Product" })
+  await expect(product.getByRole("option", { name: "Bazel" })).toHaveCount(0)
+  for (const [label, path] of [
+    ["Trees", "/brand-assets/smithers-trees.png"],
+    ["Documentation", "/brand-assets/smithers-docs.png"],
+    ["Smithers", "/social-card.png"],
+  ] as const) {
+    await product.selectOption({ label })
+    const preview = page.getByRole("img", { name: label + " social card" })
+    expect(new URL((await preview.getAttribute("src"))!).pathname).toBe(path)
+    const link = page.getByRole("link", { name: "Download PNG for " + label, exact: true })
+    expect(new URL((await link.getAttribute("href"))!).pathname).toBe(path)
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()])
+    expect(download.suggestedFilename()).toMatch(/^smithers-[a-z-]+\.png$/)
+    const png = await readFile(await download.path())
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+    await download.delete()
+  }
+})
+
+test("card downloads are available before scripts load", async ({ browser, baseURL }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, baseURL })
+  await page.goto("/brand")
+  await expect(page.locator("#cards").getByRole("link", { name: "Trees" })).toHaveAttribute("href", "/brand-assets/smithers-trees.png")
+  await page.close()
+})
