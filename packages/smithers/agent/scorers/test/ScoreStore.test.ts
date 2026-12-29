@@ -6,9 +6,11 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Migrator from "effect/sql/Migrator"
 import * as SqlClient from "effect/sql/SqlClient"
+import * as Statement from "effect/sql/Statement"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { afterAll, describe, expect, it } from "vitest"
 import * as Migrations from "../src/Migrations.ts"
 import { migration as initialScores } from "../src/migrations/0001_scores.ts"
@@ -903,6 +905,34 @@ describe("ScoreStore", () => {
     )
     expect([output.claimed, output.repeated]).toEqual([true, false])
     expect(output.observations).toHaveLength(1)
+  })
+
+  it("retries a peer write lock acquired after the shared ledger is ready", async () => {
+    const filename = join(scratch, "concurrent.db")
+    const peer = new DatabaseSync(filename)
+    try {
+      let attempts = 0
+      const migrate = Migrations.run.pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          Effect.sync(() => {
+            // Contend only on the scorer pass. Hold the real lock until its retry.
+            const [sql] = statement.compile()
+            if (sql.startsWith("CREATE TABLE") && sql.includes("flows_scorers_migrations")) {
+              attempts++
+              if (attempts === 1) peer.exec("BEGIN IMMEDIATE")
+              if (attempts === 2) peer.exec("COMMIT")
+            }
+            return statement
+          })),
+        Effect.provide(NodeDatabase.layer({ filename, busyTimeout: 0, settings: {} }))
+      )
+      const applied = await Effect.runPromise(migrate)
+      expect(attempts).toBe(2)
+      expect(applied.map(([id]) => id)).toEqual([1, 2, 3, 4, 5])
+      expect(await Effect.runPromise(migrate)).toEqual([])
+    } finally {
+      peer.close()
+    }
   })
 
   it.each(["store", "migrations"])("survives a standalone restart after %s initialization", async (initialize) => {

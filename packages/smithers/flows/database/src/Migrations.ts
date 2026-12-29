@@ -487,6 +487,18 @@ export const loader = (sets: ReadonlyArray<MigrationSet>): Migrator.Loader<SqlCl
   loaderWith(sets, () => Effect.void)
 
 /**
+ * Runs a loader against its existing ledger, retrying the whole pass on
+ * transient write conflicts. Use {@link run} for new migration sets.
+ *
+ * @category migrations
+ * @since 1.0.0
+ */
+export const runWithLedger = (options: {
+  readonly loader: Migrator.Loader<SqlClient.SqlClient>
+  readonly table: string
+}) => WriteRetry.withWriteRetry(Migrator.make({})(options))
+
+/**
  * Runs every migration in the given sets that has not been applied yet.
  *
  * The whole migrator pass — `BEGIN IMMEDIATE`, the loader, and the pending
@@ -524,16 +536,13 @@ export const run = (
       orElse: () => Effect.void
     })
     const loaderApplied = yield* Ref.make<ReadonlyArray<readonly [id: number, name: string]>>([])
-    const completed = yield* WriteRetry.withWriteRetry(
-      Migrator.make({})({
-        // Reset before each attempt: a retry that finds a peer already applied
-        // a lower-block append must not report rolled-back applications.
-        loader: Ref.set(loaderApplied, []).pipe(
-          Effect.andThen(loaderFromPlan(plan, (entry) => Ref.update(loaderApplied, (entries) => [...entries, entry])))
-        ),
-        table
-      })
-    )
+    const completed = yield* runWithLedger({
+      // A retry must not report applications rolled back by a previous attempt.
+      loader: Ref.set(loaderApplied, []).pipe(
+        Effect.andThen(loaderFromPlan(plan, (entry) => Ref.update(loaderApplied, (entries) => [...entries, entry])))
+      ),
+      table
+    })
     const appliedByLoader = yield* Ref.get(loaderApplied)
     return [...appliedByLoader, ...completed]
   })

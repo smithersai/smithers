@@ -10,7 +10,7 @@ decide what to score or when: [`@smthrs/evals`](/api/evals) does that.
 The root entry point re-exports every module as a namespace. Each module named
 in the export map is also importable directly as `@smthrs/scorers/<Module>`.
 The `internal/*`, `migrations/*`, and nested `*/index` subpaths are blocked and
-the map lists no `Migrations` subpath, so the four migrations are reachable
+the map lists no `Migrations` subpath, so the five migrations are reachable
 only through the root `Migrations` namespace. For the import forms, see
 [Installation](./installation.md#import-forms).
 
@@ -193,7 +193,7 @@ most `maxIdentityBytes` (512), and an observation page at most
 
 `SqlScoreStore.layer` implements the service over the SQL client and durable
 writer from [`@smthrs/database`](/api/database), and applies this package's
-four migrations when it is built. What it guarantees across a restart is in
+five migrations when it is built. What it guarantees across a restart is in
 [Durability](./durability.md).
 
 ## Snapshotting
@@ -230,9 +230,10 @@ the transaction back.
 
 ## Migrations
 
-`Migrations.run` applies all four score-store migrations against the provided
-SQL client, recording them in this package's own ledger table
-`flows_scorers_migrations`. `Migrations.layer` applies them when the layer is
+`Migrations.run` applies all five score-store migrations against the provided
+SQL client. It creates the shared ledger first and records each score migration
+in `flows_scorers_migrations`. Both passes retry transient write conflicts, so
+concurrent first runs can share one database. `Migrations.layer` applies them when the layer is
 constructed. `SqlScoreStore.make` already runs them, so a composition that
 builds the store needs neither.
 

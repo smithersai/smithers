@@ -3719,7 +3719,7 @@
         "DatabaseMetrics.d.ts": "0b728db2d3f9e8c03e37d748ad968f80c529906434ea6ee37e415e3393d37934",
         "Dialect.d.ts": "1035ea9ffd85b21035baa484f33b6760cb66efa4a8ba3f1d5ae1bf51070e5c07",
         "DurableWriter.d.ts": "081d90436d6aa1ef3cca41863d0553e35a9c4b2d1f9b82251fcd75ad237240fc",
-        "Migrations.d.ts": "d0a460675bf7376e0f9b067ea16a240038d6258c3a62934982d0e2e09bbaf154",
+        "Migrations.d.ts": "727fdb2668a42b2ac778467c539daf2b4528f60f1ebfc7f308cdc6748998a47a",
         "TestSchemas.d.ts": "c018f391b34a83a3bd85ad7b297f3c20ec329640948e06a7a340a947cc5b7a96",
         "UnsupportedBackend.d.ts": "acaafd49dcebfe7d0e9ca654666f7fa3190a31c1b058e73b5e3fe2a2aa54661b",
         "bun/BunDatabase.d.ts": "4437b6dd248d5c086f679ee876ad979978016ca1d3147156bf0a9e243c3d9dbe",

@@ -32,7 +32,7 @@ export const run = DatabaseMigrations.run([]).pipe(
   // A standalone file needs the shared ledger for NodeDatabase to reopen it.
   // Keep the scorer ledger and its ids intact for already-migrated stores.
   Effect.andThen(
-    Migrator.make({})({
+    DatabaseMigrations.runWithLedger({
       loader: Migrator.fromRecord(migrations),
       table: "flows_scorers_migrations"
     })
