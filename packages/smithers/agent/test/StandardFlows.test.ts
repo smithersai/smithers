@@ -25,6 +25,8 @@ import type { FlowRuntime } from "@smthrs/flow"
 import * as Fault from "@smthrs/flow/Fault"
 import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import type * as Cell from "@smthrs/harness/Cell"
+import * as CellTurn from "@smthrs/harness/CellTurn"
+import * as ContextWindow from "@smthrs/harness/ContextWindow"
 import * as FlowBinding from "@smthrs/harness/FlowBinding"
 import { HarnessError } from "@smthrs/harness/HarnessError"
 import * as Judgement from "@smthrs/harness/Judgement"
@@ -608,6 +610,26 @@ describe("the standard capability catalog", () => {
       }
     )
   }
+
+  it("shows the workspace call shapes in the first code cell", async () => {
+    const files = await Effect.runPromise(StandardFlows.filesystem(filesystemServices).bindings())
+    const shell = await Effect.runPromise(StandardFlows.shell(shellServices).bindings())
+    const taught = CellTurn.teach(
+      ContextWindow.empty("example"),
+      [...files, ...shell].map((binding) => binding.descriptor),
+      undefined,
+      undefined,
+      "code"
+    )
+    const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+    expect(text).toContain("read {path, offset?, limit?}")
+    expect(text).toContain("edit {path, oldString, newString")
+    expect(text).toContain("apply_patch {input}")
+    expect(text).toContain("bash {command}")
+    expect(text).toContain("exitCode")
+    expect(text).not.toContain("FREEFORM")
+    expect(text.length).toBeLessThan(1600)
+  })
 
   for (const entry of promised) {
     it(`binds exactly the flows ${entry.source.name} promises`, async () => {

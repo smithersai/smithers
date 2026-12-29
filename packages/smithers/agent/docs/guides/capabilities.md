@@ -55,6 +55,12 @@ transport, defaulting to the docker or podman CLI, which is what makes `bash`'s
 durable engine; nothing in `Agent` imports it, and `AgentSession` composes it
 for you.
 
+The workspace flow list shows common inputs and result fields. For example,
+`const { content } = await ctx.call("read", { path: "src/main.ts" })` reads a
+file. Pass a patch as `await ctx.call("apply_patch", { input: patch })`.
+Inspect `ctx.flows` for the full schemas. Check `result.ok === false` for call
+failures and `result.exitCode` for a command that ran and exited nonzero.
+
 `memory` takes a scope, after the judge when there is one.
 `StandardFlows.hostWide` reaches any bank a call names. A `MemoryScope`
 confines a run to its policy banks:

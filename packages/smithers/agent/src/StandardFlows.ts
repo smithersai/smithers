@@ -224,7 +224,10 @@ export const filesystem = (
   const bindings = [
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Read.flow),
+        flow: {
+          ...declared(Read.flow),
+          description: "{path, offset?, limit?} returns {content, startLine, endLine, truncated}. Lines start at 1."
+        },
         handler: (input, call) => Read.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Read.activity,
@@ -234,7 +237,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Write.flow),
+        flow: {
+          ...declared(Write.flow),
+          description: "{path, content} creates or overwrites a UTF-8 file. Prefer edit for small changes."
+        },
         handler: (input, call) => Write.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Write.activity,
@@ -244,7 +250,11 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Edit.flow),
+        flow: {
+          ...declared(Edit.flow),
+          description:
+            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString}. Returns the edited hunk."
+        },
         handler: (input, call) => Edit.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Edit.activity,
@@ -254,7 +264,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(ApplyPatch.flow),
+        flow: {
+          ...declared(ApplyPatch.flow),
+          description: "{input} takes a patch string starting with *** Begin Patch and ending with *** End Patch."
+        },
         handler: (input, call) =>
           ApplyPatch.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
@@ -265,7 +278,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Ls.flow),
+        flow: {
+          ...declared(Ls.flow),
+          description: "{path} lists entries with name and kind. Use path '.' for the working directory."
+        },
         handler: Ls.run,
         publicError: publicRefusal,
         activity: Ls.activity,
@@ -275,7 +291,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Glob.flow),
+        flow: {
+          ...declared(Glob.flow),
+          description: "{pattern, root?, limit?} finds files and returns {paths, truncated}."
+        },
         handler: Glob.run,
         publicError: publicSearchError,
         activity: Glob.activity,
@@ -285,7 +304,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Grep.flow),
+        flow: {
+          ...declared(Grep.flow),
+          description: "{pattern, root?, limit?, fixedStrings?} returns matches with file, line and text."
+        },
         handler: Grep.run,
         publicError: publicSearchError,
         activity: Grep.activity,
@@ -369,7 +391,11 @@ export const shell = (
   FlowBinding.source(shellSource, [
     FlowBinding.provide(
       FlowBinding.make({
-        flow: Bash.flow,
+        flow: {
+          ...Bash.flow,
+          description:
+            "{command} runs a shell command and returns {exitCode, stdout, stderr}. Or use {script, interpreter}."
+        },
         // Never route the coding terminal binding through Exec or Container.
         handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(
           Bash.name,

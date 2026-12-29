@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Workspace cells now see the object that each standard file and shell call
+  accepts. In particular, `apply_patch` takes `{ input: patch }`.
+
 ### Added
 
 - Hosts that measure a live tree without snapshots can now pass
