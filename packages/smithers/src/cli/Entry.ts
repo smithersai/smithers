@@ -47,6 +47,15 @@ const checkoutInvocation = ([group, verb, ...tail]: ReadonlyArray<string>) =>
     !word.startsWith("-") || /^(?:--(?:json|silent)|--(?:limit|change|format|audience)(?:=.*)?)$/.test(word)
   )
 
+// Print is explicit even in a pipe. Bind the prompt to the flag before
+// parsing global options so its text cannot change the invocation.
+const printArguments = (args: ReadonlyArray<string>): ReadonlyArray<string> | undefined => {
+  const [flag, prompt] = args
+  if (args.length === 2 && (flag === "-p" || flag === "--print")) return ["code", "--print=" + prompt]
+  if (args.length === 1 && flag?.startsWith("--print=")) return ["code", flag]
+  return undefined
+}
+
 // A person at a terminal who names no command means a coding session: `smthrs`
 // is `smthrs code`, and one lone session flag continues or resumes it. Beside
 // anything else the command tree decides, and a pipe, CI, a harness or a
@@ -107,7 +116,8 @@ const runMain = async (
   let interrupted: number | undefined
   let status = 0
   let mcp = false
-  let argv = host.argv
+  const print = printArguments(host.argv)
+  let argv = print ?? host.argv
   // Only a host that supplies stdin can say whether it is a terminal.
   const stdin = host.stdin === undefined ? undefined : host.stdin.isTTY === true
   const exit = (code: number) => {
@@ -154,7 +164,7 @@ const runMain = async (
       stderr: host.stderr.isTTY,
       mcp
     })
-    argv = sessionArguments(host, presentation)
+    argv = print ?? sessionArguments(host, presentation)
     const executable = host.env === process.env ? process.argv[1] : undefined
     const refusal = argv[0] === "flow" && argv[1] === "start"
       ? (await withRegistryProject(() => import("../internal/FlowProject.ts"), host.env, executable))

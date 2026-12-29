@@ -1,6 +1,6 @@
 import { Deferred, Effect, Fiber } from "effect"
 import { EventEmitter, once } from "node:events"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
@@ -98,9 +98,37 @@ describe("unified process entry with the real command tree", () => {
 
   it.each(
     [
+      [["-p", "Check math.js"], ["--print", "Check math.js"]],
+      [["--print", "--approve=all"], ["--print=--approve=all"]],
+      [["--print=explain '$PATH' and a=b"], ["--print", "explain '$PATH' and a=b"]]
+    ] as const
+  )("prints one literal prompt with edits denied for %j without a terminal", async (argv, expected) => {
+    const root = await mkdtemp(join(tmpdir(), "smthrs-entry-print-"))
+    roots.push(root)
+    const executable = join(root, "tui")
+    await writeFile(executable, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\n", { mode: 0o755 })
+    const { host, signals, result } = fixture([...argv], {
+      HOME: root,
+      SMITHERS_TUI_APPROVE: "all",
+      SMITHERS_TUI_BIN: executable
+    })
+    await main(host)
+    expect(result.stderr).toBe("")
+    expect(result.codes.at(-1)).toBe(0)
+    expect((await readFile(join(root, "args"), "utf8")).trimEnd().split("\n")).toEqual([
+      ...expected,
+      "--approve",
+      "deny"
+    ])
+    clean(signals)
+  })
+
+  it.each(
+    [
       [["tui"], false],
       [[], false],
       [["-c"], false],
+      [["-p", "once"], true],
       [["--ui", "plain", "tui"], false],
       [["--ui=plain", "tui"], false],
       [["--audience", "human", "tui"], false],

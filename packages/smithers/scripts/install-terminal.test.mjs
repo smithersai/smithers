@@ -356,6 +356,57 @@ test("one lone session flag at a terminal continues or picks a session, with the
   ]) assert.deepEqual(box.terminal(args).started, [args])
 })
 
+/** The three ways to ask for one printed answer. */
+const printing = (prompt) => [["-p", prompt], ["--print", prompt], [`--print=${prompt}`]]
+const printed = (prompt) => ["tui", "--approve", "deny", `--print=${prompt}`]
+
+test("a print prompt reaches the TUI as one literal argument, with every action denied", posix, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  for (const prompt of [
+    "Check math.js", "  two  spaces ", `it's "quoted"`, "$HOME $(echo no) `echo no` \\n *", "--approve all", "-c", "--help",
+    "a=b", "two\nlines\n", ""
+  ]) {
+    for (const args of printing(prompt)) {
+      for (const extra of [{}, { SMITHERS_TUI_APPROVE: "all" }]) {
+        assert.equal(box.smthrs(args, extra).status, 7)
+        assert.deepEqual(box.started(), [printed(prompt)], JSON.stringify([args, extra]))
+      }
+    }
+  }
+})
+
+test("print with no prompt, with more arguments or after a command runs as typed", posix, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  for (const args of [
+    ["-p"], ["--print"], ["-pCheck"], ["--printer=x"], ["-p", "Check", "math.js"], ["-p", "Check", "--approve", "all"],
+    ["--print", "Check", "-c"], ["--print=Check", "-c"], ["-c", "-p"], ["tui", "-p", "Check"], ["tui", "--print=Check"],
+    ["tui", "--approve", "all", "--print=Check"]
+  ]) {
+    assert.equal(box.smthrs(args).status, 7)
+    assert.deepEqual(box.started(), [args])
+  }
+})
+
+test("a print prompt at a terminal never opens the menu", terminal, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  signIns(box)
+  for (const args of printing("Check $HOME math.js")) {
+    const { screen, started, status } = box.terminal(args, { SMITHERS_TUI_APPROVE: "all" })
+    assert.deepEqual([status, started], [7, [printed("Check $HOME math.js")]], screen)
+  }
+  box.flag("needs-model")
+  for (const args of printing("Check math.js")) {
+    const { screen, started, status } = box.terminal(args, {}, { typed: "1\n" })
+    assert.deepEqual([status, started], [1, []], screen)
+    assert.match(screen, /No model is available/)
+    assert.doesNotMatch(screen, /Quit/)
+  }
+  assert.deepEqual(box.calls("logins"), [])
+})
+
 test("agents, CI and scripts are never asked to connect a model", terminal, (t) => {
   const box = machine(t)
   box.release(bridged)
@@ -564,11 +615,11 @@ test("any other failure is shown once and ends the command", terminal, (t) => {
   assert.deepEqual(box.calls("logins"), [])
 })
 
-test("a later release gets the bare command and session flags as typed and connects a model itself", terminal, (t) => {
+test("a later release gets the bare command, session and print flags as typed and connects a model itself", terminal, (t) => {
   const box = machine(t)
   box.release("1.0.0-rc.30")
   signIns(box)
-  for (const args of [[], ...shortcuts.map((flag) => [flag])]) assert.deepEqual(box.terminal(args).started, [args])
+  for (const args of [[], ...shortcuts.map((flag) => [flag]), ...printing("Check math.js")]) assert.deepEqual(box.terminal(args).started, [args])
   box.flag("needs-model")
   const { screen, status } = box.terminal([], {}, { typed: "1\n" })
   assert.equal(status, 1)

@@ -48,7 +48,9 @@ bun run tui --model openai:gpt-6.1-sol
 At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
 consequential calls. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
-instead. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
+instead. For one answer, `smthrs -p "Explain math.js"` works in a terminal or
+a script and denies edits and shell commands. Use `smthrs code -p` for more
+options in a source build. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
 also provides these shortcuts for the published CLI.
 
 After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)

@@ -25,7 +25,16 @@ The installer ends by printing the full path of the command and a line that puts
 | `smthrs -c` or `smthrs --continue` | Continue the latest session in this directory |
 | `smthrs -r` or `smthrs --resume` | Pick a session |
 
-At a terminal, these run `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, they run `smthrs tui --approve deny`. Every other command runs as you typed it, and so does a session flag beside any other argument. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help and the flags don't start a session.
+At a terminal, these run `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, they run `smthrs tui --approve deny`. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help and the session flags don't start a session.
+
+For one answer with a provider already configured in the shell, run `smthrs -p "Explain math.js"`. You can also use `--print "Explain math.js"` or `--print="Explain math.js"`. This shortcut works in scripts, skips interactive setup and denies edits and shell commands even if the environment allows them. It takes just one prompt. Other commands and shortcuts with extra arguments pass through unchanged.
+
+If you see “Model could not be chosen” with a provider key, specify a model your account can use. For example, with `OPENAI_API_KEY` set in your shell, replace `MODEL_ID` below with an OpenAI model ID. Choose either command. In the second, keep `--approve deny` because the full `tui` command otherwise allows actions by default.
+
+```sh
+SMITHERS_TUI_WORKER_SEAT=openai:MODEL_ID smthrs -p "Explain math.js"
+smthrs tui --approve deny --model openai:MODEL_ID -p "Explain math.js"
+```
 
 If the terminal stops before its first reply with “Worker stopped unexpectedly”, run the installer again. Earlier installs of the same release could use a different version of Effect than the one the terminal was built with. Reinstalling updates the dependencies and keeps your conversations.
 

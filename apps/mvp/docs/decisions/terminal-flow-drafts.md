@@ -17,7 +17,9 @@ flow with a new input requires a new plan and its own permissions.
 
 For the first session, use the approval defaults of `smthrs code` when a
 person opens `smthrs` in a terminal. A script reading help must never be
-asked to sign in. Keep provider sign-in in the provider's own tool and return
+asked to sign in. A single explicit print prompt (`smthrs -p "…"`) should
+work without a terminal, skip setup and deny edits and shell commands.
+Keep provider sign-in in the provider's own tool and return
 control of the terminal to Smithers afterward. An explicit choice to use a
 subscription for one session does not set a new shell default.
 

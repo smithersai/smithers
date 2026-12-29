@@ -32,17 +32,24 @@ const server = createServer((request, response) => {
 
 try {
   await promisify(server.listen.bind(server))(0, "127.0.0.1")
-  const { stdout } = await promisify(execFile)(command, ["tui", "--approve", "deny", "--model", "openai:local-test", "-p", "Check the installation."], {
-    cwd: home,
-    timeout: 120_000,
-    env: {
-      HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
-      OPENAI_API_KEY: key, SMITHERS_OPENAI_COMPATIBLE_BASE_URL: "http://127.0.0.1:" + server.address().port
-    }
-  })
-  assert.ok(requests > 0)
-  assert.match(stdout, /Local reply received\./)
-  console.log("Installed terminal received a reply from the local model fixture.")
+  for (const [name, args, settings] of [
+    ["explicit model", ["tui", "--approve", "deny", "--model", "openai:local-test", "-p", "Check the installation."], {}],
+    ["print shortcut", ["-p", "Check math.js"], { SMITHERS_TUI_WORKER_SEAT: "openai:local-test" }]
+  ]) {
+    const before = requests
+    const { stdout } = await promisify(execFile)(command, args, {
+      cwd: home,
+      timeout: 120_000,
+      env: {
+        HOME: home, TMPDIR: home, PATH: "/usr/bin:/bin", SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
+        OPENAI_API_KEY: key, SMITHERS_OPENAI_COMPATIBLE_BASE_URL: "http://127.0.0.1:" + server.address().port,
+        ...settings
+      }
+    })
+    assert.ok(requests > before)
+    assert.match(stdout, /Local reply received\./)
+    console.log("Installed terminal received a reply from the local model fixture (" + name + ").")
+  }
 } finally {
   server.close()
   await rm(home, { recursive: true, force: true })

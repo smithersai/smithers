@@ -291,6 +291,13 @@ connect() {
   done
 }
 
+# This release prints one answer only from `smthrs tui`. Nobody can approve an action there, so deny them all, whatever
+# the environment says. The prompt stays in one argument, so one that starts with a dash is not read as a flag.
+case "$# ${1-}" in
+  "2 -p" | "2 --print") exec "$node" "$cli" tui --approve deny "--print=$2" ;;
+  "1 --print="*) exec "$node" "$cli" tui --approve deny "$1" ;;
+esac
+
 if opens_session "$@" && person; then
   approve=ask session=${1-}
   # The flag would override a stricter setting, so carry it over.

@@ -10,7 +10,9 @@ folders with `.ignore` or `.rgignore` still need Git or ripgrep. Use `/help` to 
 and `/login` or `/connect` to connect a model. If you write a message first, setup keeps it as an unsent draft.
 Review the message and press Enter to send it. Ask Smithers to fix a file.
 Inspect the proposed edit before approving it. To pick up where you left
-off, run `smthrs -c` in the same directory.
+off, run `smthrs -c` in the same directory. To ask one question and exit,
+run `smthrs -p "Explain math.js"` with a model connected. This denies edits
+and shell commands.
 
 When the change works, enter `/save-flow`. Choose the instructions to keep
 and the text to replace on each run. For multiple inputs, add a second or

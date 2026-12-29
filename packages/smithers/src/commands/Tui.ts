@@ -71,7 +71,11 @@ export const argv = (options: Options): Array<string> => [
   ...(options.model === undefined ? [] : ["--model", options.model]),
   ...(options.continue === true ? ["--continue"] : []),
   ...(options.resume === true ? ["--resume"] : []),
-  ...(options.print === undefined ? [] : ["--print", options.print]),
+  ...(options.print === undefined ?
+    [] :
+    options.print.startsWith("-")
+    ? ["--print=" + options.print]
+    : ["--print", options.print]),
   ...(options.record === true ? ["--record"] : []),
   ...(options.approve === undefined ? [] : ["--approve", options.approve]),
   ...(options.budgetTokens === undefined ? [] : ["--budget-tokens", options.budgetTokens]),
