@@ -7,6 +7,7 @@
   "include": [
     "src/**/*",
     "tests/**/*",
+    "browser/calendar.browser.test.ts",
     "browser/component-layout.browser.test.ts",
     "browser/timeline.browser.test.ts",
     "browser/fixtures/component-layout.tsx"
