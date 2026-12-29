@@ -20,6 +20,8 @@
  * a machine that keeps none skips its case and says what to run.
  */
 import { spawnSync } from "node:child_process"
+import { cpSync } from "node:fs"
+import { delimiter } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import type { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { corepackRelease, homeWith } from "./corepack.ts"
@@ -27,6 +29,18 @@ import { bin, commit, git, observes, remove, skipBecause, spawn, temporary } fro
 
 const made: Array<string> = []
 afterAll(() => made.forEach(remove))
+
+// The build runner puts its declared tools and refusal scripts under .flows/tmp.
+// npm walks PATH during replay. Give it stable copies so another suite starting
+// beside us cannot invalidate a record. Preserve the order, links and refusals.
+const replayPath = (path: string) =>
+  path.split(delimiter).map((entry) => {
+    if (!/\/\.flows\/tmp\/(?:path|undeclared)-[a-f0-9]{16}$/.test(entry)) return entry
+    const copy = temporary("chain-tools")
+    made.push(copy)
+    cpSync(entry, copy, { recursive: true, verbatimSymlinks: true })
+    return copy
+  }).join(delimiter)
 
 interface Manager {
   /** The program. */
@@ -202,11 +216,11 @@ describe.each(managers)("a repository whose CI runs a chain of scripts with $lab
         : corepackRelease(manager.name, manager.corepack.wanted, manager.corepack.accepts)
       if (release !== undefined && "missing" in release) skipBecause(context, release.missing)
       const own = release === undefined || "missing" in release ? undefined : release
-      let environment: NodeJS.ProcessEnv = process.env
+      const environment: NodeJS.ProcessEnv = { ...process.env, PATH: replayPath(process.env.PATH ?? "") }
       if (own !== undefined) {
         const parent = temporary("chain-corepack")
         made.push(parent)
-        environment = { ...process.env, COREPACK_HOME: homeWith(parent, own) }
+        environment.COREPACK_HOME = homeWith(parent, own)
       }
       const root = repository(manager, own === undefined ? undefined : `${own.name}@${own.version}`)
       commit(root, "docs only", { "docs/readme.md": "# Fixture\n\nMore words.\n" })

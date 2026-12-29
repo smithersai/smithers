@@ -79,6 +79,15 @@ const verify = async (scenario) => {
       encoding: "utf8"
     })
     assert.ifError(run.error)
+    // A fast worker may already have settled by the time cancel returns.
+    // Only the matching terminal cancellation receipt permits exit 130.
+    if (args[0] === "cancel" && run.status === 130) {
+      const receipt = JSON.parse(run.stdout)
+      assert.equal(receipt._tag, "Terminal")
+      assert.equal(receipt.runId, args[1])
+      assert.equal(receipt.status, "cancelled")
+      return receipt
+    }
     assert.equal(run.status, expectedStatus, args.join(" ") + "\n" + run.stderr + run.stdout)
     return JSON.parse(run.stdout)
   }
@@ -115,8 +124,9 @@ const verify = async (scenario) => {
     const show = () => inspect().status
     assert.equal(show(), "running")
     if (scenario === "cancel" || scenario === "cancel-before-write") {
-      cli(["cancel", runId])
-      assert.equal(show(), "cancelled")
+      const cancellation = cli(["cancel", runId])
+      assert.equal(cancellation.runId, runId)
+      await waitFor(() => show() === "cancelled", "Cancellation did not settle")
       active = undefined
       writeFileSync(join(root, "release"), "")
       for (const from of [[], ["--from", "Third"], ["--from", "First"], ["--from", "Second"]]) {
@@ -244,7 +254,13 @@ const verify = async (scenario) => {
     assert.deepEqual(lines("attempts"), [...all, "Third"])
     assert.deepEqual(lines("effects"), all)
   } finally {
-    if (active) cli(["cancel", active])
+    if (active) {
+      try {
+        cli(["cancel", active])
+      } catch (error) {
+        console.error("Cleanup cancellation failed", error)
+      }
+    }
     rmSync(root, { recursive: true, force: true })
   }
 }
