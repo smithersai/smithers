@@ -10,6 +10,9 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import * as Session from "../src/session.ts"
 import { bunCommand, drawn, key, Tui } from "./tmux.ts"
+import * as Fixture from "./tui-fixture.ts"
+
+Fixture.installTerminalHooks()
 
 const app = resolve(import.meta.dir, "..")
 const fixture = join(app, "test", "fixtures", "fix-add.jsonl")
@@ -34,7 +37,13 @@ const repository = () => {
 }
 
 const start = async (
-  options: { readonly cwd: string; readonly sessions: string; readonly holdMs?: number; readonly args?: string }
+  options: {
+    readonly cwd: string
+    readonly sessions: string
+    readonly holdMs?: number
+    readonly args?: string
+    readonly replay?: string
+  }
 ) => {
   tui = await Tui.start({
     cwd: options.cwd,
@@ -42,7 +51,7 @@ const start = async (
     env: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
-      SMITHERS_TUI_REPLAY: fixture,
+      SMITHERS_TUI_REPLAY: options.replay ?? fixture,
       SMITHERS_TUI_REPLAY_HOLD_MS: String(options.holdMs ?? 0),
       SMITHERS_TUI_REPLAY_SPEED: "20",
       SMITHERS_TUI_SESSION_DIR: options.sessions
@@ -159,11 +168,8 @@ describe("follow-up queue and interrupted turns across a restart", () => {
     expect(records(fresh!).some((record) => record.type === "queued" || record.type === "dequeued")).toBe(false)
   }, 120_000)
 
-  it("starts the oldest follow-up when the turn ends, recording its dequeue before its prompt", async () => {
-    const cwd = repository()
-    const sessions = mkdtempSync(join(tmpdir(), "tui-sessions-"))
-    const screen = await start({ cwd, sessions, holdMs: 1_000 })
-    await screen.type("node check.mjs fails. Fix it and show it passes.")
+  const checkFollowUp = async (screen: Tui, sessions: string, prompt: string) => {
+    await screen.type(prompt)
     await screen.press(key.enter)
     await screen.until((text) => text.includes("alt+enter to queue"), 10_000, "running turn")
     await screen.type("follow up 789")
@@ -179,9 +185,27 @@ describe("follow-up queue and interrupted turns across a restart", () => {
       record.type === "user" || record.type === "outcome" || record.type === "queued" || record.type === "dequeued"
     )
     expect(kept.map((record) => record.type)).toEqual(["user", "queued", "outcome", "dequeued", "user"])
+    expect(kept[2]).toMatchObject({ type: "outcome", outcome: { _tag: "done" } })
+    expect(kept[3]).toMatchObject({ type: "dequeued", reason: "started" })
     expect(pending(file!)).toEqual([])
     await screen.press(key.escape)
     await screen.until((text) => text.includes("■ stopped") && idle(text), 10_000, "stopped")
+  }
+
+  it("starts the oldest follow-up when the turn ends, recording its dequeue before its prompt", async () => {
+    // The coding replay reads, edits and runs a check. Use the real coding
+    // fixture so the first turn can finish before we interrupt the second.
+    const cwd = Fixture.repository({ git: true })
+    const { sessions, tui: screen } = await Fixture.start({ cwd, holdMs: 1_000, replay: Fixture.codingReplay() })
+    await checkFollowUp(screen, sessions, "node check.mjs fails. Fix it and show it passes.")
+    expect(readFileSync(join(cwd, "math.js"), "utf8")).toBe("export const add = (a, b) => a + b\n")
+  }, 120_000)
+
+  it("dequeues a follow-up in a default session with no workspace tools", async () => {
+    const sessions = mkdtempSync(join(tmpdir(), "tui-sessions-"))
+    const replay = Fixture.replayCells(["ctx.done(\"First answer.\")", "ctx.done(\"Second answer.\")"])
+    const screen = await start({ cwd: repository(), sessions, holdMs: 1_000, replay })
+    await checkFollowUp(screen, sessions, "Answer in one sentence.")
   }, 120_000)
 })
 
