@@ -11,6 +11,16 @@ curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/s
 
 You need `curl`, `tar`, `gzip`, and `sha256sum` or `shasum`. You don't need Node, npm, `sudo` or a Smithers checkout. To read the script first, open the URL in a browser.
 
+## Install and open this project
+
+From the project directory in a terminal, run the following to open Smithers as soon as installation finishes.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- start
+```
+
+This starts in the directory where you ran the command. It keeps a stricter `SMITHERS_TUI_APPROVE=deny` setting. For scripts or CI, leave off `-s -- start` to install without launching.
+
 ## Start it
 
 The installer ends by printing the full path of the command and a line that puts it on your `PATH`. From a project directory:

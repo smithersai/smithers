@@ -30,13 +30,13 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 ## Start in your terminal
 
-On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project to install and open Smithers. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- start
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Omit `-s -- start` to install only. Next time, run `~/.smthrs/bin/smthrs` in your project. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
 
 ### With npm and an existing login
 

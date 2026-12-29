@@ -391,6 +391,23 @@ const spawnCandidate = (
     if (signal?.aborted) cancel()
   })
 
+// A device address is scoped to this launch. Do not extend registry lookups:
+// commands that expect a saved profile must never contact an arbitrary host.
+const device = (address: string): Environment.Profile => {
+  const invalid = () =>
+    new CliError.UsageError({ message: "Use ssh://[user@]host/absolute/path. Configure ports in SSH." })
+  const parts = /^ssh:\/\/((?:[A-Za-z0-9][A-Za-z0-9._+-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*)(\/[^?#]*)$/.exec(address)
+  if (!parts) throw invalid()
+  let directory: string
+  try {
+    directory = decodeURIComponent(parts[2]!)
+  } catch {
+    throw invalid()
+  }
+  if (/[\0\r\n]/.test(directory)) throw invalid()
+  return { name: "device", transport: "ssh", destination: parts[1]!, directory }
+}
+
 /**
  * Runs the TUI to completion and resolves with its exit status. Locally, an already
  * aborted caller signal refuses launch; cancellation while running stops the
@@ -407,7 +424,21 @@ export const run = async (
   signal?: AbortSignal
 ): Promise<number> => {
   if (options.environment !== undefined) {
-    const profile = await Environment.get(options.environment, environment)
+    const direct = options.environment.startsWith("ssh://")
+    if (direct && (options.directory !== undefined || options.box !== undefined)) {
+      throw new CliError.UsageError({
+        message: "A device address already selects the directory. Omit --box and the directory argument."
+      })
+    }
+    const profile = direct ? device(options.environment) : await Environment.get(options.environment, environment)
+    const remote = direct && !options.record && options.approve === undefined
+      ? {
+        ...options,
+        approve: options.print !== undefined || environment.SMITHERS_TUI_APPROVE === "deny"
+          ? "deny" as const
+          : "ask" as const
+      }
+      : options
     const controller = new AbortController()
     const cancel = () => controller.abort()
     signal?.addEventListener("abort", cancel, { once: true })
@@ -416,7 +447,7 @@ export const run = async (
     process.on("SIGINT", ignore)
     for (const event of forwarded) process.on(event, cancel)
     try {
-      return await Environment.run(profile, ["smthrs", "tui", ...argv(options)], environment, {
+      return await Environment.run(profile, ["smthrs", "tui", ...argv(remote)], environment, {
         terminal: options.print === undefined && !options.record,
         signal: controller.signal
       })

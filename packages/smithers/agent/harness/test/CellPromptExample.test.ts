@@ -8,13 +8,9 @@ import type * as Sandbox from "../src/Sandbox.ts"
 // Execute the actual teaching in the production realm. The tiny in-memory
 // workspace implements search/read/edit and checks its current or opening text;
 // failure injection happens at the Effect handler boundary, before execution.
-const example = (fault?: "grep" | "read" | "edit" | "baseline" | "after", content = "return value") =>
+const example = (fault?: "grep" | "read" | "edit" | "baseline" | "after", content = "return value", model = "") =>
   Effect.gen(function*() {
-    const contract = CellPrompt.make({}).find((section) => section.id === "cell-contract")!.text
-    const cells = [...contract.split("Example bug fix")[1]!.matchAll(/```cell\n([\s\S]*?)```/g)]
-      .map((match) => match[1]!)
-    expect(cells).toHaveLength(2)
-    const flows = Object.fromEntries(["grep", "read", "edit", "bash"].map((name) => [
+    const flows = Object.fromEntries(["grep", "read", "edit", "bash", "apply_patch"].map((name) => [
       name,
       new Cell.FlowProjection({
         name,
@@ -25,7 +21,10 @@ const example = (fault?: "grep" | "read" | "edit" | "baseline" | "after", conten
         input: Option.none()
       })
     ]))
-    let current = content
+    const contract = CellPrompt.make(flows, {}, undefined, "workspace", model)[0]!.text
+    const cells = [...contract.matchAll(/```cell\n([\s\S]*?)```/g)].map((match) => match[1]!)
+    expect(cells).toHaveLength(model ? 1 : 2)
+    let current = model ? "return widen(value)" : content
     const calls: Array<Sandbox.Invocation> = []
     const call: Sandbox.Handler = (invocation) =>
       Effect.sync(() => {
@@ -53,7 +52,7 @@ const example = (fault?: "grep" | "read" | "edit" | "baseline" | "after", conten
             break
           case "bash": {
             const checked = invocation.at === undefined ? current : content
-            value = { exitCode: checked.includes("widen(value)") ? 0 : 1, stdout: checked }
+            value = { exitCode: checked.includes("widen(value)") ? 0 : 1, stdout: checked, stderr: "" }
             break
           }
           default:
@@ -107,3 +106,16 @@ describe("worked bug-fix example", () => {
     expect(result.prints.join("\n")).toContain(`${fault} unavailable`)
   })
 })
+
+it.each(["gpt-6.3-astra", "claude-opus-5-6", "gemini-4-neon", "qwen3-coder"])(
+  "runs the %s example in the actual realm against both revisions",
+  async (model) => {
+    const result = await example(undefined, undefined, model)
+    expect(result.outcomes).toMatchObject([{ _tag: "settled", transition: { _tag: "continue" } }])
+    expect(result.calls.map((call) => call.flow)).toEqual(["bash", "bash"])
+    expect(result.calls[0]!.input).toEqual(result.calls[1]!.input)
+    expect(result.calls[0]!.at).toBeDefined()
+    expect(result.calls[1]!.at).toBeUndefined()
+    expect(result.prints.join("")).toContain("return widen(value)")
+  }
+)

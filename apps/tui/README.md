@@ -227,6 +227,21 @@ use that environment's home and directory. Sign in with
 `smthrs environment exec NAME --terminal -- claude auth login` or
 `smthrs environment exec NAME --terminal -- codex login`.
 
+### One remote project
+
+In a source build, use an SSH alias that already works with batch authentication and a verified host key. Install Smithers and connect your model on the remote machine first.
+
+```sh
+smthrs code --environment ssh://builder/home/me/project
+smthrs code --environment ssh://builder/home/me/project -c
+```
+
+The path is absolute. Quote spaces or use `%20`. An optional username goes before `@`. Configure ports in SSH. The terminal does not save a profile or forward the local model login or SSH agent. The remote shell looks for `smthrs` on its path, then in `~/.smthrs/bin`. It needs a compatible terminal for the requested flags. A host key error stops the session. Verify the host with its owner before reconnecting.
+
+For a one-off device the default is to ask before actions and to deny actions in print mode. An explicit approval flag takes precedence. Choose either the device address or a separate directory or cloud box.
+
+### Budgets
+
 Spend caps are tripwires for runaway loops, not cost control. Each chat turn
 and each worker stops before a model call's estimated total would pass **200M
 tokens** (`--budget-tokens <n>` or `SMITHERS_TUI_BUDGET_TOKENS`). Background captions, monitor judgments and monitor updates use the same caps and daily ledger. Their model steps and answers are kept in a private SQLite store beside the conversation files, so restarting replays a settled request. All runs on
@@ -814,6 +829,10 @@ Every refusal is a code and one line:
 When editing TUI JSX, write rendered edge spaces as `{" "}`. The pinned dprint
 TypeScript plugin drops literal spaces beside expressions such as
 `<span>{mark} </span>`; see [dprint/dprint-plugin-typescript#476](https://github.com/dprint/dprint-plugin-typescript/issues/476).
+
+## Startup
+
+The Node terminal can reuse compiled JavaScript in a private temporary directory between launches. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it. This cache stores code only. The agent still reads the project and checks the current inputs on each run. Help and record inspection skip this initialization.
 
 ## Performance tracing
 

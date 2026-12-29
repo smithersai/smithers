@@ -7,7 +7,7 @@ Use one copy of `effect` across the application so services share a runtime.
 
 **Documentation:** https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs
 
-[Review a change](./docs/guides/change-record.md) · [Embed a coding agent](./docs/guides/coding-agent.md)
+[Python terminal client](./python/README.md) · [Review a change](./docs/guides/change-record.md) · [Embed a coding agent](./docs/guides/coding-agent.md)
 
 The Smithers agent, and the two ways to run it.
 

@@ -284,9 +284,11 @@ export const plan = async (
     )
   } else {
     const home = profile.home === undefined ? "" : `export HOME=${quote(profile.home)}; `
-    const command = `${home}export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; cd ${quote(profile.directory)} && exec ${
-      argv.map(quote).join(" ")
-    }`
+    // A non-login SSH shell need not source any profile. Keep explicit installations first.
+    const installed = argv[0] === "smthrs" ? ":$HOME/.smthrs/bin" : ""
+    const command = `${home}export PATH="$HOME/.local/bin:$HOME/bin:$PATH${installed}"; cd ${
+      quote(profile.directory)
+    } && exec ${argv.map(quote).join(" ")}`
     args.push(destination, command)
   }
   if (options.signal?.aborted) throw aborted()

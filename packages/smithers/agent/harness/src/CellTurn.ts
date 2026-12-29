@@ -1356,7 +1356,7 @@ export const teach = (
     }
   }
   const taught = (language === undefined
-    ? cellPrompt.make(projections, environment, stance, profile)
+    ? cellPrompt.make(projections, environment, stance, profile, contextWindow.modelId)
     : [workspaceLanguage.teaching(flows)]).map((section) =>
       ContextWindow.makeSegment({
         kind: "system",

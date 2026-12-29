@@ -23,7 +23,7 @@ const options = z.object({
     "Token cap per UTC day on this machine (default 2B, 0 or none disables)"
   ),
   box: z.string().optional().describe("Run worker tools in a Smithers Cloud workspace (owner/repo/id)"),
-  environment: z.string().optional().describe("Run in a saved execution environment")
+  environment: z.string().optional().describe("Run in a saved environment or ssh://[user@]host/absolute/path")
 })
 
 const approval = (name: "code" | "tui", flags: z.output<typeof options>, preset: string | undefined) => {

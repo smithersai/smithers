@@ -398,11 +398,56 @@ const digest = (id: Section["id"], text: string): string => Digest.digest(Canoni
 
 type CatalogProjection = Cell.FlowProjection & Partial<Pick<Descriptor.FlowDescriptor, "provenance" | "path">>
 
-const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string => {
+// The resolved model selects only the worked example. The REPL, evidence
+// rules, available flows, permissions and their input schemas remain identical.
+// Keep the default lesson for custom catalogs and unfamiliar model ids.
+const lesson = (model: string, flows: Readonly<Record<string, CatalogProjection>>) => {
+  const id = model.toLowerCase().replace(/^(?:openai|anthropic|google|gemini|codex|claude-code)[:/]/, "")
+  if (!flows.read || !flows.bash || !flows.edit) return undefined
+  if (/^gpt-[0-9]/.test(id) && flows.apply_patch) {
+    return "For related changes use one patch. Call await ctx.call(\"apply_patch\", { input: patch }) with the patch text. Inspect the result before testing."
+  }
+  if (/^claude-(?:opus|sonnet|haiku|[0-9])/.test(id)) {
+    return "Choose a unique anchor from the latest read. Call await ctx.call(\"edit\", { path, oldString, newString }) and check the returned hunk. If the anchor is ambiguous, read more context."
+  }
+  if (/^gemini-[0-9]/.test(id)) {
+    return "Batch independent reads with await Promise.all(paths.map(path => ctx.call(\"read\", { path }))). Check each result. Sequence edits to the same file."
+  }
+  if (/^(?:qwen|llama|mistral|gemma|deepseek)(?:[-._0-9]|$)/.test(id)) {
+    return "Read the implementation and test together. Edit a unique match once. If the check fails, print just the failing assertion and inspect the changed lines before another edit."
+  }
+  return undefined
+}
+
+const revisionExample = (strategy: string) =>
+  `${realmText}
+
+${strategy}
+For a follow-up, check both original and revised behavior unless the user replaced a requirement. A type, comment or passing old suite alone cannot establish runtime behavior. Example after an edit. Substitute the project’s own focused check.
+
+\`\`\`cell
+const check = { command: "node --test test/parser.test.mjs" }
+const before = await ctx.call("bash", check, { at: ctx.base })
+const after = await ctx.call("bash", check)
+for (const result of [before, after]) {
+  if (result.ok === false) console.log(result.error.message)
+  else console.log(result.exitCode, result.stdout.slice(-600), result.stderr.slice(-600))
+}
+\`\`\`
+
+${replRules}
+${workspaceRules}
+
+${parseFailureText}`
+
+const catalogText = (flows: Readonly<Record<string, CatalogProjection>>, compact: boolean): string => {
   const names = Object.keys(flows).sort()
   if (names.length === 0) {
     return "No flows are callable in this run. Complete or park; ctx.call has nothing to reach."
   }
+  // Share only the exact built-in origin. Custom metadata stays in full,
+  // inside the same untrusted boundary as the descriptions and schemas.
+  let shared = false
   const lines = names.map((name) => {
     const projection = flows[name]!
     const capabilities = projection.capabilities.length === 0
@@ -413,7 +458,11 @@ const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string
       root: projection.provenance?.root,
       path: projection.path
     })
-    const heading = `- ${name} (${projection.tier})${capabilities}: ${projection.description}\n  provenance: ${origin}`
+    const standard = compact && projection.provenance?.source === "binding" &&
+      projection.provenance.root === "binding://" && projection.path === "binding://" + name
+    if (standard) shared = true
+    const heading = `- ${name} (${projection.tier})${capabilities}: ${projection.description}` +
+      (standard ? "" : "\n  provenance: " + origin)
     // The input schema is the difference between choosing a call and guessing
     // one. A rejected input costs a whole frame, so a catalog that names a
     // flow without saying what it takes spends the run's frame budget on
@@ -425,6 +474,9 @@ const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string
         SchemaSignature.render(projection.input.value, 1) ?? JSON.stringify(projection.input.value)
       }`
   })
+  if (shared) {
+    lines.unshift("Default provenance: source binding, root binding://, path binding:// followed by the flow name.")
+  }
   return `Flows callable with ctx.call in this frame:\n${
     untrustedData(lines.join("\n"), "flow catalog (descriptor provenance follows)")
   }`
@@ -460,11 +512,17 @@ export const make = (
   flows: Readonly<Record<string, CatalogProjection>>,
   environment: Environment = {},
   stance?: typeof AgentEvent.Stance.Type,
-  profile: Profile = "workspace"
+  profile: Profile = "workspace",
+  modelId = ""
 ): ReadonlyArray<Section> => {
   const facts = environmentText(environment, profile)
-  const catalog = catalogText(flows)
-  const taught = profile === "workspace" ? replContract : conversationContract
+  const strategy = profile === "workspace" ? lesson(modelId, flows) : undefined
+  const catalog = catalogText(flows, strategy !== undefined)
+  const taught = strategy !== undefined ?
+    revisionExample(strategy) :
+    profile === "workspace"
+    ? replContract
+    : conversationContract
   const stanced = stance === undefined ? undefined : stanceText(stance)
   return [
     { id: "cell-contract", text: taught, digest: digest("cell-contract", taught) },

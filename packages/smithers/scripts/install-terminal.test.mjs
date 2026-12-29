@@ -113,6 +113,7 @@ else {
     refuse("No model is available. Run codex login for the ChatGPT subscription, or set a provider API key.")
   }
   appendFileSync(env.LOG + "/cli", JSON.stringify(args) + "\\n")
+  appendFileSync(env.LOG + "/cwd", process.cwd() + "\\n")
   appendFileSync(env.LOG + "/session", JSON.stringify([env.SMITHERS_OPENAI_AUTH ?? null, process.stderr.isTTY === true]) + "\\n")
   appendFileSync(env.LOG + "/keys", JSON.stringify([env.OPENAI_API_KEY ?? null, env.ANTHROPIC_API_KEY ?? null]) + "\\n")
   process.exitCode = 7
@@ -158,7 +159,9 @@ else {
      * `hidden` is typed once the command has turned the echo off.
      */
     terminal: (args = [], extra = {}, { redirect = "", typed = "", hidden } = {}) => {
-      const line = `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
+      const line = args === "install-and-start"
+        ? 'exec /bin/sh -s -- start < "$INSTALLER"'
+        : `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
       const config = { ...options(extra), input: typed }
       if (hidden !== undefined) {
         for (const marker of ["hidden", "restored"]) rmSync(join(log, marker), { force: true })
@@ -882,4 +885,31 @@ test("a refused or incomplete run changes nothing", posix, (t) => {
   succeeds(box.install([], {}, source.slice(0, source.lastIndexOf('main "$@"'))))
   assert.deepEqual(readdirSync(box.home), [])
   assert.deepEqual(box.calls("curl"), [])
+})
+
+test("install and start opens the original project after unlocking, retaining stricter approvals", terminal, (t) => {
+  const box = machine(t)
+  assert.deepEqual(box.terminal("install-and-start").started, [["tui", "--approve", "ask"]])
+  assert.deepEqual(box.calls("cwd"), [realpathSync(box.dir)])
+  assert.equal(existsSync(join(box.root, ".smthrs-lock")), false)
+  assert.deepEqual(box.terminal("install-and-start", { SMITHERS_TUI_APPROVE: "deny" }).started,
+    [["tui", "--approve", "deny"]])
+  assert.equal(box.calls("curl").length, 1)
+})
+
+test("start never reads a prompt from a pipe or launches in CI", posix, (t) => {
+  const box = machine(t)
+  fails(box.install(["start"]), /interactive terminal/)
+  assert.deepEqual(box.calls("curl"), [])
+  assert.deepEqual(box.started(), [])
+})
+
+test("npm resolves file overrides when the home directory has a symlinked parent", posix, (t) => {
+  const box = machine(t)
+  const alias = join(box.dir, "linked home")
+  symlinkSync(box.home, alias)
+  succeeds(box.install([], { HOME: alias }))
+  const args = box.calls("npm")
+  assert.equal(args[0], "ci")
+  assert.equal(args[args.indexOf("--prefix") + 1], join(box.root, "cli", box.trees("cli")[0]))
 })

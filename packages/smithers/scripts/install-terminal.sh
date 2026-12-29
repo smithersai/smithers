@@ -159,7 +159,10 @@ install_cli() {
     rm -f "$release/package-lock.json"
   fi
   # npm starts through `env node`, so the chosen Node goes first on its PATH.
-  PATH="${node%/*}:$PATH" "${node%/*}/npm" "$verb" --prefix "$release" --global=false \
+  # npm compares file: overrides against the physical path of the working
+  # tree. A linked home must resolve to the same path as the lockfile root.
+  physical=$(cd "$release" && pwd -P)
+  PATH="${node%/*}:$PATH" "${node%/*}/npm" "$verb" --prefix "$physical" --global=false \
     --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error \
     --registry=https://registry.npmjs.org/ --cache "$release/.npm" \
     --userconfig "$release/.npm/user.npmrc" --globalconfig "$release/.npm/global.npmrc" ||
@@ -391,9 +394,17 @@ main() {
   marker=$root/$mark
   lock=$root/.smthrs-lock
   case "$action" in
+    start)
+      # Keep the installer in its own directory and release its lock before
+      # opening the user's project. Never hand the download pipe to the TUI.
+      [ "$#" = 1 ] && [ -t 1 ] && [ -t 2 ] && [ -z "${CI-}" ] && ( : </dev/tty ) 2>/dev/null ||
+        die "Use start from an interactive terminal in your project, or omit start to install only."
+      ( action=install; set_up )
+      exec "$root/bin/smthrs" </dev/tty
+      ;;
     install | repair) set_up ;;
     uninstall) uninstall ;;
-    *) die "Unknown action: $action. Use install, repair or uninstall." ;;
+    *) die "Unknown action: $action. Use install, start, repair or uninstall." ;;
   esac
 }
 

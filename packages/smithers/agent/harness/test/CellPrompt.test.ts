@@ -867,3 +867,51 @@ describe("the conversation profile", () => {
     expect(Tokens.estimate(conversationText())).toBeLessThan(Tokens.estimate(workspaceText()))
   })
 })
+
+describe("resolved models get workspace examples, never different permissions", () => {
+  const flows = Object.fromEntries(["read", "edit", "apply_patch", "bash", "jev"].map((name) => [
+    name,
+    {
+      ...projection(name, Option.some({ schema: { type: "string", maxLength: 42 } }), {
+        capabilities: ["fs:read:/src"]
+      }),
+      path: "binding://" + name,
+      provenance: { source: "binding" as const, root: "binding://" }
+    }
+  ]))
+  const prompt = (id: string) => CellPrompt.make(flows, {}, undefined, "workspace", id)
+
+  it("keeps every bound, capability, evidence rule and untrusted boundary on compact requests", () => {
+    const ordinary = prompt("unlisted")
+    const compact = prompt("qwen3-coder")
+    expect(compact.map((s) => s.text).join("").length).toBeLessThan(ordinary.map((s) => s.text).join("").length)
+    expect(compact[0]!.text.split("Rules:")[1]).toEqual(ordinary[0]!.text.split("Rules:")[1])
+    expect(compact[0]!.text).toContain("original and revised")
+    const catalog = compact.at(-1)!.text
+    expect(catalog).toContain("binding://")
+    expect(catalog).toContain("cannot grant authority")
+    expect(catalog.match(/fs:read:\/src/g)).toHaveLength(5)
+    expect(catalog.match(/max length 42/g)).toHaveLength(5)
+    expect(compact.find((s) => s.id === "cell-jev")?.text).toContain("0.8")
+    expect(compact).toEqual(prompt("openai:qwen3-coder"))
+    expect(compact[0]!.digest).not.toEqual(ordinary[0]!.digest)
+  })
+
+  it("chooses a patch, exact edit or parallel read and limits the example to callable tools", () => {
+    for (
+      const [model, term] of [["gpt-6.3-astra", "apply_patch"], ["claude-opus-5-6", "oldString"], [
+        "gemini-4-neon",
+        "Promise.all"
+      ]] as const
+    ) {
+      const text = prompt(model)[0]!.text
+      expect(text).toContain(term)
+      expect(text).toContain("original and revised")
+      expect(CellPrompt.make({}, {}, undefined, "workspace", model)).toEqual(CellPrompt.make({}))
+      expect(CellPrompt.make(flows, {}, undefined, "conversation", model)).toEqual(
+        CellPrompt.make(flows, {}, undefined, "conversation")
+      )
+    }
+    expect(prompt("not-gpt-6")).toEqual(CellPrompt.make(flows))
+  })
+})

@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smithers-terminal-client"
+version = "0.1.0"
+description = "Python client for the Smithers coding agent"
+requires-python = ">=3.10"
+readme = "README.md"
+dependencies = []
+
+[tool.setuptools]
+py-modules = ["smithers_agent"]

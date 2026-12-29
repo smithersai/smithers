@@ -43,6 +43,7 @@ if (configured.record !== undefined) {
     process.stdout.write(`${result.json}\n`)
   }
 } else {
+  if (!process.versions.bun) await (await import("./compiled.ts")).enable()
   const { run } = await import("./run.tsx")
   await run(configured)
 }
