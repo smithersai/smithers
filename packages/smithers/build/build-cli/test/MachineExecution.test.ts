@@ -569,6 +569,17 @@ describe("the targets of one machine", () => {
     expect(git(root, "log", "--format=%s")).toBe("one")
   })
 
+  tracedIt("does not infer a host file's original content from the machine checkout", async () => {
+    const { base, run, write } = await fixture((dir) => ({
+      check: on("job", `cat "${dir}/outside" && printf x >> "${dir}/outside"`)
+    }))
+    const file = Path.join(base, "outside")
+    await write(file, "original")
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await Fs.readFile(file, "utf8")).toBe("originalxx")
+  })
+
   tracedIt("reuses a nonexclusive create only while the machine home template proves absence", async () => {
     const { base, environment, run, write } = await fixture(() => ({
       check: on(

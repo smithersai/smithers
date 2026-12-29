@@ -302,7 +302,7 @@ for (const [name, observer] of recorders) {
       async () => {
         const left = (base: string, machine: string): string =>
           `${idOf(base)} -u > /dev/null && touch /tmp/${Path.basename(base)}-${machine}`
-        const { base, run } = await fixture(
+        const { base, run, services } = await fixture(
           observer,
           (base) => ({
             one: on("one", `${idOf(base)} -u > /dev/null`),
@@ -317,21 +317,25 @@ for (const [name, observer] of recorders) {
         )
         try {
           // Neither run left a name in /tmp: each runs with no jail.
-          const quiet = await run(["one", "two"])
+          let quiet = await run(["one", "two"])
+          let permitted = services
           if (denied) {
             refused(quiet["one"], idOf(base))
             refused(quiet["two"], idOf(base))
             for (const target of ["three", "four", "fiveA", "fiveB"]) {
               refused((await run([target]))[target], idOf(base))
             }
-            for (const machine of ["three", "four", "five"]) {
+            for (const machine of ["three", "four", "fiveA", "fiveB"]) {
               expect(NodeFs.existsSync(`/tmp/${Path.basename(base)}-${machine}`)).toBe(false)
             }
-            return
+            // The copy of id belongs to the test user. Keep the real refusal checks
+            // above and exercise temporary file ownership under both policy decisions.
+            permitted = { ...services, noNewPrivileges: () => false }
+            quiet = await run(["one", "two"], permitted)
           }
           expect([quiet["one"]?.status, quiet["two"]?.status]).toEqual(["ran", "ran"])
           // The first to run left one, and the other would find it there.
-          const results = await run(["three", "four"])
+          const results = await run(["three", "four"], permitted)
           const statuses = [results["three"]?.status, results["four"]?.status].sort()
           expect(statuses).toEqual(["failed", "ran"])
           const failed = [results["three"], results["four"]].find((result) => result?.status === "failed")
@@ -339,7 +343,7 @@ for (const [name, observer] of recorders) {
             /which needs rights its jail takes away, and machine (three|four) left \/tmp\/.*-(three|four) in this build: write this job back/
           )
           // A name its own machine left stops no step of that machine.
-          const same = await run(["fiveA", "fiveB"])
+          const same = await run(["fiveA", "fiveB"], permitted)
           expect([same["fiveA"]?.status, same["fiveB"]?.status]).toEqual(["ran", "ran"])
         } finally {
           for (const machine of ["three", "four", "fiveA", "fiveB"]) {

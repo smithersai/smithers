@@ -637,6 +637,26 @@ describe("the hold on a workspace's machines", () => {
     expect(await Fs.readdir(turn)).toEqual([live])
   })
 
+  posixIt("preserves an owner when its liveness probe returns EPERM, even under the same uid", async () => {
+    const base = await directory("denied-probe")
+    const path = Path.join(base, "lock")
+    const turn = `${path}.turn`
+    const live = `${process.pid}-0000000000000001`
+    await write(turn, live, "")
+    const stop = new AbortController()
+    const probe = vi.spyOn(process, "kill").mockImplementationOnce(() => {
+      stop.abort()
+      throw Object.assign(new Error("permission denied"), { code: "EPERM" })
+    })
+    try {
+      await expect(Machine.unstale(path, stop.signal, "darwin")).rejects.toMatchObject({ name: "AbortError" })
+      expect(probe).toHaveBeenCalledWith(process.pid, 0)
+      expect(await Fs.readdir(turn)).toEqual([live])
+    } finally {
+      probe.mockRestore()
+    }
+  })
+
   linuxIt("propagates an invalid system PID and keeps its turn marker", async () => {
     const base = await directory("invalid-pid")
     const path = Path.join(base, "lock")

@@ -682,6 +682,20 @@ describe("record edges for optional and exceptional path evidence", () => {
     expect(observed).not.toHaveProperty("links")
   })
 
+  it("holds a blind write to the original tracked file even without an open event", () => {
+    const root = directory()
+    const path = join(root, "tracked")
+    Fs.writeFileSync(path, "after")
+    const trace = { ...Reads.read(() => ["10 +++ exited with 0 +++"], root), changed: new Set([path]) }
+    const record = Reads.record(trace, {
+      root,
+      ignore: [],
+      startedMs: Infinity,
+      held: (names) => new Set(names.filter((name) => name === "tracked"))
+    })
+    expect(record).toMatchObject({ reads: [["tracked", Reads.measure(path), "?"]] })
+  })
+
   it("requires a preimage for a tracked name replaced with a directory", () => {
     const root = directory()
     Fs.mkdirSync(join(root, "old"))
