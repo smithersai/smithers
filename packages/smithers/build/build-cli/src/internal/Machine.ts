@@ -425,18 +425,20 @@ export type TurnFilesystem = Pick<typeof Fs, "mkdir" | "writeFile" | "rename" | 
   readonly readdir: (path: string) => Promise<Array<string>>
 }
 
+type OwnerProbe = (pid: number, signal: 0) => void
+
 const occupiedTurnErrors = new Set<string | undefined>(["ENOTEMPTY", "EEXIST"])
 const directoryUnlinkErrors = new Set<string | undefined>(["EISDIR", "EPERM"])
 
 /** Reap by the dead owner's unique marker name. A successor's marker has a different name. */
-const reapTurn = async (turn: string, fs: TurnFilesystem): Promise<void> => {
+const reapTurn = async (turn: string, fs: TurnFilesystem, probe: OwnerProbe): Promise<void> => {
   const entries = await fs.readdir(turn).catch(gone)
   for (const entry of entries ?? []) {
     if (!/^[1-9]\d*-[0-9a-f]{16}$/.test(entry)) {
       throw new UnrecognizedTurnOwner({ message: `unrecognized machine turn owner in ${turn}` })
     }
     try {
-      process.kill(Number(entry.split("-")[0]), 0)
+      probe(Number(entry.split("-")[0]), 0)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EPERM") continue
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
@@ -462,7 +464,8 @@ const inTurn = async <A>(
   body: () => Promise<A>,
   signal?: AbortSignal,
   platform = process.platform,
-  fs: TurnFilesystem = Fs
+  fs: TurnFilesystem = Fs,
+  probe: OwnerProbe = process.kill
 ): Promise<A> => {
   if (platform === "win32" || path.startsWith("\0")) return body()
   if (platform === "linux") {
@@ -512,7 +515,7 @@ const inTurn = async <A>(
               throw error
             })
           }
-        } else if (occupiedTurnErrors.has(code)) await reapTurn(turn, fs)
+        } else if (occupiedTurnErrors.has(code)) await reapTurn(turn, fs, probe)
         else throw error
       }
       await nextTurn()
@@ -543,7 +546,8 @@ export const unstale = async (
   path: string,
   signal?: AbortSignal,
   platform = process.platform,
-  fs: TurnFilesystem = Fs
+  fs: TurnFilesystem = Fs,
+  probe: OwnerProbe = process.kill
 ): Promise<void> => {
   const reason = await inTurn(
     path,
@@ -554,7 +558,8 @@ export const unstale = async (
     },
     signal,
     platform,
-    fs
+    fs,
+    probe
   )
   if (reason !== undefined && reason.code !== "ECONNREFUSED") await nextTurn()
 }

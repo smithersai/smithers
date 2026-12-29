@@ -627,7 +627,7 @@ describe("the hold on a workspace's machines", () => {
 
   // Observe two actual directory reads instead of relying on a timer to fire
   // after the OS probe. A busy worker can otherwise stop before the first read.
-  const expectRetainedOwner = async (pid: number) => {
+  const expectRetainedOwner = async (pid: number, probe?: (pid: number, signal: 0) => void) => {
     const base = await directory("retained-owner")
     const path = Path.join(base, "lock")
     const live = `${pid}-0000000000000001`
@@ -643,10 +643,22 @@ describe("the hold on a workspace's machines", () => {
         if (++reads === 2) stop.abort()
         return entries
       }
-    })).rejects.toMatchObject({ name: "AbortError" })
+    }, probe)).rejects.toMatchObject({ name: "AbortError" })
     expect(reads).toBe(2)
     expect(await Fs.readdir(turn)).toEqual([live])
   }
+
+  posixIt("retains an owner that cannot be signalled, even in a private PID namespace", async () => {
+    // PID 1 may belong to this user inside a container. Exercise a denied signal
+    // independently of the real system-owner check below.
+    const probes: Array<number> = []
+    await expectRetainedOwner(process.pid, (pid, signal) => {
+      expect(signal).toBe(0)
+      probes.push(pid)
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" })
+    })
+    expect(probes).toEqual([process.pid, process.pid])
+  })
 
   unprivilegedIt("keeps a system turn even when the operating system denies checking its owner", async () => {
     await expectRetainedOwner(1)

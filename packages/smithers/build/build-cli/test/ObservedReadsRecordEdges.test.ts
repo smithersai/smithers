@@ -183,6 +183,39 @@ describe("recorded input identity", () => {
 })
 
 describe("inputs contributed by other steps", () => {
+  it("invalidates a missing producer input if another run puts a file there", () => {
+    const root = directory()
+    const record = {
+      reads: [],
+      lists: [],
+      from: [["//:clean", "cleaned"]],
+      given: [["stale", "-", 0]]
+    } as const satisfies Reads.Record
+    expect(Reads.changed(record, root)).toBeUndefined()
+    Fs.writeFileSync(join(root, "stale"), "new")
+    expect(Reads.changed(record, root)).toBe("stale now exists")
+    expect(Reads.changed({ ...record, given: [["stale", "d", 0]] }, root)).toBe("stale, which //:clean left, changed")
+    expect(Reads.changed(record, root, undefined, undefined, () => new Set(["cleaned"]))).toBe("stale now exists")
+  })
+
+  it("names a vanished root entry without a leading slash when its producer did not run", () => {
+    const root = directory()
+    const generated = join(root, "generated")
+    Fs.mkdirSync(generated)
+    const count = Reads.dirLinks(root, ["generated"])
+    expect(count).toBeDefined()
+    const record = {
+      reads: [],
+      lists: [],
+      from: [["//:build", "built"]],
+      links: [[".", count!, [], [["generated", 0]]]]
+    } as const satisfies Reads.Record
+    expect(Reads.changed(record, root)).toBeUndefined()
+    Fs.rmdirSync(generated)
+    expect(Reads.changed(record, root)).toBe("generated is gone")
+    expect(Reads.changed(record, root, undefined, undefined, () => new Set(["built"]))).toBeUndefined()
+  })
+
   it("excludes a produced subdirectory from the parent link count but still requires the producer's answer", () => {
     const root = directory()
     const parent = join(root, "parent")

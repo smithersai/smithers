@@ -216,6 +216,14 @@ interface JjGitContext {
 
 const jjSnapshots = new WeakMap<TreeSnapshot, JjGitContext>()
 
+/**
+ * jj ignores Git's line-ending configuration and by default checks out the
+ * committed bytes. Git for Windows enables `core.autocrlf`, so restoring a jj
+ * file under the host's configuration would rewrite its LF endings as CRLF.
+ * `core.eol` covers `text=auto` paths, which otherwise use the native ending.
+ */
+const jjLineEndings: ReadonlyArray<string> = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+
 const spawnGit = (
   root: string,
   args: ReadonlyArray<string>,
@@ -228,7 +236,7 @@ const spawnGit = (
     }
     const gitArgs = gitContext === undefined
       ? ["-C", root, ...args]
-      : ["--git-dir", gitContext.gitDir, "--work-tree", root, ...args]
+      : [...jjLineEndings, "--git-dir", gitContext.gitDir, "--work-tree", root, ...args]
     const env = {
       ...process.env,
       GIT_CEILING_DIRECTORIES: NodePath.dirname(root),
@@ -1535,8 +1543,9 @@ const listTrackedSymlinks = async (root: string): Promise<Array<string>> => {
     raw = await runGit(root, ["ls-files", "-s", "-z"])
   } else {
     const gitDir = resolveJjGitDir(root)
-    const commit = gitDir === undefined ? undefined : await resolveJjCommit(root)
-    if (gitDir === undefined || commit === undefined) return []
+    if (gitDir === undefined) return []
+    const commit = await resolveJjCommit(root)
+    if (commit === undefined) return []
     raw = await spawnGit(root, ["ls-tree", "-r", "-z", commit], { gitDir, indexFile: "" })
   }
   const paths: Array<string> = []
