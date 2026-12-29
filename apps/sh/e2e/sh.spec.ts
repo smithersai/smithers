@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { expect, test } from "@playwright/test"
+import { LOCAL_VALUES } from "../src/localPath.ts"
 import { canonicalSlug } from "../src/protocol/Repository.ts"
 import { verifyMountedFork } from "./mounted-fork.ts"
 import { provisionDemoRepository } from "./fixtures.ts"
@@ -40,7 +41,8 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(Array.from(raw.matchAll(/<h3>([^<]+)<\/h3>/g), match => match[1])).toEqual(projects)
     const commands = Array.from(raw.matchAll(/<code>([^<]+)<\/code>/g), match => match[1]!)
     expect(commands[0]).toMatch(/^npm install -g @smthrs\/cli@\d+\.\d+\.\d+(-rc\.\d+)?$/)
-    expect(commands).toContain("smthrs tui")
+    expect(commands).toContain(LOCAL_VALUES.terminalStart)
+    expect(LOCAL_VALUES.terminalStart).toMatch(/^smthrs code(?: --plugin workspace)?$/)
     expect(raw).not.toContain("{{")
 
     await page.goto("/", { waitUntil: "networkidle" })

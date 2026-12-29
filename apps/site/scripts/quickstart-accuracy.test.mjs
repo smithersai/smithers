@@ -59,15 +59,15 @@ test("the README, local quickstart and homepage give one published terminal path
   assert.doesNotMatch(homepage, /@smthrs\/cli@/)
 })
 
-// Remove this once the published pin includes the command.
-test("public pages do not offer the unreleased practice command", () => {
-  const pages = ["../../../README.md", "../docs/installation.mdx", "../../sh/index.html", "../../sh/src/localPath.ts", "../src/data/project.json"]
-  for (const path of pages) assert.doesNotMatch(read(path), /smthrs try\b/, path)
-  for (const name of ["welcome", "quickstart", "local-quickstart"]) assert.doesNotMatch(page(name), /smthrs try\b/, name)
-  const guide = read("../../../packages/smithers/docs/quickstart.md")
-  const unreleased = guide.split("## Unreleased: practice a repair without a model\n")[1]?.split("\n## ")[0]
-  assert.match(unreleased ?? "", /not in the published CLI yet/)
-  assert.doesNotMatch(guide.replace(unreleased, ""), /smthrs try\b/, "the command stays in its unreleased section")
+test("both guides offer setup, offline practice and reuse in the published CLI", () => {
+  for (const text of [read("../../../README.md"), page("local-quickstart")]) {
+    const section = text.split("## Start in your terminal\n")[1]?.split("\n## ")[0]
+    assert.match(section, /install-terminal\.sh \| sh -s -- setup/)
+    assert.match(section, /smthrs try\b/)
+    assert.match(section, /\/save-flow\b/)
+    assert.doesNotMatch(section, /unreleased|not in the published CLI|without asking/i)
+  }
+  assert.match(read("../../../packages/smithers/docs/quickstart.md"), /^smthrs try$/m)
 })
 
 test("personal flows, settings and chat belong to the separate web app", () => {

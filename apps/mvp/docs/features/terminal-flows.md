@@ -1,8 +1,13 @@
 # Reuse a coding conversation
 
-The [terminal installer](../../../../packages/smithers/docs/terminal-install.md) runs the published CLI. The following steps use the source build.
+Run the [guided installer](../../../../packages/smithers/docs/terminal-install.md)
+from your project. It shows the proposed PATH entry before it changes a shell
+profile. Choose **1** to work on the project. To return later, run
+`smthrs code --plugin workspace` (`smthrs code` on 1.0.0-rc.30).
+The workspace plugin lets the agent read files and ask to make changes.
+Without a plugin, the new terminal opens a sandbox for calculations.
 
-Open `smthrs` in the project. Sign in with an installed Codex or Claude Code,
+Sign in with an installed Codex or Claude Code,
 enter an OpenAI or Anthropic key for this session or try a practice repair.
 You can also press Enter to look around. In a new folder without Git
 or ripgrep, `@` offers visible files in that folder. Repositories and
@@ -10,8 +15,10 @@ folders with `.ignore` or `.rgignore` still need Git or ripgrep. Use `/help` to 
 and `/login` or `/connect` to connect a model. If you write a message first, setup keeps it as an unsent draft.
 Review the message and press Enter to send it. Ask Smithers to fix a file.
 Inspect the proposed edit before approving it. To pick up where you left
-off, run `smthrs -c` in the same directory. To ask one question and exit,
-run `smthrs -p "Explain math.js"` with a model connected. This denies edits
+off, run `smthrs code --plugin workspace -c` in the same directory.
+Use `smthrs -r` to find a conversation by name or first message.
+To ask one question and exit, run
+`smthrs --plugin workspace -p "Explain math.js"` with a model connected. This denies edits
 and shell commands.
 
 When the change works, enter `/save-flow`. Choose the instructions to keep

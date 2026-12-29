@@ -14,7 +14,7 @@
     "terminal": {
       "node": "26.15.1",
       "openaiLogin": "export SMITHERS_OPENAI_AUTH=chatgpt",
-      "start": "smthrs tui",
+      "start": "smthrs code",
       "task": "Find an untested edge case, add a test for it, then run the tests and show me the result."
     },
     "getStarted": [

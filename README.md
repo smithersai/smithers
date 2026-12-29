@@ -30,17 +30,21 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 ## Start in your terminal
 
-On macOS or Linux, run this in your project to install and open Smithers. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project. The installer downloads and checks Node.js if needed.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- start
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Omit `-s -- start` to install only. Next time, run `~/.smthrs/bin/smthrs` in your project. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
+
+Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+If you have no model connected, choose a login or enter a key for this session. To practice without an account, run `smthrs try`. To reuse a conversation, type [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) in the terminal.
 
 ### With npm and an existing login
 
-Use the installer above for a tested set of dependencies. With a global npm install, an incompatible version of Effect can stop the first reply. If you see “Worker stopped unexpectedly”, run the installer and start `~/.smthrs/bin/smthrs`.
+If you already installed Smithers with guided setup, skip the npm install command below.
 
 Run a coding agent in a repository you already have. You need Node.js 26.15.1 or later and a model login.
 
@@ -49,7 +53,7 @@ npm install -g @smthrs/cli@1.0.0-rc.30
 codex login
 export SMITHERS_OPENAI_AUTH=chatgpt
 cd path/to/your/repo
-smthrs tui
+smthrs code
 ```
 
 The `export` line opts in to your Codex login. With a Claude Code login or a provider API key, skip both Codex lines and [connect that model](https://smithers.sh/docs/local-quickstart/#connect-a-model).
@@ -60,9 +64,7 @@ Ask for something you can check:
 Find an untested edge case, add a test for it, then run the tests and show me the result.
 ```
 
-The agent edits files and runs commands without asking. Start with `smthrs tui --approve ask` to confirm each one.
-
-To turn a conversation into a reusable flow with `/save-flow`, see [Unreleased](https://github.com/smithersai/smithers/blob/main/apps/site/docs/app/pages/local-quickstart.md#unreleased-start-with-smthrs).
+To request confirmation explicitly, start with `smthrs code --approve ask`. Add `-c` to continue your last conversation or `-r` to choose one.
 
 ## Change a flow and keep the work
 

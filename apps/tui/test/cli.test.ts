@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 import * as Cli from "../src/cli.ts"
+import * as Models from "../src/models.ts"
 
 // Reuse the two compiler caches declared by the test target, just like the
 // tmux fixtures. Never forward arbitrary parent settings into a replay.
@@ -54,6 +55,9 @@ it("refuses invalid options and ignored extra inputs before changing directory",
   }
   expect(Cli.parse(["/missing-tui-directory-1987"], "/")).toEqual({
     error: "Cannot open directory: /missing-tui-directory-1987"
+  })
+  expect(Cli.parse(["Explain missing-1987.js"], "/")).toEqual({
+    error: "Cannot open directory: /Explain missing-1987.js. To ask a question, use --print <prompt>"
   })
   expect(Cli.parse([import.meta.filename], "/")).toEqual({ error: `Not a directory: ${import.meta.filename}` })
   const result = spawnSync("bun", [resolve(import.meta.dir, "../src/main.tsx"), "--unknown"], {
@@ -197,6 +201,42 @@ it("refuses to continue a printed conversation that is still running", async () 
   expect(third.error).toBeUndefined()
   expect(third.status, third.stderr).toBe(0)
 }, 4 * printTimeout + 15_000)
+
+it.each([
+  { args: [], model: Models.delegateModels.sol.slice("openai:".length) },
+  { args: ["-m", "openai:chosen-model"], model: "chosen-model" }
+])("asks only the sole provider's model, with no judge, for %j", async ({ args, model }) => {
+  const asked: Array<unknown> = []
+  const provider = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      if (request.method === "POST") asked.push((await request.json() as { readonly model?: unknown }).model)
+      return Response.json({ error: { message: "Refused by the fixture", code: "invalid_api_key" } }, { status: 401 })
+    }
+  })
+  try {
+    const app = resolve(import.meta.dir, "../src/main.tsx")
+    const child = spawn(process.execPath, [app, "--plugin", "supervised", ...args, "-p", "ping"], {
+      env: {
+        ...childEnv(),
+        // No `claude` or `codex` of this machine, whose login could judge.
+        PATH: "/usr/bin:/bin",
+        OPENAI_API_KEY: "fixture-key",
+        SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${provider.port}`
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: printTimeout
+    })
+    let stderr = ""
+    child.stderr!.on("data", (chunk) => stderr += String(chunk))
+    const status = await new Promise((settle) => child.once("close", settle))
+    // The refusal ends the turn; before that, the request had to reach the model unrouted.
+    expect(status, stderr).toBe(1)
+    expect([...new Set(asked)], stderr).toEqual([model])
+  } finally {
+    provider.stop(true)
+  }
+}, printTimeout + 5_000)
 
 it("print mode delegates, waits for its children and prints their aggregate", () => {
   const app = resolve(import.meta.dir, "../src/main.tsx")

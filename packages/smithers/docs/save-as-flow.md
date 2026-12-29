@@ -5,11 +5,11 @@ description: "Choose instructions from a terminal chat, find the ones you repeat
 
 When a coding task works, you can repeat it on another file. Use `/save-flow` in chat or `smthrs flow draft` from the shell. To find instructions you already repeat in Claude Code or Codex, [start with your history](#start-with-what-you-repeat). If you already have a completed Markdown run, skip to [saving a run](#save-a-completed-run).
 
-These commands require the source version of Smithers. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+Use the [terminal installer](./terminal-install.md) to get the CLI and its runtime. In setup, choose **1** to work in your project. A saved flow that edits files needs a Jujutsu workspace. You can test the instructions offline before running it.
 
 ## Start with a conversation
 
-1. Open `smthrs` in your project. Ask “Fix the addition bug in math.js”. After it finishes, ask “Explain why the test failed before the fix”.
+1. In your project, start `smthrs code --plugin workspace` (on 1.0.0-rc.30, use `smthrs code`). Ask “Fix the addition bug in math.js”. After it finishes, ask “Explain why the test failed before the fix”.
 2. Type `/save-flow`. The latest eligible instruction you typed starts checked. Older chats did not record who sent a message. Those steps start unchecked because a button or agent may have supplied them. Use the arrows and Space to check the first one too. Press Enter.
 3. Name it `fix-addition`. Tab through the fields. Leave `math.js` as the text to change, enter `total.js` as an example and choose read and edit access. Choose command access only if the task needs to run commands. Keep the current model when offered, or let each run choose one. The flow omits account names.
 4. Press Enter. Review the example, access and both files. Your selected words and both input values go into the project. Check them for private details. Esc lets you go back. Press **y** to write the files.

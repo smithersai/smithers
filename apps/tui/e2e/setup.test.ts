@@ -89,6 +89,13 @@ test("a person looks around without a model, then connects one and keeps the con
   const { tui } = await bare({ saved: true })
   await tui.press(key.enter)
   await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat with no model")
+  expect(tui.screen()).toContain("Sandbox: the model can't read files or run commands")
+  expect(tui.screen()).toContain("smthrs code --plugin workspace")
+  await tui.type("/model")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("No model connected. Press esc, then type /login."), 15_000, "guidance")
+  await tui.press(key.escape)
+  await tui.until((screen) => !screen.includes("Select model"), 15_000, "closed picker")
 
   // A shell command needs no model. A message does, so it stays to be sent later.
   await tui.type("!echo looked-$((40 + 2))")
@@ -431,6 +438,7 @@ test("workspace asks before a first edit, and `smthrs -c` continues the conversa
     })
   const first = await smthrs("code --plugin workspace")
   await first.until(drawn, 150_000, "workspace chat")
+  expect(first.screen()).not.toContain("Sandbox:")
   await first.type("Fix the addition function.")
   await first.press(key.enter)
   await first.until((screen) => /\? edit math\.js[\s\S]*?y Allow once/.test(screen), 60_000, "edit approval")

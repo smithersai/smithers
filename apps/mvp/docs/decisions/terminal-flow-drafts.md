@@ -15,6 +15,12 @@ the draft separate from the evidence that [saving an existing run](../../../../p
 requires. Check the rendered instructions with two inputs offline. Running the
 flow with a new input requires a new plan and its own permissions.
 
+Keep project access a choice. Guided setup shows the PATH change before
+writing it and opens the selected mode only after a person chooses one.
+In chat, show how to start a workspace session. Continuing a conversation
+does not restore a grant to use project tools. A quoted sentence without
+a command should show how to use print mode without sending the text.
+
 For the first session, use the approval defaults of `smthrs code` when a
 person opens `smthrs` in a terminal. A script reading help must never be
 asked to sign in. A single explicit print prompt (`smthrs -p "…"`) should

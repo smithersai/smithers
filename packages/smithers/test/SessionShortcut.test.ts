@@ -107,6 +107,48 @@ describe("smthrs with no command", { timeout: 90_000 }, () => {
     expect((await run(argv)).launched).toBeUndefined()
   })
 
+  it.each(
+    [
+      [["--plugin", "workspace"], "--plugin workspace --approve ask"],
+      [["--plugin=workspace", "-c"], "--continue --plugin workspace --approve ask"],
+      [["-m", "openai:chosen"], "--model openai:chosen --approve ask"],
+      [
+        ["-p", "Explain math.js", "-m", "openai:chosen"],
+        "--model openai:chosen --print Explain math.js --approve deny"
+      ],
+      [["--model=openai:chosen", "--print", "ping"], "--model openai:chosen --print ping --approve deny"],
+      [["--plugin", "workspace", "-p", "Fix it"], "--print Fix it --plugin workspace --approve deny"],
+      [["-c", "-p", "status"], "--continue --print status --approve deny"],
+      [["--print=--approve=all", "--plugin", "workspace"], "--print=--approve=all --plugin workspace --approve deny"]
+    ] as const
+  )("passes session flags to `smthrs code`: %j", async (argv, launched) => {
+    const result = await run(argv, { SMITHERS_TUI_APPROVE: "all" })
+    expect(result.launched, result.output).toBe(launched)
+    expect(result.code).toBe(7)
+  })
+
+  it.each(
+    [
+      [["Explain math.js"], "To ask Smithers, run: smthrs --print \"<prompt>\""],
+      [["Explain math.js", "--plugin", "workspace"], "smthrs --print \"<prompt>\" --plugin=workspace"],
+      [["-p", "Explain", "math.js"], "Quote the whole prompt"],
+      [["-p", "--approve=all", "ping"], undefined],
+      [["-p", "--model=openai:chosen", "--plugin", "workspace"], "--print needs a prompt"],
+      [["-p", "ping", "-m"], "--model needs a value"],
+      [["-p", "ping", "--print=again"], "Use --print once"],
+      [["-p", "ping", "--plugin", "workspce"], "workspace"],
+      [["-p", "ping", "--unfamiliar"], undefined]
+    ] as const
+  )("starts nothing for %j", async (argv, message) => {
+    const result = await run(argv)
+    expect(result.launched).toBeUndefined()
+    if (message === undefined) return
+    expect(result.output).toContain(message)
+    expect(result.output).not.toContain("Jev")
+    expect(result.output).not.toContain("Explain math.js")
+    expect(result.code).toBe(1)
+  })
+
   it("leaves an explicit `smthrs tui` its own approval default", async () => {
     expect((await run(["tui"])).launched).toBe("")
     expect((await run(["tui", "-c"])).launched).toBe("--continue")

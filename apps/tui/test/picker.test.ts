@@ -482,7 +482,7 @@ test("undo names the run and lists every file with its box, counts or reason", (
 test.each(
   [
     [{ kind: "model", query: "x", selected: 0 }, "Select model", "No model matches \"x\""],
-    [{ kind: "worker-model", id: "w", query: "x", selected: 0 }, "Select model", "No worker-model matches \"x\""],
+    [{ kind: "worker-model", id: "w", query: "x", selected: 0 }, "Select model", "No model matches \"x\""],
     [{ kind: "filter", query: "x", selected: 0 }, "Filter chat", "No filter matches \"x\""],
     [{ kind: "resume", query: "x", selected: 0, sessions: [] }, "Resume session", "No sessions in this directory"]
   ] satisfies Array<[Picker.Picker, string, string]>
@@ -491,6 +491,29 @@ test.each(
   expect(Picker.title(picker, true)).toBe(title)
   expect(Picker.empty(picker, noEmpty, false)).toBe(empty)
   expect(Picker.empty(picker, noEmpty, true)).toBe(empty)
+})
+
+test("an empty model picker says how to connect a model only while none is connected", () => {
+  for (const query of ["", "sol"]) {
+    const text = Picker.empty({ kind: "model", query, selected: 0 }, noEmpty, false, false)
+    expect(text).toContain("/login")
+    for (const provider of ["OPENAI", "ANTHROPIC", "CEREBRAS", "GEMINI", "OPENROUTER", "MOONSHOT"]) {
+      expect(text).toContain(`${provider}_API_KEY`)
+    }
+  }
+  expect(Picker.empty({ kind: "model", query: "", selected: 0 }, noEmpty, false)).toBe("No models")
+})
+
+test("every key the empty model picker names connects a model", () => {
+  for (const name of Models.keyNames.split(/, | or /)) {
+    expect([name, Models.detectWithoutClaude({ [name]: "test-key" }).models.length > 0]).toEqual([name, true])
+  }
+})
+
+test("a resume query that matches nothing does not claim the directory has no sessions", () => {
+  const picker: Picker.Picker = { kind: "resume", query: "zzz", selected: 0, sessions }
+  expect(rows(picker)).toEqual([])
+  expect(Picker.empty(picker, noEmpty, false)).toBe("No session matches \"zzz\"")
 })
 
 test("flow empty message is lazy and palette distinguishes pending from settled searches", () => {

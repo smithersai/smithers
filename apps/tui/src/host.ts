@@ -173,6 +173,8 @@ export interface Meter {
 
 export interface Host {
   readonly cwd: string
+  /** What the model can reach: `code` is the sandbox, with no files or shell. Absent on test fakes. */
+  readonly plugin?: "code" | "workspace" | "supervised"
   /** The host's run token cap; absent when it is off. */
   readonly runCap?: number
   /**
@@ -361,6 +363,7 @@ export const make = (options: {
 }, boundary = tuiRuntime): Host => {
   const supervised = options.plugin === "supervised"
   const workspace = options.plugin !== undefined || options.box !== undefined
+  const plugin = options.plugin ?? (workspace ? "workspace" : "code")
   const approvalMode = workspace ? options.approvals ?? "ask" : "deny"
   // What each run already answered. Only `ask` consults it: `deny` refuses everything.
   const decided = new Approvals.Memory()
@@ -698,7 +701,7 @@ export const make = (options: {
             ...(supervised && box === undefined ? [Memory.source(memoryServices, memoryOptions)] : [])
           ],
         approvalMode === "ask",
-        options.plugin ?? (workspace ? "workspace" : "code")
+        plugin
       )
       // A worker whose agent may call `memory` starts with what `memory({ task })`
       // selects. The coordinator never does: Jev would sit in front of the
@@ -982,6 +985,7 @@ export const make = (options: {
 
   return {
     cwd: options.cwd,
+    plugin,
     ...(options.budget?.tokens === undefined ? {} : { runCap: options.budget.tokens.max }),
     judged: supervised,
     routes: catalog !== undefined,

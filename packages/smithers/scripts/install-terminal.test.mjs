@@ -115,7 +115,8 @@ else {
   appendFileSync(env.LOG + "/cli", JSON.stringify(args) + "\\n")
   appendFileSync(env.LOG + "/cwd", process.cwd() + "\\n")
   appendFileSync(env.LOG + "/session", JSON.stringify([env.SMITHERS_OPENAI_AUTH ?? null, process.stderr.isTTY === true]) + "\\n")
-  appendFileSync(env.LOG + "/keys", JSON.stringify([env.OPENAI_API_KEY ?? null, env.ANTHROPIC_API_KEY ?? null]) + "\\n")
+  appendFileSync(env.LOG + "/approve", (env.SMITHERS_TUI_APPROVE ?? "unset") + "\\n")
+  appendFileSync(env.LOG + "/keys",JSON.stringify([env.OPENAI_API_KEY ?? null, env.ANTHROPIC_API_KEY ?? null]) + "\\n")
   process.exitCode = 7
 }
 `)
@@ -156,11 +157,12 @@ else {
     /**
      * Runs the command on a real terminal, with `typed` waiting as its input. `script` starts a shell for the line, and
      * `exec` replaces it: a person's shell is not in the command's process group, so Ctrl+C must not end one here.
-     * `hidden` is typed once the command has turned the echo off.
+     * `hidden` is typed once the command has turned the echo off. A string in place of `args` is an installer action, run
+     * with the script on stdin as `curl | sh` does.
      */
     terminal: (args = [], extra = {}, { redirect = "", typed = "", hidden } = {}) => {
-      const line = args === "install-and-start"
-        ? 'exec /bin/sh -s -- start < "$INSTALLER"'
+      const line = typeof args === "string"
+        ? `exec /bin/sh -s -- ${args} < "$INSTALLER"`
         : `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
       const config = { ...options(extra), input: typed }
       if (hidden !== undefined) {
@@ -889,12 +891,162 @@ test("a refused or incomplete run changes nothing", posix, (t) => {
 
 test("install and start opens the original project after unlocking, retaining stricter approvals", terminal, (t) => {
   const box = machine(t)
-  assert.deepEqual(box.terminal("install-and-start").started, [["tui", "--approve", "ask"]])
+  // The pinned release opens a session and applies the approval setting itself.
+  assert.deepEqual(box.terminal("start").started, [[]])
   assert.deepEqual(box.calls("cwd"), [realpathSync(box.dir)])
   assert.equal(existsSync(join(box.root, ".smthrs-lock")), false)
-  assert.deepEqual(box.terminal("install-and-start", { SMITHERS_TUI_APPROVE: "deny" }).started,
-    [["tui", "--approve", "deny"]])
+  assert.deepEqual(box.terminal("start", { SMITHERS_TUI_APPROVE: "deny" }).started, [[]])
+  assert.deepEqual(box.calls("approve"), ["unset", "deny"])
   assert.equal(box.calls("curl").length, 1)
+})
+
+/** Runs `setup` for a person whose shell is zsh, unless the test says otherwise. */
+const setupRelease = (box, number) => {
+  box.publish(number)
+  writeFileSync(join(box.dir, "installer.sh"), box.pinned(number))
+}
+const setUp = (box, typed, extra = {}) => box.terminal("setup", { SHELL: "/bin/zsh", ...extra }, { typed })
+const pathLine = (box) => `export PATH=${quote(join(box.root, "bin"))}:"$PATH"`
+const profileText = (box) => `\n# Added by the smthrs installer\n${pathLine(box)}\n`
+
+test("setup adds the PATH line on a yes, then opens the project with workspace tools", terminal, (t) => {
+  const box = machine(t), profile = join(box.home, ".zshrc")
+  setupRelease(box, "1.0.0-rc.31")
+  // A last line without a newline must not swallow the new one.
+  writeFileSync(profile, "alias mine=true")
+  const { screen, started, status } = setUp(box, "y\n1\n")
+  assert.deepEqual([status, started], [7, [["code", "--plugin", "workspace"]]], screen)
+  assert.ok(screen.includes(`add this line to ${profile}:\n  ${pathLine(box)}\n`), screen)
+  assert.ok(screen.includes(`Open Smithers in ${box.dir}?`), screen)
+  assert.match(screen, /asks before edits and commands/)
+  assert.deepEqual(box.calls("cwd"), [box.dir])
+  assert.equal(existsSync(join(box.root, ".smthrs-lock")), false)
+  assert.equal(readFileSync(profile, "utf8"), `alias mine=true${profileText(box)}`)
+  assert.equal(box.shell(`. ${quote(profile)}\ncommand -v smthrs`).stdout, `${box.command}\n`)
+
+  // A second run finds the line and does not ask again.
+  const again = setUp(box, "q\n")
+  assert.deepEqual([again.status, again.started], [0, []], again.screen)
+  assert.match(again.screen, /already puts smthrs on your PATH/)
+  assert.equal(readFileSync(profile, "utf8"), `alias mine=true${profileText(box)}`)
+})
+
+test("setup changes no profile and opens nothing until a person says so", terminal, (t) => {
+  const box = machine(t)
+  setupRelease(box, "1.0.0-rc.31")
+  for (const answer of ["", "n", "maybe"]) {
+    const { screen, started, status } = setUp(box, `${answer}\n\n9\nq\n`)
+    assert.deepEqual([status, started], [0, []], screen)
+    assert.match(screen, /Your profile is unchanged/)
+    assert.equal(screen.split("Type 1, 2 or q.").length, 3, screen)
+    assert.ok(screen.includes(`From a project directory, run:\n  ${quote(box.command)}\n`), screen)
+    assert.deepEqual(readdirSync(box.home), [".smthrs"])
+  }
+})
+
+test("setup opens chat without workspace tools, and keeps a stricter approval", terminal, (t) => {
+  const box = machine(t)
+  setupRelease(box, "1.0.0-rc.31")
+  const chat = setUp(box, "n\n2\n")
+  assert.match(chat.screen, /Chat only: the model can't read files or run commands/)
+  assert.deepEqual(chat.started, [[]])
+  const denied = setUp(box, "n\n1\n", { SMITHERS_TUI_APPROVE: "deny" })
+  assert.match(denied.screen, /edits and commands stay denied/)
+  assert.doesNotMatch(denied.screen, /asks before edits/)
+  assert.deepEqual(denied.started, [["code", "--plugin", "workspace"]])
+  assert.deepEqual(box.calls("approve"), ["unset", "deny"])
+})
+
+test("setup on the preceding release opens code without promising a sandbox", terminal, (t) => {
+  const box = machine(t)
+  setupRelease(box, "1.0.0-rc.30")
+  const { screen, started } = setUp(box, "n\n2\n1\n")
+  assert.doesNotMatch(screen, /Chat only/)
+  assert.deepEqual(started, [["code"]])
+})
+
+test("setup does not describe a configured cloud workspace as chat only", terminal, (t) => {
+  const box = machine(t)
+  setupRelease(box, "1.0.0-rc.31")
+  const { screen, started } = setUp(box, "n\n2\nq\n", { SMITHERS_BOX: "test/work/id" })
+  assert.doesNotMatch(screen, /Chat only/)
+  assert.deepEqual(started, [])
+})
+
+test("setup does not ask about a PATH that already has the command, and names one it would replace", terminal, (t) => {
+  const box = machine(t), other = join(box.dir, "other")
+  const { screen, status } = setUp(box, "q\n", { PATH: `${box.root}/bin:${box.tools}` })
+  assert.equal(status, 0, screen)
+  assert.doesNotMatch(screen, /Add it now|export PATH/)
+  box.program(join(other, "smthrs"), "exit 0")
+  const replaced = setUp(box, "n\nq\n", { PATH: `${other}:${box.tools}` })
+  assert.ok(replaced.screen.includes(`instead of ${other}/smthrs.`), replaced.screen)
+})
+
+test("setup picks the profile that zsh or bash reads in a new terminal", terminal, (t) => {
+  const linux = machine(t)
+  setUp(linux, "y\nq\n", { SHELL: "/usr/bin/bash" })
+  assert.equal(readFileSync(join(linux.home, ".bashrc"), "utf8"), profileText(linux))
+  const dots = join(linux.dir, "dots")
+  mkdirSync(dots)
+  setUp(linux, "y\nq\n", { ZDOTDIR: dots })
+  assert.equal(readFileSync(join(dots, ".zshrc"), "utf8"), profileText(linux))
+
+  const mac = machine(t, { system: "Darwin", cpu: "arm64", target: "darwin-arm64" }), bash = { SHELL: "/bin/bash" }
+  // A new .bash_profile would stop bash reading this file.
+  writeFileSync(join(mac.home, ".profile"), "")
+  setUp(mac, "y\nq\n", bash)
+  assert.equal(readFileSync(join(mac.home, ".profile"), "utf8"), profileText(mac))
+  assert.equal(existsSync(join(mac.home, ".bash_profile")), false)
+  rmSync(join(mac.home, ".profile"))
+  setUp(mac, "y\nq\n", bash)
+  assert.equal(readFileSync(join(mac.home, ".bash_profile"), "utf8"), profileText(mac))
+})
+
+test("setup prints a line to copy when it cannot edit the profile safely", terminal, (t) => {
+  const box = machine(t), profile = join(box.home, ".zshrc"), linked = join(box.dir, "dotfiles-zshrc")
+  const copies = (extra, text) => {
+    const { screen, started, status } = setUp(box, "q\n", extra)
+    assert.deepEqual([status, started], [0, []], screen)
+    assert.doesNotMatch(screen, /Add it now/)
+    assert.ok(screen.includes(text), screen)
+  }
+  writeFileSync(linked, "mine\n")
+  symlinkSync(linked, profile)
+  copies({}, `  ${pathLine(box)}\n`)
+  assert.equal(readFileSync(linked, "utf8"), "mine\n")
+  rmSync(profile)
+  mkdirSync(profile)
+  copies({}, `  ${pathLine(box)}\n`)
+  assert.deepEqual(readdirSync(profile), [])
+  rmSync(profile, { recursive: true })
+  copies({ ZDOTDIR: join(box.dir, "missing") }, `  ${pathLine(box)}\n`)
+  copies({ SHELL: "/bin/sh" }, `  ${pathLine(box)}\n`)
+  copies({ SHELL: "/usr/bin/fish" }, `  fish_add_path ${quote(join(box.root, "bin"))}\n`)
+  assert.deepEqual(readdirSync(box.home), [".smthrs"])
+})
+
+test("setup refuses a pipe, CI and coding agents before it installs anything", terminal, (t) => {
+  const box = machine(t)
+  fails(box.install(["setup"]), /Use setup from an interactive terminal/)
+  for (const extra of [
+    { CI: "true" }, { GITHUB_ACTIONS: "true" }, { CLAUDECODE: "1" }, { CODEX_THREAD_ID: "id" }, { PI_SESSION_ID: "id" },
+    { SMITHERS_DELEGATE_ACT: "agent" }, { SMITHERS_AUDIENCE: "agent" }, { TERM: "dumb" }
+  ]) {
+    const { screen, started, status } = setUp(box, "y\n1\n", extra)
+    assert.deepEqual([status, started], [1, []], JSON.stringify(extra) + screen)
+    assert.match(screen, /Use setup from an interactive terminal/)
+  }
+  assert.deepEqual(readdirSync(box.home), [])
+  assert.deepEqual(box.calls("curl"), [])
+})
+
+test("a plain install at a terminal asks nothing and opens nothing", terminal, (t) => {
+  const box = machine(t)
+  const { screen, started, status } = box.terminal("install", { SHELL: "/bin/zsh" }, { typed: "y\n1\n" })
+  assert.deepEqual([status, started], [0, []], screen)
+  assert.doesNotMatch(screen, /Add it now|Open Smithers in/)
+  assert.deepEqual(readdirSync(box.home), [".smthrs"])
 })
 
 test("start never reads a prompt from a pipe or launches in CI", posix, (t) => {

@@ -269,6 +269,7 @@ export function CompletionMenu(props: {
   readonly selected: number
   readonly seat: string
   readonly rows?: number
+  readonly width?: number
 }) {
   const { menu, seat } = props
   return (
@@ -292,7 +293,15 @@ export function CompletionMenu(props: {
           selected={props.selected}
           height={Math.min(props.rows ?? menuRows, Math.max(1, menu.items.length))}
           background={color.element}
-          empty={menu.kind === "command" ? "No matching commands" : "No matches"}
+          empty={menu.kind === "command"
+            ? "No matching commands"
+            : seat === Models.unconnected && menu.kind === "argument" && menu.query.startsWith("model ")
+            ? "No model connected · /login"
+            : "No matches"}
+          {
+            // The bar takes one cell.
+            ...(props.width === undefined ? {} : { width: props.width - 1 })
+          }
         />
       </box>
     </box>
@@ -343,6 +352,7 @@ export function PickerDialog(props: {
           height={Math.min(rows.length, visible)}
           background={color.surface}
           empty={props.empty}
+          width={props.width - 4}
         />
       </box>
       {props.keys === undefined ? null : (

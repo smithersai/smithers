@@ -4,7 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
 #
 # Run it again to upgrade. End the command with `sh -s -- repair` or `sh -s -- uninstall` for those.
-# It writes only to ~/.smthrs, or to SMTHRS_INSTALL_DIR.
+# `sh -s -- setup` installs, then asks about your PATH and what to open. `sh -s -- start` installs and opens a session.
+# It writes only to ~/.smthrs, or to SMTHRS_INSTALL_DIR. Setup also adds a line to your shell profile if you answer y.
 #
 # Each Node and each release goes into a new directory, cli/<version>.<id> or node/<version>.<id>, that is never
 # changed once it works. Renaming one file, bin/smthrs, switches to it. Only then are older directories deleted, and
@@ -17,7 +18,7 @@ node_version=26.15.1
 entry=node_modules/@smthrs/cli/bin/smithers.mjs
 # What npm installs. The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on
 # PATH, so an empty package takes its place on every platform. After an edit here, run lock-terminal.mjs beside this file.
-# Match the Effect bundled in the TUI. With 4.2's SpanNameGenerator the 4.1 client crashes on the first model request.
+# Pin the tested Effect version even when npm offers a newer compatible peer.
 manifest='{"private":true,"dependencies":{"@smthrs/cli":"'$version'","effect":"4.1.1"},"overrides":{
 "@anthropic-ai/claude-agent-sdk-darwin-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-darwin-x64":"file:./unused",
 "@anthropic-ai/claude-agent-sdk-linux-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-arm64-musl":"file:./unused",
@@ -352,22 +353,150 @@ set_up() {
   say "Installed smthrs $version"
   say "  Command  $root/bin/smthrs"
   say "  Node     $node"
-  say ""
+}
+
+on_path() { [ "$(command -v smthrs)" = "$root/bin/smthrs" ]; }
+
+say_command() {
   typed=smthrs
-  if [ "$(command -v smthrs)" != "$root/bin/smthrs" ]; then typed=$(quote "$root/bin/smthrs"); fi
+  if ! on_path; then typed=$(quote "$root/bin/smthrs"); fi
+  say ""
   say "From a project directory, run:"
   say "  $typed"
   say "Add -c to continue the latest session there, or -r to pick one."
-  if [ "$typed" != smthrs ]; then
-    say ""
-    say "To type smthrs instead, run this or add it to your shell profile:"
-    say "  export PATH=$(quote "$root/bin"):\"\$PATH\""
-  fi
+}
+
+say_jj() {
   if [ -z "${SMITHERS_JJ_PATH-}" ] && ! command -v jj >/dev/null 2>&1; then
     say ""
     say "Flows that edit files need jj, which is not on your PATH. Chat does not. To install it:"
     say "  https://jj-vcs.github.io/jj/latest/install-and-setup/"
   fi
+}
+
+# What install and start print. Nothing here asks a question.
+say_steps() {
+  say_command
+  if ! on_path; then
+    say ""
+    say "To type smthrs instead, run this or add it to your shell profile:"
+    say "  $path_line"
+  fi
+  say_jj
+}
+
+# Setup asks questions, so it needs a person: a real terminal, and no CI or coding agent.
+person() {
+  [ -t 1 ] && [ -t 2 ] && ( : </dev/tty ) 2>/dev/null &&
+    [ "${TERM-}" != dumb ] && [ "${SMITHERS_AUDIENCE-}" != agent ] || return 1
+  for names in 'CI|CONTINUOUS_INTEGRATION|BUILD_NUMBER|GITHUB_ACTIONS|TF_BUILD|SMITHERS_DELEGATE_ACT|SMITHERS_INSIDE_RUN' \
+    'AGENT|CLAUDECODE|OPENCODE|CODEX_(CI|THREAD_ID|SESSION_ID)|GEMINI_CLI|CURSOR_AGENT|COPILOT_CLI' \
+    'CLINE_ACTIVE|ROO_ACTIVE|QWEN_CODE|PI_SESSION_ID|OPENCLAW_SHELL|GOOSE_TERMINAL|AMP_CURRENT_THREAD_ID'; do
+    if env | grep -Eq "^($names)=."; then return 1; fi
+  done
+}
+
+# Reads one line into $answer. The script itself may be on stdin. At the end of input there is nobody left to ask.
+ask() { IFS= read -r answer </dev/tty || { say ""; exit 0; }; }
+
+# Sets $profile to the file a new terminal reads. Fails when that is not known, or a line cannot be added to it safely.
+find_profile() {
+  shell=${SHELL-}
+  case "${shell##*/} $(uname -s)" in
+    "zsh "*) profile=${ZDOTDIR:-${HOME-}}/.zshrc ;;
+    # A macOS terminal starts a login shell, and bash then reads only the first of these.
+    "bash Darwin")
+      for name in .bash_profile .bash_login .profile; do
+        profile=${HOME-}/$name
+        if [ -e "$profile" ] || [ -L "$profile" ]; then break; fi
+        profile=${HOME-}/.bash_profile
+      done ;;
+    "bash "*) profile=${HOME-}/.bashrc ;;
+    *) return 1 ;;
+  esac
+  # PATH cannot hold a directory with a colon, and the line must stay one line.
+  case "$root" in *:* | *'
+'*) return 1 ;; esac
+  case "$profile" in /*) ;; *) return 1 ;; esac
+  # A linked profile usually belongs to a dotfiles repository, which is the person's to edit.
+  if [ -L "$profile" ]; then return 1; fi
+  if [ -e "$profile" ]; then
+    [ -f "$profile" ] && [ -r "$profile" ] && [ -w "$profile" ]
+  else
+    [ -d "${profile%/*}" ] && [ -w "${profile%/*}" ]
+  fi
+}
+
+offer_path() {
+  say ""
+  if ! find_profile; then
+    case "${SHELL-}" in
+      */fish)
+        say "To type smthrs in any directory, run this once in fish:"
+        say "  fish_add_path $(quote "$root/bin")" ;;
+      *)
+        say "Setup cannot safely edit your shell profile. To type smthrs in any directory, add this line to it:"
+        say "  $path_line" ;;
+    esac
+    return
+  fi
+  if grep -Fxq -e "$path_line" "$profile" 2>/dev/null; then
+    say "$profile already puts smthrs on your PATH. Open a new terminal to use it."
+    return
+  fi
+  say "To type smthrs in any directory, add this line to $profile:"
+  say "  $path_line"
+  other=$(command -v smthrs) || other=
+  if [ -n "$other" ]; then say "New terminals will then run it instead of $other."; fi
+  printf 'Add it now? [y/N] '
+  ask
+  case "$answer" in
+    y | Y | yes) ;;
+    *) say "Your profile is unchanged."; return ;;
+  esac
+  # The profile or login shell's choice of startup file may have changed while we waited.
+  chosen=$profile
+  if ! find_profile || [ "$chosen" != "$profile" ]; then
+    say "Your profile changed. No line added."
+    return
+  fi
+  # The first newline ends a last line that has none.
+  if printf '\n# Added by the smthrs installer\n%s\n' "$path_line" >>"$profile"; then
+    say "Added. Open a new terminal to type smthrs."
+  else
+    say "Could not write to $profile. Add the line yourself."
+  fi
+}
+
+# Asks what to open in the directory setup was run from. Smithers decides approvals, and keeps a stricter setting.
+offer_session() {
+  rule="asks before edits and commands"
+  if [ "${SMITHERS_TUI_APPROVE-}" = deny ]; then rule="edits and commands stay denied"; fi
+  say ""
+  say "Open Smithers in $(pwd)?"
+  say ""
+  say "  1  Work on this project: reads files, $rule"
+  # The public pin advances only after publication. Earlier commands have no chat-only plugin.
+  chat=yes
+  case "$version" in 1.0.0-rc.29 | 1.0.0-rc.30) chat=no ;; esac
+  if [ -n "${SMITHERS_BOX-}" ]; then chat=no; fi
+  if [ "$chat" = yes ]; then say "  2  Chat only: the model can't read files or run commands"; fi
+  say "  q  Finish"
+  while :; do
+    printf '\n> '
+    ask
+    case "$answer" in
+      1)
+        case "$version" in
+          1.0.0-rc.29) exec "$root/bin/smthrs" </dev/tty ;;
+          1.0.0-rc.30) exec "$root/bin/smthrs" code </dev/tty ;;
+          *) exec "$root/bin/smthrs" code --plugin workspace </dev/tty ;;
+        esac ;;
+      2) if [ "$chat" = yes ]; then exec "$root/bin/smthrs" </dev/tty; fi ;;
+      q) say_command; return ;;
+    esac
+    if [ "$chat" = yes ]; then say "Type 1, 2 or q."; else say "Type 1 or q."; fi
+  done
 }
 
 uninstall() {
@@ -393,18 +522,28 @@ main() {
   case "$root" in /*) ;; *) die "SMTHRS_INSTALL_DIR must be an absolute path to a directory for this install." ;; esac
   marker=$root/$mark
   lock=$root/.smthrs-lock
+  path_line="export PATH=$(quote "$root/bin"):\"\$PATH\""
   case "$action" in
+    setup)
+      [ "$#" = 1 ] && person ||
+        die "Use setup from an interactive terminal in your project, or omit setup to install only."
+      # As for start: the subshell keeps this directory and releases the lock before any question.
+      ( action=install; set_up )
+      say_jj
+      if ! on_path; then offer_path; fi
+      offer_session
+      ;;
     start)
       # Keep the installer in its own directory and release its lock before
       # opening the user's project. Never hand the download pipe to the TUI.
       [ "$#" = 1 ] && [ -t 1 ] && [ -t 2 ] && [ -z "${CI-}" ] && ( : </dev/tty ) 2>/dev/null ||
         die "Use start from an interactive terminal in your project, or omit start to install only."
-      ( action=install; set_up )
+      ( action=install; set_up; say_steps )
       exec "$root/bin/smthrs" </dev/tty
       ;;
-    install | repair) set_up ;;
+    install | repair) set_up; say_steps ;;
     uninstall) uninstall ;;
-    *) die "Unknown action: $action. Use install, start, repair or uninstall." ;;
+    *) die "Unknown action: $action. Use install, setup, start, repair or uninstall." ;;
   esac
 }
 

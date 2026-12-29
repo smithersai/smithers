@@ -60,6 +60,11 @@ export const run = async (
     const connected = await Setup.connect(available, process.env, connecting?.draft !== undefined)
     if ("exit" in connected) process.exit(connected.exit)
     available = connected
+  } else if (requestedSeat?.startsWith("replay:") !== true) {
+    // Print mode and an explicit model skip the menu. A sole provider key cannot judge, so nothing is
+    // routed; only that fact is taken, and the model stays the one detected or named.
+    const answering = await tuiRuntime.runPromise(Models.answering(available, Models.logins))
+    if (answering?.unjudged === true) available = { ...available, unjudged: true }
   }
   const seat = requestedSeat ?? available.defaultSeat
   if (seat === undefined) {

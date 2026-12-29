@@ -94,6 +94,7 @@ test("the default has no ambient tools or project context and keeps JavaScript s
     const requests = events.filter((event) => event._tag === "model-requested")
     expect(requests).toHaveLength(2)
     expect(JSON.stringify(requests)).not.toMatch(/secret-workspace-instructions|Example bug fix|Your realm holds/)
+    expect(host.plugin).toBe("code")
     expect(host.judged).toBe(false)
     expect(host.memory).toBeUndefined()
     const restore = Approvals.restored((requests) => host.approvals!.authorize(requests))
@@ -134,6 +135,7 @@ test("the workspace plugin grants reads, enforces write policy, and leaves super
     expect(flows).not.toContain("memory")
     expect(flows).not.toContain("agent.delegate")
     expect(readFileSync(join(cwd, "note.txt"), "utf8")).toBe("original")
+    expect(host.plugin).toBe("workspace")
     expect(host.judged).toBe(false)
   } finally {
     await host.dispose()

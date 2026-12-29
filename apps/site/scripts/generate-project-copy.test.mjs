@@ -79,8 +79,8 @@ test("the README's terminal path follows project.json and refuses a missing step
   const readme = readFileSync(join(root, "README.md"), "utf8")
   const section = readme.split("## Start in your terminal\n")[1]?.split("\n## ")[0]
   assert.ok(section, "the README must open with the terminal path")
-  assert.ok(section.includes("install-terminal.sh | sh -s -- start"), "install and open the current project")
-  assert.ok(section.includes("Omit `-s -- start` to install only."), "also explain installation without launch")
+  assert.ok(section.includes("install-terminal.sh | sh -s -- setup"), "install and open the current project")
+  assert.ok(section.includes("Omit `-s -- setup` to install only."), "also explain installation without launch")
   const { openaiLogin, start, task } = project.install.terminal
   for (const text of [project.install.cli, "Node.js 99.1.0 or later", openaiLogin, start, task]) {
     assert.ok(section.includes(text), text)

@@ -36,6 +36,9 @@ Press Ctrl+O to inspect the program, output, calls and timing.
 | `smthrs code --plugin workspace`  | Read project instructions, inspect files and request edits and shell commands  |
 | `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
 
+The sandbox home screen names these limits and the workspace launch command
+when the terminal has room.
+
 The workspace plugin uses the same short cell loop. Both plugins ask before
 consequential actions interactively and deny them in print mode by default.
 `--approve all` explicitly allows those actions for an enabled plugin.
@@ -61,8 +64,8 @@ bun run tui --model openai:gpt-6.1-sol
 At a terminal, `smthrs` with no command starts `smthrs code`, which starts in the sandbox. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
 instead. For one answer, `smthrs -p "Compute 6 * 7"` works in a terminal or
-a script and denies edits and shell commands. Use `smthrs code -p` for more
-options in a source build. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
+a script and denies edits and shell commands. Add `-m provider:model` to select a model. For a
+file question, use `smthrs --plugin workspace -p "Explain math.js"`. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
 also provides these shortcuts for the published CLI.
 
 After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)
@@ -143,7 +146,8 @@ A flow run you resume in a later session needs the key again, typed or exported.
 
 Press Enter at the menu to look around without a model. Shell commands
 (`!cmd`), files, keys, `/` commands and saved conversations work.
-Type `/connect` or `/login` to return to setup. If you write a message
+Type `/connect` or `/login` to return to setup. An empty `/model` names
+`/login` and the provider keys you can set. If you write a message
 first, pressing Enter opens setup and keeps the text in memory. When you
 return to the conversation, review the draft and press Enter to send it. A flow or worker that needs a model can't run until then.
 
@@ -432,6 +436,10 @@ Sessions are owner-only JSONL under `~/.smithers/tui/sessions/<cwd>--<hash>/`
 damaged earlier is renamed `.damaged` and left out of the list. Credential
 shapes in prompts, shell output and flow calls are saved as `[REDACTED]`; file
 patches keep their bytes so undo can apply them.
+
+`/resume` lists each conversation by its name, else its first message, else its
+first `/flow` line, else `Untitled conversation`. It redacts credential shapes
+again, so a file from an older build does not show one.
 
 Long cwd slugs are bounded to the filesystem's filename limit; the full path
 still determines the hash. Existing session folders remain readable.

@@ -15,19 +15,21 @@ This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux 
 
 ## Start in your terminal
 
-On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project. The installer downloads and checks Node.js if needed.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
 
-To skip the menu, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+If you have no model connected, choose a login or enter a key for this session. To practice without an account, run `smthrs try`. To reuse a conversation, type [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) in the terminal.
 
 ### With npm
 
-Use the installer above for a tested set of dependencies. With a global npm install, an incompatible version of Effect can stop the first reply. If you see “Worker stopped unexpectedly”, run the installer and start `~/.smthrs/bin/smthrs`.
+If you already installed Smithers with guided setup, skip the npm install command below.
 
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
@@ -49,10 +51,10 @@ Smithers uses a login or key you already have. Set up one of these in the shell 
 
 ```sh
 cd path/to/your/repo
-smthrs tui
+smthrs code
 ```
 
-The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+To request confirmation explicitly, start with `smthrs code --approve ask`. Press **y** to allow an action or **n** to refuse it.
 
 If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
 
@@ -64,22 +66,13 @@ Find an untested edge case, add a test for it, then run the tests and show me th
 
 Read the diff and run the tests yourself before you commit.
 
-### Unreleased: start with `smthrs`
-
-The installer also provides the session shortcuts below. The practice repair, browsing without a model and saving a flow from chat are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
-
-```sh
-cd path/to/your/repo
-smthrs
-```
-
-The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+### Continue a conversation or save it as a flow
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
-Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Files, shell commands and `/` commands work without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Use `/help` to explore commands without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
 
-Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+Continue the latest conversation in the directory with `smthrs code -c`, or pick one with `smthrs -r`.
 
 To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
 

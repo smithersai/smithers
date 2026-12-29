@@ -171,6 +171,7 @@ export type Record =
 export interface Summary {
   readonly file: string
   readonly name: string | undefined
+  /** The first message, else the first `/flow` line, else `Untitled conversation`. */
   readonly firstPrompt: string
   readonly modified: number
   /** Set on a fork: the session file it was forked from. */
@@ -708,6 +709,9 @@ export const quarantine = (file: string, error: unknown): string => {
   }
 }
 
+/** The records a listing reads. */
+const listed = /^\{"type":"(session|user|name|flow-command)"/
+
 /** Stream metadata lines only; event payloads never accumulate in memory. */
 function* metadata(file: string): Generator<string> {
   const fd = openSync(file, "r")
@@ -723,7 +727,7 @@ function* metadata(file: string): Generator<string> {
       for (let i = 0; i < parts.length; i++) {
         if (!skip) {
           line += parts[i]!
-          if (line.length >= 32 && !/^\{"type":"(session|user|name)"/.test(line)) {
+          if (line.length >= 32 && !listed.test(line)) {
             skip = true
             line = ""
           }
@@ -741,15 +745,22 @@ function* metadata(file: string): Generator<string> {
   }
 }
 
-/** A listing parses only the header, the first prompt and names, and skips a damaged file instead of failing the list. */
+/**
+ * A listing parses only the header, the first prompt, the first `/flow` line and names, and skips a damaged file
+ * instead of failing the list. What it shows is redacted again: an older build may have saved a credential.
+ */
 const summary = (file: string): (Summary & { readonly cwd?: string }) | undefined => {
   let header: Record | undefined
   let first: Record | undefined
+  let flow: Record | undefined
   let named: Record | undefined
   try {
     for (const line of metadata(file)) {
-      const type = /^\{"type":"(session|user|name)"/.exec(line)?.[1]
-      if (type === undefined || (type === "user" && first !== undefined)) continue
+      const type = listed.exec(line)?.[1]
+      if (
+        type === undefined || (type === "user" && first !== undefined) ||
+        (type === "flow-command" && flow !== undefined)
+      ) continue
       let record: Record
       try {
         record = JSON.parse(line) as Record
@@ -758,13 +769,18 @@ const summary = (file: string): (Summary & { readonly cwd?: string }) | undefine
       }
       if (record.type === "session") header ??= record
       else if (record.type === "user") first = record
+      else if (record.type === "flow-command") flow = record
       else named = record
     }
     return {
       file,
       ...(header?.type === "session" && header.parent !== undefined ? { parent: header.parent } : {}),
-      name: named?.type === "name" ? named.name : undefined,
-      firstPrompt: first?.type === "user" ? first.text : basename(file),
+      name: named?.type === "name" ? text(named.name) : undefined,
+      firstPrompt: first?.type === "user"
+        ? text(first.text)
+        : flow?.type === "flow-command"
+        ? text(flow.command.request)
+        : "Untitled conversation",
       modified: statSync(file).mtimeMs,
       ...(header?.type === "session" ? { cwd: header.cwd } : {})
     }

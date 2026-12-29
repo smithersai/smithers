@@ -213,6 +213,38 @@ describe("session files", () => {
     writer.append({ type: "name", name: "second name" })
     expect(Session.list("/work/repo")).toMatchObject([{ name: "second name", firstPrompt: "one" }])
   })
+
+  it("summarizes a session without a message by its first /flow line, else as untitled, never by its file", () => {
+    const flow = (id: string, request: string): Session.Record => ({
+      type: "flow-command",
+      command: { id, flow: "review", argument: "", request, at: 1 }
+    })
+    const flows = Session.create("/work/flows")
+    flows.append(flow("a", "/flow review src"))
+    flows.append({ type: "flow-command-dispatched", id: "a" })
+    flows.append(flow("b", "/flow review test"))
+    expect(Session.list("/work/flows").map((row) => row.firstPrompt)).toEqual(["/flow review src"])
+    flows.append({ type: "user", at: 2, text: "explain it" })
+    expect(Session.list("/work/flows").map((row) => row.firstPrompt)).toEqual(["explain it"])
+    const shell = Session.create("/work/shell")
+    shell.append({ type: "flow-command-dispatched", id: "a" })
+    expect(Session.list("/work/shell").map((row) => row.firstPrompt)).toEqual(["Untitled conversation"])
+  })
+
+  it("redacts a credential an older build saved in a name or first message", () => {
+    const secret = "sk-ant-api03-Qx7Lm2Vb9Tz4Rk8Wp1Ns6Hd3"
+    const writer = Session.create("/work/old")
+    writer.append({ type: "compact", at: 1, dropped: 0 })
+    // Written past the writer, which redacts.
+    appendFileSync(
+      writer.file,
+      [{ type: "user", at: 1, text: `rotate ${secret}` }, { type: "name", name: `use ${secret}` }]
+        .map((record) => JSON.stringify(record) + "\n").join("")
+    )
+    const [row] = Session.list("/work/old")
+    expect(JSON.stringify(row)).not.toContain(secret)
+    expect(row).toMatchObject({ name: "use [REDACTED_API_KEY]", firstPrompt: "rotate [REDACTED_API_KEY]" })
+  })
 })
 
 describe("Session.guarded", () => {

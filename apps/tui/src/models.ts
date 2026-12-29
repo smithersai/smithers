@@ -94,6 +94,11 @@ export const withoutModel = (available: Available): Available => ({
 export type KeyVariable = "OPENAI_API_KEY" | "ANTHROPIC_API_KEY"
 const keyVariables: ReadonlyArray<KeyVariable> = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]
 
+/** The provider keys read only from the environment, as a sentence lists them. */
+export const exportedKeyNames = "CEREBRAS_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY or MOONSHOT_API_KEY"
+/** Every provider key a model can run on, as a sentence lists them. */
+export const keyNames = `${keyVariables.join(", ")}, ${exportedKeyNames}`
+
 /**
  * `environment` with a key typed for this session. The seat resolver reads the
  * key by name; it is not enumerable, so a child's environment, a spread and

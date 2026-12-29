@@ -35,8 +35,8 @@ const connections = ({ codex, claude }: Models.Logins, offered: ReadonlySet<stri
   `  ChatGPT  ${missing(codex, offered.has("codex"))}`,
   `  Claude   ${missing(claude, offered.has("claude"))}`,
   offered.has("key")
-    ? "  API key  Enter one below for this session, or set another provider's key and start again."
-    : "  API key  Set OPENAI_API_KEY, ANTHROPIC_API_KEY or another provider's key."
+    ? `  API key  Enter one below for this session, or set ${Models.exportedKeyNames} and start again.`
+    : `  API key  Set ${Models.keyNames}.`
 ]
 
 /** What print mode says instead of answering. */

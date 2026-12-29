@@ -3229,6 +3229,7 @@ export function App(props: AppProps) {
                     width={width}
                     flows={catalog.filter((entry) => !entry.unloaded)}
                     rows={chatHeight - 15}
+                    sandbox={props.host.plugin === "code"}
                     onRun={(name) => command(`/flow ${name}`)}
                   />
                 )
@@ -3351,6 +3352,7 @@ export function App(props: AppProps) {
                 selected={menuIndex}
                 seat={seat}
                 rows={completionRows}
+                width={width}
               />
             )}
           {sideChat ?
@@ -3495,7 +3497,8 @@ export function App(props: AppProps) {
                 ? "Opening flows"
                 : "No flows"
             },
-            search?.status === "running"
+            search?.status === "running",
+            props.seat !== Models.unconnected
           )}
           width={Math.min(72, dimensions.width - 4)}
           height={dimensions.height}

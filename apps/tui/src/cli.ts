@@ -83,7 +83,9 @@ export const parse = (args: ReadonlyArray<string>, cwd: string) => {
     try {
       if (!statSync(directory).isDirectory()) return { error: `Not a directory: ${directory}` } as const
     } catch {
-      return { error: `Cannot open directory: ${directory}` } as const
+      // A quoted sentence is a prompt without its flag.
+      const hint = /\S\s+\S/.test(positionals[0] ?? "") ? ". To ask a question, use --print <prompt>" : ""
+      return { error: `Cannot open directory: ${directory}${hint}` } as const
     }
     return { values, cwd: directory } as const
   } catch (error) {

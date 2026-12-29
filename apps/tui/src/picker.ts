@@ -8,7 +8,7 @@ import * as Catalog from "./catalog.ts"
 import * as Editor from "./editor.ts"
 import * as Failures from "./failures.ts"
 import * as Fuzzy from "./fuzzy.ts"
-import type * as Models from "./models.ts"
+import * as Models from "./models.ts"
 import * as Palette from "./palette.ts"
 import * as SaveFlow from "./save-flow.ts"
 import * as Search from "./search.ts"
@@ -206,10 +206,16 @@ export const title = (picker: Picker, truncated: boolean): string =>
     ? "Save as flow: choose the steps"
     : "Resume session"
 
-/** What the dialog says with no rows. */
-export const empty = (picker: Picker, flows: () => string, searching: boolean): string =>
+/** What the dialog says with no rows; `connected` is false in a terminal opened without a model. */
+export const empty = (picker: Picker, flows: () => string, searching: boolean, connected = true): string =>
   picker.kind === "resume"
-    ? "No sessions in this directory"
+    ? picker.sessions.length === 0 ? "No sessions in this directory" : `No session matches "${picker.query}"`
+    : picker.kind === "model" || picker.kind === "worker-model"
+    ? !connected
+      ? `No model connected. Press esc, then type /login. Or set ${Models.keyNames} and start again.`
+      : picker.query === ""
+      ? "No models"
+      : `No model matches "${picker.query}"`
     : picker.kind === "flows"
     ? flows()
     : picker.kind === "palette"

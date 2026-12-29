@@ -7,7 +7,7 @@ import type * as Complete from "../src/complete.ts"
 import type * as Extension from "../src/extension.ts"
 import type { FlowForm } from "../src/key-dispatch.ts"
 import * as Keys from "../src/keys.ts"
-import type * as Models from "../src/models.ts"
+import * as Models from "../src/models.ts"
 import * as Transcript from "../src/transcript.ts"
 
 let setup: Awaited<ReturnType<typeof testRender>> | undefined
@@ -183,6 +183,14 @@ test.each([["command", "No matching commands"], ["argument", "No matches"], ["fi
     expect(frame.trim()).toBe(`┃${message}`)
   }
 )
+test("the /model menu points to /login only when no model is connected", async () => {
+  const menu = (query: string) => ({ ...completion("argument", []), query })
+  const frame = await draw(<AppView.CompletionMenu menu={menu("model ")} selected={0} seat={Models.unconnected} />)
+  expect(frame.trim()).toBe("┃No model connected · /login")
+  await act(async () => setup!.renderer.destroy())
+  const flows = await draw(<AppView.CompletionMenu menu={menu("flow ")} selected={0} seat={Models.unconnected} />)
+  expect(flows.trim()).toBe("┃No matches")
+})
 test.each(["/model test:model"] as const)(
   "argument completion marks current %s",
   async (insert) => {

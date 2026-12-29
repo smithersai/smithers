@@ -111,6 +111,20 @@ test("/help opens the command list before a model is connected", async () => {
   expect(connects).toEqual([])
 })
 
+test("/model with no model says how to connect one, and /login from there opens setup", async () => {
+  await mount(Models.unconnected)
+  await enter("/model")
+  await until(() => setup!.captureCharFrame().includes("Select model"))
+  expect(setup!.captureCharFrame()).toContain("No model connected. Press esc, then type /login.")
+  expect(setup!.captureCharFrame()).toContain("OPENAI_API_KEY")
+  await act(async () => setup!.mockInput.pressEscape())
+  await until(() => !setup!.captureCharFrame().includes("Select model"))
+  await enter("/login")
+  await until(() => connects.length === 1)
+  expect(drafts).toEqual([undefined])
+  expect(runs).toBe(0)
+})
+
 test("a first message opens setup without starting a turn or writing the message", async () => {
   await mount(Models.unconnected)
   await enter("fix the failing test")
