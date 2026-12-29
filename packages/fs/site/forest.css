@@ -60,16 +60,18 @@
 .home.trees .local-actions { display: flex; margin-top: clamp(24px, 3.8vh, 42px); justify-content: center }
 .trees .action.primary { white-space: nowrap;
   min-height: 54px; min-width: 220px; gap: 12px; font-weight: 560;
-  letter-spacing: -.02em; color: #14372b; isolation: isolate; position: relative;
+  letter-spacing: -.02em; color: #14372b; position: relative; appearance: none; transition: none;
   padding: 0 27px 0 38px; font-size: 17px; border: 0; background: transparent; box-shadow: none
 }
+/* Keep the leaf face painted below its label. Only the decorations move on hover. */
+.trees .action.primary :is(span, .branch-arrow) { position: relative }
 .trees .action.primary .leaf {
-  position: absolute; inset: -11px -10px; z-index: -1; width: calc(100% + 20px); height: calc(100% + 22px);
-  filter: drop-shadow(0 6px 9px #001f2377); pointer-events: none
+  position: absolute; inset: -11px -10px; width: calc(100% + 20px); height: calc(100% + 22px);
+  pointer-events: none
 }
 .trees .action.primary .twig {
   position: absolute; width: 62px; height: 62px; left: -21px; top: -10px;
-  filter: drop-shadow(0 2px 1px #133f3055); transform-origin: 65% 88%; pointer-events: none
+  transform-origin: 65% 88%; pointer-events: none
 }
 .trees .action.primary .branch-arrow { width: 23px; height: 23px; color: #306439 }
 .trees .pitch h1 span::after { content: none }
@@ -101,7 +103,6 @@
   }
   @keyframes emerge { from { opacity: 0; transform: translateY(15px); filter: blur(4px) } }
 }
-.trees .action.primary:hover .leaf { filter: brightness(1.05) drop-shadow(0 6px 9px #001f2380) }
 [data-swim], .next {
   color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer;
   width: 44px; height: 44px; justify-content: center; border-radius: 50%; padding: 0;

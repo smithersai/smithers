@@ -307,6 +307,25 @@ test("title, subtitle and Connect agent appear in order unless motion is reduced
     getComputedStyle(node).animationName === "none" && getComputedStyle(node).opacity === "1")))
 })
 
+test("hover keeps both Connect agent faces stable while their decorations move", async t => {
+  const p = await open(t)
+  for (const target of [".cover", ".last"]) {
+    const button = p.locator(target + " [data-connect]")
+    const face = () => button.evaluate(el => {
+      const svg = getComputedStyle(el.querySelector(".leaf"))
+      const style = getComputedStyle(el)
+      return [style.backgroundColor, svg.filter, svg.zIndex, svg.opacity]
+    })
+    await p.mouse.move(5, 5)
+    const idle = await face()
+    assert.deepEqual(idle, ["rgba(0, 0, 0, 0)", "none", "auto", "1"])
+    await button.hover()
+    assert.deepEqual(await face(), idle)
+    await p.mouse.move(5, 5)
+    assert.deepEqual(await face(), idle)
+  }
+})
+
 test("every page has the Grove name and icon, and code shows every character", async t => {
   const p = await open(t)
   for (const path of [...files.keys()].filter(path => path.endsWith("/"))) {
