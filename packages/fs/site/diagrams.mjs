@@ -46,19 +46,61 @@ function conduit(path, color = "#87ba66", width = 6) {
   </g>`
 }
 
+// Each shoot has its own root folder. No lines connect separate machines.
+function fileTree(x, label, device, top, mirror, delay) {
+  const flower = label === "Cloud" ? "sunlotus" : "lotus"
+  return `<g transform="translate(${x} 0)" style="--delay:${delay}s">
+    <g stroke="#ffebaa" stroke-width="3.5" stroke-linejoin="round" fill="url(#lilies-glass)">${device}</g>
+    <g transform="scale(${mirror} 1)">
+      <g class="shoot">
+        ${conduit(`M0 300 C0 240 -19 232 3 191 Q16 167 1 ${top + 68}`)}
+        ${conduit("M-6 242 Q-9 218 -48 207", "#88ae45", 4)}
+        ${conduit("M1 197 Q11 180 49 176", "#88ae45", 4)}
+        ${leaf("lilies", -5, 241, 13, 1.07)}
+        ${leaf("lilies", 5, 189, -67, .88)}
+        ${leaf("lilies", -27, 216, -102, .69)}
+        ${leaf("lilies", 27, 181, 54, .81)}
+      </g>
+      <g class="bloom">
+        ${glow("lilies", 0, top + 65, 91)}
+        ${painting(flower, -91, top, 182, 114)}
+      </g>
+    </g>
+    <use href="#lilies-folder" transform="translate(0 304) scale(1.3)"/>
+    <g class="buds">
+      <use href="#lilies-folder" x="${-48 * mirror}" y="197"/>
+      <use href="#lilies-folder" x="${49 * mirror}" y="163"/>
+    </g>
+    <text x="0" y="391">${label}</text>
+  </g>`
+}
+
 function lilies() {
-  return panel("lilies", "Two folders, fix-login and add-tests, grow from the same main branch.", `
-    ${glow("lilies", 280, 321, 91)}
-    ${conduit("M280 324 C276 225 125 276 130 152")}
-    ${conduit("M280 324 C288 199 430 295 430 152")}
-    ${leaf("lilies", 173, 230, -106, 1.4)}${leaf("lilies", 208, 245, -30, .94)}
-    ${leaf("lilies", 364, 237, -65, 1.15)}${leaf("lilies", 399, 220, 71, 1.4)}
-    ${leaf("lilies", 276, 298, -108, .9)}${leaf("lilies", 290, 284, 49, .8)}
-    ${painting("pod", 245, 282, 70, 83)}
-    <text x="280" y="398">main</text>
-    <g class="bloom">${glow("lilies", 130, 123, 124)}${painting("lotus", 4, 43, 252, 157)}</g>
-    <g class="bloom late">${glow("lilies", 430, 123, 124)}${painting("sunlotus", 304, 43, 252, 157)}</g>
-    ${folder(130, 29, "fix-login")}${folder(430, 29, "add-tests")}`)
+  const laptop = `
+    <rect x="-65" y="253" width="130" height="86" rx="8"/>
+    <path d="M-65 337H65L80 348Q79 355 68 355H-68Q-79 355 -80 348Z" fill="#9db997"/>
+    <path d="M-78 348H78M-15 342H15" stroke-width="2"/>`
+  const cloud = `
+    <path d="M-49 352C-96 348 -93 287 -55 284C-49 263 -35 260 -24 263C-6 226 45 240 44 275C89 270 99 350 53 352Z"/>
+    <path d="M-55 284Q-48 283 -41 287M44 275Q37 275 31 280M-24 263Q-17 264 -13 269" fill="none" stroke-width="2"/>`
+  const browser = `
+    <rect x="-69" y="248" width="138" height="103" rx="12"/>
+    <path d="M-68 273H68" stroke-width="2"/>
+    <path d="M-54 261H-25" stroke-width="7" stroke-dasharray=".1 12" stroke-linecap="round"/>
+    <rect x="-12" y="258" width="67" height="6" rx="3" stroke="none" fill="#e2f8ce" opacity=".8"/>`
+  return panel("lilies", "Grove file systems bloom on your computer, in the cloud and in your browser.", `
+    <defs>
+      <linearGradient id="lilies-glass" x1="0" y1="0" x2=".25" y2="1">
+        <stop stop-color="#519e90"/><stop offset=".56" stop-color="#0a504f"/><stop offset="1" stop-color="#092f3f"/>
+      </linearGradient>
+      <g id="lilies-folder" stroke-linejoin="round">
+        <path d="M-18 -12Q-18 -15 -14 -15H-6L-1 -10H15V12H-18Z" fill="#db8030" stroke="#ffe38d" stroke-width="2"/>
+        <path d="M-18 12L-14 -5H19L15 12Z" fill="#ffdc78" stroke="#fff2b1" stroke-width="2"/>
+      </g>
+    </defs>
+    ${fileTree(87, "Local", laptop, 24, 1, 0)}
+    ${fileTree(280, "Cloud", cloud, 0, 1, .25)}
+    ${fileTree(473, "Browser", browser, 24, -1, .5)}`)
 }
 
 function roots() {

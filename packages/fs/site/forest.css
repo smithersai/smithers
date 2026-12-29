@@ -328,6 +328,8 @@
   text-anchor: middle; fill: #fff9df; font: 530 24px var(--mono); letter-spacing: -.03em;
   stroke: #052927ba; stroke-width: 5px; paint-order: stroke; stroke-linejoin: round
 }
+#water .explanation p { text-wrap: balance }
+#water .drawing text { font-size: 28px }
 .drawing .install-label { font-size: 21px; fill: #ffeb9a }
 .drawing .edited-label { fill: #ffbf93 }
 .plates:has(+ .rail a:is([href="#seeds"],[href="#ferns"])[aria-current])::after { background-color: #01231c59 }
@@ -349,16 +351,20 @@
 @media (prefers-reduced-motion: no-preference) {
   .lesson.in-view .stream { animation: carry 2.8s linear infinite }
   .lesson.in-view .glow { animation: shimmer 3s ease-in-out infinite alternate }
-  .lesson.in-view .bloom { animation: float 4.8s ease-in-out infinite alternate }
-  .lesson.in-view .bloom.late { animation-delay: -2.4s }
-  .lesson.in-view .bloom image, #bank.edited .revised image { animation: appear .75s ease-out backwards }
-  .lesson.in-view .bloom.late image { animation-delay: .38s }
+  .lesson.in-view .shoot { animation: climb .85s var(--delay) ease-out backwards }
+  .lesson.in-view .buds { animation: appear .5s calc(var(--delay) + .36s) ease-out backwards }
+  .lesson.in-view .bloom {
+    animation: appear .7s calc(var(--delay) + .68s) ease-out backwards,
+      float 4.8s calc(var(--delay) + 1.38s) ease-in-out infinite alternate
+  }
+  #bank.edited .revised image { animation: appear .75s ease-out backwards }
   .lesson.in-view .track > div { animation: grow-frond 1.8s cubic-bezier(.25,.76,.27,1) backwards }
   .lesson.in-view .proof dl > div:last-child .track > div { animation-duration: .9s }
   .story.paused .chapter .lesson * { animation: none }
   @keyframes carry { to { stroke-dashoffset: -1 } }
   @keyframes shimmer { from { opacity: .25 } to { opacity: .9 } }
-  @keyframes float { from { transform: translateY(-4px) } to { transform: translateY(5px) } }
+  @keyframes climb { from { clip-path: inset(100% 0 0) fill-box } to { clip-path: inset(0) fill-box } }
+  @keyframes float { to { transform: translateY(-6px) } }
   @keyframes appear { from { opacity: 0; transform: translateY(16px) } }
   @keyframes grow-frond { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0) } }
 }

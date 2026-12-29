@@ -97,8 +97,11 @@ test("the painted walkthrough includes both modes, the comparison and the agent 
     assert.deepEqual(await p.locator(".chapter a[href^='/docs/']").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
     assert.match(files.get("/llms.txt").toString(), /create_grove_session/)
     assert.deepEqual(await p.locator(".chapter h2").allTextContents(), [
-      "One folder per branch", "One copy on disk", "70% less disk", "Native Git worktrees", "Room to branch out"
+      "Cheap file systems", "One copy on disk", "70% less disk", "Native Git worktrees", "Room to branch out"
     ])
+    assert.deepEqual(await p.locator("#water .drawing text").allTextContents(), ["Local", "Cloud", "Browser"])
+    assert.ok(await p.getByRole("img", { name: /on your computer, in the cloud and in your browser/ }).isVisible())
+    assert.match(files.get("/llms.txt").toString(), /locally, in the cloud or in the browser/)
     assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
     await p.locator(".cover [data-connect]").click()
     assert.ok(await p.locator("#connect .direct a").isVisible())
@@ -209,6 +212,9 @@ test("editing a shared file only splits the edited branch and undo rejoins it", 
 test("the shoal moves, pauses and resumes on the water", async t => {
   const p = await open(t, { viewport: { width: 900, height: 600 } }, "/#water")
   await p.locator('.rail a[aria-current][href="#water"]').waitFor()
+  await p.locator("#water .lesson.in-view").waitFor()
+  assert.deepEqual(await p.locator("#water .shoot").evaluateAll(nodes =>
+    nodes.map(node => getComputedStyle(node).animationDelay)), ["0s", "0.25s", "0.5s"])
   const water = p.locator(".shoal")
   await p.waitForFunction(() => {
     const canvas = document.querySelector(".shoal")
@@ -230,6 +236,7 @@ test("the shoal moves, pauses and resumes on the water", async t => {
   const control = p.locator("[data-swim]")
   await control.click()
   assert.equal(await control.getAttribute("aria-pressed"), "true")
+  assert.equal(await p.locator("#water .drawing").evaluate(el => el.getAnimations({ subtree: true }).length), 0)
   await p.mouse.click(680, 180)
   assert.equal(await changes(), false)
   await control.click()

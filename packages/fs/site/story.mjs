@@ -5,8 +5,8 @@ const saved = Math.round(100 * (1 - shared.megabytes / native.megabytes))
 
 const chapters = [
   {
-    scene: "water", label: "Parallel agents", title: "One folder per branch",
-    body: h => h.p.children("Two agents can edit the same file without overwriting each other’s work."),
+    scene: "water", label: "Parallel agents", title: "Cheap file systems",
+    body: h => h.p.children("Each agent gets its own workspace. Unchanged files share storage."),
     picture: "lilies"
   },
   {

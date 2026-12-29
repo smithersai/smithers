@@ -42,8 +42,8 @@ bytes in [content.mjs](content.mjs). All assets are served locally. The page is 
 To check a build, open the local URL above. Watch seeds reach the banks and the
 forest grow. Click or tap the painting to scatter seeds. Scroll partway down and
 back up to see the pond blend into the underwater scene. Follow **Scroll to explore**
-to see separate branch folders, shared files, the three-agent
-disk comparison and native Git worktrees. Move the pointer through a school of
+to see file systems bloom on a laptop, in the cloud and in a browser. Scroll on
+for shared files, the three-agent disk comparison and native Git worktrees. Move the pointer through a school of
 fish or tap the water. Ripples spread, bubbles rise and nearby fish dart away
 before returning to the school. The pause button in the water stops motion
 throughout the page.

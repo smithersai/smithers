@@ -8,7 +8,7 @@ export const commit = "163ec0ac143a5d42fafadbe1744bb5b99c493934"
 export const prompt = read("prompt.txt")
 
 export const title = "Grove | A filesystem for every agent"
-export const description = "Every branch is a folder on your machine, and files that branches share are stored once. Free and open source."
+export const description = "Give each agent its own file system locally, in the cloud or in the browser. Unchanged files share storage. Free and open source."
 export const lead = "Give every agent a filesystem without copying the filesystem"
 // From smithersai/sfs, bench/results.md. Disk is in megabytes of distinct blocks for all three agents.
 export const proof = {

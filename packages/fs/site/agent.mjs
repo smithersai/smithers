@@ -1,6 +1,6 @@
 // A single guide for agents following a link or using Streamable HTTP.
 export const workspaceGuide = [
-  "Grove gives each agent a separate folder for a Git branch.",
+  "Grove gives each agent its own file system. It can run locally, in the cloud or in the browser.",
   "On macOS, sfs can share identical files, dependencies and build output across branch folders. Installs may take longer.",
   "On macOS and Linux, smthrs worktrees uses native Git worktrees. Files share blocks where the disk supports it. Each branch manages its own dependencies.",
   "Use only context the user has authorized. Ask about their OS and workload if needed. Explain which mode fits and why. Connecting does not authorize installation, configuration, running commands, uploads or repository changes.",
