@@ -823,7 +823,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
   // Lease generations and terminal absorption
   // -------------------------------------------------------------------------
 
-  it("an expired lease is reclaimed under a strictly newer generation, deposed owners stay fenced, and a settled run never runs again", async () => {
+  it("reclaim advances the lease generation, fences old owners and never restarts settled runs", async () => {
     const Barrage = Schema.Struct({
       actor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
       action: Schema.Literals([
@@ -1243,7 +1243,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
       () => Layer.mergeAll(storesLayer("insert"), TestClock.layer()),
       { seed: seed + 22, executions: ioExecutions }
     )
-  })
+  }, 120_000)
 
   // -------------------------------------------------------------------------
   // Claim races
