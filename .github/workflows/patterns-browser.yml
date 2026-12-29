@@ -33,6 +33,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   studio:
+    name: Site suite (${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -46,14 +51,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      # The menu suite writes the browser bundle into the shared site directory.
-      - name: Check canvas fit, code selection, creator themes and menu navigation
-        run: |
-          node --test --test-concurrency=1 \
-            apps/patterns-site/canvas-fit-browser.test.mjs \
-            apps/patterns-site/code-selection-browser.test.mjs \
-            apps/patterns-site/create-flow-theme.test.mjs \
-            apps/patterns-site/menu-guide-browser.test.mjs
+      # The files run one at a time: the menu suite writes the browser bundle into the shared site directory.
+      - name: Check the editor, exports, sessions and browser cases
+        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 apps/patterns-site/*.test.mjs apps/patterns-site/evals/*.test.mjs
   # One change through Factory, Flows and Smithers CI, then a second edit to a different helper.
   journey:
     runs-on: ubuntu-latest
