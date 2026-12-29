@@ -15,7 +15,8 @@ export const agentGuide = [
   workspaceGuide,
   "## Connect to Grove",
   "Use Streamable HTTP MCP at https://grovefs.org/mcp. Call get_grove_state for the guide without a browser. No installation or sign-in is needed.",
-  "If the user asks to pair a new tab, call create_grove_session. Give only the private browserUrl to the user. Keep the agent token private and in memory. For an existing tab, ask the user to select Connect agent and use its private prompt instead.",
+  "For a tab already open, choose Connect agent and copy a fresh invitation. No installed client is required. The included JavaScript creates the agent key in memory and requests approval. Show only the comparison code. The user must approve a match in Grove. Never request clipboard access, a pasted credential or permission to approve on their behalf. If your runtime resets, request a new invitation.",
+  "If the user asks to pair a new tab, call create_grove_session. Give only the private browserUrl to the user. Keep the agent token private and in memory.",
   "Send the agent token as an Authorization Bearer header on subsequent MCP requests. Call get_grove_state to finish pairing and close the Connect agent panel automatically. Keep the Grove tab open. Use show_chapter only when the user wants to see a chapter. Never share or log the token. If MCP is unavailable, use the guide above without pairing."
 ].join("\n\n")
 

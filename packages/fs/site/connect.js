@@ -4,6 +4,7 @@
   const find = selector => panel.querySelector(selector)
   const status = find(".connection-status")
   const instruction = find("#instruction")
+  const confirmation = find(".confirm-pair")
   const preview = find("#prompt")
   const buttons = [...panel.querySelectorAll("[data-client]")]
   const key = "grove.tab.v1"
@@ -14,19 +15,40 @@
   // A socket reconnect must leave a reopened management panel alone.
   let dismissOnConnect = false
   let selected = buttons[0]
+  let pendingCode, expireRequest
 
   function promptFor(button) {
-    if (!session?.mcpToken) return fallback
+    if (!/^[a-f0-9]{32}-[a-f0-9]{12}$/.test(session?.invite)) return fallback
     const client = button.dataset.client === "other" ? "my coding agent" : button.querySelector("span:not(.symbol)").textContent
-    return template.replace("CLIENT", client).replace("ENDPOINT", location.origin + "/mcp").replace("TOKEN", session.mcpToken)
+    return template.replace("CLIENT", client).replace("ORIGIN", location.origin).replace("INVITE", session.invite)
+  }
+  function clearRequest() {
+    clearTimeout(expireRequest)
+    pendingCode = null
+    confirmation.hidden = true
+    find("#pair-code").textContent = ""
+  }
+  function confirmRequest({ code, until }) {
+    clearRequest()
+    pendingCode = code
+    status.textContent = "Waiting for your approval"
+    find(".choose").hidden = true
+    find(".manage").hidden = true
+    find("#pair-code").textContent = code.slice(0, 4) + " " + code.slice(4)
+    confirmation.hidden = false
+    if (!panel.matches(":popover-open")) panel.showPopover()
+    expireRequest = setTimeout(() => {
+      display("Code expired. Ask your agent to try again.")
+    }, Math.max(0, until - Date.now()))
   }
   function display(message, connected = false) {
+    clearRequest()
     active = connected
     status.textContent = message
     status.classList.toggle("live", connected)
     find(".manage").hidden = !session
-    find(".choose").hidden = !!session && !session.mcpToken
-    find("[data-rotate]").hidden = !session?.mcpToken
+    find(".choose").hidden = !!session && (!session.invite || connected)
+    find("[data-rotate]").hidden = !session?.canInvite
     document.querySelector("#agent-controls").hidden = !connected
     for (const button of document.querySelectorAll("[data-connect]")) {
       button.querySelector("span").textContent = connected ? "Enter Grove" : "Connect agent"
@@ -46,7 +68,7 @@
       if (value) sessionStorage.setItem(key, JSON.stringify(value))
       else sessionStorage.removeItem(key)
     } catch { /* Private windows can keep the session in memory. */ }
-    preview.textContent = value?.mcpToken ? promptFor(selected) : fallback
+    preview.textContent = value?.invite ? promptFor(selected) : fallback
     find("details").open = false
     instruction.textContent = choose
     buttons.forEach(button => button.classList.remove("copied"))
@@ -84,14 +106,21 @@
     const ws = socket = new WebSocket(url, ["grove", session.browserToken])
     ws.onmessage = ({ data }) => {
       if (ws !== socket) return
-      if (data === "connected" || data === "waiting") {
+      if (data === "approved") {
+        // The prompt is spent. Wait for the agent to confirm the connection.
+        if (session.invite) save({ ...session, invite: null })
+        display("Approved. Waiting for agent…")
+        dismissOnConnect = true
+      } else if (data === "connected" || data === "waiting") {
         const connected = data === "connected"
         display(connected ? "Agent connected" : "Waiting for agent", connected)
         if (connected && dismissOnConnect && panel.matches(":popover-open")) panel.hidePopover()
         dismissOnConnect = !connected
         report()
       } else if (typeof data === "string" && data.startsWith("{")) {
-        const { estimate, subtitle } = JSON.parse(data)
+        const payload = JSON.parse(data)
+        if (payload.code) return confirmRequest(payload)
+        const { estimate, subtitle } = payload
         if (typeof subtitle === "string") return grove.caption(subtitle)
         if (!estimate) return
         grove.leave()
@@ -114,7 +143,8 @@
   }
 
   async function sessionAction(action, claim) {
-    if (busy) return
+    const decision = action === "approve" || action === "decline"
+    if (busy || (decision && !pendingCode)) return
     busy = true
     const current = claim || session
     const path = current ? "/" + current.sessionId + (action ? "/" + action : "") : ""
@@ -122,24 +152,31 @@
     try {
       const response = await fetch("/api/sessions" + path, {
         method: current && !action ? "DELETE" : "POST",
-        headers: current ? { Authorization: "Bearer " + current.browserToken } : {},
+        headers: current ? {
+          Authorization: "Bearer " + current.browserToken,
+          ...(decision ? { "X-Grove-Code": pendingCode } : {})
+        } : {},
         cache: "no-store"
       })
       if (response.status === 401) return reset("Session expired. Reopen to connect.")
+      if (decision && response.status === 409) return display("Code expired. Ask your agent to try again.")
       if (!response.ok) throw new Error()
       const data = await response.json()
+      if (data.approved) return
       if (data.revoked) return reset("Disconnected. Reopen to connect again.")
       // The agent can pair before the browser finishes claiming its link.
       dismissOnConnect = true
-      save(action === "rotate" ? { ...session, ...data } : data)
-      if (action === "rotate") display("Waiting for agent")
+      const replace = action === "rotate" || action === "decline"
+      save({ ...(replace ? current : {}), ...data, canInvite: !!data.invite })
+      if (replace && socket?.readyState === WebSocket.OPEN) display("Waiting for agent")
       else openSocket()
     } catch {
       if (!session) {
         save(null)
         display("Live pairing unavailable")
         instruction.textContent = "Choose an agent to copy the public guide prompt instead."
-      } else display("Couldn’t update the session. Try again.", active)
+      } else if (decision) status.textContent = "Couldn’t confirm. Try again."
+      else display("Couldn’t update the session. Try again.", active)
     } finally {
       busy = false
       for (const button of panel.querySelectorAll("button:disabled")) button.disabled = false
@@ -154,7 +191,7 @@
     try {
       await navigator.clipboard.writeText(text)
       button.classList.add("copied")
-      instruction.textContent = "Copied. Paste the prompt into " + client + " in your project."
+      instruction.textContent = "Copied. Paste into " + client + (session?.invite ? ", then compare the code here." : ".")
     } catch {
       find("details").open = true
       preview.focus()
@@ -170,6 +207,8 @@
       find("details").open = false
     }
   })
+  find("[data-approve]").onclick = () => sessionAction("approve")
+  find("[data-decline]").onclick = () => sessionAction("decline")
   find("[data-rotate]").onclick = () => sessionAction("rotate")
   find("[data-disconnect]").onclick = () => sessionAction("")
   const id = new URL(location.href).searchParams.get("session")
@@ -184,8 +223,11 @@
     try {
       const saved = JSON.parse(sessionStorage.getItem(key))
       if (saved?.expiresAt > Date.now()) {
-        save(saved)
-        openSocket()
+        // Never restore a legacy prompt containing the reusable agent credential.
+        const { mcpToken, ...current } = saved
+        save(current)
+        if (mcpToken) sessionAction("rotate")
+        else openSocket()
       } else sessionStorage.removeItem(key)
     } catch { /* No saved session. */ }
   }

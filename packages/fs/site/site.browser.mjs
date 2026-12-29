@@ -293,7 +293,7 @@ test("the page promises nothing that is not there", async t => {
 test("pairing closes the picker once and leaves session controls available", async t => {
   const p = await open(t, { reducedMotion: "reduce" })
   await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
-    sessionId: "example", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+    sessionId: "example", browserToken: "browser", invite: "a".repeat(32) + "-" + "b".repeat(12), expiresAt: Date.now() + 60000
   } }))
   let socket
   await p.routeWebSocket("**/api/sessions/example/ws", ws => {
@@ -304,6 +304,15 @@ test("pairing closes the picker once and leaves session controls available", asy
   await toggle.click()
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   await p.locator("#connect summary").click()
+  const invitation = await p.locator("#prompt").textContent()
+  assert.ok(invitation.includes("node_repl") && invitation.includes("crypto.randomUUID()"))
+  assert.doesNotMatch(invitation, /Bearer [0-9a-f]|mcpToken|browserToken|PAIR_FUNCTION|INVITE|ORIGIN/)
+  socket.send(JSON.stringify({ code: "ABCDEF12", until: Date.now() + 180000 }))
+  await p.getByText("ABCD EF12").waitFor()
+  assert.ok(await p.locator("[data-approve]").isVisible())
+  assert.ok(await p.locator("#prompt").isHidden())
+  socket.send("approved")
+  await p.getByText("Approved. Waiting for agent…").waitFor()
   socket.send("connected")
   await toggle.getByText("Enter Grove").waitFor()
   assert.ok(await p.locator("#connect").isHidden())
@@ -314,12 +323,28 @@ test("pairing closes the picker once and leaves session controls available", asy
   assert.ok(await p.locator("[data-disconnect]").isVisible())
 })
 
+test("a stale code disappears without approving or connecting", async t => {
+  const p = await open(t, { reducedMotion: "reduce", viewport: { width: 320, height: 568 } })
+  await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
+    sessionId: "expire", browserToken: "browser", invite: "a".repeat(32) + "-" + "b".repeat(12), expiresAt: Date.now() + 60000
+  } }))
+  await p.routeWebSocket("**/api/sessions/expire/ws", ws => {
+    ws.send("waiting")
+    ws.send(JSON.stringify({ code: "1234ABCD", until: Date.now() - 1000 }))
+  })
+  await p.locator(".pitch [data-connect]").click()
+  await p.getByText(/Code expired/).waitFor()
+  assert.ok(await p.locator("[data-approve]").isHidden())
+  assert.ok(await p.locator("[data-client=codex]").isVisible())
+  assert.ok(await p.locator("#agent-controls").isHidden())
+})
+
 test("a paired estimate updates the fern chart and branches, then clears on disconnect", async t => {
   assert.equal(read("dist/compare.py"), read("compare.py"))
   assert.match(prompt, /Ask before running/)
   const p = await open(t, { viewport: { width: 320, height: 568 }, reducedMotion: "reduce" })
   await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
-    sessionId: "preview", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+    sessionId: "preview", browserToken: "browser", invite: "a".repeat(32) + "-" + "b".repeat(12), expiresAt: Date.now() + 60000
   } }))
   let socket
   await p.routeWebSocket("**/api/sessions/preview/ws", ws => {
@@ -361,7 +386,7 @@ test("a paired estimate updates the fern chart and branches, then clears on disc
 test("entering Grove by button and agent supports captions and reduced motion", async t => {
   const p = await open(t, { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })
   await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
-    sessionId: "entrance", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+    sessionId: "entrance", browserToken: "browser", invite: "a".repeat(32) + "-" + "b".repeat(12), expiresAt: Date.now() + 60000
   } }))
   let socket
   await p.routeWebSocket("**/api/sessions/entrance/ws", ws => {
@@ -429,7 +454,10 @@ test("the preview forks local text without editing the original branch", async t
 })
 
 test("both entry points offer the guide when live pairing is unavailable", async t => {
-  const p = await open(t, { permissions: ["clipboard-read", "clipboard-write"] })
+  const p = await open(t)
+  await p.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async text => { window.copied = text } }
+  }))
   await p.keyboard.press("Tab")
   assert.ok(await p.locator(".skip:focus").count())
   await p.keyboard.press("Enter")
@@ -438,15 +466,15 @@ test("both entry points offer the guide when live pairing is unavailable", async
   await p.keyboard.press("Enter")
   await p.getByText("Live pairing unavailable").waitFor()
   await p.getByRole("button", { name: "Claude Code" }).press("Enter")
-  const publicPrompt = await p.evaluate(() => navigator.clipboard.readText())
+  const publicPrompt = await p.evaluate(() => window.copied)
   assert.match(publicPrompt, /grovefs.org\/llms.txt/)
   assert.doesNotMatch(publicPrompt, /Authorization|TOKEN/)
   await p.keyboard.press("Escape")
-  await p.evaluate(() => navigator.clipboard.writeText(""))
+  await p.evaluate(() => window.copied = "")
   await p.locator(".last [data-connect]").click()
   await p.getByRole("button", { name: "Cursor" }).click()
   assert.equal(await p.locator(".flurry").count(), 0)
-  assert.equal(await p.evaluate(() => navigator.clipboard.readText()), publicPrompt)
+  assert.equal(await p.evaluate(() => window.copied), publicPrompt)
 })
 
 test("title, subtitle and Connect agent appear in order unless motion is reduced", async t => {

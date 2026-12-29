@@ -1,11 +1,13 @@
-Connect to my Grove tab from CLIENT using Streamable HTTP MCP at ENDPOINT for this session only. Keep this private header in memory and out of logs, files and replies.
+Connect CLIENT to my open Grove tab for this session. No Grove client or installation is needed. This invitation alone cannot control the tab.
 
-Authorization: Bearer TOKEN
+Use a persistent JavaScript session (Codex node_repl or an interactive Node 20+ process). Run the following code once as a single input. It makes a fresh key in memory. Never read my clipboard, print or persist the key or headers, or put their values in tool inputs. Show me only the comparison code with nodeRepl.write(grove.code) or console.log(grove.code). If you cannot keep a process alive, stop and explain the limitation.
 
-Call get_grove_state first to pair and immediately close the Connect agent panel. Leave the Grove browser tab open. The button becomes Enter Grove. If I want to enter, call enter_grove. For a guided tour, scroll with show_chapter and explain each scene with show_subtitle. Use clear_subtitle to dismiss a caption. Leave sign-in to me.
+```js
+var grove = await (PAIR_FUNCTION)("ORIGIN", "INVITE")
+```
 
-Offer to personalize the page with my recent branches and an estimate of disk savings. Ask before running the read-only Python check and sharing up to three branch names and two byte counts with Grove. Offer anonymous labels. Follow the guide from get_grove_state. If I decline, explain the workspace modes instead.
+Ask me to compare that code with the one in Grove and approve it myself within three minutes. Never click Approve for me. Keep this process alive. While I approve, run await grove.wait() in the same session to call get_grove_state first. If pending, repeat grove.wait() until approved or expired. Only say connected when paired and browserConnected are true. Grove will immediately close the Connect agent panel. Leave the tab open.
 
-Use show_chapter only if I ask to see a section. Do not install anything, change configuration, edit files, run other project commands or send any other repository data.
+Use await grove.call(name, args) for subsequent MCP tools. On request call enter_grove, or guide me with show_chapter, show_subtitle and clear_subtitle. Leave sign-in to me.
 
-If there is no MCP client available, use direct JSON-RPC POST requests to that endpoint with the same header and Accept: application/json, text/event-stream. If you cannot connect, say so and read the public guide at https://grovefs.org/llms.txt.
+Offer to personalize the page. Ask before running the read-only Python check or sending up to three branch names and two byte counts. Offer anonymous labels. Do not install anything, change configuration, edit files, run other project commands or send other repository data.

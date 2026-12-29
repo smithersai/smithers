@@ -55,10 +55,22 @@ appear immediately. Without JavaScript, the agent guide and chapters still work.
 
 ## Agent pairing
 
-**Connect agent** creates a private session for this tab. Choosing an agent copies
-a prompt for the session. **View prompt** shows the same text. If clipboard access
-fails the page selects the prompt for manual copying. A static server has no
-session bridge and offers the public guide prompt instead.
+**Connect agent** copies an invitation for this tab. **View prompt** shows the
+same text. If clipboard writing fails, select the prompt manually. A static
+server offers the public guide instead.
+
+1. Paste the invitation into Codex or another agent. The prompt includes the
+   [pairing function](pair-client.mjs) for a persistent Node session. The agent
+   needs no MCP installation, file changes or clipboard access.
+2. The function creates a fresh random key locally and sends a pairing request
+   to `/api/pair`. Grove sends a comparison code to both sides. The invitation
+   and code grant no access. Pending requests expire after three minutes.
+3. Compare the codes yourself, then select **Approve match**. Decline an
+   unexpected request. Grove accepts decisions only from the authenticated
+   browser for that specific code. An approved invitation cannot be reused.
+4. The agent calls `get_grove_state` in the same process. If the process exits
+   or the invitation was declined, use **New invite** and paste a fresh prompt.
+   Refresh old tabs before pairing. Never reuse a prompt containing a private header.
 
 Agents can also start with [the guide](https://grovefs.org/llms.txt) and call
 `get_grove_state` at the public [MCP endpoint](https://grovefs.org/mcp) over
@@ -69,11 +81,12 @@ The first paired `get_grove_state` closes the panel automatically. The tab stays
 connected. Select **Agent connected** to reopen the session controls.
 
 [worker.mjs](worker.mjs) pairs a browser WebSocket to its own Durable Object.
-The browser stores session credentials in tab-scoped session storage. The
-agent uses its bearer token to read the guide, check the current chapter or
+The browser keeps its own credential in tab-scoped session storage. For a
+browser invitation the Worker keeps a digest of the agent key. The agent
+uses its in-memory key to read the guide, check the current chapter or
 request a chapter change. No repository access or command execution is exposed.
-**New token** replaces the agent credential. **Disconnect** revokes the whole
-session. Sessions expire after 24 hours.
+**New invite** revokes the previous agent and any pending request.
+**Disconnect** revokes the whole session. Sessions expire after 24 hours.
 
 Run the integration test against a Worker preview with the session and rate limit
 bindings from [alchemy.run.ts](alchemy.run.ts). The test creates its own sessions,
@@ -105,7 +118,7 @@ comparison. The original Hono result is a separate benchmark.
 Only paired agents can call `show_repo_estimate`. The Worker validates and
 relays up to three labels and the two byte counts to the live browser. The
 results stay out of durable and browser storage. **Clear result**, reloading,
-rotating the token or disconnecting restores the Hono example.
+creating a new invite or disconnecting restores the Hono example.
 
 Run `python3 -I packages/fs/site/compare.test.py` for a disposable Git fixture.
 The browser tests cover display and reset. The integration test also checks

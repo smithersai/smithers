@@ -267,6 +267,15 @@
 #connect .choices .copied::after { content: "✓"; color: #177241 }
 #connect summary { cursor: pointer; padding-block: 10px; font-weight: 540 }
 #connect small { color: #445b4d; font-size: 13px; display: block }
+#connect [hidden] { display: none }
+#connect .confirm-pair { text-align: center }
+#pair-code {
+  margin: 15px 0; padding: 18px 4px; background: #e6efcd; border-radius: 45% 12% 42% 16% / 16% 28% 16% 28%;
+  font: 570 clamp(21px,6.5vw,29px)/1.3 var(--mono); letter-spacing: .08em
+}
+#connect .pair-actions { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 18px 0 6px }
+#connect [data-approve] { padding: 0 18px; border-radius: 30px 24px 32px 21px; color: #fffbe7; background: #15523a }
+#connect [data-approve]:hover { background: #24673f }
 #connect .manage:not([hidden]) { display: flex; justify-content: space-between; margin-top: 10px; border-top: 1px solid #2e45342b }
 #connect [data-disconnect] { color: #893926; margin-left: auto }
 #connect .direct { padding-top: 12px; font-size: 14px }
