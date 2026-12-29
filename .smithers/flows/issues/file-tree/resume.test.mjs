@@ -194,8 +194,14 @@ const checkContender = (host, additional, run, code, receipt) => {
   assert.deepEqual(decision.handedTo, host)
   assert.equal(code, 0)
   assert.equal(receipt._tag, "Accepted")
-  assert.equal(receipt.status, "parked")
-  assert.equal(receipt.waitingReason, "event")
+  // Launch.resume reads the owner after it takes the handoff. It may still
+  // be driving the run or already be parked on the next event.
+  if (receipt.status === "running") {
+    assert.equal(receipt.waitingReason, undefined)
+  } else {
+    assert.equal(receipt.status, "parked")
+    assert.equal(receipt.waitingReason, "event")
+  }
   assert.equal(receipt.runId, run)
   assert.deepEqual(receipt.handedTo, host)
 }
@@ -207,6 +213,11 @@ test("a handoff cannot substitute for a refused live claim or point at another d
   const delegated = [{ payload_json: JSON.stringify({ runId: "r", handedTo: host }) }]
   checkContender(host, [], "r", 1, lost)
   checkContender(host, delegated, "r", 0, handed)
+  const running = { _tag: "Accepted", runId: "r", status: "running", handedTo: host }
+  checkContender(host, delegated, "r", 0, running)
+  assert.throws(() => checkContender(host, [], "r", 0, running), assert.AssertionError)
+  assert.throws(() => checkContender(host, delegated, "r", 0, { ...running, waitingReason: "event" }), assert.AssertionError)
+  assert.throws(() => checkContender(host, delegated, "r", 0, { ...handed, waitingReason: "released" }), assert.AssertionError)
   assert.throws(() => checkContender(host, [], "r", 0, handed), assert.AssertionError)
   assert.throws(() => checkContender(host, delegated, "r", 1, lost), assert.AssertionError)
   const wrong = { ...handed, handedTo: { ...host, pid: 52 } }
