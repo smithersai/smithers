@@ -31,14 +31,9 @@ export function mount(root) {
   form.append(repo, open)
   const notice = el("p")
   notice.setAttribute("role", "status")
-  const terminal = el("a", "Cloud terminal ↗")
-  terminal.href = "https://smithers.sh/app"
-  terminal.target = "_blank"
-  terminal.rel = "noopener noreferrer"
   home.append(welcome, el("p", "Open a public GitHub repo or a local folder."), form,
     button("Choose local folder", () => local.click(), "choose-folder"), local, notice,
-    el("p", "Branches and edits stay in this tab. Download changes before you leave.", "privacy"),
-    terminal, el("small", "Requires separate Cloud access."))
+    el("p", "Branches and edits stay in this tab. Download changes before you leave.", "privacy"))
   root.replaceChildren(home)
 
   const meter = document.querySelector("#storage")

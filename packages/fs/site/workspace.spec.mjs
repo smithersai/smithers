@@ -42,6 +42,9 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
   })
   await page.goto("/app/")
   await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible()
+  await expect(page.locator('#workspace a[href="https://smithers.sh/app"]')).toHaveCount(0)
+  await expect(page.locator("#workspace")).not.toContainText(/Cloud terminal|Requires separate Cloud access/)
+  await expect(page.getByRole("button", { name: "Open repo" })).toBeVisible()
   await context.setOffline(true)
   const root = await choose(page, info, {
     "README.md": "seed", "src/note.txt": "oak", ".git/config": "local-only", "src/.git/HEAD": "excluded"

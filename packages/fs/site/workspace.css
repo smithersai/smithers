@@ -15,9 +15,7 @@
 #workspace button { cursor: pointer }
 #workspace form button { background: #fff6ce; color: #143831 }
 #workspace button:hover { background: #daf49e; color: #103732 }
-#workspace .privacy { max-width: 365px; margin: 24px auto 48px; font-size: 14px; color: #cadac7 }
-#workspace a { color: #f1f8ac; text-decoration: underline; text-underline-offset: 4px }
-#workspace small { display: block; margin-top: 8px; color: #bed3c0 }
+#workspace .privacy { max-width: 365px; margin: 24px auto 0; font-size: 14px; color: #cadac7 }
 .worktree-desk { width: min(100%, 1450px); min-width: 0; display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 12px; text-align: left }
 #workspace .worktree-desk > :is(.branch-bar,form) { grid-column: 1/-1; margin: 0 }
 .branch-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }

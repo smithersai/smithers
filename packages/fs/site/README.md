@@ -183,5 +183,5 @@ email login appear during the agent's OAuth flow, outside the workspace.
 The browser preview reads local files selected by the user or a public repo
 from GitHub. Forks share unchanged file objects in memory. Edits replace a
 single object in the active branch and can be downloaded. Closing or refreshing
-the tab discards the workspace. The existing Cloud terminal has its own sign-in
-and authorization. No production Cloud permissions come from this preview.
+the tab discards the workspace. The welcome screen offers local folders
+and public repositories. Cloud access remains separate from this preview.
