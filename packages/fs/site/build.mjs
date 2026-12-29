@@ -7,6 +7,14 @@ import { agentGuide } from "./agent.mjs"
 import { description, lead, prompt, read, title } from "./content.mjs"
 import { connectPanel, cover, icons, story } from "./story.mjs"
 
+// Blend chestnut into warm colors only. Cool greens and the pond pass through.
+const bark = `<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+  <filter id="chestnut" color-interpolation-filters="sRGB">
+    <feColorMatrix values="1.19 0 -.19 0 0  -.23 1 .23 0 0  .04 0 .96 0 0  3 0 -3 0 0"/>
+    <feComposite in2="SourceGraphic" operator="in"/>
+    <feComposite in2="SourceGraphic" operator="over"/>
+  </filter>
+</defs></svg>`
 const sprout = read("sprout.svg")
 const deviceHead = sharedDeviceHead.replace('href="https://smithers.sh/apple-touch-icon.png"', 'href="/apple-touch-icon.png"')
 const github = "https://github.com/smithersai/sfs"
@@ -47,7 +55,7 @@ async function page(name, summary, view, path = "/") {
     .replaceAll("{{leaf}}", read("leaf.svg"))
     .replaceAll("{{twig}}", read("twig.svg"))
     .replaceAll("{{branch-arrow}}", '<svg class="branch-arrow" width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12H22L15 5M22 12L15 19"/><path fill="currentColor" stroke="none" d="M10 12Q3 11 3 5Q10 6 10 12ZM13 12Q12 19 6 19Q6 13 13 12Z"/></svg>')
-    .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>'))))
+    .replace("{{forest}}", bark + '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>'))))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
 <html lang="en">

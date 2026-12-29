@@ -99,7 +99,7 @@ test("the painted walkthrough includes both modes, the comparison and the agent 
     assert.deepEqual(await p.locator(".chapter h2").allTextContents(), [
       "Cheap file systems", "One copy on disk", "70% less disk", "Native Git worktrees", "Room to branch out"
     ])
-    assert.deepEqual(await p.locator("#water .drawing text").allTextContents(), ["Local", "Cloud", "Browser"])
+    assert.deepEqual(await p.locator("#water .drawing text").allTextContents(), ["Main repo", "Local", "Cloud", "Browser"])
     assert.ok(await p.getByRole("img", { name: /on your computer, in the cloud and in your browser/ }).isVisible())
     assert.match(files.get("/llms.txt").toString(), /locally, in the cloud or in the browser/)
     assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
@@ -214,7 +214,7 @@ test("the shoal moves, pauses and resumes on the water", async t => {
   await p.locator('.rail a[aria-current][href="#water"]').waitFor()
   await p.locator("#water .lesson.in-view").waitFor()
   assert.deepEqual(await p.locator("#water .shoot").evaluateAll(nodes =>
-    nodes.map(node => getComputedStyle(node).animationDelay)), ["0s", "0.25s", "0.5s"])
+    nodes.map(node => getComputedStyle(node).animationDelay)), ["0.45s", "0.7s", "0.95s"])
   const water = p.locator(".shoal")
   await p.waitForFunction(() => {
     const canvas = document.querySelector(".shoal")

@@ -46,6 +46,8 @@
 }
 .panorama { inset: -2%; width: 104%; height: 104% }
 .panorama img { object-fit: cover }
+/* Warm the bark and golden moss in both the growing and settled forest. */
+.canopy, .panorama .growth, .plates img[src="/art/forest.webp"] { filter: url(#chestnut) }
 .growing .canopy { visibility: hidden }
 .panorama img, .plates img { object-position: 50% 56% }
 .trees .pitch { padding: 108px 20px 16svh; width: 100%; min-width: 0 }
@@ -351,11 +353,12 @@
 @media (prefers-reduced-motion: no-preference) {
   .lesson.in-view .stream { animation: carry 2.8s linear infinite }
   .lesson.in-view .glow { animation: shimmer 3s ease-in-out infinite alternate }
-  .lesson.in-view .shoot { animation: climb .85s var(--delay) ease-out backwards }
-  .lesson.in-view .buds { animation: appear .5s calc(var(--delay) + .36s) ease-out backwards }
+  .lesson.in-view .rooting { animation: climb .55s ease-out backwards }
+  .lesson.in-view .shoot { animation: climb .85s calc(var(--delay) + .45s) ease-out backwards }
+  .lesson.in-view .buds { animation: appear .5s calc(var(--delay) + .81s) ease-out backwards }
   .lesson.in-view .bloom {
-    animation: appear .7s calc(var(--delay) + .68s) ease-out backwards,
-      float 4.8s calc(var(--delay) + 1.38s) ease-in-out infinite alternate
+    animation: appear .7s calc(var(--delay) + 1.13s) ease-out backwards,
+      float 4.8s calc(var(--delay) + 1.83s) ease-in-out infinite alternate
   }
   #bank.edited .revised image { animation: appear .75s ease-out backwards }
   .lesson.in-view .track > div { animation: grow-frond 1.8s cubic-bezier(.25,.76,.27,1) backwards }

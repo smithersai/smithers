@@ -1,7 +1,7 @@
 // Native SVG supplies the branching paths, labels and motion. The flowers,
 // saplings and seed are small transparent paintings in the same coordinate space.
-const panel = (name, title, art) => `
-  <svg viewBox="0 0 560 420" role="img" aria-labelledby="${name}-alt" xmlns="http://www.w3.org/2000/svg">
+const panel = (name, title, art, viewBox = "0 0 560 420") => `
+  <svg viewBox="${viewBox}" role="img" aria-labelledby="${name}-alt" xmlns="http://www.w3.org/2000/svg">
     <title id="${name}-alt">${title}</title>
     <defs>
       <radialGradient id="${name}-light">
@@ -46,7 +46,7 @@ function conduit(path, color = "#87ba66", width = 6) {
   </g>`
 }
 
-// Each shoot has its own root folder. No lines connect separate machines.
+// The three environments grow from one repository.
 function fileTree(x, label, device, top, mirror, delay) {
   const flower = label === "Cloud" ? "sunlotus" : "lotus"
   return `<g transform="translate(${x} 0)" style="--delay:${delay}s">
@@ -71,7 +71,7 @@ function fileTree(x, label, device, top, mirror, delay) {
       <use href="#lilies-folder" x="${-48 * mirror}" y="197"/>
       <use href="#lilies-folder" x="${49 * mirror}" y="163"/>
     </g>
-    <text x="0" y="391">${label}</text>
+    <text x="0" y="-13">${label}</text>
   </g>`
 }
 
@@ -88,7 +88,7 @@ function lilies() {
     <path d="M-68 273H68" stroke-width="2"/>
     <path d="M-54 261H-25" stroke-width="7" stroke-dasharray=".1 12" stroke-linecap="round"/>
     <rect x="-12" y="258" width="67" height="6" rx="3" stroke="none" fill="#e2f8ce" opacity=".8"/>`
-  return panel("lilies", "Grove file systems bloom on your computer, in the cloud and in your browser.", `
+  return panel("lilies", "One main repo sprouts Grove file systems on your computer, in the cloud and in your browser.", `
     <defs>
       <linearGradient id="lilies-glass" x1="0" y1="0" x2=".25" y2="1">
         <stop stop-color="#519e90"/><stop offset=".56" stop-color="#0a504f"/><stop offset="1" stop-color="#092f3f"/>
@@ -98,9 +98,19 @@ function lilies() {
         <path d="M-18 12L-14 -5H19L15 12Z" fill="#ffdc78" stroke="#fff2b1" stroke-width="2"/>
       </g>
     </defs>
+    <g class="rooting">
+      ${conduit("M280 409C223 373 87 409 87 349", "#ae6c32", 8)}
+      ${conduit("M280 409Q274 385 280 348", "#ae6c32", 8)}
+      ${conduit("M280 409C337 373 473 409 473 349", "#ae6c32", 8)}
+      ${leaf("lilies", 182, 390, -107, .72)}
+      ${leaf("lilies", 378, 390, 22, .72)}
+    </g>
+    ${glow("lilies", 280, 411, 68)}
+    <use href="#lilies-folder" transform="translate(280 409) scale(1.22)"/>
+    <text x="280" y="455">Main repo</text>
     ${fileTree(87, "Local", laptop, 24, 1, 0)}
     ${fileTree(280, "Cloud", cloud, 0, 1, .25)}
-    ${fileTree(473, "Browser", browser, 24, -1, .5)}`)
+    ${fileTree(473, "Browser", browser, 24, -1, .5)}`, "0 -44 560 510")
 }
 
 function roots() {
