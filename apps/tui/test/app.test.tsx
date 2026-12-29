@@ -190,7 +190,7 @@ afterEach(async () => {
 
 test("new conversation draws the composer and blank submission neither launches nor persists", async () => {
   await mount()
-  expect(await draw()).toContain("Ask Smithers to change this repository")
+  expect(await draw()).toContain("Ask Smithers a question or paste code")
   await enter()
   expect(turns).toHaveLength(0)
   expect(Session.list(cwd)).toEqual([])

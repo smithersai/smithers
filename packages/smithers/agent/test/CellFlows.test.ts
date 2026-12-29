@@ -347,6 +347,7 @@ const files = (initial: Readonly<Record<string, string>>) => {
 }
 
 const collect = (options: {
+  readonly profile?: Agent.Options["profile"]
   readonly prompt?: string | undefined
   readonly registry?: Registry.Registry | undefined
   readonly cells: ReadonlyArray<string>
@@ -369,6 +370,7 @@ const collect = (options: {
         contextWindowTokens: 0
       }),
       prompt: options.prompt ?? "do the task",
+      profile: options.profile,
       registry: options.registry ?? registryOf([]),
       // The standard flows declare real capabilities, so the run needs a real
       // envelope; an empty one refuses every declared capability by contract.
@@ -2056,6 +2058,7 @@ ctx.done(String(seen.ok) + ":" + seen.error.message)`
     // Run one: the standard catalog beside a custom flow with its own words.
     const declared = await drive(stopped(
       collect({
+        profile: "workspace",
         flows: [
           StandardFlows.filesystem(filesystem.services),
           FlowBinding.source("host/inspect", [
@@ -2076,6 +2079,7 @@ ctx.done(page.startLine + ":" + seen.note)`
     // is not offered here — which is what shadowing a standard name means.
     const unnamed = await drive(stopped(
       collect({
+        profile: "workspace",
         flows: [
           FlowBinding.source("host/shadowed", [
             FlowBinding.make({ flow: shadowed, handler: note, activity: "reads", presentation: reading }),
@@ -2205,6 +2209,7 @@ ctx.done(files.filter((_, i) => judged.answers[String(i)].value).map((f) => f.pa
     // test fails the moment the teaching stops running as written.
     const requests: Array<string> = []
     const shown = await drive(collect({
+      profile: "workspace",
       requests,
       flows: [StandardFlows.jev(judgeByState().services)],
       cells: [`ctx.done("shown")`]
@@ -2228,6 +2233,7 @@ ctx.done(files.filter((_, i) => judged.answers[String(i)].value).map((f) => f.pa
     const judge = judgeByState({ "src/session.py": 0.9, "src/config.py": 0.6, "src/clock.py": 0.05 })
     const printed: Array<string> = []
     const outcome = await drive(collect({
+      profile: "workspace",
       requests: printed,
       prompt: "the timeout ignores its setting",
       flows: [StandardFlows.filesystem(files({}).services, search), StandardFlows.jev(judge.services)],

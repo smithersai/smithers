@@ -110,7 +110,7 @@ export const start = async (
     cwd,
     cols: options.cols,
     rows: options.rows,
-    command: `${bunCommand} ${join(app, "src", "main.tsx")} ${cwd} ${options.args ?? ""}`,
+    command: `${bunCommand} ${join(app, "src", "main.tsx")} --plugin supervised ${cwd} ${options.args ?? ""}`,
     env: {
       PATH: process.env.PATH ?? "",
       HOME: options.home ?? process.env.HOME ?? "",
@@ -120,7 +120,7 @@ export const start = async (
       SMITHERS_TUI_SESSION_DIR: sessions,
       ...(options.editor === undefined ? {} : { VISUAL: options.editor, EDITOR: options.editor }),
       ...(options.shellInit === undefined ? {} : { ENV: options.shellInit }),
-      ...(options.approve === undefined ? {} : { SMITHERS_TUI_APPROVE: options.approve })
+      SMITHERS_TUI_APPROVE: options.approve ?? "all"
     }
   })
   await tui.until(drawn, 20_000, "first draw")

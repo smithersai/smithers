@@ -66,7 +66,7 @@ Object.assign(process.env, {
   NO_PROXY: "*"
 })
 const environment = { ...process.env } as Record<string, string>
-const approvals = Host.make({ cwd: process.cwd(), environment, approvals: "all" }).approvals!
+const approvals = Host.make({ plugin: "supervised", cwd: process.cwd(), environment, approvals: "all" }).approvals!
 const flows = FlowControl.make({ cwd: process.cwd(), environment, approvals })
 const host: Host.Host = {
   cwd: process.cwd(),

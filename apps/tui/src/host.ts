@@ -2,12 +2,12 @@ import * as Log from "./log.ts"
 /**
  * The agent host: one in-process Smithers cell harness bound to a directory.
  *
- * A turn is one `Agent.run` executed as one durable flow on an in-memory
+ * A turn is one `Agent.run` executed as a durable flow on the native SQLite
  * engine. Every `AgentEvent` the run emits reaches `onEvent` as it happens,
  * so the UI renders cells while the model is still writing them.
  *
- * The agent has no tools. It writes JavaScript cells that call flows through
- * `ctx.call`; the standard filesystem and shell flows are the catalog here.
+ * Cells start with no tools. The workspace plugin binds filesystem and shell
+ * flows. The supervised plugin also binds the coordinator and worker services.
  */
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
@@ -15,6 +15,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import * as NodeStdio from "@effect/platform-node/NodeStdio"
 import * as Agent from "@smthrs/agent/Agent"
+import { AgentFailure } from "@smthrs/agent/AgentAction"
 import * as AgentSession from "@smthrs/agent/AgentSession"
 import * as Budget from "@smthrs/agent/Budget"
 import * as Memory from "@smthrs/agent/Memory"
@@ -28,7 +29,7 @@ import * as Capability from "@smthrs/capability/Capability"
 import type * as Permission from "@smthrs/capability/Permission"
 import * as NodeControl from "@smthrs/cli/NodeControl"
 import { FlowEngine } from "@smthrs/engine"
-import { Flow, FlowRuntime } from "@smthrs/flow"
+import { Flow, FlowRuntime, RetryPolicy } from "@smthrs/flow"
 import type * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as CompletionClaim from "@smthrs/harness/CompletionClaim"
 import type * as FlowBinding from "@smthrs/harness/FlowBinding"
@@ -45,15 +46,17 @@ import * as ModelEvent from "@smthrs/model/ModelEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import { Node } from "@smthrs/plan"
-import * as Registry from "@smthrs/registry/Registry"
+import { BunRuntime } from "@smthrs/platform-bun"
+import { HostLiveness, NodeRuntime } from "@smthrs/platform-node"
 import * as NativeSearch from "@smthrs/std/NativeSearch"
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Schema, Scope, Stream } from "effect"
+import { Cause, Effect, Exit, Fiber, Layer, Logger, Result, Schema, Stream } from "effect"
 import * as ServiceContext from "effect/Context"
 import type * as FileSystem from "effect/FileSystem"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import type * as Path from "effect/Path"
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { realpathSync } from "node:fs"
+import { hostname } from "node:os"
 import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import type * as Agents from "./agents.ts"
 import * as Approvals from "./approvals.ts"
@@ -242,26 +245,38 @@ const executor = RequestExecutor.layer.pipe(
   Layer.provide(FetchHttpClient.layer)
 )
 
-const registry = Registry.makeNoop()
-
-/**
- * Edits are compensable actions, and the engine admits them only under a
- * snapshot boundary. This one records the boundary and restores nothing,
- * like `smithers suggest`: the working tree's own VCS is the undo here.
- */
-const snapshots = Layer.succeed(FlowEngine.SnapshotBoundary)({
-  snapshot: (options) => Effect.succeed({ boundary: "smithers-tui", key: options.key }),
-  restore: () => Effect.void,
-  diff: () => Effect.succeed(undefined)
-})
+// Keep runtime diagnostics off the answer stream.
+const turnLog = Logger.layer([Logger.make(({ message }) => Log.write("turn.engine", message))])
+// A launch may only drive its own registered turn closures.
+const turnsLayer = (cwd: string, id: string) =>
+  Layer.effect(FlowRuntime.FlowRuntime)(Effect.gen(function*() {
+    const native = process.versions.bun === undefined ? NodeRuntime : BunRuntime
+    const context = yield* Layer.build(
+      native.layerHost(
+        {
+          filename: Session.enginePath(cwd),
+          workspaceRoot: cwd,
+          owner: { hostId: hostname() },
+          signals: [],
+          isAlive: HostLiveness.sameHostPidProbe,
+          canExecute: (row) => Effect.succeed(row.runId.startsWith("tui-" + id + "-"))
+        },
+        Layer.empty,
+        Layer.empty
+      ).pipe(
+        Layer.provide(turnLog)
+      )
+    )
+    return ServiceContext.get(context, FlowRuntime.FlowRuntime)
+  }))
 
 const turnFlow = (index: number) =>
   Flow.make(`tui/turn-${index}`, {
     payload: {},
-    success: Schema.Unknown,
-    error: Schema.Unknown,
+    success: Schema.String,
+    error: AgentFailure,
     // Inert: the registered handler below is the whole turn.
-    body: () => Node.succeed(undefined)
+    body: () => Node.succeed("")
   })
 
 /** Resolve aliases even before a lazily-created session directory exists. */
@@ -318,6 +333,8 @@ const onThisMachine = (seat: string, environment: Readonly<Record<string, string
 
 /** Builds a host for `cwd`. The runtime is shared by every turn. */
 export const make = (options: {
+  /** Install the workspace plugin only on an explicit launch. */
+  readonly plugin?: "workspace" | "supervised"
   readonly cwd: string
   /** The credentials environment; see `models.ts` `detect`. */
   readonly environment: Readonly<Record<string, string | undefined>>
@@ -342,17 +359,21 @@ export const make = (options: {
   /** Where a worker's filesystem and shell flows run; this machine when absent. */
   readonly box?: Box.Box
 }, boundary = tuiRuntime): Host => {
-  const approvalMode = options.approvals ?? "ask"
+  const supervised = options.plugin === "supervised"
+  const workspace = options.plugin !== undefined || options.box !== undefined
+  const approvalMode = workspace ? options.approvals ?? "ask" : "deny"
   // What each run already answered. Only `ask` consults it: `deny` refuses everything.
   const decided = new Approvals.Memory()
   const remembered = approvalMode === "ask" ? decided : undefined
   const env = options.environment
   const available = options.available ?? detectWithoutClaude(env)
-  const judge = options.judge ?? NodeControl.layerSeatEvaluator(env).pipe(Layer.provide(executor))
+  const judge = !supervised
+    ? Evaluator.layerUnavailable()
+    : options.judge ?? NodeControl.layerSeatEvaluator(env).pipe(Layer.provide(executor))
   const credit = Credit.make(available.models, routedSeats(available))
-  const catalog = routing(available, env, true, credit.spent)
+  const catalog = supervised ? routing(available, env, true, credit.spent) : undefined
   // The operator's stance, validated where `smithers run` validates it.
-  const stance = NodeControl.supervisorStance(env)
+  const stance = supervised ? NodeControl.supervisorStance(env) : undefined
   const ledgerOptions = options.ledger === undefined ? {} : { ledger: options.ledger }
   // The local TUI runs without an approved envelope, so it is unbounded unless the operator sets a ceiling.
   const budget = options.budget === undefined
@@ -360,6 +381,7 @@ export const make = (options: {
     ? Budget.layerUnbounded()
     // `budget.ts` validated the policy; a refusal here is a defect.
     : Layer.orDie(Budget.layer(options.budget, ledgerOptions))
+  const hostId = crypto.randomUUID()
   const layer = Layer.mergeAll(
     Agent.layer.pipe(Layer.provide(Layer.mergeAll(QuotaPolicy.layerDefault(), budget))),
     Agent.layerDefaults,
@@ -367,12 +389,11 @@ export const make = (options: {
     judge,
     QuotaPolicy.layerDefault(),
     budget,
-    FlowEngine.layerMemory,
-    snapshots,
+    turnsLayer(options.cwd, hostId),
     // Measures the tree at both ends of every worker frame. Without it a sealed read
     // is keyed on no workspace digest and replays its first answer after an
     // edit: write "one", read, write "two", read returned "one" twice.
-    NodeControl.layerObserver(options.cwd, {
+    !supervised ? Layer.empty : NodeControl.layerObserver(options.cwd, {
       // Only our owned subtree and log, never every directory named "sessions"
       // or the configured root itself (which may be the project directory).
       excludePaths: [Session.directory(options.cwd), Log.path()].map((path) =>
@@ -381,7 +402,7 @@ export const make = (options: {
     }),
     // Model HTTP keeps the noop store `executor` provides; this one only
     // answers `authorize` below.
-    Approvals.layer(options.cwd, approvalMode),
+    workspace ? Approvals.layer(options.cwd, approvalMode) : GrantStore.layerNoop,
     NodeCrypto.layer,
     // Relative flow paths and commands resolve against `cwd`, never the process's own.
     Rooted.layer(options.cwd).pipe(Layer.provideMerge(
@@ -395,7 +416,6 @@ export const make = (options: {
   )
   const runtime = boundary.makeManagedRuntime(layer)
   let turns = 0
-  const hostId = crypto.randomUUID().slice(0, 8)
 
   // What a wrapped harness is told: the same selection a worker opens with.
   const memory: NonNullable<Host["memory"]> = (task) =>
@@ -567,7 +587,7 @@ export const make = (options: {
     // Unique per host: the ledger outlives the process, so `tui-1` of two launches must not share spend.
     const executionId = `tui-${hostId}-${index}`
     const callMs = options.callMs ?? Sandbox.defaultLimits.callMs
-    const session = `tui-${process.pid}-${index}`
+    const session = executionId
     /** The seat of this turn's latest model call. */
     let requested: string | undefined
     let suspension: { readonly code: string; readonly message: string } | undefined
@@ -625,7 +645,7 @@ export const make = (options: {
       }
       // A routed worker fails over along its route's backups, unless the
       // operator set the fallback order.
-      const fallbackSeats = input.role === "worker" && !chosen.startsWith("replay:")
+      const fallbackSeats = supervised && input.role === "worker" && !chosen.startsWith("replay:")
         ? yield* Effect.forEach(
           // A backup whose account has no credit is never tried.
           (input.fallbackSeats ?? workerFallbackSeats(chosen, available, env, route?.backups)).filter((backup) =>
@@ -636,17 +656,16 @@ export const make = (options: {
         : []
       const agent = yield* Agent.Agent
       const engine = yield* FlowRuntime.FlowRuntime
-      const box = input.role === "coordinator" ? undefined : options.box
+      const box = supervised && input.role === "coordinator" ? undefined : options.box
       const services = box === undefined
         ? yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner>()
         // The host id keeps two TUIs with the same pid, as in two containers, apart on one box.
-        : yield* Layer.build(Box.layer(box, `${hostId}-${session}`))
+        : yield* Layer.build(Box.layer(box, session))
       // The host judge is Jev with its Luna backup (`layerSeatEvaluator`).
       const memoryServices = ServiceContext.add(services, Evaluator.Evaluator, yield* Evaluator.Evaluator)
       const memoryOptions = { root: options.cwd }
       const grants = yield* GrantStore.GrantStore
       const flow = turnFlow(index)
-      const settled = Deferred.makeUnsafe<string, unknown>()
       let answer = ""
       let reply = ""
       // Whether any cell said the task is complete. A budget that ends the run after that
@@ -656,7 +675,7 @@ export const make = (options: {
       const maxFrames = input.role === "coordinator" ? 8 : 40
       // Only the coordinator: its completion demands are all disarmed, so a
       // budget ending never carries a bounced answer this would drop.
-      const receipts = input.role === "coordinator"
+      const receipts = supervised && input.role === "coordinator"
         ? Runtime.ledger(maxFrames)
         : (event: AgentEvent.AgentEvent) => event
       const turn = turnOptions(
@@ -664,12 +683,12 @@ export const make = (options: {
         catalog === undefined ? input : { ...input, workerSeat: Seat.auto },
         // A placed worker's paths are the box's; this tree's jj rule and files say nothing about it.
         box?.workdir ?? options.cwd,
-        input.role === "coordinator"
+        !workspace ? [] : supervised && input.role === "coordinator"
           ? coordinatorSources(services, options.cwd)
           : [
             ...workerSources(
               services,
-              yield* Effect.context<Evaluator.Evaluator>(),
+              supervised ? yield* Effect.context<Evaluator.Evaluator>() : undefined,
               options.cwd,
               input.onPatch ?? (() => {}),
               box !== undefined
@@ -677,9 +696,10 @@ export const make = (options: {
             // A flows source named `memory` is pinned (`StandardFlows.coreSources`),
             // so the run-start relevance reading never withholds it. A placed
             // worker's tree is the box's, which memory does not read.
-            ...(box === undefined ? [Memory.source(memoryServices, memoryOptions)] : [])
+            ...(supervised && box === undefined ? [Memory.source(memoryServices, memoryOptions)] : [])
           ],
-        approvalMode === "ask"
+        approvalMode === "ask",
+        options.plugin ?? (workspace ? "workspace" : "code")
       )
       // A worker whose agent may call `memory` starts with what `memory({ task })`
       // selects. The coordinator never does: Jev would sit in front of the
@@ -717,7 +737,7 @@ export const make = (options: {
         )
       }
       // A placed worker's files are on its box, and an agent that may not read is told no names.
-      const files = input.role === "worker" && box === undefined &&
+      const files = supervised && input.role === "worker" && box === undefined &&
           CapabilitySet.allows(
             CapabilitySet.fromPatterns(turn.capabilityEnvelope),
             Capability.make("fs:read", `${options.cwd}/*`)
@@ -742,18 +762,21 @@ export const make = (options: {
         ],
         // The coordinator is never judged, so it is shown every file whole.
         // A placed worker follows the box checkout's rules, never this tree's.
-        instructions: box === undefined ? Context.instructions(options.cwd) : yield* Box.instructions(services, box),
+        instructions: !workspace
+          ? undefined
+          : box === undefined
+          ? Context.instructions(options.cwd)
+          : yield* Box.instructions(services, box),
         pinnedSources: turn.pinnedSources,
         ...(turn.reasoningEffort === undefined
           ? {}
           : { modelParams: ModelRequest.GenerationParams.make({ reasoningEffort: turn.reasoningEffort }) }),
-        registry,
         ...(onThisMachine(chosen, env) ? { modelCallMs: localModelCallMs } : {}),
         ...(opened === undefined ? {} : { memory: opened.memory }),
-        plugins: Runtime.plugins(input.runtime, callMs),
+        plugins: supervised ? Runtime.plugins(input.runtime, callMs) : undefined,
         flows: turn.flows.map((source) => boundedCalls(source, callMs)),
         capabilityEnvelope: turn.capabilityEnvelope,
-        ...(approvalMode === "all"
+        ...(!workspace || approvalMode === "all"
           ? {}
           : {
             authorize: Approvals.authorize(grants, {
@@ -778,11 +801,11 @@ export const make = (options: {
           : {}),
         // Workers are armed by the host's judge. The coordinator never is:
         // Jev's latency would sit in front of the chat's acknowledgment.
-        judged: input.role !== "coordinator",
-        supervisor: { stance },
+        judged: supervised && input.role !== "coordinator",
+        supervisor: supervised ? { stance } : undefined,
         // Every explicit ask goes through the host queue. A missing answer channel
         // fails at the park boundary instead of asking the model to answer itself.
-        approvalChannel: true,
+        approvalChannel: supervised,
         maxFrames
       }).pipe(
         Stream.provideService(Steering.Source, input.steering ?? TurnSteering.make().source),
@@ -827,23 +850,33 @@ export const make = (options: {
         // A box's tree is not this one: measuring the local tree would call every placed edit a no-op.
         (effect) => (input.role === "coordinator" || box !== undefined ? unobserved(effect) : effect)
       )
-      const scope = yield* Effect.scope
       yield* engine.register(flow, () =>
-        Effect.onExit(body, (exit) =>
-          Exit.isSuccess(exit)
-            ? spentFrames === undefined
-              ? Deferred.succeed(settled, answer)
-              : Deferred.fail(settled, framesExhausted(spentFrames))
-            : Deferred.failCause(settled, exit.cause))).pipe(Scope.provide(scope))
-      yield* engine.execute(flow, { executionId, payload: {}, discard: true })
-      return yield* Deferred.await(settled)
+        body.pipe(
+          Effect.mapError((error) =>
+            error instanceof HarnessError &&
+              (error.cause instanceof Budget.BudgetExceeded || error.cause instanceof Budget.Skipped)
+              ? error.cause :
+              error
+          ),
+          Effect.flatMap(() =>
+            spentFrames === undefined ? Effect.succeed(answer) : Effect.fail(framesExhausted(spentFrames))
+          )
+        ))
+      return yield* engine.execute(flow, {
+        executionId,
+        payload: {},
+        // The terminal owns the wait and the next prompt after a park.
+        suspendedRetryPolicy: { ...RetryPolicy.defaultRetryPolicy, maxAttempts: 1 }
+      })
     }).pipe(Effect.scoped)
 
-    const fiber = runtime.runFork(program)
+    const fiber = runtime.runFork(program.pipe(Effect.provide(turnLog)))
     const done = new Promise<Outcome>((resolve) => {
       fiber.addObserver((exit) => {
         if (Exit.isSuccess(exit)) return resolve({ _tag: "done", answer: exit.value })
-        if (Cause.hasInterruptsOnly(exit.cause)) {
+        if (
+          Cause.hasInterruptsOnly(exit.cause) || Cause.squash(exit.cause) instanceof FlowEngine.SuspendedResumeGaveUp
+        ) {
           return resolve(
             !cancelled && suspension !== undefined
               ? { _tag: "failed", message: suspension.message, detail: `${suspension.code}: ${suspension.message}` }
@@ -948,16 +981,13 @@ export const make = (options: {
   return {
     cwd: options.cwd,
     ...(options.budget?.tokens === undefined ? {} : { runCap: options.budget.tokens.max }),
-    judged: true,
+    judged: supervised,
     routes: catalog !== undefined,
     credit,
-    memory,
     run,
     meter,
     approvals,
-    describe: describeTab,
-    monitor,
-    complete,
+    ...(supervised ? { memory, describe: describeTab, monitor, complete } : {}),
     dispose: async () => {
       await completions.dispose()
       await runtime.dispose()
@@ -986,8 +1016,10 @@ export const workerSources = (
     // a box is one SSH connection each, so a placed worker runs `rg` in
     // `bash` instead: one command on the box.
     placed
-      ? without(StandardFlows.filesystem(services), ["grep", "glob"])
-      : capture(StandardFlows.filesystem(services, search(services))),
+      ? without(StandardFlows.filesystem(services, undefined, { remote: true }), ["grep", "glob"])
+      // Like a remote tree, the TUI has no restorable engine snapshots.
+      // Always read live and capture local edits for interactive undo.
+      : capture(StandardFlows.filesystem(services, search(services), { remote: true })),
     capture(StandardFlows.shell(services)),
     ...(judge === undefined ? [] : [StandardFlows.jev(judge)])
   ]
@@ -1050,7 +1082,8 @@ export const turnOptions = (
   cwd: string,
   standard: ReadonlyArray<FlowBinding.Source>,
   /** Whether each command waits for the person (`--approve ask`). */
-  asks = false
+  asks = false,
+  plugin: "code" | "workspace" | "supervised" = "code"
 ): {
   readonly system: ReadonlyArray<string>
   readonly flows: ReadonlyArray<FlowBinding.Source>
@@ -1066,8 +1099,18 @@ export const turnOptions = (
         (input.seat.startsWith("cerebras:") || input.seat === delegateModels.sol) ?
       "low" :
       undefined)
+  if (plugin === "code") {
+    return {
+      system: Context.conversation(input.history),
+      flows: [],
+      pinnedSources: [],
+      capabilityEnvelope: [],
+      memory: false,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort })
+    }
+  }
   const asker = input.runtime?.ask
-  const runtime = input.runtime === undefined ? [] : [
+  const runtime = plugin !== "supervised" || input.runtime === undefined ? [] : [
     Runtime.source(input.runtime),
     ...(asker === undefined ? [] : [
       StandardFlows.approval({
@@ -1089,8 +1132,8 @@ export const turnOptions = (
   return {
     system: [
       ...Context.system(cwd, input.history),
-      ...(input.runtime?.publish === undefined ? [] : [Panels.teaching]),
-      ...(input.role === "coordinator"
+      ...(plugin !== "supervised" || input.runtime?.publish === undefined ? [] : [Panels.teaching]),
+      ...(plugin !== "supervised" ? [] : input.role === "coordinator"
         ? [
           Runtime.coordinatorTeaching + (input.workerSeat ?? input.seat),
           `Background tabs: ${input.background ?? "[]"}`
@@ -1107,7 +1150,8 @@ export const turnOptions = (
     ],
     pinnedSources: runtime.map((source) => source.name),
     capabilityEnvelope,
-    memory: input.role !== "coordinator" && (allowed === undefined || allowed.has(Memory.name)) &&
+    memory: plugin === "supervised" && input.role !== "coordinator" &&
+      (allowed === undefined || allowed.has(Memory.name)) &&
       CapabilitySet.allows(CapabilitySet.fromPatterns(capabilityEnvelope), Memory.reads),
     ...(reasoningEffort === undefined ? {} : { reasoningEffort })
   }

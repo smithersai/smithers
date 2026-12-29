@@ -16,7 +16,7 @@ const root = join(import.meta.dir, "fixtures", "flows-project")
 /** A launch key, as `FlowRuns` saves one for each attempt. */
 const key = () => `tui:test:${crypto.randomUUID()}`
 const stateRoot = mkdtempSync(join(tmpdir(), "tui-flows-"))
-const host = Host.make({ cwd: root, environment: {}, approvals: "ask" })
+const host = Host.make({ plugin: "supervised", cwd: root, environment: {}, approvals: "ask" })
 const port = FlowControl.make({ cwd: root, environment: {}, stateRoot, approvals: host.approvals! })
 // Each discover builds a fresh registry over the real fixture project, several seconds under load.
 afterAll(async () => {
@@ -316,7 +316,7 @@ for (const mode of ["ask", "deny", "all"] as const) {
   for (const by of ["user", "agent"] as const) {
     it(`${by} project flows honor ${mode} through the worker approval store`, async () => {
       const stateRoot = mkdtempSync(join(tmpdir(), "tui-flow-approval-"))
-      const host = Host.make({ cwd: root, environment: {}, approvals: mode })
+      const host = Host.make({ plugin: "supervised", cwd: root, environment: {}, approvals: mode })
       const port = FlowControl.make({
         cwd: root,
         stateRoot,
@@ -628,7 +628,7 @@ it("runs a saved flow on the key typed for this session, and leaves the key in n
       Redacted.make(typed)
     )
   )
-  const approving = Host.make({ cwd: directory, environment: {}, approvals: "all" })
+  const approving = Host.make({ plugin: "supervised", cwd: directory, environment: {}, approvals: "all" })
   const local = FlowControl.make({ cwd: directory, environment, approvals: approving.approvals! })
   try {
     const runId = await local.start(await local.plan("hello", {}, key()))

@@ -16,7 +16,7 @@ import * as Session from "../src/session.ts"
 // one native frame after releasing it proves the cause does not need Enter.
 const cwd = join(import.meta.dir, "fixtures/remote-failure-project")
 const root = mkdtempSync(join(tmpdir(), "tui-remote-failure-"))
-const approvals = Host.make({ cwd, environment: {}, approvals: "all" })
+const approvals = Host.make({ plugin: "supervised", cwd, environment: {}, approvals: "all" })
 const control = FlowControl.make({
   cwd,
   environment: {},

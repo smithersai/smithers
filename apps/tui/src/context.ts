@@ -159,10 +159,8 @@ export const system = (cwd: string, history: ReadonlyArray<Entry>): Array<string
     `You are a coding agent working in ${cwd}. Read before you change, keep edits small, and verify with the repository's own commands. Paths are relative to ${cwd}.`
   ]
   parts.push(vcsRule(cwd))
-  if (history.length > 0) {
-    parts.push(
-      "The conversation so far, oldest first:\n\n" + history.map(text).join("\n\n")
-    )
-  }
-  return parts
+  return [...parts, ...conversation(history)]
 }
+
+export const conversation = (history: ReadonlyArray<Entry>): Array<string> =>
+  history.length === 0 ? [] : ["The conversation so far, oldest first:\n\n" + history.map(text).join("\n\n")]

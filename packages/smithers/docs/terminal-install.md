@@ -35,15 +35,29 @@ The installer ends by printing the full path of the command and a line that puts
 | `smthrs -c` or `smthrs --continue` | Continue the latest session in this directory |
 | `smthrs -r` or `smthrs --resume` | Pick a session |
 
-At a terminal, these run `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, they run `smthrs tui --approve deny`. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help and the session flags don't start a session.
+The default agent runs JavaScript in a sandbox. It can compute an answer from
+your prompt without reading files or running commands. For a single answer
+use `smthrs -p "Compute 6 * 7"`. In a pipe, in CI or inside a coding agent,
+`smthrs` alone prints help.
 
-For one answer with a provider already configured in the shell, run `smthrs -p "Explain math.js"`. You can also use `--print "Explain math.js"` or `--print="Explain math.js"`. This shortcut works in scripts, skips interactive setup and denies edits and shell commands even if the environment allows them. It takes just one prompt. Other commands and shortcuts with extra arguments pass through unchanged.
-
-If you see “Model could not be chosen” with a provider key, specify a model your account can use. For example, with `OPENAI_API_KEY` set in your shell, replace `MODEL_ID` below with an OpenAI model ID. Choose either command. In the second, keep `--approve deny` because the full `tui` command otherwise allows actions by default.
+To work on a project, choose a plugin for that launch.
 
 ```sh
-SMITHERS_TUI_WORKER_SEAT=openai:MODEL_ID smthrs -p "Explain math.js"
-smthrs tui --approve deny --model openai:MODEL_ID -p "Explain math.js"
+smthrs code --plugin workspace
+smthrs code --plugin workspace -p "Explain math.js"
+smthrs code --plugin supervised
+```
+
+The workspace plugin enables project instructions, file access and shell
+commands. The supervised plugin also enables coordination, memory and
+verification. Both ask before edits and commands interactively and deny
+them by default with `--print`. An approval flag alone grants no tools.
+
+If you see “Model could not be chosen”, use a model your account can access.
+With `OPENAI_API_KEY` set, replace `MODEL_ID` with an OpenAI model ID.
+
+```sh
+smthrs code --plugin workspace --model openai:MODEL_ID -p "Explain math.js"
 ```
 
 If the terminal stops before its first reply with “Worker stopped unexpectedly”, run the installer again. Earlier installs of the same release could use a different version of Effect than the one the terminal was built with. Reinstalling updates the dependencies and keeps your conversations.

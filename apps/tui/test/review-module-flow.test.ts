@@ -33,7 +33,7 @@ it("discovers, plans, starts and observes ordinary review with shared host servi
       JSON.stringify(join(workspace, "apps/tui/src/flow-control.ts"))
     }), import(${JSON.stringify(join(workspace, "apps/tui/src/host.ts"))})])
    const cwd = ${JSON.stringify(root)}
-   const host = Host.make({ cwd, environment: {}, approvals: "all", judge: ScriptedJudge.layerAll })
+   const host = Host.make({ plugin: "supervised", cwd, environment: {}, approvals: "all", judge: ScriptedJudge.layerAll })
    const port = FlowControl.make({ cwd, environment: {}, approvals: host.approvals })
    try {
     const listed = await port.discover()

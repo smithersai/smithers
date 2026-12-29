@@ -158,9 +158,9 @@ test("a directory that declares no flows shows the hints, then one example promp
   expect(logo).toBeGreaterThanOrEqual(0)
   // The hint line follows the logo directly: no flow is invented to fill the space.
   expect(words[logo + 1]).toMatch(/^\/ commands/)
-  expect(words[logo + 2]).toBe("Try: Where do I edit the startup code, and which test covers it?")
+  expect(words[logo + 2]).toBe("Try: Write a function that groups anagrams and test a few cases.")
   // The example is only text: the composer still shows its placeholder and nothing was sent.
-  expect(frame()).toContain("Ask Smithers to change this repository")
+  expect(frame()).toContain("Ask Smithers a question or paste code")
   expect(records()).toEqual([])
 })
 

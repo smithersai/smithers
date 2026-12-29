@@ -215,6 +215,16 @@ const privateFolder = (folder: string): void => {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   chmodSync(folder, 0o700)
 }
+/** Keep the engine under the same private directory as the conversation. */
+export const enginePath = (cwd: string): string => {
+  const folder = directory(cwd)
+  privateFolder(folder)
+  const file = join(folder, "turns.sqlite")
+  closeSync(openSync(file, "a", 0o600))
+  chmodSync(file, 0o600)
+  return file
+}
+
 const append = (file: string, text: string): void => {
   const began = Debug.enabled ? Debug.startTimer() : 0
   appendFileSync(file, text, { mode: 0o600 })

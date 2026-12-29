@@ -491,14 +491,20 @@ describe("the contract profile", () => {
     }
   })
 
-  it("teaches a run that names no profile the workspace contract, as before profiles existed", async () => {
-    for (const profile of [undefined, "workspace"] as const) {
-      const { systems } = await run(profile === undefined ? {} : { profile })
-      for (const system of systems) {
-        expect(system.filter((text) => text.startsWith("JavaScript REPL"))).toEqual([contractOf("workspace")])
-        expect(system).toContain(Checkpointed.unpinnedFact)
-        expect(system.join("\n")).toContain("- History:")
-      }
+  it("teaches short code cells by default and the workspace contract on request", async () => {
+    const code = await run({})
+    expect(code.armed).toMatchObject({ readOnlyCap: 0, repeatCap: 0, narrowingCap: 0, revalidations: 0 })
+    for (const system of code.systems) {
+      expect(system.join("\n")).toContain("Top-level bindings persist")
+      expect(system.join("\n")).toContain("app/theme/set")
+      expect(system.join("\n")).not.toContain("- History:")
+      expect(system).not.toContain(Checkpointed.unpinnedFact)
+    }
+    const { systems } = await run({ profile: "workspace" })
+    for (const system of systems) {
+      expect(system.filter((text) => text.startsWith("JavaScript REPL"))).toEqual([contractOf("workspace")])
+      expect(system).toContain(Checkpointed.unpinnedFact)
+      expect(system.join("\n")).toContain("- History:")
     }
   })
 
@@ -519,7 +525,7 @@ describe("the contract profile", () => {
   it("leaves a conversation run's code-evidence caps off unless it sets them", async () => {
     const conversation = await run({ profile: "conversation" })
     expect(conversation.armed).toMatchObject({ readOnlyCap: 0, repeatCap: 0, narrowingCap: 0 })
-    const workspace = await run({})
+    const workspace = await run({ profile: "workspace" })
     expect(workspace.armed).toMatchObject({
       readOnlyCap: 0,
       repeatCap: CellTurn.defaultRepeatFrames,
@@ -1335,6 +1341,7 @@ describe("the resolved context window arms or disarms compaction", () => {
       collect({
         registry: registryOf([]),
         model: rambling(requests),
+        profile: "workspace",
         contextWindowTokens,
         maxFrames: 5
       })

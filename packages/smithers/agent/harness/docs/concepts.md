@@ -10,6 +10,13 @@ call.
 
 ## The cell loop
 
+The SDK and terminal use the `code` profile by default. The model sees the
+task, user corrections and one recent cell with its printed output or error.
+Bindings live in the realm. Durable records, variable listings and call
+summaries stay out of the prompt. The optional workspace profile adds
+accounting and supervision. The low-level `CellTurn.teach` API retains its
+workspace default for existing hosts.
+
 A run of the built-in agent is a sequence of frames. One frame is:
 
 ```text

@@ -112,7 +112,7 @@ export interface Host {
   /** Flow sources always visible to a judged action. */
   readonly pinnedSources?: AgentOptions["pinnedSources"]
   /** The catalog a cell is shown and the registry its calls resolve against. */
-  readonly registry: Registry.Registry
+  readonly registry?: Registry.Registry | undefined
   /** The explicit sandbox budget every cell runs under. Never unlimited. */
   readonly limits: Sandbox.Limits
   /** Wall-clock limit for one model call, supplied by the host. */
@@ -136,6 +136,8 @@ export interface Host {
    * @since 1.0.0-rc.17
    */
   readonly markdownChildren?: boolean | undefined
+  /** Optional host policy, checked before committing a call to the flow journal. */
+  readonly authorize?: AgentOptions["authorize"]
   readonly plugins?: PluginInput<FlowsHooks> | undefined
   readonly config?: FlowsConfig | undefined
   /** Stable system teaching placed ahead of every action's own. */
@@ -373,8 +375,8 @@ export interface Options<
   readonly system?: ReadonlyArray<string> | undefined
   /**
    * The cell contract every ask of this step is taught, its corrections and
-   * repair included. Forwarded to `Agent.Options.profile`; omitted is
-   * `workspace`. A step that answers a person through the host's flows, such
+   * repair included. Defaults to the agent's code mode.
+   * A step that answers a person through the host's flows, such
    * as a chat reply, declares `conversation`.
    *
    * @since 1.0.0-rc.16
@@ -845,11 +847,14 @@ export const implement = <
       // is the floor. Zero is a declared decision, so `??` and not `||`.
       const limit = options.corrections ?? host.defaultCorrections ?? 1
       const variant = routed?.variant ?? []
+      const format = Object.is(options.output, Schema.String)
+        ? "Return your answer as a string."
+        : StructuredOutput.instructions(options.output)
       const system = [
         ...(host.system ?? []),
         ...variant,
         ...(options.system ?? []),
-        StructuredOutput.instructions(options.output)
+        format
       ]
 
       /**
@@ -1027,6 +1032,7 @@ export const implement = <
                   implementations: host.implementations,
                   promptRunner: host.promptRunner,
                   children,
+                  authorize: host.authorize,
                   plugins: host.plugins,
                   config: host.config,
                   modelParams: options.modelParams,
@@ -1146,7 +1152,7 @@ export const implement = <
                 ...(host.system ?? []),
                 ...variant,
                 ...declaredRepair.system,
-                StructuredOutput.instructions(options.output)
+                format
               ],
               declaredRepair.seat ?? seatId,
               // The repair is not a rung of the ladder: it is the one ask that

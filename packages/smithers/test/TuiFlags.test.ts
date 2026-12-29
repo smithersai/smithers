@@ -51,6 +51,7 @@ writeFileSync(${
 
 it("forwards daily and workspace flags, including explicit cap opt-outs", () => {
   expect(Tui.argv({})).toEqual([])
+  expect(Tui.argv({ plugin: "workspace" })).toEqual(["--plugin", "workspace"])
   for (const budgetDailyTokens of ["5", "0", "none"]) {
     expect(Tui.argv({ budgetDailyTokens, box: "owner/repo/workspace", directory: "two words" })).toEqual([
       "--budget-daily-tokens",

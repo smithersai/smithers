@@ -17,6 +17,7 @@ const options = z.object({
   resume: z.boolean().default(false).describe("Pick a session to continue"),
   print: z.string().optional().describe("Answer one prompt, print it, and exit"),
   record: z.boolean().optional().describe("Print the latest session's change record as JSON without a model call"),
+  plugin: z.enum(["workspace", "supervised"]).optional().describe("Enable workspace tools or supervised workers"),
   approve: z.enum(["all", "ask", "deny"]).optional().describe("Approval mode for consequential calls"),
   budgetTokens: z.string().optional().describe("Token cap per turn and worker (default 200M, 0 or none disables)"),
   budgetDailyTokens: z.string().optional().describe(
@@ -32,8 +33,9 @@ const approval = (name: "code" | "tui", flags: z.output<typeof options>, preset:
     throw new CliError.UsageError({ message: "--record takes no value" })
   }
   if (flags.record) {
-    const conflict = (["print", "continue", "resume", "model", "budgetTokens", "budgetDailyTokens", "box"] as const)
-      .find((key) => flags[key] !== undefined && flags[key] !== false)
+    const conflict =
+      (["plugin", "print", "continue", "resume", "model", "budgetTokens", "budgetDailyTokens", "box"] as const)
+        .find((key) => flags[key] !== undefined && flags[key] !== false)
     if (conflict) {
       const flag = conflict.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
       throw new CliError.UsageError({ message: `--record cannot be used with --${flag}` })

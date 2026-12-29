@@ -1577,13 +1577,13 @@ describe("a run remembers what the person decided", () => {
 })
 
 describe("mode", () => {
-  it("accepts every call by default, interactive or print", () => {
-    expect(Approvals.mode({}, { print: false })).toBe("all")
-    expect(Approvals.mode({}, { print: true })).toBe("all")
-    expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "" }, { print: false })).toBe("all")
+  it("asks in the terminal and denies consequential calls in print mode by default", () => {
+    expect(Approvals.mode({}, { print: false })).toBe("ask")
+    expect(Approvals.mode({}, { print: true })).toBe("deny")
+    expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "" }, { print: false })).toBe("ask")
   })
 
-  it("asks only when opted in by --approve or the environment, the flag winning", () => {
+  it("honors an explicit approval policy, the flag winning", () => {
     expect(Approvals.mode({}, { print: false, flag: "ask" })).toBe("ask")
     expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "ask" }, { print: false })).toBe("ask")
     expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "ask" }, { print: false, flag: "all" })).toBe("all")

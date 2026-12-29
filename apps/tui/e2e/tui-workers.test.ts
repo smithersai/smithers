@@ -497,7 +497,7 @@ describe("approvals", () => {
     await tui.until((screen) => !asking.test(screen) && idle(screen), 5_000, "dropped approval")
   }, 120_000)
 
-  it("print mode never hangs: it runs every call by default and denies when told", () => {
+  it("print mode respects the explicit workspace approval policy", () => {
     const run = (approve: string | undefined, args: ReadonlyArray<string> = []) => {
       const cwd = repository()
       const originalMath = readFileSync(join(cwd, "math.js"), "utf8")
@@ -512,14 +512,22 @@ describe("approvals", () => {
       }
       if (approve !== undefined) env.SMITHERS_TUI_APPROVE = approve
       const started = Date.now()
-      const result = spawnSync("bun", [join(app, "src", "main.tsx"), cwd, "-p", prompt, ...args], {
+      const result = spawnSync("bun", [
+        join(app, "src", "main.tsx"),
+        cwd,
+        "--plugin",
+        "supervised",
+        "-p",
+        prompt,
+        ...args
+      ], {
         env,
         encoding: "utf8",
         timeout: 150_000
       })
       return { ...result, ms: Date.now() - started, originalMath, math: readFileSync(join(cwd, "math.js"), "utf8") }
     }
-    const allowed = run(undefined)
+    const allowed = run("all")
     expect(allowed.signal).toBeNull()
     expect(allowed.status).toBe(0)
     expect(allowed.stdout).toContain("Fixed")

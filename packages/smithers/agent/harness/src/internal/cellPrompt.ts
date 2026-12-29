@@ -17,7 +17,7 @@
  * never worked like a REPL. will ruled it out on 2026-08-24. The evidence and
  * the ruling are in `../../docs/concepts.md#repl-realm`.
  *
- * The contract comes in two profiles (decision 0003 of `apps/mvp`,
+ * The longer contracts come in two profiles (decision 0003 of `apps/mvp`,
  * 2026-10-19). `workspace` is the contract below, unchanged. `conversation`
  * is the same REPL and rules 1 to 6, byte for byte, without the bug-fix
  * example, rules 7 to 9 and the history fact, for a run whose catalog holds
@@ -73,8 +73,9 @@ import { Option } from "effect"
 import type * as AgentEvent from "../AgentEvent.ts"
 import type * as Cell from "../Cell.ts"
 import * as Monitor from "../Monitor.ts"
+import * as CodeMode from "./codeMode.ts"
 import * as SchemaSignature from "./schemaSignature.ts"
-import { untrustedData } from "./untrustedData.ts"
+import { contain, untrustedData } from "./untrustedData.ts"
 
 /**
  * One rendered prompt section, with the digest that identifies its
@@ -128,7 +129,8 @@ export interface Environment {
 /**
  * Which contract a run is taught.
  *
- * `workspace`, the default, teaches a run that changes a checkout: the REPL,
+ * `code` is the agent default. It teaches one cell, persistent bindings and a bounded reply.
+ * `workspace`, the low-level default, teaches a run that changes a checkout: the REPL,
  * nine rules, a worked bug fix and the history facts: what the harness itself
  * leaves in a checkout, and, where the host declares
  * {@link Environment.noLaterCommits}, that the checkout holds nothing later.
@@ -140,7 +142,7 @@ export interface Environment {
  * @category models
  * @since 1.0.0-rc.16
  */
-export type Profile = "workspace" | "conversation"
+export type Profile = "code" | "workspace" | "conversation"
 
 /**
  * The realm the run writes into, taught by both profiles byte for byte.
@@ -378,6 +380,9 @@ const environmentText = (environment: Environment, profile: Profile): string | u
   const lines = profile === "workspace"
     ? [`- History: ${environment.noLaterCommits === true ? noLaterCommitsFact : harnessCommitsFact} ${backwardsFact}`]
     : []
+  if (profile === "code" && environment.noLaterCommits === true) {
+    lines.push("- History: no branch, tag, stash or reflog here holds a later fix.")
+  }
   if (environment.locale !== undefined) {
     lines.push(
       `- Locale: ${environment.locale}; output and files decode as that.`
@@ -516,6 +521,19 @@ export const make = (
   modelId = ""
 ): ReadonlyArray<Section> => {
   const facts = environmentText(environment, profile)
+  if (profile === "code") {
+    const names = Object.keys(flows).sort()
+    const text = names.length === 0 ? CodeMode.contract : CodeMode.contract +
+      " Use await ctx.call(name, input). Check result.ok === false for failures. Inspect ctx.flows for schemas. Flows: " +
+      "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
+      "\n</untrusted-data>"
+    return [
+      { id: "cell-contract", text, digest: digest("cell-contract", text) },
+      ...(facts === undefined
+        ? []
+        : [{ id: "cell-environment" as const, text: facts, digest: digest("cell-environment", facts) }])
+    ]
+  }
   const strategy = profile === "workspace" ? lesson(modelId, flows) : undefined
   const catalog = catalogText(flows, strategy !== undefined)
   const taught = strategy !== undefined ?

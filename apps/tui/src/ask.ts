@@ -2,7 +2,7 @@
  * Headless probe: runs one turn and prints each non-delta event and the outcome
  * as complete JSON lines.
  *
- *   bun src/ask.ts "list the files here" [seat]
+ *   bun src/ask.ts "compute 6 * 7" [seat]
  */
 import { appendFileSync, writeFileSync } from "node:fs"
 import * as Approvals from "./approvals.ts"

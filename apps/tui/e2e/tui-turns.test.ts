@@ -32,7 +32,7 @@ describe("esc", () => {
     await tui.until((screen) => screen.includes("esc Interrupt"), 10_000, "running turn")
     await tui.press(key.escape)
     const screen = await tui.until((screen) => screen.includes("■ stopped") && idle(screen), 5_000, "stopped turn")
-    expect(screen).toContain("Ask Smithers to change this repository")
+    expect(screen).toContain("Ask Smithers a question or paste code")
   }, 60_000)
 
   it("cancels a running shell command", async () => {

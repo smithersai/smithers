@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite"
 import { expect, it } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
@@ -67,7 +68,19 @@ it("validates the workspace, approvals and budget before reporting a missing ter
   expect(Cli.configure(parsed, { ...invalid, SMITHERS_TUI_APPROVE: "ask" }, false)).toEqual({
     error: "SMITHERS_TUI_BUDGET_TOKENS must be a positive whole number, 0, or none"
   })
-  expect(Cli.configure(parsed, { SMITHERS_TUI_APPROVE: "ask" }, true)).toMatchObject({ approvals: "ask" })
+  expect(Cli.configure(parsed, { SMITHERS_TUI_APPROVE: "ask" }, true)).toMatchObject({ approvals: "deny" })
+})
+
+it("requires explicit workspace tools and rejects unknown plugins", () => {
+  const launch = (...args: Array<string>) => {
+    const parsed = Cli.parse(args, "/")
+    if ("help" in parsed || "error" in parsed) throw new Error("Expected a valid workspace")
+    return Cli.configure(parsed, {}, true)
+  }
+  expect(launch("--approve", "all")).toMatchObject({ plugin: undefined, approvals: "deny" })
+  expect(launch("--plugin", "workspace")).toMatchObject({ plugin: "workspace", approvals: "ask" })
+  expect(launch("--plugin", "workspace", "-p", "ping")).toMatchObject({ approvals: "deny" })
+  expect(launch("--plugin", "other")).toEqual({ error: "--plugin must be workspace or supervised" })
 })
 
 it("refuses redirected interactive streams while print mode still works", () => {
@@ -89,6 +102,15 @@ it("refuses redirected interactive streams while print mode still works", () => 
   const [header, prompt] = readFileSync(join(sessions, worker!), "utf8").split("\n")
   expect(JSON.parse(header!)).toMatchObject({ type: "session" })
   expect(JSON.parse(prompt!)).toMatchObject({ type: "user", text: "ping" })
+  const journal = readdirSync(sessions, { recursive: true, encoding: "utf8" }).find((p) => p.endsWith("turns.sqlite"))
+  expect(journal).toBeDefined()
+  const db = new Database(join(sessions, journal!), { readonly: true })
+  try {
+    expect(db.query("select status from flows_runs").all()).toEqual([{ status: "completed" }])
+    expect(db.query("select 1 from flows_attempts limit 1").get()).not.toBeNull()
+  } finally {
+    db.close()
+  }
   expect(printed.stdout.trim()).toBe("pong")
   expect(printed.stderr).toBe("")
   // The test's own bound covers both child bounds under a loaded suite.
@@ -147,7 +169,11 @@ it("print mode delegates, waits for its children and prints their aggregate", ()
   const app = resolve(import.meta.dir, "../src/main.tsx")
   // Every worker replays the same cell: delegate a part and wait for it, until depth four is refused.
   const env = childEnv("fan-out.jsonl")
-  const printed = spawnSync("bun", [app, "--print", "Review the range"], { encoding: "utf8", env, timeout: 20_000 })
+  const printed = spawnSync("bun", [app, "--plugin", "supervised", "--print", "Review the range"], {
+    encoding: "utf8",
+    env,
+    timeout: 20_000
+  })
   expect(printed.status, printed.stderr).toBe(0)
   expect(printed.stdout.split("\n")[0]).toBe("parent of parent of parent of leaf")
   expect(printed.stdout).toContain("AgentDepthExceeded (depth_exceeded)")

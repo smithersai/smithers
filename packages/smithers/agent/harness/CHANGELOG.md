@@ -4,6 +4,8 @@
 
 ### Added
 
+- Add the `code` profile with one recent exchange, persistent bindings and no automatic workspace inspection.
+
 - An offline eval report, pinned public datasets and Smithers workflow
   cases in the repository under `benchmarks/frontier`.
 

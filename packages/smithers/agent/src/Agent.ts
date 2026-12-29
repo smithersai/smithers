@@ -70,7 +70,7 @@ import type { FlowsConfig, ResolvedConfig } from "@smthrs/plugin/Config"
 import type { PluginError } from "@smthrs/plugin/PluginError"
 import type * as Plugins from "@smthrs/plugin/Plugins"
 import type * as Descriptor from "@smthrs/registry/Descriptor"
-import type * as Registry from "@smthrs/registry/Registry"
+import * as Registry from "@smthrs/registry/Registry"
 import * as Checkpoints from "@smthrs/std/Checkpoints"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -145,8 +145,8 @@ export interface Options {
   /** Opt into a closed, read-only workspace-v1 grammar. Omit for normal JS/TS cells. */
   readonly codeModeLanguage?: "workspace-v1" | undefined
   /**
-   * The cell contract the run is taught; see `CellTurn.Profile`. Omitted is
-   * `workspace`, the contract every run was taught before profiles existed.
+   * Defaults to code mode. Hosts opting into supervision, completion
+   * demands or the workspace grammar use the workspace contract.
    *
    * `conversation` is for a run that answers a person through its catalog's
    * flows rather than changing a checkout. Beside the shorter contract, it
@@ -167,7 +167,7 @@ export interface Options {
    * @since 1.0.0-rc.17
    */
   readonly environment?: CellTurn.Environment | undefined
-  readonly registry: Registry.Registry
+  readonly registry?: Registry.Registry | undefined
   /** Shared-kernel plugins resolved for the harness target. */
   readonly plugins?: PluginInput<FlowsHooks> | undefined
   /** Raw config threaded through the plugin kernel's config waterfall. */
@@ -239,56 +239,17 @@ export interface Options {
    */
   readonly modelCallMs?: number | undefined
   /**
-   * Caps consecutive repeat-observation frames; see
-   * `CellTurn.defaultRepeatFrames` for the default and the evidence behind it.
-   *
-   * Armed by default like `modelCallMs`, and exposed here for the same reason
-   * `readOnlyCap` is: the demand it issues names a code task's evidence — the
-   * failing check, the history of the symbol, the callers — so a run whose
-   * repetition is not a stall passes zero and takes it off. Whatever this says
-   * is what `discipline-armed` journals, so a grader reads the host's choice
-   * and not a constant.
+   * Maximum repeated observations before a workspace run requests new evidence.
+   * Off in code mode. A positive value enables workspace accounting.
    */
   readonly repeatCap?: number | undefined
-  /**
-   * Caps how many completions may be bounced for narrowed evidence; see
-   * `CellTurn.defaultNarrowingDemands` for the default and the run it was read
-   * off.
-   *
-   * Armed by default like `repeatCap`. The demand costs a run that verified
-   * properly nothing at all — it is computed from calls the run already made
-   * and fires only where the tree moved under a check that was never repeated
-   * — so the only caller with a reason to pass zero is one whose completions
-   * are not evidence claims at all.
-   */
+  /** Maximum requests to repeat a check after edits. Off in code mode. */
   readonly narrowingCap?: number | undefined
-  /**
-   * Caps how many completions may be bounced for an unmoved tree; see
-   * `CellTurn.defaultUnmovedDemands` for the default and the run it was read
-   * off.
-   *
-   * Armed by default. A run that changed something never reaches it, and a run
-   * whose task genuinely needs no change answers it in one sentence, so the
-   * only caller with a reason to pass zero is one whose completions are not
-   * claims about a workspace at all — a question, a review, a summary.
-   */
+  /** Maximum requests for evidence of a workspace change. Off in code mode. */
   readonly unmovedCap?: number | undefined
-  /**
-   * Caps how many completions may be bounced for a failing check the run
-   * replaced rather than answered; see `CellTurn.defaultUnresolvedDemands`.
-   *
-   * Armed by default, and computed entirely from calls the run already made:
-   * it fires only where a check reported a failing exit status over the tree
-   * being completed on and a later call went back to the same subject with a
-   * different command.
-   */
+  /** Maximum requests to address a failed check. Off in code mode. */
   readonly unresolvedCap?: number | undefined
-  /**
-   * Caps how many completions may be bounced for a claim the run's record does
-   * not support; see `CellTurn.make`. Off by default: the one brake that asks
-   * the `Evaluator` about a completion runs only where the workflow passes a
-   * positive cap (Will, 2026-10-14, #3993).
-   */
+  /** A positive cap asks the evaluator to check completion claims. Off by default. */
   readonly claimCap?: number | undefined
   /**
    * The shape the run's final output must fit, corrected in the same session;
@@ -581,7 +542,7 @@ const opening = (
   // shared by every host, while only a host with no store refuses `at`.
   const declared: Array<ContextWindow.SegmentInput> = [
     ...(options.system ?? []),
-    ...(pinned || options.codeModeLanguage !== undefined || options.profile === "conversation"
+    ...(pinned || options.codeModeLanguage !== undefined || options.profile !== "workspace"
       ? []
       : [Checkpointed.unpinnedFact])
   ].map((text) => ({
@@ -612,10 +573,12 @@ const opening = (
         },
         {
           kind: "transcript",
-          zone: "tail",
+          zone: options.profile === "code" ? "prefix" : "tail",
           content: [
             ModelRequest.Message.user(
-              "Begin. Your task and environment are in the system context above and remain visible every frame."
+              options.profile === "code" ?
+                "Begin." :
+                "Begin. Your task and environment are in the system context above and remain visible every frame."
             )
           ]
         }
@@ -1048,14 +1011,13 @@ export interface Service {
     HarnessError | PluginError,
     | FlowRuntime.FlowRuntime
     | FlowRuntime.FlowInstance
+    | EffectDigest.Digest
+    | SecureRandom.SecureRandom
     | Sandbox.Sandbox
     | Steering.Source
     | Budget.Budget
     | QuotaPolicy.QuotaClassifier
-    // The completion brake never falls back: a claim nothing could judge
-    // fails the run. So every host that runs a loop binds a transport, and
-    // one without a gateway key or an explicit scripted judge refuses startup. See `@smthrs/harness`'s
-    // `CompletionClaim`.
+    // Only a supervised host needs a live evaluator.
     | Evaluator.Evaluator
   >
 }
@@ -1068,8 +1030,132 @@ export interface Service {
  */
 export class Agent extends Context.Service<Agent, Service>()("@smthrs/agent/Agent") {}
 
-const runProductionUnmeasured: Service["run"] = (options) =>
-  Stream.unwrap(
+const engineFor = (options: Options, layers: ReadonlyArray<string>, calls?: FlowEngineLike.CallRunner) =>
+  Effect.gen(function*() {
+    const envelope = (options.capabilityEnvelope ?? []).map(Capability.format)
+    // The port reads its seat at each call, so a refreshed seat's model
+    // is called under its own provider name. `FlowEngineLike.make` reads
+    // neither at construction: only `sealStep` and `resolve` do, and both
+    // run after the seat's refresh. Neither is key material: a call's key
+    // digests the step's material and the request the route prepared, so
+    // a replay whose seat resolves again derives the same key.
+    const makePort = (selected: () => Seat.Seat) =>
+      FlowEngineLike.make({
+        get model() {
+          return selected().model
+        },
+        get route() {
+          return selected().route
+        },
+        calls,
+        layers,
+        capabilities: { envelope },
+        modelRetryPolicy: options.modelRetryPolicy
+      })
+    const seats = [options.seat, ...(options.fallbackSeats ?? [])]
+    const ports = yield* Effect.forEach(seats, (seat) =>
+      Effect.gen(function*() {
+        // One port owns the durable activity registration for the whole
+        // invocation. Refresh its delegates before sealing, never replace
+        // the port and capture an earlier call's event sink.
+        let selected = seat
+        const engine = yield* makePort(() => selected)
+        return {
+          seat,
+          engine,
+          update: (next: Seat.Seat) => {
+            selected = next
+          }
+        }
+      }))
+    const capacityServices = yield* Effect.context<
+      | FlowRuntime.FlowRuntime
+      | FlowRuntime.FlowInstance
+      | (EffectDigest.Digest | SecureRandom.SecureRandom)
+      | Budget.Budget
+      | QuotaPolicy.QuotaClassifier
+    >()
+    return options.capacity?.park === false && ports.length === 1 && options.seat.refresh === undefined
+      ? ports[0]!.engine
+      : withCapacity(ports, options.capacity, capacityServices)
+  })
+
+const cells = (
+  options: Options,
+  layers: ReadonlyArray<string>,
+  pinnedTrees: boolean,
+  extra: Pick<CellTurn.Input, "refreshFlows" | "pinned" | "monitors"> = {}
+) => {
+  const simple = options.profile === "code"
+  const state = CellTurn.make({
+    session: options.session,
+    seat: options.seat.id,
+    modelParams: options.modelParams ?? ModelRequest.GenerationParams.make(),
+    layers,
+    capabilityEnvelope: options.capabilityEnvelope ?? [],
+    placement: options.placement ?? Option.none(),
+    contextWindow: opening(options, [], pinnedTrees),
+    contextWindowTokens: options.seat.contextWindowTokens,
+    maxFrames: options.maxFrames,
+    readOnlyCap: options.readOnlyCap,
+    modelCallMs: options.modelCallMs,
+    revalidations: simple ? 0 : undefined,
+    repeatCap: simple ? 0 : options.repeatCap ?? conversationOff(options),
+    narrowingCap: simple ? 0 : options.narrowingCap ?? conversationOff(options),
+    unmovedCap: simple ? 0 : options.unmovedCap,
+    unresolvedCap: simple ? 0 : options.unresolvedCap,
+    claimCap: simple ? 0 : options.claimCap,
+    approvalChannel: options.approvalChannel,
+    serverTools: options.codeModeLanguage === undefined ? options.serverTools : undefined
+  })
+  return CellTurn.run({
+    state,
+    flows: [],
+    ...extra,
+    limits: options.limits,
+    contextWindowTokensFor: options.contextWindowTokensFor,
+    judged: options.judged,
+    stance: stanceOf(options),
+    profile: options.profile,
+    codeModeLanguage: options.codeModeLanguage,
+    instructions: options.instructions,
+    ...(options.output === undefined ? {} : { output: options.output }),
+    ...(options.memory === undefined ? {} : { memory: openingMemory(options.memory) })
+  })
+}
+
+const runProductionUnmeasured: Service["run"] = (request) => {
+  const supervised = request.judged || request.supervisor !== undefined || request.codeModeLanguage !== undefined ||
+    [
+      request.readOnlyCap,
+      request.repeatCap,
+      request.narrowingCap,
+      request.unmovedCap,
+      request.unresolvedCap,
+      request.claimCap
+    ]
+      .some((cap) => cap !== undefined && cap > 0)
+  const profile = supervised && request.profile !== "conversation" ? "workspace" : request.profile ?? "code"
+  const options = { ...request, profile }
+  const simple = profile === "code"
+  if (
+    simple && options.registry === undefined && !options.flows?.length &&
+    options.plugins === undefined && options.config === undefined
+  ) {
+    const layers = options.layers ?? []
+    return Stream.unwrap(
+      Effect.map(
+        engineFor(options, layers),
+        (engine) => cells(options, layers, false).pipe(Stream.provideService(EngineLike.EngineLike, engine))
+      )
+    )
+  }
+  return withHostPlugins(options)
+}
+
+const withHostPlugins: Service["run"] = (options) => {
+  const simple = options.profile === "code"
+  return Stream.unwrap(
     Effect.gen(function*() {
       const kernel = yield* CellPlugin.make(options.plugins, options.config)
       yield* Effect.forEach(
@@ -1085,7 +1171,7 @@ const runProductionUnmeasured: Service["run"] = (options) =>
       const layers = yield* compositionLayers(options, kernel.plugins, kernel.config)
       return Stream.unwrap(
         Effect.gen(function*() {
-          const discovered = yield* CellPlugin.registry(kernel.plugins, options.registry)
+          const discovered = yield* CellPlugin.registry(kernel.plugins, options.registry ?? Registry.makeNoop())
           // Each source is resolved once: its bindings are both the catalog
           // and, for a pinned source, the names the relevance reading skips.
           const sources = yield* Effect.forEach(
@@ -1109,7 +1195,7 @@ const runProductionUnmeasured: Service["run"] = (options) =>
             .flatMap((source) => source.bindings.map((binding) => binding.descriptor.name))
           const contributed = yield* CellPlugin.flows(kernel.plugins, composed.entries)
           const catalog = yield* Effect.fromResult(FlowBinding.catalogResult(contributed))
-          const monitors = yield* CellPlugin.monitors(kernel.plugins, [
+          const monitors = simple ? [] : yield* CellPlugin.monitors(kernel.plugins, [
             ...Monitor.defaults(),
             ...(options.supervisor?.monitors ?? [])
           ]).pipe(
@@ -1159,14 +1245,6 @@ const runProductionUnmeasured: Service["run"] = (options) =>
               run: runProduction
             })
           })
-          // This composition is the one place that knows the run's whole
-          // authority, so it is the one place that may declare it (issue #75).
-          // The envelope is exactly what `CellTurn` runs under, and the
-          // default really is "nothing granted" — so an empty envelope is a
-          // true complete claim, not an unknown one, and sealed boundaries
-          // stay shareable across runs of one composition while two
-          // differently-authorized compositions can never alias.
-          const envelope = (options.capabilityEnvelope ?? []).map(Capability.format)
           // A call that names a checkpoint runs in a scratch checkout of that
           // tree; one that names none runs exactly as it always has. The
           // decorator is applied here rather than inside the resolver because a
@@ -1178,89 +1256,16 @@ const runProductionUnmeasured: Service["run"] = (options) =>
             run: resolver.run
           })
           const calls: FlowEngineLike.CallRunner = { ...decorated, run: (call) => executeTool(decorated.run, call) }
-          // The port reads its seat at each call, so a refreshed seat's model
-          // is called under its own provider name. `FlowEngineLike.make` reads
-          // neither at construction: only `sealStep` and `resolve` do, and both
-          // run after the seat's refresh. Neither is key material: a call's key
-          // digests the step's material and the request the route prepared, so
-          // a replay whose seat resolves again derives the same key.
-          const makePort = (selected: () => Seat.Seat) =>
-            FlowEngineLike.make({
-              get model() {
-                return selected().model
-              },
-              get route() {
-                return selected().route
-              },
-              calls,
-              layers,
-              capabilities: { envelope },
-              modelRetryPolicy: options.modelRetryPolicy
-            })
-          const seats = [options.seat, ...(options.fallbackSeats ?? [])]
-          const ports = yield* Effect.forEach(seats, (seat) =>
-            Effect.gen(function*() {
-              // One port owns the durable activity registration for the whole
-              // invocation. Refresh its delegates before sealing, never replace
-              // the port and capture an earlier call's event sink.
-              let selected = seat
-              const engine = yield* makePort(() => selected)
-              return {
-                seat,
-                engine,
-                update: (next: Seat.Seat) => {
-                  selected = next
-                }
-              }
-            }))
-          const capacityServices = yield* Effect.context<
-            | FlowRuntime.FlowRuntime
-            | FlowRuntime.FlowInstance
-            | (EffectDigest.Digest | SecureRandom.SecureRandom)
-            | Budget.Budget
-            | QuotaPolicy.QuotaClassifier
-          >()
-          const port = options.capacity?.park === false && ports.length === 1 && options.seat.refresh === undefined
-            ? ports[0]!.engine
-            : withCapacity(ports, options.capacity, capacityServices)
-          const state = CellTurn.make({
-            session: options.session,
-            seat: options.seat.id,
-            modelParams: options.modelParams ?? ModelRequest.GenerationParams.make(),
-            layers,
-            capabilityEnvelope: options.capabilityEnvelope ?? [],
-            placement: options.placement ?? Option.none(),
-            contextWindow: opening(options, [], Option.isSome(yield* Effect.serviceOption(Checkpoints.Checkpoints))),
-            contextWindowTokens: options.seat.contextWindowTokens,
-            maxFrames: options.maxFrames,
-            readOnlyCap: options.readOnlyCap,
-            modelCallMs: options.modelCallMs,
-            repeatCap: options.repeatCap ?? conversationOff(options),
-            narrowingCap: options.narrowingCap ?? conversationOff(options),
-            unmovedCap: options.unmovedCap,
-            unresolvedCap: options.unresolvedCap,
-            claimCap: options.claimCap,
-            approvalChannel: options.approvalChannel,
-            serverTools: options.codeModeLanguage === undefined ? options.serverTools : undefined
-          })
-          const { memory, writes } = yield* supervisorMemory(options)
-          const turns = CellTurn.run({
-            state,
-            flows: [],
-            refreshFlows: Effect.suspend(() => registry.visible()).pipe(
-              Effect.map((visible) => visible.filter((descriptor) => descriptor.modelInvocable))
-            ),
-            limits: options.limits,
-            contextWindowTokensFor: options.contextWindowTokensFor,
-            judged: options.judged,
-            stance: stanceOf(options),
-            profile: options.profile,
-            codeModeLanguage: options.codeModeLanguage,
-            instructions: options.instructions,
+          const port = yield* engineFor(options, layers, calls)
+          const { memory, writes } = simple
+            ? { memory: Supervisor.memoryNone, writes: false }
+            : yield* supervisorMemory(options)
+          const turns = cells(options, layers, Option.isSome(yield* Effect.serviceOption(Checkpoints.Checkpoints)), {
             pinned,
             monitors,
-            ...(options.output === undefined ? {} : { output: options.output }),
-            ...(options.memory === undefined ? {} : { memory: openingMemory(options.memory) })
+            refreshFlows: Effect.suspend(() => registry.visible()).pipe(
+              Effect.map((visible) => visible.filter((descriptor) => descriptor.modelInvocable))
+            )
           })
           // The same opt-in and the same port the supervisor recalls through.
           return (options.supervisor?.remember === true && writes
@@ -1275,6 +1280,7 @@ const runProductionUnmeasured: Service["run"] = (options) =>
       )
     })
   )
+}
 
 /** A call that resolved with a failure envelope, carried through its span as a failure. */
 class ToolCallFailed extends Error {

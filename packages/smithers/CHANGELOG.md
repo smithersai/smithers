@@ -4,6 +4,8 @@
 
 ### Added
 
+- The terminal now journals code cells in SQLite. Use `--plugin workspace` for project tools or `--plugin supervised` for the coordinator and workers.
+
 - Use `smthrs code` or `smthrs tui` with `--record` to print the latest
   session's change record as a single JSON document without a model call.
   The launcher accepts an optional `record` flag. Existing callers can

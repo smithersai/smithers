@@ -321,6 +321,7 @@ const fixture = (
       }))
   })
   const host = Host.make({
+    plugin: "supervised",
     cwd,
     environment: {
       OPENAI_API_KEY: "k",
@@ -475,7 +476,12 @@ describe("a worker whose model has no credit", () => {
 
   test("a coordinator cell pins the person's named model through agent.delegate, and retry preserves it", async () => {
     const f = fixture(new Set(["anthropic"]), sol)
-    const coordinator = Host.make({ cwd: f.host.cwd, environment: {}, judge: ScriptedJudge.layerAll })
+    const coordinator = Host.make({
+      plugin: "supervised",
+      cwd: f.host.cwd,
+      environment: {},
+      judge: ScriptedJudge.layerAll
+    })
     const replay = join(f.host.cwd, "pin.jsonl")
     const input = { id: "named", title: "Review", prompt: "Review on Opus.", model: "opus", pinned: true }
     const cell = `const r = await ctx.call("agent.delegate", ${JSON.stringify(input)}); ctx.done(JSON.stringify(r))`

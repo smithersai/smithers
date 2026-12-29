@@ -6,7 +6,10 @@ sidebar:
 ---
 
 Use `CodingAgent.make` to give an application a named agent. Its prompt runs as
-one Smithers flow. The host decides which tools, model seats and budgets it can use.
+one Smithers flow. By default each model reply is a JavaScript cell. Bindings
+survive until the run ends. Only the latest cell and its output or error go
+back alongside the task and any human corrections. Use a persistent flow
+runtime when the application needs to reopen the journal after a restart.
 
 ## Run the offline example
 
@@ -70,7 +73,9 @@ budget or invalid answer reaches the caller through the Effect error channel.
 
 `CodingAgent.layerHost()` supplies the standard loop, sandbox and empty
 steering source. It defaults to eight frames per loop, eight calls per cell,
-an empty registry and no grants. To read a checkout, pass `flows` and
+no tools and no grants. A bare host may bind `Evaluator.layerUnavailable()`.
+Supply `plugins` for hooks and `authorize` for a per-call approval policy.
+Neither enables a judge. To read a checkout, pass `flows` and
 `capabilityEnvelope` as in the example. Bind the tools to a confined,
 permission-checked filesystem. See [Give a run capabilities](./capabilities.md).
 

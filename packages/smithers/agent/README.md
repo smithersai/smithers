@@ -29,6 +29,19 @@ is another implementation of `Agent.Service`, not a second loop beside this one.
 
 ## Code Mode engine
 
+`CodingAgent.make` runs a prompt as a Smithers flow. With `CodingAgent.layerHost()`
+the agent gets a JavaScript sandbox and zero tools. Its next request keeps the
+task, human corrections and the last cell with its output or error. Variables
+stay in the sandbox. The flow engine records execution independently of that
+short transcript. Use a persistent flow runtime to recover across processes.
+
+For file or shell access, supply `flows`, their `capabilityEnvelope` and the
+host's `authorize` callback. The `plugins` option installs hooks. These can be
+used without a judge. Opt into workspace accounting with `profile: "workspace"`
+on `Agent.run` or an agent action. Setting `judged`, a supervisor or a positive
+evidence cap also selects the longer contract. See the
+[host example](./docs/guides/coding-agent.md).
+
 `Agent.layerDefaults` and `Agent.layerSandbox` use zembed persistent WASM sessions.
 For QuickJS use `Agent.layerDefaultsQuickJS` or `Agent.layerSandboxQuickJS`.
 When constructing `AgentSession.make`, pass `codeModeEngine: "quickjs"` to select QuickJS.
@@ -141,13 +154,9 @@ composition guide: what each piece is, and what a host has to provide.
 `Agent.layer` provides the production implementation and requires both a quota
 classifier and a budget, captures both during layer construction, and uses those
 policies as defaults for its runs. Fresh provider attempts require budget admission; a sealed replay restores its answer and usage even if the day's cap has since been reached. An explicit per-run policy, including an
-approved envelope budget, takes precedence. It composes the whole cell path, the controller in
-`@smthrs/harness/CellTurn`, registry-backed call
-resolution in `@smthrs/harness/CellCalls`, the zembed sandbox, the durable
-engine port `FlowEngineLike`, and the plugin kernel, then returns the
-framework-neutral `Stream<AgentEvent>` the controller emits. There is no
-callback, no event emitter, and no host-shaped result type; a caller renders the
-stream, journals it, or ignores it.
+approved envelope budget, takes precedence. The default path runs `CellTurn` on the
+sandbox and `FlowEngineLike` and returns a `Stream<AgentEvent>`. A host that
+supplies a registry, flows or plugins also enables call resolution and hooks.
 
 ```ts
 import { Agent, Budget, ChildFlows, QuotaPolicy, SeatResolver, StandardFlows } from "@smthrs/agent"
@@ -203,18 +212,15 @@ never by assembling one from a model and a route it happened to hold.
 the zembed sandbox and an empty steering source — with browser-safe defaults. A
 host that accepts mid-run messages provides its own `Steering.layer` instead.
 
-The third service a run leaves to the host is the `Evaluator` from
-[`@smthrs/model`](/api/model), and it is not in `layerDefaults` because it is
-a host-owned judge decision. Bind `Evaluator.layerFromSeat(judgeSeat)` using
-an existing resolved subscription seat. Native hosts select a subscription
-through their seat resolver; no provider API key or gateway key is required.
-An unavailable seat or invalid judgment fails as `completion_unjudged`.
+Bind the platform crypto layer and an `Evaluator` from
+[`@smthrs/model`](/api/model). For bare code mode `Evaluator.layerUnavailable()`
+suffices. A judged run needs `Evaluator.layerFromSeat(judgeSeat)` with a
+resolved seat. An unavailable judgment fails as `completion_unjudged`.
 Offline tests deliberately bind `Evaluator.layerScripted` with an
 evidence-based judge. Scripts must dispatch by question id and read the
 supplied evidence; see the [whole-host fixture](https://github.com/smithersai/smithers/blob/main/.smithers/flows/test/fixtures/scripted-judge.ts).
 The completion-only `ScriptedJudge.layer` fixture rejects named commands missing
-from the record and refuses questions it does not understand. Neither it nor
-`Evaluator.layerUnavailable()` is a production default.
+from the record and refuses questions it does not understand. Use it only for offline tests.
 
 `Agent.layerDefaultsWithVariant` is the same pair over the QuickJS build the
 host names, taken from `QuickJSSandbox.Variant`. A runtime that refuses to

@@ -3397,7 +3397,7 @@ export function App(props: AppProps) {
                   ? ""
                   : working
                   ? "Steer, or alt+enter to queue"
-                  : "Ask Smithers to change this repository"}
+                  : "Ask Smithers a question or paste code"}
                 placeholderColor={color.faint}
                 textColor={color.text}
                 focusedTextColor={color.text}

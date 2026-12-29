@@ -4,6 +4,8 @@
 
 ### Added
 
+- The default agent runs code cells with a short transcript. Hosts can omit the registry and supply an optional `authorize` callback. Bind the platform digest and secure random services when using `Agent.run` directly.
+
 - Add Estimate, EstimateMonitor, and SideQuestion namespaces for pre-flight resource estimation with turn count, token usage, and wall-clock time tracking.
 
 - `Agent.Options.environment`, `AgentSession.Options.environment` and

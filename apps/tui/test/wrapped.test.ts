@@ -471,6 +471,7 @@ it("titles wrapped workers from the prompt at a word boundary without asking ano
 /** A real host's caps over `ledger`, with no memory flow: what a wrapped worker's run answers to. */
 const cappedHost = (budget: AgentBudget.Policy, ledger: AgentBudget.Ledger): Host.Host => {
   const { memory: _memory, ...on } = Host.make({
+    plugin: "supervised",
     cwd: mkdtempSync(join(tmpdir(), "tui-wrapped-cap-")),
     environment: {},
     approvals: "all",
@@ -498,7 +499,7 @@ it("stops a Claude Code worker at its run cap, charges its calls to the day, and
     expect(await Effect.runPromise(ledger.total(today()))).toBe(105)
     expect(workspace.transcript("c").usage).toMatchObject({ input: 100, output: 5 })
     expect(alerts).toHaveLength(1)
-    expect(alerts[0]).toMatch(/^Run token cap reached: 105 of 200 tokens used by worker tui-[0-9a-f]{8}-1\./)
+    expect(alerts[0]).toMatch(/^Run token cap reached: 105 of 200 tokens used by worker tui-[0-9a-f-]{36}-1\./)
     const session = tab().harness!.session!
     // Twice the cap is a new run's allowance: both of the resumed run's calls fit in 400.
     workspace.raiseCap("c", { times: 2 })

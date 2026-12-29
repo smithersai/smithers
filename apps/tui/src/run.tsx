@@ -3,7 +3,8 @@ import * as Log from "./log.ts"
 /**
  * smithers-tui [directory] [--model provider:id] [-c | -r] [-p "prompt"] [--approve ask|all|deny] [--budget-tokens n]
  *
- *   --approve        ask: y/n per consequential call; deny: refuse them; all (default): run them
+ *   --plugin         workspace or supervised. Omit for a bare REPL.
+ *   --approve        ask, deny or explicitly allow all workspace calls.
  *   --budget-tokens  stop a turn or worker at this many tokens (default 200M; 0 or none disables)
  *   --budget-daily-tokens  stop new model calls at this many tokens per UTC day (default 2B)
  *   -c, --continue   continue the latest session in this directory, also with -p
@@ -72,13 +73,14 @@ export const run = async (
     ? { budget: { ...(budget.tokens === undefined ? {} : { tokens: budget.tokens }) } }
     : { budget, ledger: Spend.ledger() }
   const host = Host.make({
+    plugin: parsed.plugin,
     cwd,
     environment: available.environment,
     available,
     approvals,
     explicitApprovals: Approvals.explicitAll(process.env, values.approve),
     // Replay is an explicit offline fixture; its claims still receive evidence checks.
-    ...(seat.startsWith("replay:") ? { judge: ScriptedJudge.layerAll } : {}),
+    ...(parsed.plugin === "supervised" && seat.startsWith("replay:") ? { judge: ScriptedJudge.layerAll } : {}),
     ...(box === undefined ? {} : { box: Box.workspace(process.env, box) }),
     ...spending
   }, tuiRuntime)

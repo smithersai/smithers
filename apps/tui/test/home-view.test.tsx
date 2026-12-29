@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test"
 import { act } from "react"
 import * as View from "../src/view.tsx"
 
-const example = "Try: Where do I edit the startup code, and which test covers it?"
+const example = "Try: Write a function that groups anagrams and test a few cases."
 
 let setup: Awaited<ReturnType<typeof testRender>> | undefined
 afterEach(async () => {

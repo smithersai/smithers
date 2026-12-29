@@ -23,19 +23,32 @@
 
 The Smithers terminal coding agent uses the cell harness to show how it reached an answer. You can inspect the program behind a turn before deciding which edits to keep.
 
-The agent has no tools. Each model turn writes a JavaScript cell that calls
-flows through `ctx.call`. The TUI shows what each cell did, one row per flow
-call, then the result, ending `ctrl+o program · 11s`; Ctrl+O reveals the
-program in place: its code, arguments, printed output and timing. Keys and
-commands follow [pi](https://github.com/badlogic/pi-mono) where the cell
-harness has the same idea.
+By default, the model writes JavaScript in a sandbox. Variables survive
+between cells. Each request keeps the task, your corrections and the most
+recent cell with its output or error. The agent finishes with `ctx.done(answer)`.
+Press Ctrl+O to inspect the program, output, calls and timing.
+
+## Optional plugins
+
+| Launch | What the model can do |
+| --- | --- |
+| `smthrs code` | Compute in the sandbox with no filesystem, shell or project instructions |
+| `smthrs code --plugin workspace` | Read project instructions, inspect files and request edits and shell commands |
+| `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
+
+The workspace plugin uses the same short cell loop. Both plugins ask before
+consequential actions interactively and deny them in print mode by default.
+`--approve all` explicitly allows those actions for an enabled plugin.
+Choosing an approval policy alone grants no tools. A configured `--box` or
+`SMITHERS_BOX` enables workspace tools on that box.
 
 ## Quickstart
 
-From a checkout with workspace dependencies installed, run `bun run tui`. With a model configured, ask it to summarize this README. Press Ctrl+O after the turn to inspect the program.
+From a checkout with workspace dependencies installed, run `bun run tui`. With a model configured, ask it to compute the first ten squares. Press Ctrl+O after the turn to inspect the program.
 
 ```sh
 bun run tui [directory]          # from the repository root
+bun run tui --plugin workspace   # allow workspace tools
 bun run tui --help              # command-line options
 bun run tui -c                   # continue the latest conversation here
 bun run tui -r                   # pick a conversation
@@ -45,10 +58,9 @@ bun run tui --record             # latest saved conversation and its workers as 
 bun run tui --model openai:gpt-6.1-sol
 ```
 
-At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
-consequential calls. `smthrs -c` continues the latest conversation and
+At a terminal, `smthrs` with no command starts `smthrs code`, which starts in the sandbox. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
-instead. For one answer, `smthrs -p "Explain math.js"` works in a terminal or
+instead. For one answer, `smthrs -p "Compute 6 * 7"` works in a terminal or
 a script and denies edits and shell commands. Use `smthrs code -p` for more
 options in a source build. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
 also provides these shortcuts for the published CLI.
@@ -183,7 +195,7 @@ answers and workers, and never restarts a print run that was killed.
 While another Smithers process has the conversation open, `-c -p` exits 1 and
 changes nothing. A terminal does not open one that a print run is still writing.
 
-In a repository, every worker starts with the names of its files: the working
+In a repository, each supervised worker starts with the names of its files: the working
 directory's own, then those of each directory that fits whole, 60 at most.
 Outside a repository, or for an agent that may not read files, nothing is listed.
 
@@ -192,7 +204,7 @@ An explicit `--approve` takes precedence. In a saved record, a positive
 `workersWithoutHistory` counts failed workers with no readable history file.
 Inspect their failures before assuming the record covers every action.
 
-The original `smthrs tui` entry runs edits, shell commands and network calls without asking by default. `--approve ask`
+With a workspace plugin, `--approve ask`
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
 them. The flag wins over the variable, and `-p` cannot `ask`. Under `ask`, an
 edit's row shows the lines it changes and a command reads `? run <command>`.
@@ -400,12 +412,14 @@ the raw error and stack.
 
 ## Context and sessions
 
-Each turn is told the working directory, instruction files (the first of
+With either plugin, a turn receives the working directory, instruction files (the first of
 `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md` in every directory from the
 repository root down, or the working directory alone outside a repository,
 after `~/.smithers/agent/AGENTS.md`), and the conversation so far. A judged
 worker leaves out each instruction chunk Jev is at least 90% sure its request does
 not need; the coordinator sees every file whole.
+The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation restores completed exchanges. It does not reissue an interrupted command.
+
 Sessions are owner-only JSONL under `~/.smithers/tui/sessions/<cwd>--<hash>/`
 (`SMITHERS_TUI_SESSION_DIR` overrides). A torn last line is dropped; a file
 damaged earlier is renamed `.damaged` and left out of the list. Credential
@@ -503,7 +517,7 @@ adds live worker rows to that view. Documents are schema-validated, capped at 1 
 and persisted in the session. The host renders them; generated code is never
 loaded into the UI process.
 
-The chat coordinator has `ui.publish`, `agent.delegate`, `tab.read`,
+With `--plugin supervised` the chat coordinator has `ui.publish`, `agent.delegate`, `tab.read`,
 `tab.list`, and `tab.retry`, and answers one-hop questions about the code in
 Chat with `read`, `grep` and `ls`. They refuse paths outside the workspace;
 anything that writes or runs a command goes to a worker. Workers also have `agent.delegate`, `agent.wait({ids})`,

@@ -233,6 +233,7 @@ const run = (options: {
         contextWindowTokens: 0
       }),
       prompt: "Fix the answer in src/a.ts",
+      profile: "workspace",
       registry: Registry.makeNoop({}),
       // Whole authority is `*:**`. The harness admits memory's `fs:read:/**`
       // declaration only where a grant provably covers it, and `subsumes`

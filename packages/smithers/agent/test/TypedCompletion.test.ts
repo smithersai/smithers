@@ -175,7 +175,8 @@ describe("typed completion public boundary", () => {
     expect(result).toBe("12")
     expect(requests).toHaveLength(2)
     expect(requests[1]).toContain("did not validate")
-    expect(requests[1]).toContain("saved (string")
+    expect(requests[1]).toContain("const saved =")
+    expect(requests[1]).not.toContain("saved (string")
   })
 
   it("preserves the typed string returned by a repair", async () => {

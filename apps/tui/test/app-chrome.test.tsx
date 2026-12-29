@@ -104,7 +104,7 @@ test.each([[80, 24], [110, 32]])(
     const rows = frame.split("\n")
     expect(rows[0]).toContain("Chat")
     expect(rows[0]).toContain("Summary")
-    expect(rows[height! - 3]).toContain("Ask Smithers to change this repository")
+    expect(rows[height! - 3]).toContain("Ask Smithers a question or paste code")
     expect(rows[height! - 2]).toContain("Replay")
     expect(frame).not.toContain("Pause")
     expect(frame).not.toContain("ctrl+t")

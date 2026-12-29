@@ -25,6 +25,8 @@ import * as Evaluator from "@smthrs/model/Evaluator"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import type * as Registry from "@smthrs/registry/Registry"
 import * as Context from "effect/Context"
+import * as EffectDigest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -46,6 +48,8 @@ import { truncated } from "./Truncate.ts"
 export type Services =
   | FlowRuntime.FlowRuntime
   | FlowRuntime.FlowInstance
+  | EffectDigest.Digest
+  | SecureRandom.SecureRandom
   | Sandbox.Sandbox
   | Budget.Budget
   | QuotaPolicy.QuotaClassifier
@@ -168,6 +172,8 @@ export const runner = (input: {
   const services = Context.pick(
     FlowRuntime.FlowRuntime,
     FlowRuntime.FlowInstance,
+    EffectDigest.Digest,
+    SecureRandom.SecureRandom,
     Sandbox.Sandbox,
     Budget.Budget,
     QuotaPolicy.QuotaClassifier,

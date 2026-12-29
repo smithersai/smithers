@@ -47,7 +47,7 @@ export const bar = {
 }
 
 /** A first question any project can answer. The home screen shows it as text; the composer stays empty. */
-const firstPrompt = "Where do I edit the startup code, and which test covers it?"
+const firstPrompt = "Write a function that groups anagrams and test a few cases."
 
 export function Home(props: {
   readonly width: number

@@ -52,6 +52,7 @@ export interface Options {
   readonly resume?: boolean | undefined
   readonly print?: string | undefined
   readonly record?: boolean | undefined
+  readonly plugin?: "workspace" | "supervised" | undefined
   readonly approve?: "all" | "ask" | "deny" | undefined
   /** Validated by the TUI. */
   readonly budgetTokens?: string | undefined
@@ -77,6 +78,7 @@ export const argv = (options: Options): Array<string> => [
     ? ["--print=" + options.print]
     : ["--print", options.print]),
   ...(options.record === true ? ["--record"] : []),
+  ...(options.plugin === undefined ? [] : ["--plugin", options.plugin]),
   ...(options.approve === undefined ? [] : ["--approve", options.approve]),
   ...(options.budgetTokens === undefined ? [] : ["--budget-tokens", options.budgetTokens]),
   ...(options.budgetDailyTokens === undefined ? [] : ["--budget-daily-tokens", options.budgetDailyTokens]),

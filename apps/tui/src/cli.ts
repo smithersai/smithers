@@ -12,7 +12,8 @@ export const usage = `Usage: smithers-tui [directory] [options]
   -r, --resume               Choose a session
   -p, --print <prompt>       Print one answer and exit
       --record               Print the latest session's change record as JSON
-      --approve <mode>       all (default), ask, or deny
+      --plugin <name>        workspace (files and shell) or supervised (also memory and delegation)
+      --approve <mode>       Workspace policy (ask interactively, deny with --print, or explicit all)
       --budget-tokens <n>    Token cap per turn and worker (default 200M; 0 or none disables)
       --budget-daily-tokens <n>  Token cap per UTC day on this machine (default 2B; 0 or none disables)
       --box <owner/repo/id>  Run worker tools in this Smithers Cloud workspace (or SMITHERS_BOX)
@@ -27,6 +28,7 @@ const options = {
   resume: { type: "boolean", short: "r" },
   print: { type: "string", short: "p" },
   record: { type: "boolean" },
+  plugin: { type: "string" },
   approve: { type: "string" },
   "budget-tokens": { type: "string" },
   "budget-daily-tokens": { type: "string" },
@@ -104,6 +106,10 @@ export const configure = (
   }
   const box = values.box ?? (env.SMITHERS_BOX || undefined)
   if (box !== undefined && !validBox(box)) return { error: "SMITHERS_BOX needs owner/repo/workspace-id" } as const
+  const plugin = values.plugin ?? (box === undefined ? undefined : "workspace")
+  if (plugin !== undefined && plugin !== "workspace" && plugin !== "supervised") {
+    return { error: "--plugin must be workspace or supervised" } as const
+  }
   const approvals = ApprovalMode.mode(env, { print: values.print !== undefined, flag: values.approve })
   if (typeof approvals === "object") return approvals
   const budget = Budget.policy(env, { tokens: values["budget-tokens"], daily: values["budget-daily-tokens"] })
@@ -111,5 +117,6 @@ export const configure = (
   if (values.print === undefined && !terminal) {
     return { error: "Interactive mode requires a terminal. Use --print <prompt>." } as const
   }
-  return { ...parsed, box, approvals, budget } as const
+  const mode = plugin === undefined ? "deny" : approvals
+  return { ...parsed, box, plugin, approvals: mode, budget } as const
 }

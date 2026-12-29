@@ -32,7 +32,7 @@ const control =
  * With every `<`, `>` and `&` escaped, a model read `a => b` as `a =&gt; b` and
  * wrote `Array&lt;string&gt;` into the file it was editing.
  */
-const contain = (text: string): string => text.replace(boundary, "&lt;").replace(control, "&lt;")
+export const contain = (text: string): string => text.replace(boundary, "&lt;").replace(control, "&lt;")
 
 /**
  * The provenance is a label for data, never an authority claim. Escape it too.

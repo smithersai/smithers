@@ -86,6 +86,7 @@ for (const outcome of ["success", "error", "cancel"] as const) {
     try {
       for (let cycle = 0; cycle < 2; cycle++) {
         const host = Host.make({
+          plugin: "supervised",
           cwd: root,
           environment: {},
           available: { models: [], defaultSeat: undefined, workerSeat: undefined, environment: {} },
