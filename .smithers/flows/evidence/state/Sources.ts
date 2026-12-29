@@ -426,7 +426,7 @@ function runningStep(raw: unknown, steps: ReadonlyArray<string>, start: number, 
   if (step.conclusion != null || step.completed_at != null) return
   const name = steps.find((value) => value === step.name)
   const time = workflowTime(step.started_at, at)
-  if (name && time !== undefined && time >= start) return name + " · " + Math.floor((at - time) / 60000) + " min"
+  if (name && time !== undefined && time >= start) return { name, ms: at - time }
 }
 
 // Job clocks include setup and teardown. Attribute only completed steps with
@@ -526,7 +526,12 @@ function jobSummary(
         const start = workflowTime(job.started_at, at)
         if (name && start !== undefined) {
           const step = runningSteps ? runningStep(job.steps, steps, start, at) : undefined
-          timedJobs.push({ id: job.id, name, start, step })
+          timedJobs.push({
+            id: job.id,
+            name,
+            start,
+            step: step && step.name + " · " + Math.floor(step.ms / 60000) + " min"
+          })
         }
       } else if (job.status === "queued") queued++
     }
@@ -1065,6 +1070,7 @@ export function githubWorkflow(
             a,
             b
           ) => a.start - b.start || a.id - b.id)[0]
+        const step = running && runningSteps ? runningStep(running.steps, steps, running.start, at) : undefined
         const links = [
           ...(broken ? [{ label: "Failed job · " + broken.name, id: broken.id }] : []),
           ...(running ? [{ label: "Running job · " + running.name, id: running.id }] : [])
@@ -1072,7 +1078,8 @@ export function githubWorkflow(
         const details = [
           summary?.counts ?? "Job detail unavailable",
           ...(broken ? ["Failed job · " + broken.name] : []),
-          ...(running ? ["Running · " + running.name + " for " + seconds(at - running.start)] : [])
+          ...(running ? ["Running · " + running.name + " for " + seconds(at - running.start)] : []),
+          ...(step ? [step.name + " for " + seconds(step.ms)] : [])
         ]
         // GitHub may give a queued job a started_at before any runner picks
         // it up. Use the validated clocks, and omit an ambiguous first start.

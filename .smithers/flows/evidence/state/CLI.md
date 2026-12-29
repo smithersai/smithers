@@ -297,6 +297,13 @@ original attempt, including its queue time. Use a fresh source ID or
 history store when upgrading or changing revisions so a cached workflow
 summary cannot stand in for job evidence.
 
+For an open attempt, set `runningSteps: true` and list exact names in
+`steps` to see the current step on the longest-running required job. In
+`Running · Build for 270s · Restore results for 19s`, those 19 seconds are
+part of the 270. This times the restore operation. Only the build output
+can tell you how many checks reused results. An ambiguous active step or
+an invalid step clock leaves the job time and verdict intact.
+
 For a complete timed attempt, compare the longest job with the one that
 finished last. A short job can start late and hold up the run. The reader
 shows how long after workflow creation that job started and how long it ran.

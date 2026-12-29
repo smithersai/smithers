@@ -2515,6 +2515,33 @@ test('multiple keys for one label are separate and the first run contributes tim
   assert.equal(result.ran, 5)
 })
 
+test('budget answers time only the active reviewed step of the reported running job', async () => {
+  const stamp = seconds => new Date(epoch - seconds * 1000).toISOString().replace('.000Z', 'Z')
+  const spec = { ...workflowSpec, requiredJobs: ['Build', 'Test'], budgetSeconds: 300,
+    steps: ['Restore results', 'Test suite'], runningSteps: true }
+  const active = { ...run, status: 'in_progress', run_attempt: 1, created_at: stamp(301) }
+  const build = { ...job, run_attempt: 1, name: 'Build', status: 'in_progress', conclusion: null,
+    started_at: stamp(270), completed_at: null }
+  const step = { name: 'Restore results', status: 'in_progress', started_at: stamp(19) }
+  const sibling = { ...build, name: 'Test', id: 8, started_at: stamp(240), steps: [{ ...step, name: 'Test suite' }] }
+  const read = async (steps, runningSteps = true) => {
+    const { reader, calls } = actions({ total_count: 2, jobs: [sibling, { ...build, steps }] }, active, { ...spec, runningSteps })
+    const result = (await answer(reader)).evidence[0]
+    assert.equal(calls.length, 2)
+    assert.equal(result.status, 'fail')
+    assert.match(result.detail, /Target missed.*Running · Build for 270s/)
+    assert.doesNotMatch(JSON.stringify(result), /Test suite|do not echo/)
+    return result.detail
+  }
+  const baseline = await read([step], false)
+  assert.doesNotMatch(baseline, /Restore results/)
+  assert.match(await read([step]), /Running · Build for 270s · Restore results for 19s/)
+  for (const steps of [[], [step, step], [step, { ...step, name: 'do not echo' }], [{ ...step, name: 'do not echo' }],
+    [{ ...step, completed_at: stamp(1) }], [{ ...step, started_at: stamp(271) }], [{ ...step, started_at: stamp(-1) }]]) {
+    assert.equal(await read(steps), baseline)
+  }
+})
+
 test('a CI time budget includes the queue, never adds parallel job times and needs the entire first attempt', async () => {
   const stamp = seconds => new Date(epoch - seconds * 1000).toISOString().replace('.000Z', 'Z')
   const spec = { ...workflowSpec, requiredJobs: ['Build', 'Test'], budgetSeconds: 300 }
