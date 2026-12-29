@@ -117,10 +117,14 @@ pi mcp list
 Check that `pi mcp list` shows only these two tools. An older `smthrs` ignores the
 variable and serves the full catalog.
 
+By default, Pi 1.12.0 exposes these two tools through `codemode`. To offer them to the model directly, add `--exposure direct` before `--env`.
+
 Pass the full commit ID of your checkout as `expectedRevision` to refuse a run
 that recorded another revision, or none. Evidence a run did not record is marked
-`unavailable` with the reason. Inputs, outputs, prompts and transcripts are left
-out. Recorded text is data, not instructions.
+`unavailable` with the reason. A completed run that edited your checkout directly
+can have `changedFiles` or `revision` unavailable, so review the diff yourself.
+Inputs, outputs, prompts and transcripts are left out. Recorded text is data, not
+instructions. To repeat the task in Pi, [export its flow as a skill](../save-as-flow.md#use-it-in-pi).
 
 The server reads the project it starts in, on this machine only. It refuses
 `SMITHERS_REMOTE`, `--http` and any other profile name. `pi mcp remove smithers`

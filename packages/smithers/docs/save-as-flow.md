@@ -109,7 +109,7 @@ The file is read on this machine and sent to no model. Only you can list it: the
 
 ## Export a flow as a skill
 
-A flow runs in Smithers. A skill gives the same instructions to Claude Code or Codex. `flow skill` checks the flow against its contract, then shows the skill and a digest.
+A flow runs in Smithers. A skill gives the same instructions to Claude Code, Codex or [Pi](#use-it-in-pi). `flow skill` checks the flow against its contract, then shows the skill and a digest.
 
 ```sh
 smthrs flow skill commit --for claude --description "Use for: commit my work"
@@ -127,6 +127,25 @@ smthrs flow skill commit --for claude --description "Use for: commit my work" --
 Only you can start a skill made from a drafted or saved flow. To let the agent choose it, delete `disable-model-invocation: true` from `flow.mdx` before you export.
 
 A skill states what the flow was allowed to do. It cannot enforce it: the agent's own permissions decide. The export leaves out the flow's model. It never replaces a skill, so move or rename an old one first. To undo an export, delete the skill's folder.
+
+### Use it in Pi
+
+Pi can load the skill that `--for codex` writes. For a saved flow named `fix-addition`, preview the skill first. Review the proposed files, then replace `DIGEST` with the printed digest in the second command.
+
+```sh
+smthrs flow skill fix-addition --for codex --description "Fix the addition bug in a file"
+smthrs flow skill fix-addition --for codex --description "Fix the addition bug in a file" --digest DIGEST
+```
+
+To use it in another checkout, copy only `.agents/skills/fix-addition/`. Read `SKILL.md` there, then run Pi from the project root with a new filename.
+
+```sh
+pi --no-tools --no-mcp --skill .agents/skills/fix-addition/SKILL.md -p "/skill:fix-addition third.js"
+```
+
+Keep `--skill`. Without it, `pi -p` in a new checkout can send `/skill:fix-addition` to the model as plain text. Pi uses its own configured model.
+
+This first run has no tools, so Pi cannot read or change `third.js`. When you are ready to let Pi work on the file, remove `--no-tools`. Smithers permissions and approvals do not carry over, so check Pi's settings first and review its changes. To let Pi read the results of your Smithers runs, [connect the MCP server](./guides/wire-the-mcp-server.md#read-runs-without-write-tools).
 
 ## Save a completed run
 
