@@ -7,7 +7,16 @@ keep their documentation redirects. No provider handles the sample rows.
 
 Run `bun scripts/agent-browser.mjs` with Playwright Chromium installed to
 exercise keyboard navigation, both color schemes, narrow and wide screens,
-the failing and passing checks, and all three downloadable test revisions.
+the failing and passing checks, clipboard actions and both downloads. Add
+`--live` after rollout to compare the public page, commands and downloads
+against this checkout. The test runs the local copies only.
+
+To try the exercise, save `repair.test.mjs` in a clean folder and run
+`node --test repair.test.mjs`. Two of the three tests should fail. Keep
+the empty field, then unescape quote pairs inside each field. Run the
+same command after each edit. One failure should remain after the first
+change and none after the second. The separate `import.test.mjs` file
+contains all three revisions for comparison.
 
 
 T-DOC-04 ([#3510](https://github.com/smithersai/smithers/issues/3510)) retires the 48

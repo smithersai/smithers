@@ -1,5 +1,5 @@
 import { geist, geistMono, license, touchIcon } from "./Assets"
-import { browser, download } from "./Example"
+import { browser, download, practice } from "./Example"
 import { favicon } from "./Mark"
 import { html, text } from "./Page"
 import { css } from "./Style"
@@ -23,6 +23,7 @@ const files = new Map<string, File>([
   ["/fonts/Geist.woff2", binary("font/woff2", geist)],
   ["/fonts/GeistMono.woff2", binary("font/woff2", geistMono)],
   ["/fonts/OFL.txt", { kind: "text/plain", body: license }],
+  ["/repair.test.mjs", { kind: "text/javascript", body: practice }],
   ["/import.test.mjs", { kind: "text/javascript", body: download }]
 ])
 
@@ -42,6 +43,8 @@ export const home = (request: Request, url: URL, zone: string): Response | undef
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff"
   })
-  if (url.pathname === "/import.test.mjs") headers.set("content-disposition", 'attachment; filename="import.test.mjs"')
+  if (url.pathname === "/import.test.mjs" || url.pathname === "/repair.test.mjs") {
+    headers.set("content-disposition", `attachment; filename="${url.pathname.slice(1)}"`)
+  }
   return new Response(request.method === "HEAD" ? null : file.body, { headers })
 }

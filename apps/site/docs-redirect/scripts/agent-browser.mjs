@@ -1,10 +1,11 @@
-// Run with bun from a checkout. Serve exactly the Worker responses on loopback.
+// Run with Bun. Compare the public site to the checkout with --live.
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { chromium } from "playwright"
 import worker from "../src/worker.ts"
 
-const server = Bun.serve({
+const live = process.argv.includes("--live")
+const server = live ? undefined : Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(request) {
@@ -14,7 +15,24 @@ const server = Bun.serve({
 })
 const browser = await chromium.launch()
 try {
-  const url = server.url.href
+  const url = server?.url.href ?? "https://agent.smithers.sh/"
+  // Never execute downloaded code. Compare with the checkout, then run only the local source.
+  const checked = async (name) => {
+    const response = await fetch(url + name, { redirect: "error" })
+    const local = await worker.fetch(new Request("https://agent.smithers.sh/" + name), {})
+    assert.equal(response.status, 200)
+    assert.equal(local.status, 200)
+    if (name.endsWith(".mjs")) {
+      assert.equal(response.headers.get("content-disposition"), 'attachment; filename="' + name + '"')
+    }
+    const source = await local.text()
+    assert.ok((await response.text()) === source, (name || "Homepage") + " differs from checkout")
+    return source
+  }
+  await checked("")
+  await checked("llms.txt")
+  const practice = await checked("repair.test.mjs")
+  const source = await checked("import.test.mjs")
   for (const [width, height, colorScheme] of [[1366, 900, "light"], [390, 850, "dark"], [320, 740, "light"], [900, 900, "dark"]]) {
     const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: "reduce" })
     const errors = []
@@ -60,7 +78,9 @@ try {
     await page.fill("#row", '<svg onload=alert()>,x,5')
     assert.equal(await content("value0"), "<svg onload=alert()>")
     assert.equal(await page.locator("td svg").count(), 0)
+    assert.equal(await page.locator("#previewHint").evaluate(node => node.classList.contains("sr")), false)
     await page.click("#restore")
+    assert.equal(await page.locator("#previewHint").evaluate(node => node.classList.contains("sr")), true)
     await page.click("#back")
     assert.equal(await content("testState"), "failed")
     await advance()
@@ -69,21 +89,42 @@ try {
     await page.click("#sdk")
     assert.match(await content("add"), /@smthrs\/agent/)
     assert.equal(await page.isVisible("#terminalPanel"), false)
-    await page.click("#terminal")
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    await page.click('a[href="#terminal"]')
+    assert.match(await content("start"), /--approve ask/)
+    assert.equal(await page.locator("#start span").evaluateAll(tokens =>
+      tokens.length > 0 && tokens.every(token => token.getClientRects().length === 1)), true)
+    assert.match(await content("taskPrompt"), /node --test repair.test.mjs/)
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+    for (const id of ["start", "taskPrompt"]) {
+      await page.click('[data-target="' + id + '"]')
+      await page.waitForSelector('[data-target="' + id + '"][data-copied]')
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await content(id))
+    }
     assert.equal(await page.isVisible("#terminalPanel"), true)
     await page.click("#theme")
     assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme)
-    const file = page.waitForEvent("download")
-    await page.click("[download]")
-    const sample = await file
-    assert.equal(sample.suggestedFilename(), "import.test.mjs")
+    await page.click(".walkthrough summary")
+    for (const name of ["repair.test.mjs", "import.test.mjs"]) {
+      const file = page.waitForEvent("download")
+      await page.click('[download="' + name + '"]')
+      const sample = await file
+      assert.equal(sample.suggestedFilename(), name)
+      assert.equal(await sample.failure(), null)
+    }
     assert.deepEqual(errors, [])
     await page.close()
     console.log(width, colorScheme, "passed")
   }
-  const response = await fetch(url + "import.test.mjs")
-  assert.match(response.headers.get("content-disposition"), /attachment/)
-  const source = await response.text()
+  // Only modify the exercise's implementation. The tests must catch both bugs independently.
+  const first = practice.replace("return fields.filter(Boolean)", "return fields")
+  const fixed = first.replace("return fields", `return fields.map(field => field.replaceAll('""', '"'))`)
+  for (const [input, failures] of [[practice, 2], [first, 1], [fixed, 0]]) {
+    const result = spawnSync("node", ["--input-type=module"], { input, encoding: "utf8" })
+    assert.equal(result.status, failures ? 1 : 0, result.stderr + result.stdout)
+    assert.match(result.stdout, /tests 3/)
+    assert.match(result.stdout, new RegExp("fail " + failures))
+  }
   for (const [revision, failures] of [[0, 2], [1, 1], [2, 0]]) {
     const result = spawnSync("node", ["--input-type=module"], {
       input: source, env: { ...process.env, REVISION: String(revision) }, encoding: "utf8"
@@ -93,5 +134,5 @@ try {
   }
 } finally {
   await browser.close()
-  server.stop(true)
+  server?.stop(true)
 }

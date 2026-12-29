@@ -358,13 +358,34 @@ test("Flows forwards a Cloud run POST with its body intact", async () => {
 })
 
 describe("Smithers Agent", () => {
+  test("publishes the same working commands and practice file to readers and tools", async () => {
+    const get = async (path: string) => (await run(new Request("https://agent.smithers.sh" + path), OFF)).response
+    const page = await (await get("/")).text()
+    const text = (await (await get("/llms.txt")).text()).split("\n")
+    for (const [id, expected] of [
+      ["start", "npx -y -p smthrs@1.0.0-rc.29 -p effect@4.1.1 smthrs tui --approve ask"],
+      ["add", "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"]
+    ]) {
+      expect(page).toContain(`<code id="${id}">${expected}</code>`)
+      expect(text).toContain(expected)
+    }
+    expect(page).toContain("packages/smithers/docs/terminal-install.md")
+    expect(page).toContain('href="/repair.test.mjs"')
+    expect(text.join("\n")).toContain("https://agent.smithers.sh/repair.test.mjs")
+    const starter = await get("/repair.test.mjs")
+    expect(starter.headers.get("content-disposition")).toBe('attachment; filename="repair.test.mjs"')
+    expect(await starter.text()).toContain("function parse(row)")
+    expect((await get("/import.test.mjs")).headers.get("content-disposition")).toBe('attachment; filename="import.test.mjs"')
+    expect(await locationOf("https://flow.smithers.sh/repair.test.mjs")).toBe(DOCS_REDIRECTS.get("flow")!)
+  })
+
   test("serves only the product paths on the configured agent host", async () => {
     for (const [path, contentType] of [
       ["/", "text/html"], ["/index.html", "text/html"], ["/agent.svg", "image/svg+xml"],
       ["/agent.css", "text/css"], ["/agent.mjs", "text/javascript"], ["/llms.txt", "text/plain"],
       ["/apple-touch-icon.png", "image/png"], ["/fonts/Geist.woff2", "font/woff2"],
       ["/fonts/GeistMono.woff2", "font/woff2"], ["/fonts/OFL.txt", "text/plain"],
-      ["/import.test.mjs", "text/javascript"]
+      ["/import.test.mjs", "text/javascript"], ["/repair.test.mjs", "text/javascript"]
     ] as const) {
       const url = "https://agent.example.org" + path + "?test=NEVER_REFLECT"
       const env = { DOCS_REDIRECT_ZONE: "example.org" }
@@ -380,12 +401,6 @@ describe("Smithers Agent", () => {
       const { response: head } = await run(new Request(url, { method: "HEAD" }), env)
       expect(head.status).toBe(200)
       expect(await head.text()).toBe("")
-    }
-    // rc.29 cannot call a model on the Effect version npm resolves by itself, so both commands pin one.
-    const page = await (await run(new Request("https://agent.smithers.sh/"), OFF)).response.text()
-    for (const id of ["start", "add"]) {
-      const command = page.match(new RegExp(`<code id="${id}">([^<]*)</code>`))?.[1]
-      if (command?.includes("@1.0.0-rc.29")) expect(command).toContain("effect@4.1.1")
     }
     const { response } = await run(new Request("https://agent.smithers.sh/", { method: "POST" }), OFF)
     expect(response.status).toBe(405)

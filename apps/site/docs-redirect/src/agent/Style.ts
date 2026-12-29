@@ -55,6 +55,7 @@ em{font-style:normal;color:var(--brand)}
 .switch [aria-pressed=true]{color:var(--ink);border-bottom-color:currentColor}
 .cmd{display:flex;align-items:center;gap:4px;padding:6px 6px 6px 16px;border:1px solid var(--line);background:var(--surface);border-radius:9px}
 .cmd code{word-break:normal;text-wrap:balance;font-size:clamp(12px,1.07vw,14px);overflow-wrap:anywhere}
+.cmd code span{white-space:nowrap}
 .cmd button{margin-left:auto;width:44px;flex-shrink:0}
 .cmd button svg+svg,.cmd [data-copied] svg:first-child{display:none}
 .cmd [data-copied] svg+svg{display:block;color:var(--pass)}
@@ -107,6 +108,13 @@ ins,del{text-decoration:none}
 .walkthrough p{max-width:680px;margin:12px 0;color:var(--muted)}
 .walkthrough code{font-size:.9em;overflow-wrap:anywhere}
 .guide{border-top:1px solid var(--line);display:grid;grid-template-columns:1.03fr 1fr;gap:6%;padding:64px 0}
+#previewHint:not(.sr){font-size:12px;line-height:1.45;color:var(--muted);margin-bottom:10px}
+.starter{margin-top:22px;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;border-radius:6px;background:var(--ink);color:var(--surface);text-decoration:none;font-size:14px;font-weight:600}
+.starter:hover{opacity:.88}
+.guide .cmd{margin-top:14px}
+.guide .cmd code{font-size:13px;line-height:1.6;text-wrap:pretty}
+#promptStatus{font-size:13px}
+#promptStatus:empty{margin:0}
 .guide h2{font-size:clamp(30px,3.4vw,46px);letter-spacing:-.055em;line-height:1.1;font-weight:610}
 .guide h3{font-size:20px;font-weight:600;letter-spacing:-.025em}
 .guide p{font-size:16px;color:var(--muted);max-width:460px;margin-top:10px;line-height:1.65}
