@@ -1405,12 +1405,22 @@ const placementFrom = (state: State): Placement.Placement | undefined =>
 const keyMaterialFrom = (
   state: State,
   contextWindow: ContextWindow.ContextWindow,
-  request: ModelRequest.ModelRequest
+  request: ModelRequest.ModelRequest,
+  profile?: Profile
 ): KeyMaterial.KeyMaterial => ({
   version: "flows/key-material/v2",
   kind: "sealed",
   body: { _tag: "ModelCall", request },
-  inputs: [{ _tag: "Literal", value: { contextDigest: contextWindow.digest, journalVersion } }],
+  // Two code cells can print the same observation. Replay only the same
+  // frame, without putting a counter into the provider's prompt.
+  inputs: [{
+    _tag: "Literal",
+    value: {
+      contextDigest: contextWindow.digest,
+      journalVersion,
+      ...(profile === "code" ? { frame: state.frame } : {})
+    }
+  }],
   layers: [...new Set(state.layers)].sort(),
   capabilities: [...new Set(state.capabilityEnvelope.map(Capability.format))].sort(),
   effects: Effects.make({
@@ -3318,11 +3328,11 @@ const seal = (
       const events = yield* Stream.runCollect(
         (engine.sealStepWithEvents?.({
           request,
-          keyMaterial: keyMaterialFrom(state, contextWindow, request),
+          keyMaterial: keyMaterialFrom(state, contextWindow, request, input.profile),
           modelCallMs: state.modelCallMs
         }, emit) ?? engine.sealStep({
           request,
-          keyMaterial: keyMaterialFrom(state, contextWindow, request),
+          keyMaterial: keyMaterialFrom(state, contextWindow, request, input.profile),
           modelCallMs: state.modelCallMs
         })).pipe(
           Stream.tap(reached.note),

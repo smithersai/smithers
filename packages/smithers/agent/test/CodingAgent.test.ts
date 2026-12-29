@@ -120,6 +120,22 @@ describe("CodingAgent", () => {
     }
   })
 
+  it("asks again for identical observations in new frames and replays the same execution", async () => {
+    const prompts: Array<string> = []
+    const host = reviewer.layer.pipe(
+      Layer.provideMerge(CodingAgent.layerHost({ maxFrames: 4 })),
+      Layer.provideMerge(services((request) => {
+        prompts.push(ScriptedModel.transcript(request).map((part) => part.content).join("\n"))
+        return prompts.length === 4 ? reply("finished") : { name: "poll", text: "```cell\nconsole.log(7)\n```" }
+      }))
+    )
+    const run = reviewer.run("Wait for the next value.", { executionId: "same-output" })
+    const answers = await Effect.runPromise(Effect.all([run, run]).pipe(Effect.provide(host)))
+    expect(prompts).toHaveLength(4)
+    expect(new Set(prompts.slice(1)).size).toBe(1)
+    expect(answers).toEqual(["finished", "finished"])
+  })
+
   it("keeps prompt size flat across identical cells", async () => {
     const counter = CodingAgent.make("fixture/count", { seat: "reviewer" })
     const sizes = async (options: Partial<AgentAction.Host>) => {

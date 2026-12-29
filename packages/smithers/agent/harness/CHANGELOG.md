@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- A new Code Mode frame asks the model again even when the previous cell and its printed output repeat. Replaying a recorded frame still reuses the answer.
+
 - A follow-up shows the previous answer as untrusted data. If the host
   rejects the next answer and the correction exhausts the frame budget,
   the code profile reports the budget stop without restoring the old answer.
