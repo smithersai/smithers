@@ -1,11 +1,28 @@
-# Grove site
+# Grove web workspace and site
 
-A painted homepage, live agent connections and docs for **Grove** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
+[Grove’s browser workspace](https://grovefs.org/app/) ships to users and defines the product UX and behavior. This includes the onboarding experience the Mac app should match. The [homepage](https://grovefs.org/) is a separate introduction and guided tour.
+
+## Two interfaces, web first
+
+Design and review changes on the web first. The web target is a standard TypeScript app. Today's implementation uses JavaScript modules and CSS. Start at [portal.js](portal.js), [workspace.mjs](workspace.mjs) and [browser.mjs](browser.mjs). The native app is a separate, optimized Rust and GPUI client over the Zig core. Its views are not the browser implementation. Parity is a goal to verify for each change.
+
+Build the web reference from the repository root after installing workspace dependencies.
 
 ```sh
 node packages/fs/site/build.mjs
 python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
 ```
+
+Open [the local workspace](http://127.0.0.1:8080/app/) directly. The static server exercises unpaired onboarding and file editing. Run the [automated checks](#testing) for the local Worker, WebSocket and pairing paths. Use the shipping URL for final web review.
+
+### Example handoff to native
+
+1. Capture the empty workspace at 1280 × 780 and 390 × 780 logical pixels. Try the repository and folder controls with keyboard and pointer. Check invalid input, recovery and focus. Repeat with an agent connected when relevant.
+2. Open a disposable folder containing only README.md with the four UTF-8 bytes “seed” and no newline. Fork a branch and observe 4 B used and 4 B saved. Replace its text with “oak”. Expect 7 B used and 0 B saved. Switch back and confirm the original contents. Expand the meter and compare the breakdown.
+3. After deployment, hand off the exact web commit and URL, screenshots, dimensions, inputs and outcomes to the native owner in smithersai/hub under grove/desktop. Repeat the scenario at comparable window sizes. Compare layout, wording, controls, transitions, focus, errors and state changes side by side. Report unsupported steps as gaps.
+4. Record the reason for each intentional difference, such as a native folder picker, persistent local work, Git permissions or a different storage scope. Keep native performance and OS integration. Differences in capability do not justify unrelated design drift.
+
+## Site files
 
 | To change | Edit |
 | --- | --- |

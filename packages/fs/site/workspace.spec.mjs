@@ -266,3 +266,17 @@ test("GitHub metadata deduplicates aliases without fetching extra blobs and miss
   }
   expect(reads).toEqual([sha, sha])
 })
+
+test("a homepage left open across deployment can still open a folder without the new header", async ({ page }, info) => {
+  await page.goto("/")
+  // The previous shell has already run. Only the lazily imported editor will be new.
+  await page.locator("#storage").evaluate(el => el.remove())
+  await page.route("**/api/sessions", route => route.abort())
+  await page.locator(".pitch [data-connect]").click()
+  await page.locator("#use-browser").click()
+  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible()
+  await choose(page, info, { "README.md": "wood" })
+  await fork(page, "second")
+  await expect(page.locator(".worktree-desk [role=status]")).toContainText("4 B used · 4 B saved")
+  await expect(page.getByLabel("File content")).toHaveValue("wood")
+})

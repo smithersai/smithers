@@ -42,27 +42,29 @@ export function mount(root) {
   root.replaceChildren(home)
 
   const meter = document.querySelector("#storage")
-  const scope = meter.querySelector(".storage-scope")
-  const status = meter.querySelector('[role="status"]')
-  const info = meter.querySelector(".storage-info")
-  const idle = info.textContent
-  const details = meter.querySelector("dl")
-  const values = details.querySelectorAll("dd")
+  // An already-open page can lazy-load a newer editor after deployment.
+  const status = meter?.querySelector('[role="status"]') ?? el("p")
+  const idle = meter?.querySelector(".storage-info").textContent
   function showStorage(count, totals) {
+    const text = totals ? size(totals.used) + " used · " + size(totals.saved) + " saved"
+      : count ? "Usage unavailable" : "No project open"
+    if (status.textContent !== text) status.textContent = text
+    if (!meter) return
+    const scope = meter.querySelector(".storage-scope")
+    const info = meter.querySelector(".storage-info")
+    const details = meter.querySelector("dl")
+    const values = details.querySelectorAll("dd")
     meter.classList.toggle("empty", !totals?.full)
     details.hidden = !totals
     const label = count ? "Tab files · " + count + (count === 1 ? " branch" : " branches") : "Tab storage"
     if (scope.textContent !== label) scope.textContent = label
     if (!totals) {
-      status.textContent = count ? "Usage unavailable" : "No project open"
       info.textContent = count ? "Some file sizes are missing or too large to count reliably." : idle
       values.forEach(value => value.textContent = "")
       meter.style.removeProperty("--used")
       return
     }
     const { full, used, shared, private: single, saved, opaque } = totals
-    const text = size(used) + " used · " + size(saved) + " saved"
-    if (status.textContent !== text) status.textContent = text
     meter.style.setProperty("--used", (full ? used * 100 / full : 0) + "%")
     const note = "Compare all branches of this project with separate full copies. Shared versions count once." +
       (opaque ? " Unmatched local files count separately. Forks reuse them without reading them." : "")
@@ -265,7 +267,13 @@ export function mount(root) {
       if (!fork.hidden) field.focus()
     }))
     pane.append(title, editor, download)
-    desk.append(bar, fork, side, pane)
+    desk.append(bar, fork)
+    if (!meter) {
+      status.setAttribute("role", "status")
+      status.style.gridColumn = "1 / -1"
+      desk.append(status)
+    }
+    desk.append(side, pane)
     root.replaceChildren(desk)
     refresh()
     readFile([...files.keys()].find(n => /^readme\.md$/i.test(n)) || files.keys().next().value)
