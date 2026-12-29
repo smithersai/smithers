@@ -4250,7 +4250,12 @@ const frame = (
         failureKey,
         failureFrames: failureKey === state.failureKey ? state.failureFrames + 1 : 1
       }, { mutated: false, checks: [] })
-      const step = yield* observe(rejected, rejection.message, {}, deadCellEcho)
+      const hint = input.profile === "code" && rejection.code === "no_cell" && input.flows.some((flow) =>
+          flow.name === "bash"
+        )
+        ? rejection.message + "\nNothing ran. For shell commands use this JavaScript form.\n" + CodeMode.shellExample
+        : rejection.message
+      const step = yield* observe(rejected, hint, {}, deadCellEcho)
       return yield* finish(rejected, step)
     }
 

@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- After a reply without a cell, Code Mode shows how to call an available shell flow. Rejected commands never run.
+
 - Code Mode exposes the user message through `ctx.task` and describes the JavaScript environment before the first cell.
 
 - A new Code Mode frame asks the model again even when the previous cell and its printed output repeat. Replaying a recorded frame still reuses the answer.

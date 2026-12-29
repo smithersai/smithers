@@ -24,6 +24,13 @@ export const contract = [
 ].join(" ")
 
 /**
+ * Syntax only. Never execute a shell fence as a cell.
+ * @since Unreleased
+ * @private
+ */
+export const shellExample = "```cell\nconsole.log(await ctx.call(\"bash\", {command: \"ls\"}))\n```"
+
+/**
  * The output of one cell, including a bounded error if it threw.
  * @since Unreleased
  * @private
@@ -35,7 +42,9 @@ export const observation = (prints: string, outcome: Cell.Outcome): string => {
     ? outcome.name + ": " + outcome.message
     : outcome.message
   const text = [prints, elide.head(error, 2048, "clipped")].filter(Boolean).join("\n")
-  return text === "" ? "(no output)" : "<untrusted-data>\n" + contain(text) + "\n</untrusted-data>"
+  return text === ""
+    ? "(no output) Use console.log(value) to inspect results."
+    : "<untrusted-data>\n" + contain(text) + "\n</untrusted-data>"
 }
 
 /**

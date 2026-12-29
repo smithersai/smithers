@@ -280,7 +280,7 @@ export const filesystem = (
       FlowBinding.make({
         flow: {
           ...declared(Ls.flow),
-          description: "{path} lists entries with name and kind. Use path '.' for the working directory."
+          description: "{path} returns {entries} with name and kind. Use path '.' for the working directory."
         },
         handler: Ls.run,
         publicError: publicRefusal,
@@ -306,7 +306,7 @@ export const filesystem = (
       FlowBinding.make({
         flow: {
           ...declared(Grep.flow),
-          description: "{pattern, root?, limit?, fixedStrings?} returns matches with file, line and text."
+          description: "{pattern, root?, limit?, fixedStrings?} returns {matches} with file, line and text."
         },
         handler: Grep.run,
         publicError: publicSearchError,
@@ -393,8 +393,7 @@ export const shell = (
       FlowBinding.make({
         flow: {
           ...Bash.flow,
-          description:
-            "{command} or {script, interpreter} returns {exitCode, stdout, stderr}. Example: console.log(await ctx.call(\"bash\", {command: \"ls\"}))"
+          description: "{command} or {script, interpreter} returns {exitCode, stdout, stderr}."
         },
         // Never route the coding terminal binding through Exec or Container.
         handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(

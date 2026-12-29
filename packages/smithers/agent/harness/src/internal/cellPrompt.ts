@@ -524,9 +524,10 @@ export const make = (
   if (profile === "code") {
     const names = Object.keys(flows).sort()
     const text = names.length === 0 ? CodeMode.contract : CodeMode.contract +
-      " Use await ctx.call(name, input) with an object. Failures have result.ok === false. Schemas in ctx.flows. Flows: " +
+      " Use await ctx.call(name, input) with an object. Success returns fields directly. Only failures have ok === false. Schemas in ctx.flows. Flows: " +
       "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
-      "\n</untrusted-data>"
+      "\n</untrusted-data>" +
+      (flows.bash === undefined ? "" : "\nExample cell\n" + CodeMode.shellExample)
     return [
       { id: "cell-contract", text, digest: digest("cell-contract", text) },
       ...(facts === undefined

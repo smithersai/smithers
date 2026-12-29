@@ -8,7 +8,7 @@ import * as CellTurn from "../src/CellTurn.ts"
 import * as ContextWindow from "../src/ContextWindow.ts"
 import * as CodeMode from "../src/internal/codeMode.ts"
 import * as Steering from "../src/Steering.ts"
-import { descriptor, emits, of, type Options, pattern, run } from "./fixtures/cellTurn.ts"
+import { descriptor, emits, of, type Options, pattern, prose, run } from "./fixtures/cellTurn.ts"
 
 const start = ContextWindow.make({
   modelId: "test-model",
@@ -101,6 +101,23 @@ describe("code profile", () => {
     )
   })
 
+  it("shows a JavaScript example after a shell fence without running the command", async () => {
+    const shell = prose("```bash\nls\n```")
+    for (const flows of [[], [descriptor("bash")]]) {
+      const { events, model } = await code({ flows, script: [shell, emits("ctx.done('done')")] })
+      const note = model.recorder.requests[1]!.messages.at(-1)!.content
+      expect(of(events, "cell-call-settled")).toHaveLength(0)
+      expect(note).toMatchObject([{ text: expect.stringContaining("No cell was found") }])
+      if (flows.length > 0) {
+        expect(note).toMatchObject([{
+          text: expect.stringContaining("```cell\nconsole.log(await ctx.call(\"bash\", {command: \"ls\"}))\n```")
+        }])
+      } else {
+        expect(JSON.stringify(note)).not.toContain("ctx.call")
+      }
+    }
+  })
+
   it("shows a silent frame, a rejected cell and a raised error in turn", async () => {
     const { failure, model, events } = await code({
       script: [
@@ -112,7 +129,7 @@ describe("code profile", () => {
     })
     expect(failure).toBeUndefined()
     const seen = model.recorder.requests.map((r) => r.messages.at(-1)?.content)
-    expect(seen[1]).toMatchObject([{ text: "(no output)" }])
+    expect(seen[1]).toMatchObject([{ text: "(no output) Use console.log(value) to inspect results." }])
     const rejected = of(events, "cell-settled")[1]!.outcome
     expect(rejected._tag).toBe("rejected")
     if (rejected._tag === "rejected") {
