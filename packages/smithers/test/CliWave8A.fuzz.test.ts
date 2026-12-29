@@ -1760,93 +1760,94 @@ describe("@smthrs/cli Wave-8A Deep Control, OwnerLock, SnapshotBudget, NodeDaemo
       const dir = mkdtempSync(join(tmpdir(), "smithers-w8a-deep-"))
       const unreadableFile = join(dir, "proj-unreadable", ".smithers", "flows", "locked", "flow.ts")
       try {
-        // 1. NativeControl: real default .flows DBs -> update flows_runs + control_runs to suspended -> restart host -> restoreSnapshots (L1457-1515), adoptFlow (L1250-1307), prepareAdoption (L2058-2091), live cancel (L2100-2117)
+        // Park on a real human task. Rewriting terminal database rows can
+        // contradict the journal and race a still-running engine.
         const adoptWs = join(dir, "adopt-ws")
+        const flow = join(adoptWs, ".smithers", "flows", "waiter", "flow.ts")
         mkdirSync(join(adoptWs, ".smithers", "flows", "waiter"), { recursive: true })
         symlinkSync(join(process.cwd(), "node_modules"), join(adoptWs, "node_modules"))
-        const waiterV1 =
-          `import { Flow } from "@smthrs/flow"\nimport { Node } from "@smthrs/plan"\nimport { Schema } from "effect"\nexport default Flow.make("waiter", {\n  description: "Wait v1",\n  capabilities: [],\n  effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },\n  payload: { tag: Schema.String },\n  success: Schema.Struct({ done: Schema.String }),\n  body: Node.capture({}, (input: { readonly tag: string }) => Node.succeed({ done: input.tag + "-v1" }))\n})\n`
-        writeFileSync(join(adoptWs, ".smithers", "flows", "waiter", "flow.ts"), waiterV1, "utf8")
-
-        let parkedRunId: string | undefined
-        await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function*() {
-              const ctrl = yield* Control.Control
-              const planned = yield* ctrl.plan({ flowId: "waiter", input: { tag: "t1" } })
-              yield* ctrl.approve(planned.approval)
-              const ran = yield* ctrl.run({
-                _tag: "Plan",
-                planId: planned.planId,
-                digest: planned.digest,
-                envelope: planned.envelope,
-                idempotencyKey: "w8a-wait-1"
-              })
-              if (ran._tag === "Accepted" && ran.runId !== undefined) {
-                parkedRunId = ran.runId
-                yield* ctrl.watch({ runId: ran.runId, follow: true }).pipe(
-                  Stream.takeUntil((e) => e.kind === "control.run.completed" || e.kind === "control.run.failed"),
-                  Stream.runCollect,
-                  Effect.timeoutOption(Duration.seconds(8))
-                )
-              }
-            }).pipe(Effect.provide(NodeControl.layer({ root: adoptWs, startsRuns: true })))
+        const waiter = `import { Flow, HumanTask } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
+import { Schema } from "effect"
+export const layer = HumanTask.layer
+export default Flow.make("waiter", {
+  description: "Wait v1",
+  capabilities: [],
+  effects: { reads: [], writes: [], mode: "expected", onConflict: "serialize", tier: "irreversible" },
+  payload: { tag: Schema.String }, success: Schema.Json, error: HumanTask.HumanTaskFailed,
+  body: Node.capture({ name: "wait" }, () =>
+    HumanTask.action.call({ name: "wait", kind: "ask", prompt: "Continue?", maxAttempts: 3 })
+  )
+})
+`
+        const host = () => {
+          const registry = NodeControl.layerRegistry(adoptWs)
+          const engine = NodeControl.engineDurable(adoptWs, registry)
+          return Layer.merge(
+            NodeControl.layerControl({ root: adoptWs, evaluator: ScriptedJudge.layer }, registry, engine),
+            Layer.merge(engine.runtime, registry)
           )
-        )
-
-        // Mark the run suspended/parked in BOTH control.db (including state_json status!) and engine.db so restarting NodeControl exercises restoreSnapshots (L1457-1515), adoptFlow (L1250-1307), prepareAdoption (L2058-2091), and live requestNativeCancel!
-        if (parkedRunId !== undefined) {
-          for (const dbPath of [NodeControl.databasePath(adoptWs), NodeControl.executionDatabasePath(adoptWs)]) {
-            try {
-              const db = new DatabaseSync(dbPath)
-              const row = db.prepare(`SELECT state_json FROM flows_runs WHERE run_id = ?`).get(parkedRunId) as {
-                state_json: string
-              } | undefined
-              if (row) {
-                const patched = row.state_json.replace(/"status"\s*:\s*"completed"/g, `"status":"parked"`)
-                db.prepare(`UPDATE flows_runs SET status = 'suspended', state_json = ? WHERE run_id = ?`).run(
-                  patched,
-                  parkedRunId
-                )
-              }
-              try {
-                db.prepare(`UPDATE control_runs SET status = 'parked' WHERE run_id = ?`).run(parkedRunId)
-              } catch {
-                // engine.db has no control_runs
-              }
-              db.close()
-            } catch {
-              // ignore
-            }
-          }
         }
-
-        // Edit flow.ts on disk before restarting & resuming with allowCodeDrift -> triggers restoreSnapshots + adoptFlow + prepareAdoption + requestNativeCancel
-        writeFileSync(
-          join(adoptWs, ".smithers", "flows", "waiter", "flow.ts"),
-          waiterV1.replace("Wait v1", "Wait v2").replace(`"-v1"`, `"-v2"`),
-          "utf8"
-        )
-        await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function*() {
-              const ctrl = yield* Control.Control
-              if (parkedRunId !== undefined) {
-                const driftNo = yield* Effect.exit(
-                  ctrl.resume({ runId: parkedRunId, idempotencyKey: "w8a-res-no", allowCodeDrift: false })
-                )
-                assertInv(Exit.isSuccess(driftNo) || Exit.isFailure(driftNo), "resume without drift exercised")
-                const driftYes = yield* Effect.exit(
-                  ctrl.resume({ runId: parkedRunId, idempotencyKey: "w8a-res-yes", allowCodeDrift: true })
-                )
-                assertInv(Exit.isSuccess(driftYes) || Exit.isFailure(driftYes), "resume with drift exercised")
-                const c1 = yield* Effect.exit(ctrl.cancel({ runId: parkedRunId, idempotencyKey: "w8a-can-1" }))
-                const c2 = yield* Effect.exit(ctrl.cancel({ runId: parkedRunId, idempotencyKey: "w8a-can-2" }))
-                assertInv(Exit.isSuccess(c1) || Exit.isFailure(c1), "live cancel 1")
-                assertInv(Exit.isSuccess(c2) || Exit.isFailure(c2), "live cancel 2")
+        const settled = (runId: ControlSchema.RunId, since?: number) =>
+          Effect.gen(function*() {
+            const runtime = yield* ControlRuntime.ControlRuntime
+            for (;;) {
+              const run = yield* runtime.getRun(runId)
+              if (
+                (since === undefined || run.updatedAt > since) && run.status !== "running" && run.status !== "accepted"
+              ) {
+                return run
               }
-            }).pipe(Effect.provide(NodeControl.layer({ root: adoptWs, startsRuns: true })))
-          )
+              yield* Effect.sleep("10 millis")
+            }
+          }).pipe(Effect.timeout("8 seconds"))
+
+        writeFileSync(flow, waiter)
+        const parked = await Effect.runPromise(
+          Effect.gen(function*() {
+            const ctrl = yield* Control.Control
+            const planned = yield* ctrl.plan({ flowId: "waiter", input: { tag: "t1" } })
+            yield* ctrl.approve(planned.approval)
+            const ran = yield* ctrl.run({
+              _tag: "Plan",
+              planId: planned.planId,
+              digest: planned.digest,
+              envelope: planned.envelope,
+              idempotencyKey: "w8a-wait-1"
+            })
+            if (ran._tag !== "Accepted" || ran.runId === undefined) {
+              return yield* Effect.die(`expected an accepted run, got ${ran._tag}`)
+            }
+            return yield* settled(ran.runId)
+          }).pipe(Effect.provide(host()), Effect.scoped)
+        )
+        expect(parked.status).toBe("parked")
+        expect(parked.executionDigest).toBeDefined()
+
+        // A new host must retain the original code until adoption is requested.
+        writeFileSync(flow, waiter.replace("Wait v1", "Wait v2"))
+        await Effect.runPromise(
+          Effect.gen(function*() {
+            const ctrl = yield* Control.Control
+            const { runId } = parked
+            const plain = yield* ctrl.resume({ runId, idempotencyKey: "w8a-res-no", allowCodeDrift: false })
+            expect(plain._tag).toBe("Accepted")
+            const retained = yield* settled(runId, parked.updatedAt)
+            expect(retained.status).toBe("parked")
+            expect(retained.executionDigest).toBe(parked.executionDigest)
+
+            const adopt = yield* ctrl.resume({ runId, idempotencyKey: "w8a-res-yes", allowCodeDrift: true })
+            expect(adopt._tag).toBe("Accepted")
+            const adopted = yield* settled(runId, retained.updatedAt)
+            expect(adopted.status).toBe("parked")
+            expect(adopted.executionDigest).toBeDefined()
+            expect(adopted.executionDigest).not.toBe(parked.executionDigest)
+
+            yield* ctrl.cancel({ runId, idempotencyKey: "w8a-can-1" })
+            expect((yield* settled(runId, adopted.updatedAt)).status).toBe("cancelled")
+            const again = yield* ctrl.cancel({ runId, idempotencyKey: "w8a-can-2" })
+            expect(again).toMatchObject({ _tag: "Terminal", runId, status: "cancelled" })
+          }).pipe(Effect.provide(host()), Effect.scoped)
         )
 
         // 2. NativeControl: sealed container environment + unreadable flow PlatformError
