@@ -48,7 +48,8 @@ bun run tui --model openai:gpt-6.1-sol
 At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
 consequential calls. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
-instead. These shortcuts are not in the published CLI yet.
+instead. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
+also provides these shortcuts for the published CLI.
 
 After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)
 to choose your instructions, choose what changes between runs and review
@@ -103,7 +104,7 @@ opens. With no provider CLI installed it reads:
   5  Check again
   q  Quit
 
-Start with 1, or 3 if you have no account.
+Press Enter to look around without a model, or choose a number.
 ```
 
 Choose a key provider and paste the key: the TUI opens in the same terminal,
@@ -126,11 +127,11 @@ They do not receive a ChatGPT login chosen at the menu either: export
 `SMITHERS_OPENAI_AUTH=chatgpt` first.
 A flow run you resume in a later session needs the key again, typed or exported.
 
-To look around first, choose **Look around first**. The TUI opens without a
-model: shell commands (`!cmd`), files, keys, `/` commands and saved
-conversations work. A message stays in the composer and says that no model is
-connected. `/connect` returns to this menu, and the same conversation continues
-once a model is connected. A flow or worker that needs a model can't run until then.
+Press Enter at the menu to look around without a model. Shell commands
+(`!cmd`), files, keys, `/` commands and saved conversations work.
+Type `/connect` or `/login` to return to setup. If you write a message
+first, pressing Enter opens setup and keeps the text in memory. When you
+return to the conversation, review the draft and press Enter to send it. A flow or worker that needs a model can't run until then.
 
 The menu also lists what each sign-in still needs, runs a practice repair that
 needs no account, and checks again when asked. When Codex or Claude Code is installed
@@ -313,7 +314,7 @@ jump to its start/end.
 `/model [query]`, `/new`, `/resume`, `/conversation`, `/compact`,
 `/name <name>`, `/copy`, `/summary`, `/save-flow`, `/chat`, `/filter`,
 `/grep [text]`, `/smithers`, `/flows`, `/flow <name> [json|key=value|prompt]`,
-`/connect`, `/quit`, `/exit`. After `/model` and `/flow`
+`/connect`, `/login`, `/quit`, `/exit`. After `/model` and `/flow`
 the menu completes the argument, and the `/` menu lists the directory's flows.
 An unknown command keeps its line in the composer and names the nearest
 command (`Unknown command /flwo. Try /flow.`). Stopping, resuming and steering

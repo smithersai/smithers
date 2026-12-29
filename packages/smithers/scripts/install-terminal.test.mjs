@@ -18,6 +18,8 @@ const version = source.match(/^package=@smthrs\/cli@(\d+\.\d+\.\d+(?:-rc\.\d+)?)
 const nodeVersion = source.match(/^node_version=(\d+\.\d+\.\d+)$/m)?.[1]
 /** The one release whose bare command the installer completes. It stays here when the pin moves on. */
 const bridged = "1.0.0-rc.29"
+/** The lone flags that start a session, as in `sessionArguments` in src/cli/Entry.ts. */
+const shortcuts = ["-c", "--continue", "-r", "--resume"]
 const utilities = [
   "cat", "chmod", "cut", "env", "grep", "gzip", "ls", "mkdir", "mktemp", "mv", "rm", "rmdir", "sed", "sh", "tar"
 ]
@@ -243,7 +245,7 @@ for (const [system, cpu, target] of [
     // The Agent SDK's own Claude Code is replaced by an empty local package, for this platform and either libc.
     const root = JSON.parse(box.calls("npm-root").join(""))
     assert.deepEqual(root, manifest(source))
-    assert.deepEqual(root.dependencies, { "@smthrs/cli": version })
+    assert.deepEqual(root.dependencies, { "@smthrs/cli": version, effect: "4.1.1" })
     for (const name of target.startsWith("linux") ? [target, `${target}-musl`] : [target]) {
       assert.equal(root.overrides[`@anthropic-ai/claude-agent-sdk-${name}`], "file:./unused")
     }
@@ -256,6 +258,7 @@ for (const [system, cpu, target] of [
     assert.deepEqual(readdirSync(box.home), [".smthrs"])
     assert.deepEqual(readdirSync(box.root).sort(), [".smthrs-terminal", "bin", "cli", "node"])
     assert.ok(result.stdout.includes(`  Command  ${box.command}\n`))
+    assert.ok(result.stdout.includes(`\n  ${quote(box.command)}\nAdd -c to continue the latest session there, or -r to pick one.\n`))
     const line = result.stdout.split("\n").find((text) => text.startsWith("  export PATH="))
     assert.equal(box.shell(`${line}\ncommand -v smthrs`).stdout, `${box.command}\n`)
   })
@@ -266,11 +269,17 @@ test("without a lockfile for this release, npm resolves the packages itself", po
   const resolved = () => {
     assert.equal(box.calls("npm")[0], "install")
     assert.deepEqual(box.calls("npm-lock"), [])
-    assert.deepEqual(JSON.parse(box.calls("npm-root").join("")).dependencies, { "@smthrs/cli": version })
+    assert.deepEqual(JSON.parse(box.calls("npm-root").join("")).dependencies, { "@smthrs/cli": version, effect: "4.1.1" })
   }
   // The lockfile on main is for the release before or after this one.
   writeFileSync(join(box.dir, "lock.json"), lockfile.replaceAll(version, "0.0.1"))
   succeeds(box.install())
+  resolved()
+  // Same CLI release, but a stale lock would still break the first model request.
+  const stale = JSON.parse(lockfile)
+  stale.packages["node_modules/effect"].version = "4.2.2"
+  writeFileSync(join(box.dir, "lock.json"), JSON.stringify(stale))
+  succeeds(box.install(["repair"]))
   resolved()
   box.flag("no-lock")
   succeeds(box.install(["repair"]))
@@ -279,8 +288,13 @@ test("without a lockfile for this release, npm resolves the packages itself", po
 
 test("the lockfile covers this release on every platform, by hash, without a second Claude Code", () => {
   const { packages } = JSON.parse(lockfile)
-  assert.deepEqual(packages[""].dependencies, { "@smthrs/cli": version }, "run lock-terminal.mjs")
+  assert.deepEqual(packages[""].dependencies, { "@smthrs/cli": version, effect: "4.1.1" }, "run lock-terminal.mjs")
   assert.equal(packages["node_modules/@smthrs/cli"].version, version)
+  // The public CLI declares a caret range starting at its own build version.
+  // Recheck the pin whenever the daily refresh selects another release.
+  const effect = packages["node_modules/effect"].version
+  assert.equal(packages["node_modules/@smthrs/cli"].peerDependencies.effect, "^" + effect)
+  assert.equal(effect, manifest(source).dependencies.effect)
   const unused = "node_modules/@anthropic-ai/claude-agent-sdk/unused"
   for (const [path, entry] of Object.entries(packages)) {
     if (path === "" || path === unused) continue
@@ -309,7 +323,9 @@ test("a machine without jj is told which flows need it, and one with jj is not",
 test("explicit commands and scripts reach the CLI unchanged", posix, (t) => {
   const box = machine(t)
   box.release(bridged)
-  for (const args of [["runs", "list", "a b", ""], ["tui", "--approve", "deny"], ["-c"], []]) {
+  for (const args of [
+    ["runs", "list", "a b", ""], ["tui", "--approve", "deny"], ["tui", "-c"], ...shortcuts.map((flag) => [flag]), []
+  ]) {
     assert.equal(box.smthrs(args).status, 7)
     assert.deepEqual(box.started(), [args])
   }
@@ -327,6 +343,19 @@ test("a bare command at a terminal opens the TUI and keeps a stricter approval",
   }
 })
 
+test("one lone session flag at a terminal continues or picks a session, with the same approval", terminal, (t) => {
+  const box = machine(t)
+  box.release(bridged)
+  for (const flag of shortcuts) {
+    assert.deepEqual(box.terminal([flag], { SMITHERS_TUI_APPROVE: "all" }).started, [["tui", "--approve", "ask", flag]])
+    assert.deepEqual(box.terminal([flag], { SMITHERS_TUI_APPROVE: "deny" }).started, [["tui", "--approve", "deny", flag]])
+  }
+  for (const args of [
+    ["tui", "-c"], ["tui", "--resume"], ["code", "-c"], ["-c", "-r"], ["-c", "my project"], ["-r", ""], ["-cr"], ["-c "],
+    ["--continue=true"], ["-p"]
+  ]) assert.deepEqual(box.terminal(args).started, [args])
+})
+
 test("agents, CI and scripts are never asked to connect a model", terminal, (t) => {
   const box = machine(t)
   box.release(bridged)
@@ -334,14 +363,20 @@ test("agents, CI and scripts are never asked to connect a model", terminal, (t) 
   for (const extra of [
     { CI: "true" }, { SMITHERS_DELEGATE_ACT: "agent" }, { TERM: "dumb" }, { CLAUDECODE: "1" }, { CODEX_THREAD_ID: "id" },
     { GEMINI_CLI: "1" }, { SMITHERS_AUDIENCE: "agent" }
-  ]) assert.deepEqual(box.terminal([], extra).started, [[]], JSON.stringify(extra))
+  ]) {
+    for (const args of [[], ["-c"], ["-r"]]) {
+      assert.deepEqual(box.terminal(args, extra).started, [args], JSON.stringify([args, extra]))
+    }
+  }
   for (const redirect of [" </dev/null", " >/dev/null"]) {
-    assert.deepEqual(box.terminal([], {}, { redirect }).started, [[]], redirect)
+    for (const args of [[], ["-c"], ["-r"]]) {
+      assert.deepEqual(box.terminal(args, {}, { redirect }).started, [args], JSON.stringify([args, redirect]))
+    }
   }
 
   // The same refusal that starts the menu for a person ends an explicit command.
   box.flag("needs-model")
-  for (const args of [["tui"], ["tui", "--approve", "ask"], ["-c"]]) {
+  for (const args of [["tui"], ["tui", "--approve", "ask"], ["tui", "-c"], ["tui", "-r"], ["-c", "-r"]]) {
     const { status, screen } = box.terminal(args, {}, { typed: "1\n" })
     assert.equal(status, 1)
     assert.match(screen, /No model is available/)
@@ -449,6 +484,48 @@ test("a key typed at the menu is hidden, starts that session and is kept nowhere
   }
 })
 
+test("after a session on a typed key, each session flag opens the menu and starts what it named", terminal, (t) => {
+  const box = unconnected(t)
+  const key = { typed: "1\n", hidden: `${openaiKey}\n` }
+  assert.deepEqual(box.terminal([], {}, key).started, [["tui", "--approve", "ask"]])
+  for (const flag of shortcuts) {
+    const { screen, started, status } = box.terminal([flag], { SMITHERS_TUI_APPROVE: "deny" }, key)
+    assert.match(screen, /No model is connected yet\./)
+    assert.doesNotMatch(screen, /synthetic/)
+    assert.deepEqual([status, started], [7, [["tui", "--approve", "deny", flag]]], screen)
+    assert.deepEqual(box.terminal([flag], {}, { typed: "q\n" }).started, [])
+  }
+  assert.equal(box.shell(`grep -r synthetic ${quote(box.home)}`).stdout, "")
+})
+
+test("a session flag survives a sign-in that did not finish", terminal, (t) => {
+  const box = unconnected(t), login = join(box.home, "claude-login")
+  signIns(box)
+  box.program(join(box.tools, "codex"), "exit 1")
+  for (const flag of shortcuts) {
+    const session = ["tui", "--approve", "ask", flag]
+    const { screen, started } = box.terminal([flag], {}, { typed: "1\n2\n" })
+    assert.match(screen, /codex login did not finish\./)
+    assert.deepEqual(started, [session], screen)
+    // Once signed in, the same flag needs no menu.
+    const next = box.terminal([flag])
+    assert.doesNotMatch(next.screen, /Quit/)
+    assert.deepEqual(next.started, [session])
+    rmSync(login)
+  }
+})
+
+test("a session flag reaches a release that finds a model the command did not", terminal, (t) => {
+  const box = unconnected(t)
+  // The stub accepts this login, and without `claude` on PATH the command cannot see it.
+  writeFileSync(join(box.home, "claude-login"), "")
+  for (const args of [[], ["-c"], ["-r"]]) {
+    const { screen, started, status } = box.terminal(args)
+    assert.doesNotMatch(screen, /Quit/)
+    assert.deepEqual([status, started], [7, [["tui", "--approve", "ask", ...args]]])
+  }
+})
+
 test("a key for another provider, an empty line or a terminal that echoes uses no key", terminal, (t) => {
   const box = unconnected(t)
   for (const [choice, key, message] of [
@@ -487,11 +564,11 @@ test("any other failure is shown once and ends the command", terminal, (t) => {
   assert.deepEqual(box.calls("logins"), [])
 })
 
-test("a later release gets the bare command as typed and connects a model itself", terminal, (t) => {
+test("a later release gets the bare command and session flags as typed and connects a model itself", terminal, (t) => {
   const box = machine(t)
   box.release("1.0.0-rc.30")
   signIns(box)
-  assert.deepEqual(box.terminal().started, [[]])
+  for (const args of [[], ...shortcuts.map((flag) => [flag])]) assert.deepEqual(box.terminal(args).started, [args])
   box.flag("needs-model")
   const { screen, status } = box.terminal([], {}, { typed: "1\n" })
   assert.equal(status, 1)
@@ -515,6 +592,18 @@ test("a machine that cannot check the download is told before it downloads", pos
   assert.deepEqual(box.calls("curl"), [])
 })
 
+test("running it again replaces a same-version installation with the old peer dependencies", posix, (t) => {
+  const box = machine(t)
+  succeeds(box.install())
+  const [first] = box.trees("cli")
+  const old = manifest(source)
+  delete old.dependencies.effect
+  writeFileSync(join(box.root, "cli", first, "package.json"), JSON.stringify(old))
+  succeeds(box.install())
+  assert.ok(box.trees("cli").some((name) => name !== first))
+  assert.equal(box.calls("lock").length, 2)
+})
+
 test("running it again needs no network", posix, (t) => {
   const box = machine(t)
   succeeds(box.install())
@@ -522,7 +611,7 @@ test("running it again needs no network", posix, (t) => {
   for (const name of ["curl", "npm"]) rmSync(join(box.log, name))
   const again = box.install([], { PATH: `${box.root}/bin:${box.tools}` })
   succeeds(again)
-  assert.ok(again.stdout.includes("\n  smthrs\n"))
+  assert.ok(again.stdout.includes("\n  smthrs\nAdd -c to continue the latest session there, or -r to pick one.\n"))
   assert.doesNotMatch(again.stdout, /export PATH/)
   assert.deepEqual([...box.calls("curl"), ...box.calls("npm")], [])
   assert.deepEqual([box.trees("cli"), box.trees("node")], trees)

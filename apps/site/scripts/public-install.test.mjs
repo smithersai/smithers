@@ -150,7 +150,7 @@ test("public install commands match and the next refresh preserves historical ev
   const installer = "packages/smithers/scripts/install-terminal.sh"
   assert.ok(changed.get(installer)?.includes("@smthrs/cli@" + next), "the per-user installer must follow the public release")
   assert.ok(!changed.get(installer).includes("@smthrs/cli@" + current))
-  assert.deepEqual(manifest(changed.get(installer)).dependencies, { "@smthrs/cli": next }, "a refresh locks the new release")
+  assert.equal(manifest(changed.get(installer)).dependencies["@smthrs/cli"], next, "a refresh locks the new release")
   // Manual commands and agent prompts follow the published pin. Each prompt
   // checks the launcher separately from the workflow runtime.
   function checkPreview(text, pin, copies, path) {

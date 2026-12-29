@@ -1,7 +1,7 @@
 /** The app opened with no model: what still works, what a prompt says, and how `/connect` leaves. */
 import { testRender } from "@opentui/react/test-utils"
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -16,6 +16,7 @@ let setup: Awaited<ReturnType<typeof testRender>> | undefined
 let runs = 0
 let disposed = 0
 let connects: Array<string> = []
+let drafts: Array<string | undefined> = []
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "tui-connect-"))
@@ -25,6 +26,7 @@ beforeEach(() => {
   runs = 0
   disposed = 0
   connects = []
+  drafts = []
 })
 afterEach(async () => {
   await act(async () => setup?.renderer.destroy())
@@ -34,7 +36,7 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const mount = async (seat: string, models: ReadonlyArray<Models.Model> = []) => {
+const mount = async (seat: string, models: ReadonlyArray<Models.Model> = [], menu = true, initialDraft?: string) => {
   const host: Host.Host = {
     cwd: join(root, "project"),
     judged: false,
@@ -53,9 +55,15 @@ const mount = async (seat: string, models: ReadonlyArray<Models.Model> = []) => 
         seat={seat}
         models={models}
         contextWindow={() => 10000}
-        onConnect={(session) => {
-          connects.push(session)
-        }}
+        initialDraft={initialDraft}
+        {...(menu ?
+          {
+            onConnect: (session: string, draft?: string) => {
+              connects.push(session)
+              drafts.push(draft)
+            }
+          } :
+          {})}
       />,
       { width: 100, height: 30 }
     )
@@ -84,14 +92,41 @@ const until = async (condition: () => boolean) => {
   expect(condition()).toBe(true)
 }
 
-test("a message with no model starts nothing, says how to connect and stays in the composer", async () => {
-  await mount(Models.unconnected)
+test("with no menu, a message starts nothing, says how to connect and stays in the composer", async () => {
+  await mount(Models.unconnected, [], false)
   expect(setup!.captureCharFrame()).toContain("no model · /connect")
   await enter("fix the failing test")
   expect(runs).toBe(0)
   expect(setup!.captureCharFrame()).toContain("No model is connected. Type /connect to connect one.")
   expect(setup!.captureCharFrame()).toContain("fix the failing test")
   expect(connects).toEqual([])
+})
+
+test("a first message opens setup without starting a turn or writing the message", async () => {
+  await mount(Models.unconnected)
+  await enter("fix the failing test")
+  await until(() => connects.length === 1)
+  expect(drafts).toEqual(["fix the failing test"])
+  expect(disposed).toBe(1)
+  expect(runs).toBe(0)
+  expect(existsSync(connects[0]!)).toBe(false)
+})
+
+test("the restored message can be edited before the first turn", async () => {
+  await mount("replay:test", [], true, "fix this bug")
+  expect(setup!.captureCharFrame()).toContain("fix this bug")
+  expect(runs).toBe(0)
+  await enter(" in math.js")
+  await until(() => runs === 1)
+  expect(setup!.captureCharFrame()).toContain("fix this bug in math.js")
+})
+
+test("/login opens the same setup menu as /connect without restoring the command", async () => {
+  await mount(Models.unconnected)
+  await enter("/login")
+  await until(() => connects.length === 1)
+  expect(drafts).toEqual([undefined])
+  expect(runs).toBe(0)
 })
 
 test("/connect shuts the session down, then hands over the conversation it holds", async () => {

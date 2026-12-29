@@ -21,6 +21,11 @@ asked to sign in. Keep provider sign-in in the provider's own tool and return
 control of the terminal to Smithers afterward. An explicit choice to use a
 subscription for one session does not set a new shell default.
 
+When a person presses Enter without choosing a provider, open the terminal
+without a model. Keep their first message in memory while they connect.
+Return it to the editor in the same conversation. Signing in does not
+authorize sending text to a provider or adding it to a reusable flow.
+
 A person with no provider tools can type a key for one session. Keep the
 key in memory for the selected provider. Never copy it into the process
 environment, child commands, conversation or saved flow. Keep a practice

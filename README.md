@@ -36,9 +36,11 @@ On macOS or Linux, install Smithers for your account. The installer downloads an
 curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Open your project and run `~/.smthrs/bin/smthrs`. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
 
 ### With npm and an existing login
+
+Use the installer above for a tested set of dependencies. With a global npm install, an incompatible version of Effect can stop the first reply. If you see “Worker stopped unexpectedly”, run the installer and start `~/.smthrs/bin/smthrs`.
 
 Run a coding agent in a repository you already have. You need Node.js 26.15.1 or later and a model login.
 
@@ -60,7 +62,7 @@ Find an untested edge case, add a test for it, then run the tests and show me th
 
 The agent edits files and runs commands without asking. Start with `smthrs tui --approve ask` to confirm each one.
 
-To try commands that are not in this release, such as `smthrs -c` and `/save-flow`, see [Unreleased](https://github.com/smithersai/smithers/blob/main/apps/site/docs/app/pages/local-quickstart.md#unreleased-start-with-smthrs).
+To turn a conversation into a reusable flow with `/save-flow`, see [Unreleased](https://github.com/smithersai/smithers/blob/main/apps/site/docs/app/pages/local-quickstart.md#unreleased-start-with-smthrs).
 
 ## Change a flow and keep the work
 

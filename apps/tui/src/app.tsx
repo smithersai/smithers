@@ -103,7 +103,9 @@ export interface AppProps {
    * Returns to the setup menu once this app has shut down, with the session
    * file to continue. Absent where `/connect` has no menu to return to.
    */
-  readonly onConnect?: (session: string) => void
+  readonly onConnect?: (session: string, draft?: string) => void
+  /** Unsent text carried across the setup menu in memory. */
+  readonly initialDraft?: string | undefined
   /** Open the session picker at start (`--resume`). */
   readonly pickSession?: boolean
   readonly branch?: string
@@ -354,6 +356,10 @@ export function App(props: AppProps) {
     arming,
     prompts: restored.current?.prompts ?? []
   })
+  // The editor is mounted now. Restore once, before the next key arrives.
+  useLayoutEffect(() => {
+    if (props.initialDraft !== undefined) setText(props.initialDraft)
+  }, [props.initialDraft, setText])
   /** Runs the user started here; their form opens without a key. */
   const userRuns = useRef(new Set<string>())
   const formOpened = useRef(new Set<string>())
@@ -1752,6 +1758,7 @@ export function App(props: AppProps) {
         if (argument.includes(":")) switchSeat(argument)
         else setPicker({ kind: "model", query: argument, selected: 0 })
         return true
+      case "login":
       case "connect":
         // `/model` can name a seat here that nothing backs, so what the app opened with decides.
         if (props.seat !== Models.unconnected) {
@@ -1763,7 +1770,9 @@ export function App(props: AppProps) {
         } else {
           const { onConnect } = props
           const { file } = writer.current
-          shutDown(() => onConnect(file))
+          // Opening setup from the palette can also leave a draft in the editor.
+          const pending = composer.current?.plainText
+          shutDown(() => onConnect(file, pending || undefined))
         }
         return true
       case "new":
@@ -1910,6 +1919,12 @@ export function App(props: AppProps) {
       setStatus(Editor.unknown(verb), "warning")
       return dismissMenu()
     }
+    // A first message in a model-free chat is still a draft. Let the person
+    // connect before adding it to history or sending it to a provider.
+    if (route._tag === "prompt" && props.seat === Models.unconnected && props.onConnect !== undefined) {
+      command("/connect")
+      return
+    }
     clearFailure()
     if (verb !== "filter") snapToLive()
     const parked = parkedDraft.current
@@ -1948,7 +1963,7 @@ export function App(props: AppProps) {
     // The message stays in the composer until something can answer it.
     if (needsModel()) return setText(text)
     send(text, followUp, "user")
-  }, [setText, runShell, command, send, workspace, setStatus, enqueue, needsModel])
+  }, [setText, runShell, command, send, workspace, setStatus, enqueue, needsModel, props.seat, props.onConnect])
 
   /**
    * Runs a contributed action for the person who chose it: a key, a status

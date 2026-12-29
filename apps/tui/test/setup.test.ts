@@ -128,6 +128,13 @@ describe("the setup menu", () => {
     expect((await drive([], bare(signedOut))).available).toBeUndefined()
   })
 
+  test("Enter opens a model-free session without choosing a provider", async () => {
+    const { available, screen, unread } = await drive(["", "1"], bare(signedOut), { browse: true })
+    expect(screen).toContain("Press Enter to look around without a model")
+    expect(available?.defaultSeat).toBe(Models.unconnected)
+    expect(unread).toEqual(["1"])
+  })
+
   test("opens without a model where a person can look around, and offers it nowhere else", async () => {
     const environment = { ...bare(signedOut), SMITHERS_OPENAI_AUTH: "chatgpt" }
     const { available, screen } = await drive(["2"], environment, { browse: true })

@@ -12,11 +12,13 @@ On macOS or Linux, install Smithers for your account. The installer downloads an
 curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Open your project and run `~/.smthrs/bin/smthrs`. If no model is connected, choose an available sign-in or enter a key for this session. The terminal asks before edits and commands. Commands you approve can read that key. Add `-c` to continue your last conversation or `-r` to choose one. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
 
-To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+To skip the menu, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
 
 ### With npm
+
+Use the installer above for a tested set of dependencies. With a global npm install, an incompatible version of Effect can stop the first reply. If you see “Worker stopped unexpectedly”, run the installer and start `~/.smthrs/bin/smthrs`.
 
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
@@ -55,7 +57,7 @@ Read the diff and run the tests yourself before you commit.
 
 ### Unreleased: start with `smthrs`
 
-The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
+The installer also provides the session shortcuts below. The practice repair, browsing without a model and saving a flow from chat are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
 
 ```sh
 cd path/to/your/repo
@@ -66,7 +68,7 @@ The agent asks before edits and most commands. Press **y** to allow one or **n**
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
-Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. To see the terminal first, choose **Look around first**: files, shell commands and `/` commands work without a model. Type `/connect` when you are ready to connect one, and the same conversation continues.
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Files, shell commands and `/` commands work without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
 
 Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
 

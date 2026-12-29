@@ -37,7 +37,7 @@ import * as Spend from "./spend.ts"
  */
 export const run = async (
   parsed: Extract<ReturnType<typeof Cli.configure>, { cwd: string }>,
-  connecting?: string
+  connecting?: { readonly file: string; readonly draft: string | undefined }
 ): Promise<void> => {
   const { values, cwd, box, approvals, budget } = parsed
   // Resolved before the chdir below, so a relative recording names the caller's file.
@@ -56,7 +56,7 @@ export const run = async (
     : await tuiRuntime.runPromise(Models.detect(process.env))
   // Someone at the terminal can connect a model here; an explicit --model is theirs to answer for.
   if (requestedSeat === undefined && values.print === undefined) {
-    const connected = await Setup.connect(available, process.env)
+    const connected = await Setup.connect(available, process.env, connecting?.draft !== undefined)
     if ("exit" in connected) process.exit(connected.exit)
     available = connected
   }
@@ -141,7 +141,7 @@ export const run = async (
     flows = FlowControl.make({ cwd, environment: available.environment, approvals: host.approvals! }, tuiRuntime)
     // A session is written with its first record, so one a person only looked around in has no file to continue.
     const resumeFile = connecting !== undefined
-      ? existsSync(connecting) ? connecting : undefined
+      ? existsSync(connecting.file) ? connecting.file : undefined
       : values.continue === true
       ? Session.latest(cwd)
       : undefined
@@ -168,8 +168,9 @@ export const run = async (
         contextWindow: (id) => SeatResolver.contextWindowTokensFor(Seat.modelIdOf(id)),
         ...(resumeFile === undefined ? {} : { resume: resumeFile }),
         pickSession: values.resume === true && connecting === undefined,
-        onConnect: (session) => {
-          run(parsed, session).catch((error) => {
+        initialDraft: connecting?.draft,
+        onConnect: (file, draft) => {
+          run(parsed, { file, draft }).catch((error) => {
             console.error(Failures.line("startup", error, `Details: ${Log.path()}`))
             process.exit(1)
           })

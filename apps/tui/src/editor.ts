@@ -75,6 +75,7 @@ export const commands: ReadonlyArray<Command> = [
   { name: "flows", description: "Flows and agents" },
   { name: "flow", args: "<name> [json|key=value|prompt]", description: "Run a flow or agent" },
   { name: "connect", description: "Connect a model" },
+  { name: "login", description: "Connect a model (same as /connect)" },
   { name: "quit", description: "Quit" }
 ]
 

@@ -17,7 +17,8 @@ node_version=26.15.1
 entry=node_modules/@smthrs/cli/bin/smithers.mjs
 # What npm installs. The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on
 # PATH, so an empty package takes its place on every platform. After an edit here, run lock-terminal.mjs beside this file.
-manifest='{"private":true,"dependencies":{"@smthrs/cli":"'$version'"},"overrides":{
+# Match the Effect bundled in the TUI. With 4.2's SpanNameGenerator the 4.1 client crashes on the first model request.
+manifest='{"private":true,"dependencies":{"@smthrs/cli":"'$version'","effect":"4.1.1"},"overrides":{
 "@anthropic-ai/claude-agent-sdk-darwin-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-darwin-x64":"file:./unused",
 "@anthropic-ai/claude-agent-sdk-linux-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-arm64-musl":"file:./unused",
 "@anthropic-ai/claude-agent-sdk-linux-x64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-x64-musl":"file:./unused"}}'
@@ -129,7 +130,8 @@ install_cli() {
   if [ "$action" = install ]; then
     for release in "$root/cli/$version".*; do
       cli=$release/$entry
-      if ready "$release" && works "$cli"; then return; fi
+      # An older installation of the same CLI may have resolved different peers.
+      if ready "$release" && [ "$(cat "$release/package.json" 2>/dev/null)" = "$manifest" ] && works "$cli"; then return; fi
     done
   fi
   say "Installing $package from registry.npmjs.org"
@@ -144,7 +146,14 @@ install_cli() {
   # another release, or cannot be read, npm resolves the packages itself.
   verb=install
   if curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 -o "$release/package-lock.json" "${url%.sh}.lock.json" \
-    2>/dev/null && grep -q "\"@smthrs/cli\": \"$version\"" "$release/package-lock.json"; then
+    2>/dev/null && "$node" -e '
+      const { readFileSync } = require("node:fs")
+      const [file, manifest] = process.argv.slice(1)
+      const { packages } = JSON.parse(readFileSync(file, "utf8"))
+      for (const [name, version] of Object.entries(JSON.parse(manifest).dependencies)) {
+        if (packages[""].dependencies[name] !== version || packages["node_modules/" + name]?.version !== version) process.exit(1)
+      }
+    ' "$release/package-lock.json" "$manifest" 2>/dev/null; then
     verb=ci
   else
     rm -f "$release/package-lock.json"
@@ -175,11 +184,20 @@ EOF
     if [ "$version" = 1.0.0-rc.29 ]; then
       cat <<'EOF'
 
-# 1.0.0-rc.29 prints help for a bare command, and exits when no model is connected. For a person at a terminal, open
-# the TUI, ask before actions, and offer the sign-ins this machine has or a key for one session. Nothing here stores a key.
+# 1.0.0-rc.29 prints help for a bare command, has no `smthrs -c` or `smthrs -r`, and exits when no model is connected.
+# For a person at a terminal, open the TUI, ask before actions, and offer the sign-ins this machine has or a key for one
+# session. Nothing here stores a key.
 has() { command -v "$1" >/dev/null 2>&1; }
 is_set() { env | grep -Eq "^($1)=."; }
-start() { exec "$node" "$cli" tui --approve "$approve"; }
+start() { exec "$node" "$cli" tui --approve "$approve" ${session:+"$session"}; }
+
+# No arguments, or one lone session flag, as in later releases. Anything else runs as typed.
+opens_session() {
+  case "$# ${1-}" in
+    "0 " | "1 -c" | "1 --continue" | "1 -r" | "1 --resume") ;;
+    *) return 1 ;;
+  esac
+}
 
 person() {
   [ -t 0 ] && [ -t 1 ] && [ "${TERM-}" != dumb ] && [ "${SMITHERS_AUDIENCE-}" != agent ] &&
@@ -273,13 +291,13 @@ connect() {
   done
 }
 
-if [ $# -eq 0 ] && person; then
-  approve=ask
+if opens_session "$@" && person; then
+  approve=ask session=${1-}
   # The flag would override a stricter setting, so carry it over.
   if [ "${SMITHERS_TUI_APPROVE-}" = deny ]; then approve=deny; fi
   # A session needs stderr on the terminal, so read it only when this release is about to refuse.
   if connected || [ ! -t 2 ]; then start; fi
-  { said=$("$node" "$cli" tui --approve "$approve" 2>&1 >&3 3>&-); status=$?; } 3>&1
+  { said=$("$node" "$cli" tui --approve "$approve" ${session:+"$session"} 2>&1 >&3 3>&-); status=$?; } 3>&1
   case "$status $said" in
     "1 "*"No model is available."*) connect ;;
   esac
@@ -325,11 +343,12 @@ set_up() {
   say "  Command  $root/bin/smthrs"
   say "  Node     $node"
   say ""
+  typed=smthrs
+  if [ "$(command -v smthrs)" != "$root/bin/smthrs" ]; then typed=$(quote "$root/bin/smthrs"); fi
   say "From a project directory, run:"
-  if [ "$(command -v smthrs)" = "$root/bin/smthrs" ]; then
-    say "  smthrs"
-  else
-    say "  $(quote "$root/bin/smthrs")"
+  say "  $typed"
+  say "Add -c to continue the latest session there, or -r to pick one."
+  if [ "$typed" != smthrs ]; then
     say ""
     say "To type smthrs instead, run this or add it to your shell profile:"
     say "  export PATH=$(quote "$root/bin"):\"\$PATH\""

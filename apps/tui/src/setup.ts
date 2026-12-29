@@ -222,7 +222,11 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
         ...choices.map(({ label }, index) => `  ${index + 1}  ${label}`),
         "  q  Quit",
         "",
-        practice === 1 ? "Start with 1; it needs no account." : `Start with 1, or ${practice} if you have no account.`,
+        host.browse === true
+          ? "Press Enter to look around without a model, or choose a number."
+          : practice === 1
+          ? "Start with 1; it needs no account."
+          : `Start with 1, or ${practice} if you have no account.`,
         ""
       ].join("\n"))
       let choice: Choice | undefined
@@ -231,7 +235,11 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
         const line = yield* Effect.promise(() => terminal.line())
         const typed = line?.trim().toLowerCase()
         if (typed === undefined || typed === "q" || typed === "quit") return undefined
-        choice = /^\d$/.test(typed) ? choices[Number(typed) - 1] : undefined
+        choice = typed === ""
+          ? choices.find(({ act }) => act === "browse")
+          : /^\d$/.test(typed)
+          ? choices[Number(typed) - 1]
+          : undefined
         if (choice === undefined) terminal.write(`Type a number from 1 to ${choices.length}, or q.`)
       }
       if (choice.act === "practice") {
@@ -384,11 +392,17 @@ const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGQUIT: 131 } as cons
  */
 export const connect = async (
   available: Models.Available,
-  environment: NodeJS.ProcessEnv
+  environment: NodeJS.ProcessEnv,
+  hasDraft = false
 ): Promise<Models.Available | { readonly exit: number }> => {
   const answering = await tuiRuntime.runPromise(Models.answering(available, Models.logins))
   if (answering !== undefined) return answering
   const terminal = lines(process.stdin, process.stdout)
+  if (hasDraft) {
+    terminal.write(
+      "Your message is still a draft. Choose a number to connect, then review your message back in chat.\n"
+    )
+  }
   const controller = new AbortController()
   let stopped: number | undefined
   let lent = false

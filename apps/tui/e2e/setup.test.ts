@@ -57,7 +57,7 @@ const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false 
 
 test("a machine with no model runs the practice repair, returns to the menu and quits cleanly", async () => {
   const { project, scratch, tui } = await bare()
-  expect(tui.screen()).toContain("Start with 1, or 3 if you have no account.")
+  expect(tui.screen()).toContain("Press Enter to look around without a model")
   await tui.type("3")
   await tui.press(key.enter)
   await tui.until((screen) => screen.includes("check.mjs passed in a new process"), 30_000, "practice repair")
@@ -70,7 +70,6 @@ test("a machine with no model runs the practice repair, returns to the menu and 
 
 test("a person looks around without a model, then connects one and keeps the conversation", async () => {
   const { tui } = await bare({ saved: true })
-  await tui.type("5")
   await tui.press(key.enter)
   await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat with no model")
 
@@ -80,14 +79,13 @@ test("a person looks around without a model, then connects one and keeps the con
   await tui.until((screen) => screen.includes("looked-42") && idle(screen), 15_000, "shell output")
   await tui.type("hello there")
   await tui.press(key.enter)
-  await tui.until((screen) => screen.includes("Type /connect to connect one."), 15_000, "what is missing")
-  expect(tui.screen()).toContain("hello there")
-  await tui.press(key.ctrlC)
-  await tui.until((screen) => !screen.includes("hello there"), 15_000, "empty composer")
-
-  await tui.type("/connect")
-  await tui.press(key.enter)
-  await tui.until((screen) => screen.includes("No model is connected yet.") && screen.includes("> "), 30_000, "menu")
+  await tui.until(
+    (screen) => screen.includes("Your message is still a draft.") && screen.includes("> "),
+    30_000,
+    "setup"
+  )
+  // The setup prompt must not echo the message or send it as part of connecting.
+  expect(tui.screen()).not.toContain("hello there")
   await tui.type("1")
   await tui.press(key.enter)
   await tui.until(
@@ -95,6 +93,11 @@ test("a person looks around without a model, then connects one and keeps the con
     45_000,
     "the same conversation with a model"
   )
+  await tui.until((screen) => screen.includes("hello there") && idle(screen), 15_000, "unsent draft")
+  await tui.type(" after connecting")
+  await tui.until((screen) => screen.includes("hello there after connecting"), 15_000, "still editable")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => !screen.includes("hello there"), 15_000, "empty composer")
   await tui.type("/exit")
   await tui.press(key.enter)
   expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })

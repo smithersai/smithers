@@ -4,7 +4,8 @@
   "packages": {
     "": {
       "dependencies": {
-        "@smthrs/cli": "1.0.0-rc.29"
+        "@smthrs/cli": "1.0.0-rc.29",
+        "effect": "4.1.1"
       }
     },
     "node_modules/@anthropic-ai/claude-agent-sdk": {
@@ -3194,11 +3195,10 @@
       "peer": true
     },
     "node_modules/effect": {
-      "version": "4.2.2",
-      "resolved": "https://registry.npmjs.org/effect/-/effect-4.2.2.tgz",
-      "integrity": "sha512-iYBilUlMJY+NaRfUTB9XmljxG4Dm/q7NDTo6CP5qocYvB91+3XzcFtJnVxKHqU09HZ509TxPtQegXad6Uqnrpg==",
-      "license": "MIT",
-      "peer": true
+      "version": "4.1.1",
+      "resolved": "https://registry.npmjs.org/effect/-/effect-4.1.1.tgz",
+      "integrity": "sha512-XYu65BrcmNqu5i7PPvP4dqL+R5ma37zIsfuSPjcn78mog+6e5PkilNg7Xo+pBpjXJYlWEIpH4j91tMrfW05CMw==",
+      "license": "MIT"
     },
     "node_modules/emoji-regex": {
       "version": "10.6.0",

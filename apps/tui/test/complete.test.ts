@@ -34,6 +34,12 @@ describe("slash completion", () => {
     expect(Complete.complete("say /model", 10, sources)).toBeUndefined()
   })
 
+  it("offers /login before a project flow with the same name", () => {
+    const withFlows = { ...sources, flows: () => [{ name: "login", description: "Test sign-in" }] }
+    expect(labels(Complete.complete("/login", 6, sources))).toEqual(["/login"])
+    expect(labels(Complete.complete("/login", 6, withFlows))).toEqual(["/login", "/flow login"])
+  })
+
   it("lists the directory's flows after the built-in commands", () => {
     const withFlows = { ...sources, flows: () => [{ name: "review", description: "Review a change" }] }
     expect(labels(Complete.complete("/re", 3, withFlows))?.at(-1)).toBe("/flow review")

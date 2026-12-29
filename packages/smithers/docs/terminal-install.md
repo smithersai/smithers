@@ -19,19 +19,25 @@ The installer ends by printing the full path of the command and a line that puts
 ~/.smthrs/bin/smthrs
 ```
 
-At a terminal, `smthrs` alone runs `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, it runs `smthrs tui --approve deny`. Every other command runs as you typed it. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help.
+| Run | To |
+| --- | --- |
+| `smthrs` | Start a session |
+| `smthrs -c` or `smthrs --continue` | Continue the latest session in this directory |
+| `smthrs -r` or `smthrs --resume` | Pick a session |
 
-The `smthrs -c` and `smthrs -r` shortcuts aren't in this release. Use `smthrs tui -c` to continue your latest session.
+At a terminal, these run `smthrs tui --approve ask`, which asks before consequential actions. If `SMITHERS_TUI_APPROVE=deny` is set, they run `smthrs tui --approve deny`. Every other command runs as you typed it, and so does a session flag beside any other argument. In a pipe, in CI or inside a coding agent, `smthrs` alone prints help and the flags don't start a session.
+
+If the terminal stops before its first reply with “Worker stopped unexpectedly”, run the installer again. Earlier installs of the same release could use a different version of Effect than the one the terminal was built with. Reinstalling updates the dependencies and keeps your conversations.
 
 ## Connect a model
 
-The terminal needs a model. If none is connected, `smthrs` alone lists the sign-ins this machine can run and offers to take an OpenAI or Anthropic API key. Nothing runs until you choose it, and the session starts in the same terminal.
+The terminal needs a model. If none is connected, `smthrs`, `smthrs -c` and `smthrs -r` list the sign-ins this machine can run and offer to take an OpenAI or Anthropic API key. Nothing runs until you choose it, and the session you asked for opens in the same terminal.
 
 | To use | Do this |
 | --- | --- |
 | ChatGPT | [Install Codex](https://developers.openai.com/codex/cli), start `smthrs` and choose the ChatGPT sign-in. It lasts for that session. To keep it, add `export SMITHERS_OPENAI_AUTH=chatgpt` to your shell profile. |
 | Claude | [Install Claude Code](https://code.claude.com), start `smthrs` and choose the Claude sign-in. Later sessions use it too. |
-| An OpenAI or Anthropic API key | Start `smthrs`, choose the provider, paste the key and press Enter. What you type stays hidden. The key lasts for that session, is not saved, and is billed for each model call. |
+| An OpenAI or Anthropic API key | Start `smthrs`, choose the provider, paste the key and press Enter. What you type stays hidden. The key lasts for that session, is not saved, and is billed for each model call. To continue that session later, run `smthrs -c` and enter a key again. |
 | Another provider's key | Set the provider's variable in your shell, then start `smthrs`. |
 
 Commands the agent runs can read a key you type at the menu, as they can read one you export. To skip the menu, export the key first. This sets one in bash or zsh without showing it or saving it in your shell history. Run it, paste the key and press Enter:
@@ -40,7 +46,7 @@ Commands the agent runs can read a key you type at the menu, as they can read on
 read -rs OPENAI_API_KEY && export OPENAI_API_KEY
 ```
 
-`smthrs tui` and other explicit commands don't open the menu. They print what is missing and exit. For every provider, see [Installation](./installation.md#requirements).
+`smthrs tui`, `smthrs tui -c` and other explicit commands don't open the menu. They print what is missing and exit. For every provider, see [Installation](./installation.md#requirements).
 
 ## Flows that edit files
 
