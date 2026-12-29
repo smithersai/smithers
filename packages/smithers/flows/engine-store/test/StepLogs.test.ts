@@ -20,6 +20,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import * as EngineStoreMetrics from "../src/EngineStoreMetrics.ts"
 import * as ActionPersistence from "../src/internal/ActionPersistence.ts"
 import * as StepBoundary from "../src/StepBoundary.ts"
@@ -195,11 +196,12 @@ describe("step logs", () => {
       ])
     }).pipe(Effect.provide(layer), Effect.scoped, withCrypto))
 
-  it.effect("keep a nested action's records on its own step, each record once", () =>
+  it.live("keep a nested action's records on its own step, each record once", () =>
     Effect.gen(function*() {
       const runId = "step-logs-nested", outer = `${runId}/outer`, inner = `${runId}/inner`
       yield* activate(runId)
       // The outer body dispatches the inner action as the engine does, with the dispatch's own services.
+      const journal = yield* Journal.Journal
       const services = yield* Effect.context<Needs>()
       const execute: Dispatch = dispatch(
         runId,
@@ -208,6 +210,14 @@ describe("step logs", () => {
             ? Effect.logInfo("inner").pipe(Effect.as("inner-result"))
             : Effect.gen(function*() {
               yield* Effect.logInfo("outer before")
+              // Each attempt drains its own queue. Observe the outer record in
+              // the real journal before starting the independent inner drain.
+              const first = yield* journal.stream({ runId: JournalEvent.RunId.make(runId) }).pipe(
+                Stream.filter((entry) => entry.eventType === TelemetryLog.eventType),
+                Stream.take(1),
+                Stream.runCollect
+              )
+              expect(Schema.decodeUnknownSync(TelemetryLog.Log)(first[0]!.payload).message).toEqual(["outer before"])
               yield* execute({ action: {}, attempt: 1, key: inner, tier: "sealed" }).pipe(Effect.provide(services))
               yield* Effect.logInfo("outer after")
               return "outer-result"
