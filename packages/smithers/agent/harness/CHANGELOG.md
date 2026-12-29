@@ -27,6 +27,13 @@
 
 ### Fixed
 
+- A follow-up shows the previous answer as untrusted data. If the host
+  rejects the next answer and the correction exhausts the frame budget,
+  the code profile reports the budget stop without restoring the old answer.
+
+- Hosts can scope live reads to the current frame when the tree fingerprint
+  omits files a tool can read. Checkpoint reads keep their original keys.
+
 - A completion returned for unread calls presents their results as escaped
   untrusted data, so flow output cannot close its boundary or pose as harness
   instructions. Transcript replay preserves the same boundary.

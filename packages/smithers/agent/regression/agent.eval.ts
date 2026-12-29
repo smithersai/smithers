@@ -208,6 +208,7 @@ const scenarios: Readonly<Record<string, Scenario>> = {
     run: () => {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
+        profile: "workspace",
         recorder,
         // The cell that completes is keyed on the observation itself, so the
         // case proves the sentence reached the model rather than that a run
@@ -247,6 +248,7 @@ const scenarios: Readonly<Record<string, Scenario>> = {
     run: () => {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
+        profile: "workspace",
         recorder,
         respond: (prompt, index) =>
           index === 0
@@ -267,6 +269,7 @@ const scenarios: Readonly<Record<string, Scenario>> = {
     run: () => {
       const recorder = Subject.makeRecorder()
       return Subject.runAgent({
+        profile: "workspace",
         recorder,
         expectedFailureCode: "approval_unavailable",
         respond: () => speculativeInspectionPark,

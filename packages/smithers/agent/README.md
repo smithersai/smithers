@@ -42,6 +42,14 @@ on `Agent.run` or an agent action. Setting `judged`, a supervisor or a positive
 evidence cap also selects the longer contract. See the
 [host example](./docs/guides/coding-agent.md).
 
+If your host measures a live tree but cannot restore a snapshot, use
+`StandardFlows.filesystem(services, search, { mutations: "irreversible" })`.
+This keeps reads sealed while marking writes, edits and patches irreversible.
+If the tools can also see paths the measurement skips, set
+`frameScopedReads: ["read", "ls", "glob", "grep"]` in the options to
+`Agent.run`. A later frame then reads those paths again, even when the
+tree digest is unchanged. Remote filesystems still use `remote: true`.
+
 `Agent.layerDefaults` and `Agent.layerSandbox` use zembed persistent WASM sessions.
 For QuickJS use `Agent.layerDefaultsQuickJS` or `Agent.layerSandboxQuickJS`.
 When constructing `AgentSession.make`, pass `codeModeEngine: "quickjs"` to select QuickJS.

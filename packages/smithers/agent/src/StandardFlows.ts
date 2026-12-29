@@ -200,6 +200,9 @@ export const defaultMaxWaitSeconds = 3_600
  * tree that may since have changed. Inputs, outputs, and failures are the
  * same.
  *
+ * `mutations: "irreversible"` keeps reads sealed for a host that measures
+ * its tree but cannot restore a snapshot around a write.
+ *
  * `mutations: false` offers only `read`, `ls`, `glob` and `grep`, for a host
  * that has no way to apply an edit: a tool the host cannot run is never
  * offered.
@@ -210,11 +213,14 @@ export const defaultMaxWaitSeconds = 3_600
 export const filesystem = (
   services: Context.Context<FileSystem.FileSystem | Path.Path>,
   search: Search.Search = PortableSearch.make(services),
-  options?: { readonly remote?: boolean | undefined; readonly mutations?: boolean | undefined }
+  options?: { readonly remote?: boolean | undefined; readonly mutations?: boolean | "irreversible" | undefined }
 ): FlowBinding.Source => {
   const searchServices = Context.add(services, Search.Search, search)
-  const declared = <F extends { readonly effects: object }>(flow: F): F =>
-    options?.remote === true ? { ...flow, effects: { ...flow.effects, tier: "irreversible" } } : flow
+  const mutating = new Set<string>([Write.flow.name, Edit.flow.name, ApplyPatch.flow.name])
+  const declared = <F extends { readonly name: string; readonly effects: object }>(flow: F): F =>
+    options?.remote === true || (options?.mutations === "irreversible" && mutating.has(flow.name))
+      ? { ...flow, effects: { ...flow.effects, tier: "irreversible" } }
+      : flow
   const bindings = [
     FlowBinding.provide(
       FlowBinding.make({
@@ -288,7 +294,6 @@ export const filesystem = (
       searchServices
     )
   ]
-  const mutating = new Set<string>([Write.flow.name, Edit.flow.name, ApplyPatch.flow.name])
   return FlowBinding.source(
     filesystemSource,
     options?.mutations === false ? bindings.filter((binding) => !mutating.has(binding.descriptor.name)) : bindings

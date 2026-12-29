@@ -999,6 +999,12 @@ export interface Input {
   readonly contextWindowTokensFor?: ((seat: string) => Effect.Effect<number, HarnessError>) | undefined
   /** The flows this frame may call, already narrowed by seat visibility. */
   readonly flows: ReadonlyArray<Descriptor.FlowDescriptor>
+  /**
+   * Sealed flow names whose live inputs may change outside the measured tree.
+   * Keep their recorded answers within one session and frame, including replay
+   * of that frame. Other flows and immutable checkpoint reads keep their keys.
+   */
+  readonly frameScopedReads?: ReadonlyArray<string> | undefined
   /** Re-read and journal the callable catalog before each frame, including the first. */
   readonly refreshFlows?: Effect.Effect<ReadonlyArray<Descriptor.FlowDescriptor>, HarnessError> | undefined
   readonly limits?: Sandbox.Limits | undefined
@@ -3444,9 +3450,10 @@ const evaluate = (
     const restored = new Set<string>()
     /** Calls of this frame that may have written; see {@link callHandler}. */
     const tree: { writes: number; chain: string | undefined } = { writes: 0, chain: undefined }
+    const frameScope = { session: state.session, frame: state.frame }
     const live: Cell.LiveTree = Option.isSome(opened) && opened.value.complete
       ? { tree: opened.value.digest }
-      : { session: state.session, frame: state.frame }
+      : frameScope
     // The per-call ceiling this frame enforces, resolved once. It is applied
     // where the settlement is recorded rather than in the drive loop, so the
     // number a run armed and the number its journal holds are the same one.
@@ -3466,7 +3473,7 @@ const evaluate = (
         performed,
         restored,
         tree,
-        live,
+        input.frameScopedReads?.includes(invocation.flow) ? { ...live, ...frameScope } : live,
         callMs,
         replaying,
         emit,
@@ -4031,7 +4038,9 @@ const prepareTransition = (
         exit,
         drained,
         { bouncedCompletion: transition.output },
-        `${printed}\n\nThe completed answer before this follow-up:\n${transition.output}`
+        `${printed}\n\nThe completed answer before this follow-up:\n${
+          untrustedData(transition.output, "previous answer")
+        }`
       )
       return yield* finish(exit, step)
     }
@@ -4066,7 +4075,16 @@ const prepareTransition = (
         )
         yield* close(exit, "continue")
         if (input.profile === "code") {
-          return yield* resumed(exit, drained, { outputDemands: state.outputDemands + 1 }, printed, liveCellEcho, note)
+          // The host refused the new answer. An earlier completion must not
+          // be restored if the correction spends the last frame.
+          return yield* resumed(
+            exit,
+            drained,
+            { outputDemands: state.outputDemands + 1, bouncedCompletion: undefined },
+            printed,
+            liveCellEcho,
+            note
+          )
         }
         // Shown what its own cell printed, as a continuing frame is, so the
         // correction never costs the work that produced the answer.

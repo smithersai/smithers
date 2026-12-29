@@ -1,7 +1,7 @@
 /**
  * The default REPL keeps state in the sandbox and flow journal.
  *
- * @since 1.0.0
+ * @since Unreleased
  * @private
  */
 
@@ -13,7 +13,7 @@ import { contain } from "./untrustedData.ts"
 
 /**
  * Instructions shared by bare cells and hosts that add flows.
- * @since 1.0.0
+ * @since Unreleased
  * @private
  */
 export const contract = [
@@ -25,7 +25,7 @@ export const contract = [
 
 /**
  * The output of one cell, including a bounded error if it threw.
- * @since 1.0.0
+ * @since Unreleased
  * @private
  */
 export const observation = (prints: string, outcome: Cell.Outcome): string => {
@@ -40,7 +40,7 @@ export const observation = (prints: string, outcome: Cell.Outcome): string => {
 
 /**
  * Replace the previous exchange while preserving the task and human corrections.
- * @since 1.0.0
+ * @since Unreleased
  * @private
  */
 export const next = (

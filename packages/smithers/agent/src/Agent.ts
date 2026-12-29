@@ -193,6 +193,8 @@ export interface Options {
    * handlers run after these, in resolution order.
    */
   readonly flows?: ReadonlyArray<FlowBinding.Source> | undefined
+  /** Live reads whose inputs extend beyond the workspace observer. See `CellTurn.Input`. */
+  readonly frameScopedReads?: CellTurn.Input["frameScopedReads"]
   /** Host implementations for module-backed flows, keyed by flow name. */
   readonly implementations?: ReadonlyMap<string, CellCalls.Implementation> | undefined
   /** Runs a rendered markdown flow. A host with none refuses them catchably. */
@@ -1112,6 +1114,7 @@ const cells = (
     state,
     flows: [],
     ...extra,
+    frameScopedReads: options.frameScopedReads,
     limits: options.limits,
     contextWindowTokensFor: options.contextWindowTokensFor,
     judged: options.judged,

@@ -724,7 +724,7 @@ describe("the standard capability catalog", () => {
   })
 
   it("binds a tree the host does not hold as irreversible, and changes nothing else", async () => {
-    const tiers = async (options?: { readonly remote?: boolean }) =>
+    const tiers = async (options?: Parameters<typeof StandardFlows.filesystem>[2]) =>
       Object.fromEntries(
         (await Effect.runPromise(StandardFlows.filesystem(filesystemServices, undefined, options).bindings())).map(
           (binding) => [binding.descriptor.name, binding.descriptor]
@@ -752,6 +752,19 @@ describe("the standard capability catalog", () => {
         .toEqual([host[name]!.description, host[name]!.input, host[name]!.output, host[name]!.capabilities])
     }
     expect(Object.keys(remote)).toEqual(Object.keys(host))
+
+    // A measured tree without snapshots keeps the original read declarations
+    // and uses the irreversible write declarations, including their body digests.
+    const measured = await tiers({ mutations: "irreversible" })
+    expect(Object.keys(measured)).toEqual(Object.keys(host))
+    for (const [name, descriptor] of Object.entries(host)) {
+      expect(remote[name]!.body, name).not.toEqual(descriptor.body)
+      expect(measured[name], name).toEqual(descriptor.effects.tier === "sealed" ? descriptor : remote[name])
+    }
+    expect(await tiers({ remote: true, mutations: "irreversible" })).toEqual(remote)
+    const readOnly = await tiers({ mutations: false })
+    expect(Object.keys(readOnly)).toEqual(["read", "ls", "glob", "grep"])
+    for (const [name, descriptor] of Object.entries(readOnly)) expect(descriptor, name).toEqual(host[name])
   })
 })
 

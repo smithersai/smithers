@@ -690,7 +690,7 @@ export const make = (options: {
               supervised ? yield* Effect.context<Evaluator.Evaluator>() : undefined,
               options.cwd,
               input.onPatch ?? (() => {}),
-              box !== undefined
+              box !== undefined ? "placed" : supervised ? "observed" : "live"
             ),
             // A flows source named `memory` is pinned (`StandardFlows.coreSources`),
             // so the run-start relevance reading never withholds it. A placed
@@ -774,6 +774,9 @@ export const make = (options: {
         ...(opened === undefined ? {} : { memory: opened.memory }),
         plugins: supervised ? Runtime.plugins(input.runtime, callMs) : undefined,
         flows: turn.flows.map((source) => boundedCalls(source, callMs)),
+        // Mutation accounting omits build output and other paths these flows can
+        // still read. A model wait can hide edits there even with the same digest.
+        frameScopedReads: supervised && box === undefined ? ["read", "ls", "glob", "grep"] : undefined,
         capabilityEnvelope: turn.capabilityEnvelope,
         ...(!workspace || approvalMode === "all"
           ? {}
@@ -1005,8 +1008,9 @@ export const workerSources = (
   judge: ServiceContext.Context<Evaluator.Evaluator> | undefined,
   cwd: string,
   onPatch: (receipt: Changes.Receipt) => void,
-  placed = false
+  tree: "observed" | "live" | "placed" = "live"
 ): ReadonlyArray<FlowBinding.Source> => {
+  const placed = tree === "placed"
   const capture = (source: FlowBinding.Source) => placed ? source : Changes.capture(source, cwd, onPatch)
   return [
     // `rg` searches this repository in seconds; the in-process walk took
@@ -1016,9 +1020,13 @@ export const workerSources = (
     // `bash` instead: one command on the box.
     placed
       ? without(StandardFlows.filesystem(services, undefined, { remote: true }), ["grep", "glob"])
-      // Like a remote tree, the TUI has no restorable engine snapshots.
-      // Always read live and capture local edits for interactive undo.
-      : capture(StandardFlows.filesystem(services, search(services), { remote: true })),
+      // Only supervised local turns measure the tree for sealed reads. Neither
+      // local mode has restorable snapshots. Capture edits for interactive undo.
+      : capture(StandardFlows.filesystem(
+        services,
+        search(services),
+        tree === "observed" ? { mutations: "irreversible" } : { remote: true }
+      )),
     capture(StandardFlows.shell(services)),
     ...(judge === undefined ? [] : [StandardFlows.jev(judge)])
   ]

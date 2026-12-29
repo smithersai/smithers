@@ -198,6 +198,9 @@ changes nothing. A terminal does not open one that a print run is still writing.
 In a repository, each supervised worker starts with the names of its files: the working
 directory's own, then those of each directory that fits whole, 60 at most.
 Outside a repository, or for an agent that may not read files, nothing is listed.
+A supervised worker on the local checkout checks files again after each
+model response. This includes files in build directories such as `target/`
+that the workspace change summary skips.
 
 With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
 An explicit `--approve` takes precedence. In a saved record, a positive

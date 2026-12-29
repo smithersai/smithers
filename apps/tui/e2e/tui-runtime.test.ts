@@ -224,8 +224,21 @@ console.log("reverted");`,
     await tui.type("u")
     await tui.until((screen) => screen.includes("Stop running work first"), 5_000, "busy")
     await tui.press(key.escape)
+    // A bare Escape followed by s can read as Alt+s until Chat has the keys.
+    await tui.until(
+      (screen) => screen.includes("esc Interrupt") && screen.includes("enter Steer"),
+      5_000,
+      "working composer after Escape"
+    )
     await tui.type("still usable")
     await tui.until((screen) => /┃\s+still usable/.test(screen), 5_000, "usable composer")
+
+    // CSI-u encodes Escape unambiguously, even in one PTY write with text.
+    await tui.press(key.ctrlS)
+    await tui.press(key.tab)
+    await tui.until((screen) => screen.includes("enter Expand row"), 5_000, "rows with a draft")
+    await tui.press("\x1b[27u!")
+    await tui.until((screen) => /┃\s+still usable!/.test(screen), 5_000, "draft after Escape and text together")
   }, 60_000)
 
   it("keeps the undo across a restart", async () => {

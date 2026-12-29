@@ -223,7 +223,9 @@ export const of = <T extends AgentEvent.AgentEvent["_tag"]>(
  * @since 0.1.0
  */
 export interface Options {
+  readonly profile?: CellTurn.Input["profile"]
   readonly codeModeLanguage?: CellTurn.Input["codeModeLanguage"]
+  readonly frameScopedReads?: CellTurn.Input["frameScopedReads"]
   readonly sandbox?: typeof QuickJSSandbox.layer
   readonly script: ScriptedModel.Script
   readonly state: CellTurn.State
@@ -410,7 +412,9 @@ export const runEffect = (options: Options): Effect.Effect<Run> =>
     const events: Array<AgentEvent.AgentEvent> = []
     const outcome = yield* CellTurn.run({
       state: options.state,
+      profile: options.profile,
       codeModeLanguage: options.codeModeLanguage,
+      frameScopedReads: options.frameScopedReads,
       flows: options.flows ?? [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
       limits: options.limits,
       monitors: options.monitors,
