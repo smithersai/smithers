@@ -1,9 +1,6 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
-import * as NodePath from "@effect/platform-node/NodePath"
 import { Fuzz } from "@smthrs/fuzz"
 import * as ProcessLedger from "@smthrs/kernel/ProcessLedger"
-import { Arbitrary, Effect, Exit, FileSystem, Layer, Logger, Schema } from "effect"
+import { Arbitrary, Cause, Effect, Exit, Layer, Logger, Schema } from "effect"
 import * as FsSync from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -13,6 +10,7 @@ import * as BunDesktop from "../src/BunDesktop.vibe"
 import * as BunFileReplacement from "../src/BunFileReplacement.vibe"
 import * as BunHost from "../src/BunHost.ts"
 import * as BunServer from "../src/BunServer.vibe"
+import { replacementHost, replacementView } from "./fixtures/replacementView.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? "250")
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261124")
@@ -123,23 +121,26 @@ describe("@smthrs/platform-bun Wave 10 deep fuzz", () => {
               const filePath = Path.join(dir, "doc.txt")
               FsSync.writeFileSync(filePath, b, "utf8")
               try {
-                const realFs = yield* FileSystem.FileSystem
+                const { fs, name } = yield* replacementView(dir, "doc.txt")
+                const readFileString = fs.readFileString
                 let readCount = 0
-                const racingFs = FileSystem.FileSystem.of({
-                  ...realFs,
-                  readFileString: (path, encoding) => {
-                    if (path === filePath) {
+                // The view belongs to this execution; patching it in place keeps a confined view confined.
+                const racingFs = Object.assign(fs, {
+                  readFileString: (...args: Parameters<typeof readFileString>) => {
+                    if (args[0] === name) {
                       readCount++
                       if (readCount === 2) {
                         // Simulate external modification right before rename check (line 35)
                         FsSync.writeFileSync(filePath, r, "utf8")
                       }
                     }
-                    return realFs.readFileString(path, encoding)
+                    return readFileString(...args)
                   }
                 })
-                const exit = yield* Effect.exit(BunFileReplacement.replaceFileString(racingFs, filePath, b, a))
+                const exit = yield* Effect.exit(BunFileReplacement.replaceFileString(racingFs, name, b, a))
+                // Only the conflict counts: a refused sync fails too, without ever reaching the recheck.
                 if (!Exit.isFailure(exit)) return false
+                if (!(Cause.squash(exit.cause) instanceof BunFileReplacement.FileChanged)) return false
                 // Target must remain untouched as `r` and temp file cleaned up
                 const onDisk = FsSync.readFileSync(filePath, "utf8")
                 const leftovers = FsSync.readdirSync(dir).filter((f) => f.endsWith(".tmp"))
@@ -148,9 +149,7 @@ describe("@smthrs/platform-bun Wave 10 deep fuzz", () => {
                 FsSync.rmSync(dir, { recursive: true, force: true })
               }
             }).pipe(
-              Effect.provide(
-                Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeCrypto.layer, Logger.layer([]))
-              )
+              Effect.provide(Layer.merge(replacementHost, Logger.layer([])))
             ),
           { seed: seed + 2, executions: Math.min(executions, 40) }
         )

@@ -8,8 +8,17 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/flows/artifacts"
 const workspaceSources = WorkspaceSources({ cwd })
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
 
 const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [fileAccess],
+  testDeps: [fileAccess],
   reads: Object.values(workspaceSources),
   sources: Smithers.glob("{src,examples}/**/*.{ts,vibe}"),
   examples: [{
@@ -152,12 +161,13 @@ export const Package = Smithers.Package({
     bench,
     bunTest,
     check,
+    fileAccess,
     circular,
     docs,
     docsFiles,
     fmt,
     lib,
-    lint,
+    lint: lint.provide(fileAccess),
     test,
     importRules,
     jevRules,

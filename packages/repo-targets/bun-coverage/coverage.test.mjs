@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { randomUUID } from "node:crypto"
-import { prepare, sourceFilter, verifyArtifacts, verifyManifest } from "./manifest.mjs"
+import { prepare, sourceFilter, sourceModules, verifyArtifacts, verifyManifest } from "./manifest.mjs"
 import { digest } from "./instrument.mjs"
 import { atomicJSON, collect, directories, receipt } from "./receipts.mjs"
 import { runCoverage } from "./run.mjs"
@@ -21,6 +21,19 @@ it("matches Bun's Windows module paths against only the declared source files", 
     "C:/project (copy)/view.tsx"]) {
     assert.ok(!filter.test(path), path)
   }
+})
+
+it("recognizes a declared source under its Windows short and long names only", () => {
+  const short = "C:\\Users\\RUNNER~1\\project\\a.ts", long = "C:\\Users\\runneradmin\\project\\a.ts"
+  const compiled = {}
+  const modules = sourceModules(new Map([[short, compiled]]), (path) => path === short ? long : path)
+  const filter = sourceFilter(modules.keys(), "\\")
+  for (const path of [short, long]) {
+    assert.ok(filter.test(path), path)
+    assert.equal(modules.get(path), compiled)
+  }
+  assert.ok(!filter.test("C:\\Users\\other\\project\\a.ts"))
+  assert.equal(modules.size, 2)
 })
 
 it("keeps literal backslashes distinct from POSIX directory separators", () => {

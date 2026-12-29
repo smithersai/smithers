@@ -177,6 +177,8 @@ export interface Options {
   readonly testUnits?: "target" | "file" | undefined
   /** Hosts for Vitest and custom `testProgram` runs. Defaults to all hosts and leaves `bunTest` unchanged. */
   readonly testHosts?: readonly [Host, ...Array<Host>] | undefined
+  /** Files the test compiler reads beyond the library graph, without rebuilding the library when a test helper changes. */
+  readonly checkDeps?: ReadonlyArray<Target.AnyTarget> | undefined
   /** Targets only the suite waits for, such as one that fills a tool's cache before the suite starts. */
   readonly testDeps?: ReadonlyArray<Target.AnyTarget> | undefined
   /**
@@ -415,7 +417,7 @@ const buildPackage = (options: Options, deps: ReadonlyArray<Target.AnyTarget>): 
     buildMode: false,
     incremental: false,
     cwd
-  }).provide(lib, ...deps, ...reads)
+  }).provide(lib, ...deps, ...reads, ...(options.checkDeps ?? []))
   // What a suite reads beside its sources: its helpers, the test tsconfig its VibeLang plugin compiles under (which
   // extends the package's; both decide what the cases mean), the setup files the package vitest config loads, and
   // the declared test data.

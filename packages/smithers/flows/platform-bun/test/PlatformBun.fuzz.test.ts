@@ -1,8 +1,5 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
-import * as NodePath from "@effect/platform-node/NodePath"
 import { Fuzz } from "@smthrs/fuzz"
-import { Arbitrary, Effect, Exit, FileSystem, Layer, Logger, Result, Schema } from "effect"
+import { Arbitrary, Effect, Exit, Layer, Logger, Result, Schema } from "effect"
 import * as FsSync from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -13,6 +10,7 @@ import * as BunFileReplacement from "../src/BunFileReplacement.vibe"
 import * as BunHost from "../src/BunHost.ts"
 import * as BunRuntime from "../src/BunRuntime.ts"
 import * as PlatformBun from "../src/index.ts"
+import { replacementHost, replacementView } from "./fixtures/replacementView.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFFECT_FUZZ ? "500" : "120"))
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261123")
@@ -44,8 +42,8 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
                 const beforeArg = expectedBefore === "mismatch"
                   ? `${cleanInit}__DIFF__`
                   : cleanInit
-                const fsSvc = yield* FileSystem.FileSystem
-                const res = yield* BunFileReplacement.replaceFileString(fsSvc, filePath, beforeArg, cleanAfter).pipe(
+                const { fs, name } = yield* replacementView(dir, "target.txt")
+                const res = yield* BunFileReplacement.replaceFileString(fs, name, beforeArg, cleanAfter).pipe(
                   Effect.result
                 )
                 const finalContent = FsSync.readFileSync(filePath, "utf8")
@@ -61,7 +59,7 @@ describe("@smthrs/platform-bun BunFileReplacement, BunDesktop, BunHost & BunRunt
                 FsSync.rmSync(dir, { recursive: true, force: true })
               }
             }).pipe(
-              Effect.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer, NodeCrypto.layer, Logger.layer([])))
+              Effect.provide(Layer.merge(replacementHost, Logger.layer([])))
             ),
           { seed, executions: Math.min(executions, 60) }
         )

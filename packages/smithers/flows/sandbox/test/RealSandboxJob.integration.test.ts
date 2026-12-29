@@ -6,6 +6,7 @@ import { spawn } from "node:child_process"
 import { accessSync, constants, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import * as MicrosandboxSandbox from "../src/MicrosandboxSandbox/index.ts"
 import * as Sandbox from "../src/Sandbox/index.ts"
@@ -46,7 +47,7 @@ describe.skipIf(!available)("retained Sandbox.job real microVM", () => {
       idleTimeoutSecs: 240
     })
     const child = spawn(process.execPath, [
-      new URL("./fixtures/retained-job-child.mjs", import.meta.url).pathname,
+      fileURLToPath(new URL("./fixtures/retained-job-child.mjs", import.meta.url)),
       JSON.stringify({ owner, key, bundle: Buffer.from(makeWorkSeed().bundle).toString("base64") })
     ], { stdio: ["ignore", "pipe", "pipe"] })
     let handle: Sandbox.JobHandle | undefined

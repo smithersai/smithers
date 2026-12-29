@@ -93,7 +93,9 @@ it("reports directory permission drift and restores its original mode", async ()
   const before = (await Fs.stat(join(root, "out"))).mode & 0o777
   const error = await Effect.runPromise(Effect.flip(Compose.checkGenerator({ workspaceRoot: root }, {
     changes: ["out"],
-    run: run("require('node:fs').chmodSync('out', 0o700)")
+    // Exercise the native read-only attribute on Windows, where changing
+    // only group and other permissions has no effect.
+    run: run("require('node:fs').chmodSync('out', process.platform === 'win32' ? 0o555 : 0o700)")
   })))
   if (!("message" in error)) throw new Error("expected a drift error")
   expect(error.message).toContain("not readable as text")

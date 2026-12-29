@@ -9,8 +9,14 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/flows/jj"
 const workspaceSources = WorkspaceSources({ cwd })
+const processProbe = Smithers.Filegroup({
+  cwd,
+  srcs: [Smithers.file("//packages/testing/src/ProcessTable.ts")]
+})
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [processProbe],
+  testDeps: [processProbe],
   // The conformance suite loads the committed wasm build.
   // Docs.test.ts checks the error vocabulary across the package and its guides.
   testData: [
@@ -232,6 +238,7 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    processProbe,
     circular,
     docs,
     docsFiles,

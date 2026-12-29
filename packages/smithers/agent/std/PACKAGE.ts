@@ -18,8 +18,13 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/agent/std"
 const workspaceSources = WorkspaceSources({ cwd })
+const spawnSpecifiers = Smithers.Filegroup({
+  cwd,
+  srcs: [Smithers.file("//packages/smithers/flows/test/SpawnSpecifiers.ts")]
+})
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [spawnSpecifiers],
   testData: [
     "README.md",
     "CHANGELOG.md",
@@ -253,6 +258,7 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    spawnSpecifiers,
     circular,
     docs,
     docsFiles,

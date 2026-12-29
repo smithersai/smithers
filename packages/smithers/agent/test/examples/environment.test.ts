@@ -4,6 +4,7 @@
  * @since 0.1.0
  */
 import { execFile } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { expect, it } from "vitest"
 
@@ -41,8 +42,8 @@ it.each([
     delete env.SMITHERS_LIVE_EXAMPLES
     if (optIn !== undefined) env.SMITHERS_LIVE_EXAMPLES = optIn
     const { stdout } = await promisify(execFile)(process.execPath, [
-      new URL("./fixtures/live-test-selection.ts", import.meta.url).pathname
-    ], { cwd: new URL("../..", import.meta.url).pathname, env, timeout: 60_000 })
+      fileURLToPath(new URL("./fixtures/live-test-selection.ts", import.meta.url))
+    ], { cwd: fileURLToPath(new URL("../..", import.meta.url)), env, timeout: 60_000 })
     const tests = JSON.parse(stdout) as ReadonlyArray<{ file: string; name: string; mode: string; timeout: number }>
     expect(tests).toHaveLength(3)
     for (const test of tests) {

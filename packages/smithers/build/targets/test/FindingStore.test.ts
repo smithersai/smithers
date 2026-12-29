@@ -7,6 +7,7 @@ import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { assertPrivateWindowsPaths } from "../../../../repo-targets/test-utils/windows-access.mjs"
 import * as Input from "../src/Input.ts"
 import * as PrivateStore from "../src/internal/PrivateStore.ts"
 import { ReviewFileSystem } from "../src/internal/ReviewFileSystem.ts"
@@ -262,10 +263,14 @@ describe("LlmLint.review finding store", () => {
     const cli = await engine({ findings: { "src/a.ts": [danger] } })
     const report = await Effect.runPromise(review(cli.executable))
     expect(report.findings).toEqual([danger])
-    const { mode } = await Fs.stat(store)
-    expect(mode & 0o777).toBe(0o700)
-    for (const name of await Fs.readdir(Path.join(store, "findings"))) {
-      expect((await Fs.stat(Path.join(store, "findings", name))).mode & 0o777).toBe(0o600)
+    const directory = Path.join(store, "findings")
+    const files = (await Fs.readdir(directory)).map((name) => Path.join(directory, name))
+    expect(files.length).toBeGreaterThan(0)
+    if (process.platform === "win32") {
+      assertPrivateWindowsPaths([store, directory, ...files])
+    } else {
+      for (const path of [store, directory]) expect((await Fs.stat(path)).mode & 0o777).toBe(0o700)
+      for (const path of files) expect((await Fs.stat(path)).mode & 0o777).toBe(0o600)
     }
     expect(await Effect.runPromise(Effect.flip(LlmLint.storedFindings("relative/store")))).toMatchObject({
       phase: "store",

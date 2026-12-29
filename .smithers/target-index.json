@@ -72752,6 +72752,10 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/target-index.json"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/package.json"
       },
       {
@@ -72884,6 +72888,10 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/target-index.json"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/package.json"
       },
       {
@@ -72907,6 +72915,40 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/repo-targets:sources-packages-fuzz",
+      "//packages/repo-targets:sources-packages-smithers-agent-harness",
+      "//packages/repo-targets:sources-packages-smithers-agent-model",
+      "//packages/repo-targets:sources-packages-smithers-agent-registry",
+      "//packages/repo-targets:sources-packages-smithers-agent-std",
+      "//packages/repo-targets:sources-packages-smithers-agent-triggers",
+      "//packages/repo-targets:sources-packages-smithers-build",
+      "//packages/repo-targets:sources-packages-smithers-build-targets",
+      "//packages/repo-targets:sources-packages-smithers-control",
+      "//packages/repo-targets:sources-packages-smithers-flows",
+      "//packages/repo-targets:sources-packages-smithers-flows-artifacts",
+      "//packages/repo-targets:sources-packages-smithers-flows-canonical",
+      "//packages/repo-targets:sources-packages-smithers-flows-capability",
+      "//packages/repo-targets:sources-packages-smithers-flows-core",
+      "//packages/repo-targets:sources-packages-smithers-flows-crypto",
+      "//packages/repo-targets:sources-packages-smithers-flows-database",
+      "//packages/repo-targets:sources-packages-smithers-flows-engine",
+      "//packages/repo-targets:sources-packages-smithers-flows-engine-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-flow",
+      "//packages/repo-targets:sources-packages-smithers-flows-jj",
+      "//packages/repo-targets:sources-packages-smithers-flows-journal",
+      "//packages/repo-targets:sources-packages-smithers-flows-kernel",
+      "//packages/repo-targets:sources-packages-smithers-flows-keys",
+      "//packages/repo-targets:sources-packages-smithers-flows-observability",
+      "//packages/repo-targets:sources-packages-smithers-flows-plan",
+      "//packages/repo-targets:sources-packages-smithers-flows-plan-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-platform-node",
+      "//packages/repo-targets:sources-packages-smithers-flows-run-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-sandbox",
+      "//packages/repo-targets:sources-packages-smithers-flows-step-cache",
+      "//packages/repo-targets:sources-packages-smithers-flows-sync",
+      "//packages/repo-targets:sources-packages-smithers-flows-time-travel",
+      "//packages/repo-targets:sources-packages-smithers-notifications",
+      "//packages/repo-targets:sources-packages-smithers-ui-views",
       "//packages/repo-targets:testSupport"
     ],
     "source": {
@@ -73257,6 +73299,14 @@
       {
         "kind": "file",
         "path": "tsconfig.base.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/test/SpawnSpecifiers.ts"
       },
       {
         "kind": "file",
@@ -78499,6 +78549,10 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/target-index.json"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/package.json"
       },
       {
@@ -78522,6 +78576,40 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/repo-targets:sources-packages-fuzz",
+      "//packages/repo-targets:sources-packages-smithers-agent-harness",
+      "//packages/repo-targets:sources-packages-smithers-agent-model",
+      "//packages/repo-targets:sources-packages-smithers-agent-registry",
+      "//packages/repo-targets:sources-packages-smithers-agent-std",
+      "//packages/repo-targets:sources-packages-smithers-agent-triggers",
+      "//packages/repo-targets:sources-packages-smithers-build",
+      "//packages/repo-targets:sources-packages-smithers-build-targets",
+      "//packages/repo-targets:sources-packages-smithers-control",
+      "//packages/repo-targets:sources-packages-smithers-flows",
+      "//packages/repo-targets:sources-packages-smithers-flows-artifacts",
+      "//packages/repo-targets:sources-packages-smithers-flows-canonical",
+      "//packages/repo-targets:sources-packages-smithers-flows-capability",
+      "//packages/repo-targets:sources-packages-smithers-flows-core",
+      "//packages/repo-targets:sources-packages-smithers-flows-crypto",
+      "//packages/repo-targets:sources-packages-smithers-flows-database",
+      "//packages/repo-targets:sources-packages-smithers-flows-engine",
+      "//packages/repo-targets:sources-packages-smithers-flows-engine-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-flow",
+      "//packages/repo-targets:sources-packages-smithers-flows-jj",
+      "//packages/repo-targets:sources-packages-smithers-flows-journal",
+      "//packages/repo-targets:sources-packages-smithers-flows-kernel",
+      "//packages/repo-targets:sources-packages-smithers-flows-keys",
+      "//packages/repo-targets:sources-packages-smithers-flows-observability",
+      "//packages/repo-targets:sources-packages-smithers-flows-plan",
+      "//packages/repo-targets:sources-packages-smithers-flows-plan-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-platform-node",
+      "//packages/repo-targets:sources-packages-smithers-flows-run-store",
+      "//packages/repo-targets:sources-packages-smithers-flows-sandbox",
+      "//packages/repo-targets:sources-packages-smithers-flows-step-cache",
+      "//packages/repo-targets:sources-packages-smithers-flows-sync",
+      "//packages/repo-targets:sources-packages-smithers-flows-time-travel",
+      "//packages/repo-targets:sources-packages-smithers-notifications",
+      "//packages/repo-targets:sources-packages-smithers-ui-views",
       "//packages/repo-targets:testSupport"
     ],
     "source": {
@@ -78583,6 +78671,10 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/contracts/test-reach.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/contracts/typecheck-inputs.test.mjs"
       },
       {
         "kind": "file",
@@ -78662,6 +78754,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/build/build-cli/src/internal/InputPackage.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/plugin/PACKAGE.ts"
       },
       {
         "kind": "file",
@@ -97850,9 +97946,12 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/regression:sources-packages-errors",
+      "//packages/smithers/agent/regression:sources-packages-smithers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-evals",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-harness",
+      "//packages/smithers/agent/regression:sources-packages-smithers-agent-integrations",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-memory",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-model",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-plugin",
@@ -97860,7 +97959,9 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-scorers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-std",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-triggers",
+      "//packages/smithers/agent/regression:sources-packages-smithers-app-core",
       "//packages/smithers/agent/regression:sources-packages-smithers-build",
+      "//packages/smithers/agent/regression:sources-packages-smithers-build-build-cli",
       "//packages/smithers/agent/regression:sources-packages-smithers-build-targets",
       "//packages/smithers/agent/regression:sources-packages-smithers-control",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows",
@@ -97881,12 +97982,16 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-patterns",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-bun",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-node",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-run-store",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sandbox",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-step-cache",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/agent/regression:sources-packages-smithers-gateway",
+      "//packages/smithers/agent/regression:sources-packages-smithers-mcp",
+      "//packages/smithers/agent/regression:sources-packages-smithers-migrate",
       "//packages/smithers/agent/regression:sources-packages-smithers-notifications",
       "//packages/smithers/agent/regression:sources-packages-smithers-ui-views"
     ],
@@ -97934,9 +98039,12 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/regression:sources-packages-errors",
+      "//packages/smithers/agent/regression:sources-packages-smithers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-evals",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-harness",
+      "//packages/smithers/agent/regression:sources-packages-smithers-agent-integrations",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-memory",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-model",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-plugin",
@@ -97944,7 +98052,9 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-scorers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-std",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-triggers",
+      "//packages/smithers/agent/regression:sources-packages-smithers-app-core",
       "//packages/smithers/agent/regression:sources-packages-smithers-build",
+      "//packages/smithers/agent/regression:sources-packages-smithers-build-build-cli",
       "//packages/smithers/agent/regression:sources-packages-smithers-build-targets",
       "//packages/smithers/agent/regression:sources-packages-smithers-control",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows",
@@ -97965,12 +98075,16 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-patterns",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-bun",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-node",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-run-store",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sandbox",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-step-cache",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/agent/regression:sources-packages-smithers-gateway",
+      "//packages/smithers/agent/regression:sources-packages-smithers-mcp",
+      "//packages/smithers/agent/regression:sources-packages-smithers-migrate",
       "//packages/smithers/agent/regression:sources-packages-smithers-notifications",
       "//packages/smithers/agent/regression:sources-packages-smithers-ui-views"
     ],
@@ -98026,9 +98140,12 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/regression:sources-packages-errors",
+      "//packages/smithers/agent/regression:sources-packages-smithers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-evals",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-harness",
+      "//packages/smithers/agent/regression:sources-packages-smithers-agent-integrations",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-memory",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-model",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-plugin",
@@ -98036,7 +98153,9 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-scorers",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-std",
       "//packages/smithers/agent/regression:sources-packages-smithers-agent-triggers",
+      "//packages/smithers/agent/regression:sources-packages-smithers-app-core",
       "//packages/smithers/agent/regression:sources-packages-smithers-build",
+      "//packages/smithers/agent/regression:sources-packages-smithers-build-build-cli",
       "//packages/smithers/agent/regression:sources-packages-smithers-build-targets",
       "//packages/smithers/agent/regression:sources-packages-smithers-control",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows",
@@ -98057,12 +98176,16 @@
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-patterns",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-plan-store",
+      "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-bun",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-node",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-run-store",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sandbox",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-step-cache",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent/regression:sources-packages-smithers-flows-time-travel",
+      "//packages/smithers/agent/regression:sources-packages-smithers-gateway",
+      "//packages/smithers/agent/regression:sources-packages-smithers-mcp",
+      "//packages/smithers/agent/regression:sources-packages-smithers-migrate",
       "//packages/smithers/agent/regression:sources-packages-smithers-notifications",
       "//packages/smithers/agent/regression:sources-packages-smithers-ui-views"
     ],
@@ -98157,6 +98280,81 @@
     }
   },
   {
+    "label": "//packages/smithers/agent/regression:sources-packages-errors",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-errors",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/errors/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/errors/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/errors/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/bin/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/vendor/opentui-native/runtime.bun.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/vendor/opentui-native/runtime.d.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/vendor/opentui-native/runtime.node.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/agent/regression:sources-packages-smithers-agent",
     "package": "packages/smithers/agent/regression",
     "name": "sources-packages-smithers-agent",
@@ -98234,6 +98432,35 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/agent/harness/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-agent-integrations",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-agent-integrations",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/integrations/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/integrations/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/agent/integrations/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -98447,6 +98674,35 @@
     }
   },
   {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-app-core",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-app-core",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/app-core/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/app-core/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/app-core/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/agent/regression:sources-packages-smithers-build",
     "package": "packages/smithers/agent/regression",
     "name": "sources-packages-smithers-build",
@@ -98466,6 +98722,35 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/build/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-build-build-cli",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-build-build-cli",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/build-cli/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/build-cli/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -99064,6 +99349,35 @@
     }
   },
   {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-bun",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-flows-platform-bun",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-bun/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/platform-bun/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/flows/platform-bun/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/smithers/agent/regression:sources-packages-smithers-flows-platform-node",
     "package": "packages/smithers/agent/regression",
     "name": "sources-packages-smithers-flows-platform-node",
@@ -99228,6 +99542,93 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/flows/time-travel/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-gateway",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-gateway",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/gateway/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/gateway/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-mcp",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-mcp",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/mcp/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/mcp/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/mcp/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/regression/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/regression:sources-packages-smithers-migrate",
+    "package": "packages/smithers/agent/regression",
+    "name": "sources-packages-smithers-migrate",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/migrate/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/migrate/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/migrate/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -101027,7 +101428,8 @@
       "//packages/smithers/agent/std:sources-packages-smithers-flows-sync",
       "//packages/smithers/agent/std:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/agent/std:sources-packages-smithers-notifications",
-      "//packages/smithers/agent/std:sources-packages-testing"
+      "//packages/smithers/agent/std:sources-packages-testing",
+      "//packages/smithers/agent/std:spawnSpecifiers"
     ],
     "source": {
       "file": "packages/smithers/agent/std/PACKAGE.ts"
@@ -102428,6 +102830,25 @@
         "kind": "glob",
         "pattern": "packages/testing/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/std/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/std:spawnSpecifiers",
+    "package": "packages/smithers/agent/std",
+    "name": "spawnSpecifiers",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/test/SpawnSpecifiers.ts"
       }
     ],
     "outputs": [],
@@ -103914,6 +104335,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent:controlStacks",
       "//packages/smithers/agent:lib",
       "//packages/smithers/agent:sources-packages-fuzz",
       "//packages/smithers/agent:sources-packages-smithers-agent-harness",
@@ -103986,6 +104408,29 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent:controlStacks",
+    "package": "packages/smithers/agent",
+    "name": "controlStacks",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/control/test/DurableStack.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/control/test/TestStack.ts"
       }
     ],
     "outputs": [],
@@ -105638,6 +106083,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent:controlStacks",
       "//packages/smithers/agent:lib"
     ],
     "source": {
@@ -106492,7 +106938,39 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/build/build-cli/test/fixtures/target-body/test/value.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/test/fixtures/target-body/src/value.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/jj-wasm/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/build/build-cli/tsconfig.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/TestPolicy.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/scripts/build-observe.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/scripts/package-api-sweep.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/test/fixtures/remote_cache.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
       },
       {
         "kind": "file",
@@ -110875,6 +111353,7 @@
       "//packages/smithers/build/targets:sources-packages-smithers-agent-std",
       "//packages/smithers/build/targets:sources-packages-smithers-agent-triggers",
       "//packages/smithers/build/targets:sources-packages-smithers-build",
+      "//packages/smithers/build/targets:sources-packages-smithers-build-build-cli",
       "//packages/smithers/build/targets:sources-packages-smithers-control",
       "//packages/smithers/build/targets:sources-packages-smithers-flows",
       "//packages/smithers/build/targets:sources-packages-smithers-flows-artifacts",
@@ -110900,7 +111379,8 @@
       "//packages/smithers/build/targets:sources-packages-smithers-flows-sync",
       "//packages/smithers/build/targets:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/build/targets:sources-packages-smithers-notifications",
-      "//packages/smithers/build/targets:sources-packages-smithers-ui-views"
+      "//packages/smithers/build/targets:sources-packages-smithers-ui-views",
+      "//packages/smithers/build/targets:testSupport"
     ],
     "source": {
       "file": "packages/smithers/build/targets/PACKAGE.ts"
@@ -111243,7 +111723,8 @@
       "//packages/smithers/build/targets:sources-packages-smithers-flows-sync",
       "//packages/smithers/build/targets:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/build/targets:sources-packages-smithers-notifications",
-      "//packages/smithers/build/targets:sources-packages-smithers-ui-views"
+      "//packages/smithers/build/targets:sources-packages-smithers-ui-views",
+      "//packages/smithers/build/targets:testSupport"
     ],
     "source": {
       "file": "packages/smithers/build/targets/PACKAGE.ts"
@@ -111775,6 +112256,35 @@
       {
         "kind": "glob",
         "pattern": "packages/smithers/build/{tsconfig,jsconfig,vibe.config}.json",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/build/targets/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/build/targets:sources-packages-smithers-build-build-cli",
+    "package": "packages/smithers/build/targets",
+    "name": "sources-packages-smithers-build-build-cli",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/build-cli/src/**",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/build/build-cli/package.json"
+      },
+      {
+        "kind": "glob",
+        "pattern": "packages/smithers/build/build-cli/{tsconfig,jsconfig,vibe.config}.json",
         "exclude": []
       }
     ],
@@ -112591,6 +113101,7 @@
       "//packages/smithers/build/targets:sources-packages-smithers-agent-std",
       "//packages/smithers/build/targets:sources-packages-smithers-agent-triggers",
       "//packages/smithers/build/targets:sources-packages-smithers-build",
+      "//packages/smithers/build/targets:sources-packages-smithers-build-build-cli",
       "//packages/smithers/build/targets:sources-packages-smithers-control",
       "//packages/smithers/build/targets:sources-packages-smithers-flows",
       "//packages/smithers/build/targets:sources-packages-smithers-flows-artifacts",
@@ -112635,6 +113146,18 @@
         "kind": "glob",
         "pattern": "packages/smithers/build/targets/test-support/**/*.ts",
         "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -115509,6 +116032,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/artifacts:fileAccess",
       "//packages/smithers/flows/artifacts:lib",
       "//packages/smithers/flows/artifacts:sources-packages-fuzz",
       "//packages/smithers/flows/artifacts:sources-packages-smithers-flows-crypto"
@@ -115573,6 +116097,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/artifacts:fileAccess",
       "//packages/smithers/flows/artifacts:lib",
       "//packages/smithers/flows/artifacts:sources-packages-fuzz",
       "//packages/smithers/flows/artifacts:sources-packages-smithers-flows-crypto"
@@ -115675,6 +116200,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/artifacts/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/artifacts/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/artifacts:fileAccess",
+    "package": "packages/smithers/flows/artifacts",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -115968,6 +116516,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/artifacts:fileAccess",
       "//packages/smithers/flows/artifacts:sources-packages-fuzz",
       "//packages/smithers/flows/artifacts:sources-packages-smithers-flows-crypto"
     ],
@@ -116185,6 +116734,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/artifacts:fileAccess",
       "//packages/smithers/flows/artifacts:lib",
       "//packages/smithers/flows/artifacts:sources-packages-fuzz",
       "//packages/smithers/flows/artifacts:sources-packages-smithers-flows-crypto"
@@ -120764,7 +121314,9 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/database:fileAccess"
+    ],
     "source": {
       "file": "packages/smithers/flows/database/PACKAGE.ts"
     }
@@ -120825,6 +121377,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/database:fileAccess",
       "//packages/smithers/flows/database:lib",
       "//packages/smithers/flows/database:sources-packages-fuzz"
     ],
@@ -120900,6 +121453,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/database:check",
+      "//packages/smithers/flows/database:fileAccess",
       "//packages/smithers/flows/database:lib",
       "//packages/smithers/flows/database:sources-packages-fuzz"
     ],
@@ -120927,6 +121481,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/database/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/database/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/database:fileAccess",
+    "package": "packages/smithers/flows/database",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -121067,6 +121644,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/database:fileAccess",
       "//packages/smithers/flows/database:sources-packages-fuzz"
     ],
     "source": {
@@ -121372,6 +121950,7 @@
     "dependencies": [
       "//packages/smithers/flows/database:adapterPgbouncer",
       "//packages/smithers/flows/database:adapterPostgresDatabase",
+      "//packages/smithers/flows/database:fileAccess",
       "//packages/smithers/flows/database:lib"
     ],
     "hosts": [
@@ -126180,6 +126759,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/jj:lib",
+      "//packages/smithers/flows/jj:processProbe",
       "//packages/smithers/flows/jj:sources-packages-fuzz",
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-canonical",
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-capability"
@@ -126461,6 +127041,25 @@
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-canonical",
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-capability"
     ],
+    "source": {
+      "file": "packages/smithers/flows/jj/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/jj:processProbe",
+    "package": "packages/smithers/flows/jj",
+    "name": "processProbe",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/flows/jj/PACKAGE.ts"
     }
@@ -126799,6 +127398,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/jj:lib",
+      "//packages/smithers/flows/jj:processProbe",
       "//packages/smithers/flows/jj:sources-packages-fuzz",
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-canonical",
       "//packages/smithers/flows/jj:sources-packages-smithers-flows-capability"
@@ -136399,7 +136999,9 @@
       }
     ],
     "outputs": [],
-    "dependencies": [],
+    "dependencies": [
+      "//packages/smithers/flows/platform-bun:sharedHttpTests"
+    ],
     "source": {
       "file": "packages/smithers/flows/platform-bun/PACKAGE.ts"
     }
@@ -136461,6 +137063,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/platform-bun:lib",
+      "//packages/smithers/flows/platform-bun:sharedHttpTests",
       "//packages/smithers/flows/platform-bun:sources-packages-fuzz",
       "//packages/smithers/flows/platform-bun:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/platform-bun:sources-packages-smithers-agent-registry",
@@ -136876,6 +137479,33 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/platform-bun/README.md"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/platform-bun/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/platform-bun:sharedHttpTests",
+    "package": "packages/smithers/flows/platform-bun",
+    "name": "sharedHttpTests",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/std/test/HttpPinning.integration.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/std/test/HttpPinningProxy.integration.test.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/std/test/HttpPrivate.test.ts"
       }
     ],
     "outputs": [],
@@ -137798,6 +138428,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/platform-bun:lib",
+      "//packages/smithers/flows/platform-bun:sharedHttpTests",
       "//packages/smithers/flows/platform-bun:sources-packages-fuzz",
       "//packages/smithers/flows/platform-bun:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/platform-bun:sources-packages-smithers-agent-registry",
@@ -139405,6 +140036,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/platform-node:lib",
+      "//packages/smithers/flows/platform-node:processProbe",
       "//packages/smithers/flows/platform-node:sources-packages-fuzz",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-registry",
@@ -139763,6 +140395,25 @@
       "//packages/smithers/flows/platform-node:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-notifications"
     ],
+    "source": {
+      "file": "packages/smithers/flows/platform-node/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/platform-node:processProbe",
+    "package": "packages/smithers/flows/platform-node",
+    "name": "processProbe",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/flows/platform-node/PACKAGE.ts"
     }
@@ -140789,6 +141440,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/platform-node:lib",
+      "//packages/smithers/flows/platform-node:processProbe",
       "//packages/smithers/flows/platform-node:sources-packages-fuzz",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-registry",
@@ -141776,6 +142428,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/sandbox:lib",
+      "//packages/smithers/flows/sandbox:processProbe",
       "//packages/smithers/flows/sandbox:sources-packages-fuzz",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-registry",
@@ -141867,6 +142520,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/sandbox:lib",
+      "//packages/smithers/flows/sandbox:processProbe",
       "//packages/smithers/flows/sandbox:sources-packages-fuzz",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-registry",
@@ -142189,6 +142843,25 @@
       "//packages/smithers/flows/sandbox:sources-packages-smithers-flows-time-travel",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-notifications"
     ],
+    "source": {
+      "file": "packages/smithers/flows/sandbox/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/sandbox:processProbe",
+    "package": "packages/smithers/flows/sandbox",
+    "name": "processProbe",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/flows/sandbox/PACKAGE.ts"
     }
@@ -143376,6 +144049,7 @@
     "outputs": [],
     "dependencies": [
       "//packages/smithers/flows/sandbox:lib",
+      "//packages/smithers/flows/sandbox:processProbe",
       "//packages/smithers/flows/sandbox:sources-packages-fuzz",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/sandbox:sources-packages-smithers-agent-registry",
@@ -147242,6 +147916,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows:inventoryTypes",
       "//packages/smithers/flows:lib",
       "//packages/smithers/flows:sources-packages-fuzz",
       "//packages/smithers/flows:sources-packages-smithers-agent-harness",
@@ -147440,6 +148115,29 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/src/ImportAnalysis.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows:inventoryTypes",
+    "package": "packages/smithers/flows",
+    "name": "inventoryTypes",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/conformance/readWorkspaceInventory.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/scripts/workspace-packages.d.mts"
       }
     ],
     "outputs": [],
@@ -152675,6 +153373,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/migrate:fileAccess",
       "//packages/smithers/migrate:lib",
       "//packages/smithers/migrate:sources-packages-fuzz",
       "//packages/smithers/migrate:sources-packages-smithers-agent",
@@ -152794,6 +153493,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/migrate/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/migrate/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/migrate:fileAccess",
+    "package": "packages/smithers/migrate",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -153002,6 +153724,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/migrate:fileAccess",
       "//packages/smithers/migrate:sources-packages-fuzz",
       "//packages/smithers/migrate:sources-packages-smithers-agent",
       "//packages/smithers/migrate:sources-packages-smithers-agent-harness",
@@ -154332,6 +155055,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/migrate:fileAccess",
       "//packages/smithers/migrate:lib",
       "//packages/smithers/migrate:sources-packages-fuzz",
       "//packages/smithers/migrate:sources-packages-smithers-agent",
@@ -160901,6 +161625,7 @@
       "//packages/smithers:sources-packages-smithers-notifications",
       "//packages/smithers:sources-packages-smithers-ui-views",
       "//packages/smithers:sources-packages-testing",
+      "//packages/smithers:testCompilerInputs",
       "//packages/smithers:tuiSources"
     ],
     "source": {
@@ -163377,6 +164102,14 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/bin/apart.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/bin/launcher.d.mts"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/test/formal/run-history/check.d.mts"
       },
       {
@@ -163482,6 +164215,69 @@
     "hosts": [
       "linux"
     ],
+    "source": {
+      "file": "packages/smithers/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers:testCompilerInputs",
+    "package": "packages/smithers",
+    "name": "testCompilerInputs",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/smithers/vitest.faults.config.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/bin/apart.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/bin/launcher.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/test/formal/run-history/check.d.mts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/src/ProcessTable.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/package.json"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/issue-sweep/disk.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/issue-sweep/host.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/issue-sweep/identity.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/engine-store/test/fixtures/OpaqueHandlerBody.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/time-travel/test/RealTimeTravelHarness.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/flows/time-travel/test/JoinDrive.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
     "source": {
       "file": "packages/smithers/PACKAGE.ts"
     }

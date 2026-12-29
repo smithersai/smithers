@@ -12,8 +12,14 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/flows/sandbox"
 const workspaceSources = WorkspaceSources({ cwd })
+const processProbe = Smithers.Filegroup({
+  cwd,
+  srcs: [Smithers.file("//packages/testing/src/ProcessTable.ts")]
+})
 
 const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [processProbe],
+  testDeps: [processProbe],
   reads: Object.values(workspaceSources),
   testTools: [Smithers.Host.bin("jj")],
   testData: [
@@ -253,6 +259,7 @@ export const Package = Smithers.Package({
     bench,
     bunTest,
     check,
+    processProbe,
     circular,
     docs,
     docsFiles,

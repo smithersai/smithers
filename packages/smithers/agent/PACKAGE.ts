@@ -10,8 +10,16 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/agent"
 const workspaceSources = WorkspaceSources({ cwd })
+const controlStacks = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/smithers/control/test/DurableStack.ts"),
+    Smithers.file("//packages/smithers/control/test/TestStack.ts")
+  ]
+})
 
 const { bench, check, circular, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [controlStacks],
   reads: [...Object.values(workspaceSources)],
   cwd,
   // examples/ is type-checked and formatted with the tests, and run by
@@ -45,7 +53,7 @@ const test = Smithers.Vitest({
   passWithNoTests: false,
   env: { SMITHERS_MODEL_STEP_TEMPORARY_POSTGRES: "1" },
   sandbox: { network: "loopback" }
-}).provide(lib)
+}).provide(lib, controlStacks)
 
 /**
  * The quickstart's VibeLang tab is held to `examples/quickstart.vibe`; `docs`
@@ -370,6 +378,7 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    controlStacks,
     circular,
     docs,
     docsFiles,

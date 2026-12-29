@@ -7,6 +7,7 @@ import { NodeHost } from "@smthrs/platform-node"
 import { Arbitrary, Effect, FileSystem, Layer, Path, Schema } from "effect"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import * as Planned from "../src/apply/Planned.vibe"
 import * as ZigGraph from "../src/closure/zig/Graph.ts"
@@ -30,7 +31,7 @@ const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFF
 const fsExecutions = Math.min(executions, 10)
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261125")
 
-const zigFixture = new URL("./fixtures/closure-zig/project", import.meta.url).pathname
+const zigFixture = fileURLToPath(new URL("./fixtures/closure-zig/project", import.meta.url))
 
 const makeStep = (id: string, command: string, extra: Partial<Step> = {}): Step => ({
   id,

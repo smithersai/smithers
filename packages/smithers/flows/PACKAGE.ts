@@ -11,6 +11,10 @@ import { workspacePackages } from "../../repo-targets/scripts/workspace-packages
 
 const cwd = "packages/smithers/flows"
 const workspaceSources = WorkspaceSources({ cwd })
+const inventoryTypes = Smithers.Filegroup({
+  cwd: "packages/repo-targets",
+  srcs: [Smithers.file("conformance/readWorkspaceInventory.ts"), Smithers.file("scripts/workspace-packages.d.mts")]
+})
 
 // RawErrorSites scans each child package's src, including platforms outside
 // the import graph. Only the test needs those extra source groups.
@@ -27,6 +31,7 @@ const scanSources = Object.fromEntries(
 // test/examples/; each example is documentation users copy, so it is not held
 // to the library lint rules.
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [inventoryTypes],
   reads: Object.values(workspaceSources),
   testDeps: Object.values(scanSources),
   cwd,
@@ -179,6 +184,7 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    inventoryTypes,
     circular,
     docs,
     docsFiles,

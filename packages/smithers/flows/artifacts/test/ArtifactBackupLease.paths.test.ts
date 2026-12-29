@@ -12,6 +12,7 @@ import * as Option from "effect/Option"
 import * as PlatformError from "effect/PlatformError"
 import { TestClock } from "effect/testing"
 import * as ArtifactBackupLease from "../src/ArtifactBackupLease.ts"
+import { expectAccess } from "./FileAccess.ts"
 
 const failure = (cause: unknown) => cause
 
@@ -62,11 +63,7 @@ describe("backup lease objects root", () => {
       yield* ArtifactBackupLease.withLease(
         fs,
         directory,
-        Effect.gen(function*() {
-          expect((yield* fs.stat(directory)).mode & 0o777).toBe(0o700)
-          expect((yield* fs.stat(`${directory}/.locks`)).mode & 0o777).toBe(0o700)
-          expect((yield* fs.stat(marker)).mode & 0o777).toBe(0o600)
-        }),
+        expectAccess(fs, new Map([[directory, 0o700], [`${directory}/.locks`, 0o700], [marker, 0o600]])),
         failure
       )
       expect(yield* fs.exists(marker)).toBe(false)

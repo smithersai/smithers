@@ -12,6 +12,7 @@ import { EventEmitter } from "node:events"
 import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import { main, run } from "../../src/cli/main.vibe"
 import { exitCodes as signalExitCodes, idle, listenTo, uncaught } from "../../src/cli/Signals.ts"
@@ -128,7 +129,7 @@ describe("a program whose work stops before it has an answer, in this process", 
   })
 })
 
-const entry = new URL("./stopped.mjs", import.meta.url).pathname
+const entry = fileURLToPath(new URL("./stopped.mjs", import.meta.url))
 
 /** The program as a child process, with a replay that stops as `how` says. */
 const child = async (how: How) => {

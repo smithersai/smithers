@@ -15,6 +15,8 @@ const testSupportFiles = [
   Smithers.glob("test-utils/**"),
   Smithers.file("//packages/smithers/flows/database/src/TestSchemas.ts"),
   Smithers.file("//packages/ci/dprint.json"),
+  // ci/shards and ci/toolchains import the generated inventory as JSON.
+  Smithers.file("//.smithers/target-index.json"),
   Smithers.file("//.smithers/flows/package.json"),
   Smithers.glob("scripts/**"),
   Smithers.glob("ci/**"),
@@ -29,6 +31,7 @@ const testSupport = Smithers.Filegroup({
   srcs: [
     Smithers.file("//packages/smithers/build/targets/test-support/plan.ts"),
     Smithers.file("//packages/smithers/build/build-cli/src/internal/InputPackage.ts"),
+    Smithers.file("//packages/smithers/agent/plugin/PACKAGE.ts"),
     Smithers.file("//packages/smithers/agent/harness/PACKAGE.ts"),
     Smithers.file("//packages/smithers/agent/harness/README.md"),
     Smithers.file("//packages/smithers/agent/model/PACKAGE.ts"),
@@ -655,8 +658,12 @@ const conformanceSources = [Smithers.glob("//packages/repo-targets/conformance/*
 
 /** Typecheck the repository conformance suites. */
 const conformanceCheck = Smithers.Typecheck({
-  // The conformance tsconfig extends the root base.
-  srcs: [...conformanceSources, Smithers.file("//tsconfig.base.json")],
+  srcs: [
+    ...conformanceSources,
+    Smithers.file("//tsconfig.base.json"),
+    Smithers.file("scripts/workspace-packages.d.mts"),
+    Smithers.file("//packages/smithers/flows/test/SpawnSpecifiers.ts")
+  ],
   tsconfig: Smithers.file("conformance/tsconfig.conformance.json"),
   cwd,
   buildMode: false,
@@ -685,6 +692,7 @@ const testScriptWiring = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//packages/repo-targets/contracts/test-script-wiring.test.mjs"),
     Smithers.file("//packages/repo-targets/contracts/test-reach.test.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/typecheck-inputs.test.mjs"),
     Smithers.file("//packages/repo-targets/contracts/vibelang-inputs.test.mjs")
   ]),
   srcs: [
@@ -1063,8 +1071,8 @@ export const Package = Smithers.Package({
     macDistribution,
     egressHttpClient,
     ciInventory,
-    check,
-    test,
+    check: check.provide(...Object.values(workspaceSources)),
+    test: test.provide(...Object.values(workspaceSources)),
     workspacePackages,
     conflictMarkers,
     mvpDocs,

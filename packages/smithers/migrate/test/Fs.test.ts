@@ -23,6 +23,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, posix, win32 } from "node:path"
+import { assertPrivateWindowsPaths } from "../../../repo-targets/test-utils/windows-access.mjs"
 import * as Fs from "../src/internal/Fs.ts"
 import { nodeLayer } from "./fixtures/helpers.ts"
 
@@ -113,7 +114,8 @@ describe("Fs.writeAtomic never opens a temporary name that already exists", () =
       expect(readFileSync(outside, "utf8")).toBe("ORIGINAL USER FILE\n")
       expect(readFileSync(join(root, planted[0]!), "utf8")).toBe("LEFTOVER\n")
       expect(lstatSync(file).isFile()).toBe(true)
-      expect(lstatSync(file).mode & 0o777).toBe(0o600)
+      if (process.platform === "win32") assertPrivateWindowsPaths([file])
+      else expect(lstatSync(file).mode & 0o777).toBe(0o600)
       expect(readFileSync(file, "utf8")).toBe("CHECKPOINT JSON\n")
       expect(readdirSync(root).sort()).toEqual(["pending-unit.json", ...planted].sort())
       for (const name of planted.slice(1)) expect(lstatSync(join(root, name)).isSymbolicLink()).toBe(true)

@@ -15,6 +15,13 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/flows/database"
 const workspaceSources = WorkspaceSources({ cwd })
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
 
 // Both the documentation matrix and the adapter suite exercise the same built library.
 const artifactFixtures = [
@@ -25,6 +32,8 @@ const artifactFixtures = [
 const artifactEnv = { SMITHERS_TEST_BUILT_PACKAGE: "database" }
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [fileAccess],
+  testDeps: [fileAccess],
   testEnv: artifactEnv,
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
   testData: ["docs/**/*.md", ...artifactFixtures],
@@ -68,7 +77,7 @@ const bunTest = Smithers.NodeTest({
     Smithers.file("package.json")
   ],
   cwd: "packages/smithers/flows/database"
-})
+}).provide(fileAccess)
 
 /** The named volume holding `adapterPostgresDatabase`'s Unix socket. */
 const postgresSocket = "smithers-database-test-postgres-socket"
@@ -285,6 +294,7 @@ export const Package = Smithers.Package({
     bench,
     bunTest,
     check,
+    fileAccess,
     circular,
     docs,
     docsFiles,
@@ -293,8 +303,8 @@ export const Package = Smithers.Package({
     reviewTagsMigrationsAndKeys,
     fmt,
     lib,
-    lint,
-    test,
+    lint: lint.provide(fileAccess),
+    test: test.provide(fileAccess),
     adapterPostgresDatabase,
     adapterPgbouncer,
     ...securityReview,

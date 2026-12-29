@@ -15,7 +15,7 @@
  * so a formatting gate here would permanently disagree with the program that
  * writes the artifact.
  */
-import { WorkspaceSources } from "@smthrs/repo-targets"
+import { TestSources, WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/agent/regression"
@@ -25,6 +25,8 @@ const cwd = "packages/smithers/agent/regression"
  * shown them and its key covers them.
  */
 const workspaceSources = WorkspaceSources({ cwd })
+// The character profile and subject import the CLI's real host services.
+const characterInputs = TestSources({ cwd, imports: ["@smthrs/cli"] })
 const reads = Object.values(workspaceSources)
 
 /**
@@ -210,5 +212,14 @@ const bench = Smithers.NodeBench({
 })
 
 export const Package = Smithers.Package({
-  targets: { ...workspaceSources, bench, character, characterUnit, check, test, ...securityReview }
+  targets: {
+    ...workspaceSources,
+    ...characterInputs,
+    bench,
+    character: character.provide(...Object.values(characterInputs)),
+    characterUnit: characterUnit.provide(...Object.values(characterInputs)),
+    check: check.provide(...Object.values(characterInputs)),
+    test,
+    ...securityReview
+  }
 })

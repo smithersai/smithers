@@ -195,8 +195,23 @@ const observe = Smithers.Shell.Build({
 })
 
 const check = Smithers.Typecheck({
-  // tsconfig.test.json extends tsconfig.json.
-  srcs: [sources, javascript, examples, Smithers.glob("test/**/*.ts"), Smithers.file("tsconfig.json")],
+  // The test compiler also resolves script declarations, the shared
+  // process probe and the remote-cache fixture imported as JSON.
+  srcs: [
+    sources,
+    javascript,
+    examples,
+    Smithers.glob("test/**/*.ts"),
+    fixtureTest,
+    Smithers.file("test/fixtures/target-body/src/value.ts"),
+    Smithers.file("//packages/smithers/flows/jj-wasm/PACKAGE.ts"),
+    Smithers.file("tsconfig.json"),
+    Smithers.file("TestPolicy.ts"),
+    Smithers.file("scripts/build-observe.d.mts"),
+    Smithers.file("scripts/package-api-sweep.d.mts"),
+    Smithers.file("test/fixtures/remote_cache.json"),
+    Smithers.file("//packages/testing/src/ProcessTable.ts")
+  ],
   tsconfig: Smithers.file("tsconfig.test.json"),
   buildMode: false,
   incremental: false,

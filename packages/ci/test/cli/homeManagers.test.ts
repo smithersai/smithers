@@ -12,7 +12,7 @@
  * failure says which directory to put on `PATH`.
  */
 import * as Schema from "effect/Schema"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
@@ -129,6 +129,12 @@ describe.each(ways)("tools kept under the home directory, $where", ({ jailed, ru
       const home = keep(temporaryHome())
       program(join(home, "a", "bin", "wrap"), "exec \"$HOME/b/tool\" \"$@\"")
       program(join(home, "b", "tool"), "true")
+      // The step exits as its wrapper does without the tool. `exec` of a missing path exits 126 in Apple's Bash 3.2
+      // and 127 in newer shells, so run the same wrapper in an empty home.
+      const missingExit = spawnSync(join(home, "a", "bin", "wrap"), [], {
+        env: { HOME: keep(temporary("empty-home")) }
+      }).status
+      expect([126, 127]).toContain(missingExit)
       const root = repository("wrap")
       const outcome = await start(bin, ["--commits", "1", "--no-apply-check"], root, {
         HOME: home,
@@ -138,7 +144,7 @@ describe.each(ways)("tools kept under the home directory, $where", ({ jailed, ru
       expect(outcome.code, outcome.stderr).toBe(exitCodes.unsupported)
       expect(outcome.stdout).toBe("")
       const lines = outcome.stderr.trim().split("\n")
-      expect(lines.at(-3)).toBe("  exit     127")
+      expect(lines.at(-3)).toBe(`  exit     ${missingExit}`)
       expect(lines.at(-2)).toMatch(/^ {2}error {4}.*\/home\/b\/tool/)
       expect(lines.at(-1)).toBe(
         "  fix      put ~/b on PATH: ~/b/tool is in your home directory and not in the step's, "

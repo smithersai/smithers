@@ -9,8 +9,18 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/flows/platform-bun"
 const workspaceSources = WorkspaceSources({ cwd })
+const sharedHttpTests = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/smithers/agent/std/test/HttpPinning.integration.test.ts"),
+    Smithers.file("//packages/smithers/agent/std/test/HttpPinningProxy.integration.test.ts"),
+    Smithers.file("//packages/smithers/agent/std/test/HttpPrivate.test.ts")
+  ]
+})
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [sharedHttpTests],
+  testDeps: [sharedHttpTests],
   buildExtraDirs: ["vendor"],
   reads: Object.values(workspaceSources),
   sources: Input.glob("{src,examples}/**/*.{ts,vibe}"),
@@ -34,7 +44,7 @@ const bunTest = Smithers.NodeTest({
   runner: Smithers.entrypoint(Smithers.file("scripts/run-bun-tests.mjs")),
   srcs: [Smithers.glob("{src,test}/**/*.{ts,vibe}"), Smithers.file("vitest.config.ts")],
   cwd: "packages/smithers/flows/platform-bun"
-})
+}).provide(sharedHttpTests)
 
 const securityReview = Smithers.SecurityReview({
   cwd: "packages/smithers/flows/platform-bun",
@@ -96,6 +106,7 @@ export const Package = Smithers.Package({
     bench,
     bunTest,
     check,
+    sharedHttpTests,
     circular,
     docs,
     docsFiles,

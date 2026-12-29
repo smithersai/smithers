@@ -1,15 +1,25 @@
 /** Standard package targets for the published target authoring surface. */
-import { CircularImports, ReviewDocsAgainstCode, ReviewJsdocAgainstCode, WorkspaceSources } from "@smthrs/repo-targets"
+import { CircularImports, ReviewDocsAgainstCode, ReviewJsdocAgainstCode, TestSources, WorkspaceSources } from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 import { docsWriter, referenceStyle, rootInvariantsConfig, rootJSDocConfig } from "../../../../PACKAGE.ts"
 
 const cwd = "packages/smithers/build/targets"
 const workspaceSources = WorkspaceSources({ cwd })
+// Docs parity and cache publication tests load the CLI planner and renderer.
+const cliSources = TestSources({ cwd, imports: ["@smthrs/build-cli"] })
 const sources = Smithers.glob("src/**/*.ts")
 const tests = Smithers.glob("test/**/*.test.ts")
 const testSupportSources = Smithers.glob("test-support/**/*.ts")
 const examples = Smithers.glob("examples/**/*.ts")
-const testSupport = Smithers.Filegroup({ srcs: [testSupportSources], cwd })
+const testSupport = Smithers.Filegroup({
+  srcs: [
+    testSupportSources,
+    Smithers.file("//packages/testing/src/ProcessTable.ts"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ],
+  cwd
+})
 
 const lib = Smithers.TsBuild({
   // scripts/build.mjs runs the shared library build, as BuildAndCheckTypeScriptPackage's `lib` declares.
@@ -37,7 +47,7 @@ const check = Smithers.Typecheck({
   buildMode: false,
   incremental: false,
   cwd
-}).provide(lib, ...Object.values(workspaceSources))
+}).provide(lib, testSupport, ...Object.values(workspaceSources), ...Object.values(cliSources))
 
 const test = Smithers.Vitest({
   tests: [tests],
@@ -46,7 +56,7 @@ const test = Smithers.Vitest({
   environment: "node",
   passWithNoTests: false,
   cwd
-}).provide(lib, testSupport, ...Object.values(workspaceSources))
+}).provide(lib, testSupport, ...Object.values(workspaceSources), ...Object.values(cliSources))
 
 const lint = Smithers.EsLint({
   sources: [sources, examples],
@@ -61,7 +71,7 @@ const lint = Smithers.EsLint({
   maxWarnings: 0,
   fix: false,
   cwd
-}).provide(...Object.values(workspaceSources))
+}).provide(testSupport, ...Object.values(workspaceSources))
 
 const fmt = Smithers.Dprint({
   sources: [sources, Smithers.glob("test/**/*.ts"), testSupportSources, examples],
@@ -349,6 +359,7 @@ export const Package = Smithers.Package({
     reviewDocsAgainstCode,
     reviewJsdocAgainstCode,
     ...workspaceSources,
+    ...cliSources,
     ...securityReview
   }
 })

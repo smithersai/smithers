@@ -15,6 +15,13 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/migrate"
 const workspaceSources = WorkspaceSources({ cwd })
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
 
 // CurrentUi links the checkout into its temporary project. Bun resolves
 // the status export through both style packages outside the fixture.
@@ -40,6 +47,7 @@ const formatterCache = Smithers.Shell.Build({
 })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [fileAccess],
   buildExtraDirs: ["vendor"],
   // A failed confined attempt used to replay every migration journey.
   // Smithers merges the unit reports before enforcing the suite thresholds.
@@ -49,7 +57,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   // Scanners copy entire legacy projects, including hidden workflow trees.
   // Docs and the facade generator are exercised directly by the suite.
   testTools: [Smithers.Host.bin("git"), Smithers.Host.bin("jj")],
-  testDeps: [...Object.values(uiSources), formatterCache],
+  testDeps: [...Object.values(uiSources), formatterCache, fileAccess],
   testEnv: formatterEnv,
   testData: [
     "package.json",
@@ -283,13 +291,14 @@ export const Package = Smithers.Package({
   targets: {
     bench,
     check,
+    fileAccess,
     circular,
     docs,
     docsFiles,
     fmt,
     importRules,
     lib,
-    lint,
+    lint: lint.provide(fileAccess),
     reviewDocsAgainstCode,
     reviewJsdocAgainstCode,
     test,

@@ -155,6 +155,27 @@ const runtimeSources = Smithers.Filegroup({
   srcs: [Smithers.glob("src/**/*.{json,vibe}")]
 })
 
+// tsconfig.test.json also checks fault fixtures. Their re-exports reach
+// into the actual issue-sweep factory, outside this package's test glob.
+const testCompilerInputs = Smithers.Filegroup({
+  cwd: "packages/smithers",
+  srcs: [
+    Smithers.file("vitest.faults.config.ts"),
+    Smithers.file("bin/apart.d.mts"),
+    Smithers.file("bin/launcher.d.mts"),
+    Smithers.file("test/formal/run-history/check.d.mts"),
+    Smithers.file("//packages/testing/src/ProcessTable.ts"),
+    Smithers.file("//.smithers/flows/package.json"),
+    Smithers.file("//.smithers/flows/issue-sweep/disk.ts"),
+    Smithers.file("//.smithers/flows/issue-sweep/host.ts"),
+    Smithers.file("//.smithers/flows/issue-sweep/identity.ts"),
+    Smithers.file("//packages/smithers/flows/engine-store/test/fixtures/OpaqueHandlerBody.ts"),
+    // LayerGuard checks the real harness type without executing its body.
+    Smithers.file("//packages/smithers/flows/time-travel/test/RealTimeTravelHarness.ts"),
+    Smithers.file("//packages/smithers/flows/time-travel/test/JoinDrive.ts")
+  ]
+})
+
 const workspaceSources = WorkspaceSources({ cwd: "packages/smithers" })
 
 // The bundled TUI imports workspace modules that the CLI does not, including
@@ -164,6 +185,7 @@ const tuiDependencies = Object.entries(WorkspaceSources({ cwd: "apps/tui" }))
   .map(([, sources]) => sources)
 
 const { bench, check, circular, docs: readmeDocs, docsFiles, fmt, lib, lint } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [testCompilerInputs],
   reads: [runtimeSources, ...Object.values(workspaceSources)],
   cwd: "packages/smithers",
   benches: Smithers.glob("test/*.bench.{ts,vibe}"),
@@ -273,6 +295,8 @@ const test = Smithers.Shell.Test({
     Smithers.glob("test/**/*.test.ts", { exclude: ["test/faults/**"] }),
     Smithers.file("vitest.config.ts"),
     Smithers.file("test/formal/run-history/check.mjs"),
+    Smithers.file("bin/apart.d.mts"),
+    Smithers.file("bin/launcher.d.mts"),
     Smithers.file("test/formal/run-history/check.d.mts"),
     Smithers.file("test/support/configuration-race.mjs"),
     Smithers.file("test/support/cli-sequencer.ts"),
@@ -696,6 +720,7 @@ export const Package = Smithers.Package({
     cliSiteInputs,
     bench,
     check,
+    testCompilerInputs,
     circular,
     docs,
     docsFiles,

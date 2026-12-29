@@ -17,6 +17,9 @@ const workspaceSources = WorkspaceSources({ cwd })
 
 const { bench, bunTest, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
+  // Type-aware ESLint builds the complete test program. Declare the same
+  // heap ceiling as the CLI so the isolated runner inherits it too.
+  lintEnv: { NODE_OPTIONS: "--max-old-space-size=4096" },
   testData: ["docs/**/*.md", "README.md", "CHANGELOG.md"],
   reads: Object.values(workspaceSources),
   // Examples are type-checked, linted, and run by test/Examples.test.ts.

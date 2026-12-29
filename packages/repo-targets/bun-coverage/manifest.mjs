@@ -13,6 +13,13 @@ export function sourceFilter(files, separator = sep) {
   return new RegExp(`^(?:${patterns.join("|")})$`)
 }
 
+// Windows can spell one directory two ways. `bun test` keeps the caller's 8.3
+// name (RUNNER~1), while `bun run` opens its entry under the long name.
+// JavaScript realpathSync keeps 8.3 names, so index each source under both.
+export function sourceModules(codes, nativePath = realpathSync.native) {
+  return new Map([...codes].flatMap(([path, compiled]) => [[path, compiled], [nativePath(path), compiled]]))
+}
+
 function ownerPath(root, path) {
   assert.ok(typeof path === "string" && !isAbsolute(path), "Source paths must be relative to the owning root")
   const absolute = resolve(root, path)

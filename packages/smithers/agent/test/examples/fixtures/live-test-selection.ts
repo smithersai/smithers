@@ -5,14 +5,17 @@
  */
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { createVitest } from "vitest/node"
 import { registerRootCleanup } from "../../../../../repo-targets/test-utils/vitest-root-temp.mjs"
 
+// Vite may use slash-separated module ids even on a Windows host.
+const portableId = (id: string) => id.replaceAll("\\", "/")
 const implementations = new Set([
-  new URL("../../../examples/12-agent-live-smoke.ts", import.meta.url).pathname,
-  new URL("../../../examples/13-agent-live-smoke-local.ts", import.meta.url).pathname,
-  new URL("../../../examples/14-agent-live-smoke-gemini.ts", import.meta.url).pathname
-])
+  fileURLToPath(new URL("../../../examples/12-agent-live-smoke.ts", import.meta.url)),
+  fileURLToPath(new URL("../../../examples/13-agent-live-smoke-local.ts", import.meta.url)),
+  fileURLToPath(new URL("../../../examples/14-agent-live-smoke-gemini.ts", import.meta.url))
+].map(portableId))
 const implementationImports: string[] = []
 
 // Bypass the suite's credential masking to prove each test owns its gate.
@@ -20,7 +23,7 @@ const runner = await createVitest("test", { config: false, watch: false, maxWork
   plugins: [{
     name: "assert-live-selection-imports",
     load(id) {
-      if (implementations.has(id.split("?")[0]!)) {
+      if (implementations.has(portableId(id.split("?")[0]!))) {
         implementationImports.push(id)
         // Fail before transforming the native agent stack. Listing tests must
         // remain bounded even when a live test accidentally imports it eagerly.
@@ -43,7 +46,7 @@ try {
   if (unhandledErrors.length > 0) throw new AggregateError(unhandledErrors)
   const tests = testModules.flatMap((module) =>
     [...module.children.allTests()].map((test) => ({
-      file: module.relativeModuleId,
+      file: portableId(module.relativeModuleId),
       name: test.fullName,
       mode: test.options.mode,
       timeout: test.options.timeout

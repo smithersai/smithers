@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync, realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { observeChildren } from "./children.mjs"
-import { sourceFilter, verifyArtifacts } from "./manifest.mjs"
+import { sourceFilter, sourceModules, verifyArtifacts } from "./manifest.mjs"
 import { receipt } from "./receipts.mjs"
 
 const prefix = "SMITHERS_BUN_COVERAGE_"
@@ -27,9 +27,10 @@ const recordError = (error) => {
 // A second preload of this module uses ESM's module cache; it cannot reset hits.
 globalThis.__coverage__ = prepared.zero
 let owningSourceLoaded = false
+const modules = sourceModules(prepared.codes)
 plugin({ name: "smithers-owning-source-coverage", setup(builder) {
-  builder.onLoad({ filter: sourceFilter(prepared.codes.keys()) }, ({ path }) => {
-    const compiled = prepared.codes.get(realpathSync(path))
+  builder.onLoad({ filter: sourceFilter(modules.keys()) }, ({ path }) => {
+    const compiled = modules.get(realpathSync(path))
     if (!compiled) throw new Error(`JavaScript source missing from owning roster: ${path}`)
     if (!owningSourceLoaded) {
       // Publish before returning executable owner code. A hard-killed process

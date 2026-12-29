@@ -221,6 +221,30 @@ describe("BuildAndCheckTypeScriptPackage", () => {
     expect(Target.metadata(declared.check).attrs).toEqual(Target.metadata(standard.check).attrs)
   })
 
+  it("keeps the exact compiler and suite as documentation gates when tests import external helpers", () => {
+    const cwd = "packages/example"
+    const types = Filegroup.Filegroup({ srcs: [Input.file("probe.d.mts")], cwd })
+    const runtime = Filegroup.Filegroup({ srcs: [Input.file("probe.mjs")], cwd })
+    const targets = BuildAndCheckTypeScriptPackage({
+      packageManager,
+      cwd,
+      checkDeps: [types],
+      testDeps: [runtime],
+      examples: [{
+        page: Input.file("README.md"),
+        example: Input.file("examples/probe.ts"),
+        test: Input.file("test/probe.test.ts")
+      }]
+    })
+    expect(Target.metadata(targets.lib).dependencies).toEqual([])
+    expect(Target.metadata(targets.check).dependencies).toEqual([targets.lib, types])
+    expect(Target.metadata(targets.test).dependencies).toEqual([targets.lib, runtime])
+    const gates = Target.metadata(targets.docs).dependencies
+    expect(gates).toHaveLength(2)
+    expect(gates[0]).toBe(targets.check)
+    expect(gates[1]).toBe(targets.test)
+  })
+
   it("makes the suite alone wait for the targets it names", () => {
     const standard = BuildAndCheckTypeScriptPackage({ packageManager, cwd: "packages/example" })
     const warm = Filegroup.Filegroup({ srcs: [Input.file("warm.txt")], cwd: "packages/example" })

@@ -24,10 +24,12 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as PlatformError from "effect/PlatformError"
+import * as Scope from "effect/Scope"
 import { TestClock } from "effect/testing"
 import { posix } from "node:path"
 import * as ArtifactStore from "../src/ArtifactStore.ts"
 import { bytes, sha256, text, withCrypto } from "./Crypto.ts"
+import { expectAccess } from "./FileAccess.ts"
 import { hostPath } from "./HostPath.ts"
 
 const artifact = "shared-oversized-artifact-content"
@@ -722,6 +724,37 @@ const errorOf = (exit: Exit.Exit<unknown, unknown>): unknown => {
   return (reason as { readonly error: unknown } | undefined)?.error
 }
 
+/**
+ * Runs `replace` after the scratch file is synced and before the store rechecks
+ * its directories. The scratch handle closes first: Windows refuses to rename a
+ * directory that contains an open file, and that refusal would fail the
+ * publication before it reached the recheck.
+ */
+const replaceAfterScratchSync = (
+  fs: FileSystem.FileSystem,
+  replace: Effect.Effect<void, PlatformError.PlatformError>
+): FileSystem.FileSystem => ({
+  ...fs,
+  open: (path, options) =>
+    Effect.gen(function*() {
+      if (options?.flag !== "wx") return yield* fs.open(path, options)
+      const handle = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void))
+      const file = yield* fs.open(path, options).pipe(Effect.provideService(Scope.Scope, handle))
+      return {
+        ...file,
+        stat: file.stat,
+        writeAll: (data: Uint8Array) => file.writeAll(data),
+        sync: file.sync.pipe(Effect.andThen(Scope.close(handle, Exit.void)), Effect.andThen(replace))
+      }
+    })
+})
+
+/** The store's own path recheck refused, rather than the host failing the replacement. */
+const refusedByRecheck = {
+  code: "unavailable",
+  cause: { reason: { _tag: "PermissionDenied", module: "ArtifactPath" } }
+}
+
 describe("reads, probes, and refusals", () => {
   it.effect("round-trips a zero-byte artifact", () =>
     Effect.gen(function*() {
@@ -930,9 +963,25 @@ describe("Node filesystem publication security", () => {
         Effect.sync(() => process.umask(0o022)),
         (previous) => Effect.sync(() => process.umask(previous))
       )
+      // Windows exposes access through ACLs, not the POSIX mode bits.
+      // Verify the exact mode requested on every host as well as the
+      // permissions on the published entries.
+      const requested = new Map<string, number | undefined>()
+      const observed: FileSystem.FileSystem = {
+        ...fs,
+        makeDirectory: (path, options) => {
+          requested.set(path, options?.mode)
+          return fs.makeDirectory(path, options)
+        },
+        open: (path, options) => {
+          if (options?.flag === "wx") requested.set(path.replace(/\.tmp-[^/]+$/, ""), options.mode)
+          return fs.open(path, options)
+        }
+      }
+      const modes = new Map<string, number>()
       for (const sharing of [false, true]) {
         const directory = `${root}/${sharing ? "shared" : "private"}/objects`
-        const artifacts = ArtifactStore.makeFileSystem(fs, hostPath, {
+        const artifacts = ArtifactStore.makeFileSystem(observed, hostPath, {
           directory,
           ...(sharing ? { fileMode: 0o640, directoryMode: 0o750 } : {})
         })
@@ -940,12 +989,12 @@ describe("Node filesystem publication security", () => {
         const empty = yield* artifacts.put(new Uint8Array())
         expect((yield* artifacts.get(empty)).byteLength).toBe(0)
         const fan = `${directory}/${digest.slice(0, 2)}`
-        for (const path of [directory, fan]) {
-          expect((yield* fs.stat(path)).mode & 0o777).toBe(sharing ? 0o750 : 0o700)
-        }
-        expect((yield* fs.stat(`${directory}/.locks`)).mode & 0o777).toBe(0o700)
-        expect((yield* fs.stat(`${fan}/${digest}`)).mode & 0o777).toBe(sharing ? 0o640 : 0o600)
+        for (const path of [directory, fan]) modes.set(path, sharing ? 0o750 : 0o700)
+        modes.set(`${directory}/.locks`, 0o700)
+        modes.set(`${fan}/${digest}`, sharing ? 0o640 : 0o600)
       }
+      for (const [path, mode] of modes) expect(requested.get(path), path).toBe(mode)
+      yield* expectAccess(fs, modes)
     })).pipe(Effect.provide(NodeFileSystem.layer), withCrypto))
 
   it.live.skipIf(process.getuid?.() === 0)(
@@ -1155,28 +1204,15 @@ describe("Node filesystem publication security", () => {
         const directory = `${root}/objects`
         const outside = `${root}/outside`
         yield* fs.makeDirectory(outside)
-        const hostile = {
-          ...fs,
-          open: (path: string, options?: Parameters<typeof fs.open>[1]) =>
-            fs.open(path, options).pipe(
-              Effect.map((file) =>
-                options?.flag !== "wx" ? file : {
-                  ...file,
-                  stat: file.stat,
-                  writeAll: (data: Uint8Array) => file.writeAll(data),
-                  sync: file.sync.pipe(Effect.andThen(Effect.gen(function*() {
-                    const replaced = entry === "root" ? directory : `${directory}/${digest.slice(0, 2)}`
-                    yield* fs.rename(replaced, `${replaced}-saved`)
-                    yield* fs.symlink(outside, replaced)
-                  })))
-                }
-              )
-            )
-        }
+        const replaced = entry === "root" ? directory : `${directory}/${digest.slice(0, 2)}`
+        const hostile = replaceAfterScratchSync(
+          fs,
+          fs.rename(replaced, `${replaced}-saved`).pipe(Effect.andThen(fs.symlink(outside, replaced)))
+        )
         const exit = yield* ArtifactStore.makeFileSystem(hostile, hostPath, { directory, coordination: "process" }).put(
           bytes(artifact)
         ).pipe(Effect.exit)
-        expect(errorOf(exit), JSON.stringify(exit)).toMatchObject({ code: "unavailable" })
+        expect(errorOf(exit), JSON.stringify(exit)).toMatchObject(refusedByRecheck)
         expect(yield* fs.readDirectory(outside)).toEqual([])
       })).pipe(Effect.provide(NodeFileSystem.layer), withCrypto))
   }
@@ -1318,28 +1354,18 @@ describe("filesystem capability refusals", () => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: "artifacts-g1-identity-" })
         const directory = `${root}/objects`
         const parent = `${directory}/${digest.slice(0, 2)}`
-        const hostile = {
-          ...fs,
-          open: (path: string, options?: Parameters<typeof fs.open>[1]) =>
-            fs.open(path, options).pipe(
-              Effect.map((file) =>
-                options?.flag !== "wx" ? file : {
-                  ...file,
-                  stat: file.stat,
-                  writeAll: (data: Uint8Array) => file.writeAll(data),
-                  sync: file.sync.pipe(Effect.andThen(Effect.gen(function*() {
-                    yield* fs.rename(parent, `${parent}-saved`)
-                    if (replacement === "directory") yield* fs.makeDirectory(parent)
-                    if (replacement === "file") yield* fs.writeFileString(parent, "foreign")
-                  })))
-                }
-              )
-            )
-        }
+        const hostile = replaceAfterScratchSync(
+          fs,
+          Effect.gen(function*() {
+            yield* fs.rename(parent, `${parent}-saved`)
+            if (replacement === "directory") yield* fs.makeDirectory(parent)
+            if (replacement === "file") yield* fs.writeFileString(parent, "foreign")
+          })
+        )
         const exit = yield* ArtifactStore.makeFileSystem(hostile, hostPath, { directory, coordination: "process" }).put(
           bytes(artifact)
         ).pipe(Effect.exit)
-        expect(errorOf(exit)).toMatchObject({ code: "unavailable" })
+        expect(errorOf(exit), JSON.stringify(exit)).toMatchObject(refusedByRecheck)
         if (replacement === "directory") expect(yield* fs.readDirectory(parent)).toEqual([])
         if (replacement === "file") expect(yield* fs.readFileString(parent)).toBe("foreign")
       })).pipe(Effect.provide(NodeFileSystem.layer), withCrypto))

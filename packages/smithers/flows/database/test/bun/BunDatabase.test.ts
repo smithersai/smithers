@@ -9,6 +9,8 @@ import * as SqlClient from "effect/sql/SqlClient"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { assertPrivateWindowsPaths } from "../../../../../repo-targets/test-utils/windows-access.mjs"
 import * as BunDatabase from "../../src/bun/BunDatabase.ts"
 import * as Dialect from "../../src/Dialect.ts"
 
@@ -63,7 +65,7 @@ const zeroX = async () => {
   return {
     path: await open({ filename }),
     uri: await open({ filename: `file:${filename}` }),
-    absoluteUri: await open({ filename: `file://${filename}` }),
+    absoluteUri: await open({ filename: pathToFileURL(filename).href }),
     readWriteUri: await open({ filename: `file:${filename}?mode=rw` }),
     readOnly: await open({ filename, readOnly: true }),
     tables: tables(filename)
@@ -103,7 +105,12 @@ const modes = async () => {
       Effect.flatMap(SqlClient.SqlClient, (sql) =>
         Effect.map(
           sql`CREATE TABLE flows_migrations (migration_id INTEGER PRIMARY KEY)`,
-          () => [filename, `${filename}-wal`, `${filename}-shm`].map((path) => statSync(path).mode & 0o777)
+          () => {
+            const paths = [filename, `${filename}-wal`, `${filename}-shm`]
+            if (process.platform !== "win32") return paths.map((path) => statSync(path).mode & 0o777)
+            assertPrivateWindowsPaths(paths)
+            return "private"
+          }
         ))
     )
   } finally {
@@ -131,7 +138,11 @@ const driverOwned = async (options: Omit<BunDatabase.BunDatabaseOptions, "filena
   const previous = process.umask(0o022)
   try {
     const result = await run({ ...options, filename }, Effect.void)
-    return { ...result, mode: existsSync(filename) ? statSync(filename).mode & 0o777 : "missing" }
+    if (!existsSync(filename)) return { ...result, mode: "missing" }
+    // The driver may create the file even when the adapter may not.
+    // Check the inherited grants independently of the read-only flag.
+    if (process.platform === "win32") assertPrivateWindowsPaths([filename])
+    return { ...result, mode: statSync(filename).mode & 0o777 }
   } finally {
     process.umask(previous)
   }
@@ -178,6 +189,7 @@ describe("Bun database adapter under real Bun", () => {
   }, 30_000)
 
   test("guards, creates and opens read-only on Bun's own driver", async () => {
+    expect(await open({ filename: join(root, "nul\0byte.db") })).toEqual({ refused: "failed" })
     const refused = { refused: "unsupported_database_file" }
     const migrated = seedFlows(fresh())
     expect({
@@ -209,7 +221,7 @@ describe("Bun database adapter under real Bun", () => {
       },
       lockedZeroX: refused,
       migrated: { path: selected, uri: selected },
-      modes: { value: [0o600, 0o600, 0o600] },
+      modes: { value: process.platform === "win32" ? "private" : [0o600, 0o600, 0o600] },
       observe: { value: { readOnly: true, written: false } },
       readOnlyMissing: { refused: "failed", mode: "missing" },
       sqliteReadOnlyMissing: { refused: "failed", mode: "missing" },
@@ -221,6 +233,6 @@ describe("Bun database adapter under real Bun", () => {
     // (0644 here) and Bun 1.4.4 refuses the open. It is never the adapter's 0600.
     const readWriteDisabled = await driverOwned({ sqlite: { readwrite: false } })
     expect(readWriteDisabled.mode).not.toBe(0o600)
-    expect([0o644, "missing"]).toContain(readWriteDisabled.mode)
+    expect([process.platform === "win32" ? 0o666 : 0o644, "missing"]).toContain(readWriteDisabled.mode)
   }, 30_000)
 })

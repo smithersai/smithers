@@ -18,8 +18,12 @@ Use `pnpm exec smthrs lint '//:ci'` to check the generated workflow.
 The wiring check compares tracked test files with required commands in
 `.github/workflows`, including the gates run only on release. It ignores
 lint commands, comments, disabled steps and jobs that tolerate failure.
-An exclusive target needs its name in the selector. The check is static.
-Only a test report can tell you whether a selected test ran or skipped.
+An exclusive target needs its name in the selector. The check follows the
+conformance runner's side-effect imports only when the target declares
+those files. For Grove it verifies the required shell commands and asks
+Playwright to list the local specs selected by the real config. Listing
+does not launch Chromium. Only a test report can tell you whether a
+selected test ran or skipped.
 
 If a new file fails the check, declare the test in its package and select
 the target in a required job. The `factory` job runs the coding and issue
@@ -35,6 +39,22 @@ gain a job, move or disappear. Stale entries fail the same check.
 For the standalone Factory, run the installed test files after
 `apps/mvp/scripts/factory/setup.mjs` in the same required job. A different
 runner does not have the installation under `$RUNNER_TEMP/factory-host`.
+
+## Compiler inputs and portable test paths
+
+Run `pnpm exec smthrs test //packages/repo-targets:testScriptWiring` after
+regenerating the target index. The compiler check traces static imports,
+re-exports and type queries such as `typeof import("../lib/test/Harness.ts")`.
+Declare script declarations, JSON fixtures, package policies, tests from
+another package and shared testing helpers on the check or a dependency.
+Include any local helpers that a cross-package harness imports in turn.
+A successful build can still say it failed in the declared tree. Review
+the linked evidence and confirm that a second unchanged run hits the cache.
+
+Use `fileURLToPath(new URL("./fixture.ts", import.meta.url))` when passing
+a path to Node. A URL pathname preserves escapes and adds a slash before
+a Windows drive. The contract parses expressions so a quoted example in
+a build fixture does not trigger the rule.
 
 ## Resolved CI and runtime policy
 

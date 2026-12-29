@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
+import { denyDirectoryRight } from "../../../repo-targets/test-utils/windows-access.mjs"
 import * as Detect from "../src/Detect.ts"
 import * as Fs from "../src/internal/Fs.ts"
 import { copyFixture, nodeLayer } from "./fixtures/helpers.ts"
@@ -382,14 +383,17 @@ describe("Detect.scan over jsx-single", () => {
         const root = copyFixture("jsx-single")
         mkdirSync(join(root, "locked"))
         writeFileSync(join(root, "locked", "hidden.jsx"), "/** @jsxImportSource smthrs */\n")
-        chmodSync(join(root, "locked"), 0o000)
+        const locked = join(root, "locked")
+        const undo = process.platform === "win32" ? denyDirectoryRight(locked, "RD") : undefined
+        if (!undo) chmodSync(locked, 0o000)
         try {
           const detection = yield* detect(root)
           const skipped = detection.warnings.filter((warning) => warning.code === "incomplete-scan")
           expect(skipped.map((warning) => warning.file)).toEqual(["locked"])
           expect(skipped[0]?.message).toContain("could not be listed")
         } finally {
-          chmodSync(join(root, "locked"), 0o755)
+          if (undo) undo()
+          else chmodSync(locked, 0o755)
         }
       })
   )

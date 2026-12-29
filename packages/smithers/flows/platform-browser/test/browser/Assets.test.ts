@@ -60,7 +60,9 @@ for (const browser of [chromium, webkit]) {
       expect(result).toEqual({ bytes: [...bytes] })
     } finally {
       await context.close()
-      await rm(directory, { recursive: true, force: true })
+      // Windows can hold chrome_debug.log briefly after the context closes.
+      // Retry removal of this profile only. A persistent lock still fails.
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     }
   })
 }

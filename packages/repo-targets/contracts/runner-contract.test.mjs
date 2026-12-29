@@ -102,7 +102,10 @@ function run(directory, name) {
   })
   const text = `${result.stdout ?? ""}${result.stderr ?? ""}`
   writeFileSync(join(directory, `${name}.log`), text)
-  assert.equal(result.error, undefined, `${name}: ${result.error?.message ?? "runner output"}\n${text.slice(-16_384)}`)
+  // On a timeout, an exit status means a descendant still held the output pipes.
+  // A signal means the CLI itself never exited.
+  assert.equal(result.error, undefined,
+    `${name}: ${result.error?.message ?? "runner output"} (status ${result.status}, signal ${result.signal})\n${text.slice(-16_384)}`)
   console.log(`${name}: exit ${result.status}`)
   return { ...result, text }
 }

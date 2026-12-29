@@ -1153,18 +1153,6 @@
     ]
   },
   {
-    "reason": "repositoryConformance.test.ts imports these suites. conformanceOwnership.test.ts checks those imports.",
-    "files": [
-      "packages/repo-targets/conformance/ci.test.ts",
-      "packages/repo-targets/conformance/conformanceOwnership.test.ts",
-      "packages/repo-targets/conformance/coverage.test.ts",
-      "packages/repo-targets/conformance/publication.test.ts",
-      "packages/repo-targets/conformance/quickstartExamples.test.ts",
-      "packages/repo-targets/conformance/spawnContainment.test.ts",
-      "packages/repo-targets/conformance/workspaceInventory.test.ts"
-    ]
-  },
-  {
     "reason": "The historical runner loads these tests through //:verifyLean.",
     "files": [
       "packages/smithers/build/build-cli/test/historical/benchmarks.node.test.mjs",
