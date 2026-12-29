@@ -639,6 +639,64 @@ const rustSteps = [
   { name: "Cargo test suite", verb: Smithers.Verb.Test, pattern: "//packages/smithers/flows/jj-wasm:cargoTest" }
 ]
 
+// The public sites, the apps and the tools beside them. Their suites read each
+// other's pages and sources, so none reuses a verdict. `test-reach.test.mjs` fails
+// on a test file no workflow runs: add its target here.
+const factorySteps = [
+  {
+    name: "Coding factory and repository automation",
+    verb: Smithers.Verb.Test,
+    pattern: "//.smithers/flows:automation",
+    additionalPatterns: [
+      "//.smithers/flows:coding",
+      "//.smithers/flows:codingConfigBun",
+      "//.smithers/flows:codingHostBundle",
+      "//.smithers/flows:codingNative",
+      "//.smithers/flows:codingPolicy",
+      "//.smithers/flows:codingRuntime",
+      "//.smithers/flows:coverageSnapshotFormat",
+      "//.smithers/flows:customerJourneyCli",
+      "//.smithers/flows:customerOnboardingEval",
+      "//.smithers/flows:exampleVerify",
+      "//.smithers/flows:issueSweep",
+      "//.smithers/flows:issueSweepRunner",
+      "//.smithers/flows:issueSweepVm",
+      "//.smithers/flows:issuesFileTree",
+      "//.smithers/flows:landFarm",
+      "//.smithers/flows:memory",
+      "//.smithers/flows:provider",
+      "//.smithers/flows:quality",
+      "//.smithers/flows:recording",
+      "//.smithers/flows:testCoverage",
+      "//.smithers/flows:wiki"
+    ],
+    parallelism: 2
+  }
+]
+
+const siteSteps = [
+  {
+    name: "Site and app suites",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/sh:test",
+    additionalPatterns: [
+      // Typechecks the whole app and its Workers.
+      "//apps/sh:canaryCheck",
+      "//apps/sh:openSourceTest",
+      "//apps/ci-site:test",
+      "//apps/factory-site:test",
+      "//apps/bazel-site:links",
+      "//apps/patterns-site:links",
+      "//demos:test",
+      "//demos:check",
+      "//demos:lint",
+      "//evals/authoring:validatorTest",
+      "//:fuzz"
+    ],
+    parallelism: 2
+  }
+]
+
 const rustFfiSteps = [
   { name: "Native FFI clippy and tests", verb: Smithers.Verb.Build, pattern: "//:nativeFfi" }
 ]
@@ -737,6 +795,8 @@ const ci = Smithers.GithubCiGen({
   requiredJobs: [
     "test",
     "repository",
+    "factory",
+    "sites",
     "scripts",
     "docs",
     "apps-e2e",
@@ -806,6 +866,23 @@ const ci = Smithers.GithubCiGen({
       timeoutMinutes: 90,
       toolchain: deriveJobToolchain(repositorySteps, ciTools),
       steps: repositorySteps
+    },
+    {
+      id: "factory",
+      name: "coding factory and repository automation",
+      runsOn: ubuntu,
+      timeoutMinutes: 60,
+      toolchain: deriveJobToolchain(factorySteps, ciTools),
+      steps: factorySteps
+    },
+    {
+      // Beside the repository job, which already takes 50 minutes.
+      id: "sites",
+      name: "site and app suites",
+      runsOn: ubuntu,
+      timeoutMinutes: 40,
+      toolchain: deriveJobToolchain(siteSteps, ciTools),
+      steps: siteSteps
     },
     {
       id: "scripts",
@@ -1009,6 +1086,20 @@ const jsdocRules = Smithers.NodeTest({
     Smithers.file("//eslint.jsdoc.js"),
     Smithers.file("//eslint.config.js")
   ]
+})
+
+/**
+ * The fuzz cases that span packages. They live outside every package, so `packages/testing` runs them with its
+ * dependencies and a config that maps each workspace package to its source. `pnpm fuzz` runs them for longer.
+ */
+const fuzz = Smithers.Vitest({
+  tests: [Smithers.glob("fuzz/**/*.fuzz.test.{ts,vibe}")],
+  sources: [Smithers.file("//packages/testing/package.json")],
+  config: Smithers.file("//packages/testing/vitest.fuzz.config.ts"),
+  environment: "node",
+  passWithNoTests: false,
+  cache: false,
+  cwd: "packages/testing"
 })
 
 /**
@@ -1269,6 +1360,7 @@ export const Package = Smithers.Package({
     factoryProjection,
     reviewDocsAgainstCode,
     jsdocRules,
+    fuzz,
     referenceHostHooks,
     verifyLean,
     jsdocTree,

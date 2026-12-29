@@ -110,6 +110,54 @@ export const releaseGates = [
     ],
     jobs: 2
   },
+  {
+    name: "Coding factory and repository automation",
+    verb: "test",
+    target: "//.smithers/flows:automation",
+    additionalTargets: [
+      "//.smithers/flows:coding",
+      "//.smithers/flows:codingConfigBun",
+      "//.smithers/flows:codingHostBundle",
+      "//.smithers/flows:codingNative",
+      "//.smithers/flows:codingPolicy",
+      "//.smithers/flows:codingRuntime",
+      "//.smithers/flows:coverageSnapshotFormat",
+      "//.smithers/flows:customerJourneyCli",
+      "//.smithers/flows:customerOnboardingEval",
+      "//.smithers/flows:exampleVerify",
+      "//.smithers/flows:issueSweep",
+      "//.smithers/flows:issueSweepRunner",
+      "//.smithers/flows:issueSweepVm",
+      "//.smithers/flows:issuesFileTree",
+      "//.smithers/flows:landFarm",
+      "//.smithers/flows:memory",
+      "//.smithers/flows:provider",
+      "//.smithers/flows:quality",
+      "//.smithers/flows:recording",
+      "//.smithers/flows:testCoverage",
+      "//.smithers/flows:wiki"
+    ],
+    jobs: 2
+  },
+  {
+    name: "Site and app suites",
+    verb: "test",
+    target: "//apps/sh:test",
+    additionalTargets: [
+      "//apps/sh:canaryCheck",
+      "//apps/sh:openSourceTest",
+      "//apps/ci-site:test",
+      "//apps/factory-site:test",
+      "//apps/bazel-site:links",
+      "//apps/patterns-site:links",
+      "//demos:test",
+      "//demos:check",
+      "//demos:lint",
+      "//evals/authoring:validatorTest",
+      "//:fuzz"
+    ],
+    jobs: 2
+  },
   { name: "Repository flows lint", verb: "lint", target: "//.smithers/flows/..." },
   // The generated ci.yml declares no job for the root flows; the release gates their sources.
   { name: "Root flows typecheck", releaseOnly: true, verb: "ci", target: "//.smithers/flows:check" },

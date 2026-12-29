@@ -15768,6 +15768,36 @@
     }
   },
   {
+    "label": "//:fuzz",
+    "package": "",
+    "name": "fuzz",
+    "rule": "Vitest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "fuzz/**/*.fuzz.test.{ts,vibe}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "packages/testing/vitest.fuzz.config.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "PACKAGE.ts"
+    }
+  },
+  {
     "label": "//:jsdocRules",
     "package": "",
     "name": "jsdocRules",
@@ -56243,6 +56273,93 @@
     }
   },
   {
+    "label": "//apps/ci-site:test",
+    "package": "apps/ci-site",
+    "name": "test",
+    "rule": "Shell.Test",
+    "kinds": [
+      "test"
+    ],
+    "summary": "Build the CI product site and check its pages, forms, funnel and health monitor.",
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/splash.browser.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/report.browser.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/playground.browser.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/cloud-offer.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/inquiries.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/funnel.eval.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/resend.eval.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/status.eval.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/cloud-health.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/cloud-watch.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/cohorts.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/eval.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/monitor.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/ci-site/ops/outcomes.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/ci-site/**/*.{js,mjs,ts}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/scripts/site/build.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/ci/docs/splash/index.html"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/ci-site/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/debugger:test",
     "package": "apps/debugger",
     "name": "test",
@@ -56298,6 +56415,96 @@
     "dependencies": [],
     "source": {
       "file": "apps/debugger/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/factory-site:test",
+    "package": "apps/factory-site",
+    "name": "test",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/factory-site/continuation.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/discovery.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/paper.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/refresh.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/repository-replay.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/site.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/workshop.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/workspace.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/catalog.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/costs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/coverage.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/dispatch.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/environments.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/intake.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/outputs.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/sequences.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/factory-site/lab/steering.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/factory-site/**/*.{css,js,md,mjs,ts}",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/factory-site/PACKAGE.ts"
     }
   },
   {
@@ -56362,6 +56569,72 @@
       {
         "kind": "file",
         "path": "apps/maintainer-site/bench/run.mjs"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/maintainer-site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/maintainer-site:queueTest",
+    "package": "apps/maintainer-site",
+    "name": "queueTest",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/queue-review.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/maintainer-site/*.mjs",
+        "exclude": [
+          "apps/maintainer-site/**/*.test.mjs"
+        ]
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/maintainer-site/client/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/maintainer-site/test/fixtures/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/markdown.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/build.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/serve.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/outline.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/revision.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/maintainer-site/test/work-metadata.test.mjs"
       }
     ],
     "outputs": [],
@@ -58864,6 +59137,76 @@
     }
   },
   {
+    "label": "//apps/sh:openSourceTest",
+    "package": "apps/sh",
+    "name": "openSourceTest",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/sh/scripts/open-source.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/sh/scripts/*open-source*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/open-source.html"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/sh/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/sh:test",
+    "package": "apps/sh",
+    "name": "test",
+    "rule": "Vitest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/sh/test/**/*.test.{ts,mjs}",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/sh/{infra,public,scripts,spec,src,test,worker}/**",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/sh/*.{html,js,ts}",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/sh/vitest.config.ts"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "apps/sh/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//apps/signal:test",
     "package": "apps/signal",
     "name": "test",
@@ -59269,10 +59612,74 @@
       "test"
     ],
     "cacheable": false,
-    "inputs": [],
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/build-inputs.test.mjs"
+      }
+    ],
     "outputs": [],
     "dependencies": [
       "//packages/repo-targets:repositoryInputs"
+    ],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:builtPageTests",
+    "package": "apps/site",
+    "name": "builtPageTests",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/landing-html.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/page-metadata.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/src/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/diagrams/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/scripts/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/public/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/astro.config.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/tsconfig.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//apps/site:build"
     ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
@@ -60336,6 +60743,97 @@
     ],
     "outputs": [],
     "dependencies": [],
+    "source": {
+      "file": "apps/site/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//apps/site:contentTests",
+    "package": "apps/site",
+    "name": "contentTests",
+    "rule": "NodeTest",
+    "kinds": [
+      "test"
+    ],
+    "cacheable": false,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/api-reference.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/bug-redirect.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/demo-form.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/filter-sitemap.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/flow-terms.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/llms-order.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/local-model-accuracy.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/migration-guide.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/product-copy.test.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/scripts/repository-install-link.test.mjs"
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/src/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/docs/app/diagrams/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/scripts/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "glob",
+        "pattern": "apps/site/public/**/*",
+        "exclude": []
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/astro.config.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/package.json"
+      },
+      {
+        "kind": "file",
+        "path": "apps/site/tsconfig.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [
+      "//packages/repo-targets:repositoryInputs"
+    ],
     "source": {
       "file": "apps/site/PACKAGE.ts"
     }
@@ -73848,7 +74346,9 @@
       "//packages/repo-targets:repositoryInputs_2e736d6974686572732f666c6f77732f77696b69",
       "//packages/repo-targets:repositoryInputs_617070732f62617a656c2d73697465",
       "//packages/repo-targets:repositoryInputs_617070732f6275672d776f726b6572",
+      "//packages/repo-targets:repositoryInputs_617070732f63692d73697465",
       "//packages/repo-targets:repositoryInputs_617070732f6465627567676572",
+      "//packages/repo-targets:repositoryInputs_617070732f666163746f72792d73697465",
       "//packages/repo-targets:repositoryInputs_617070732f6d61696e7461696e65722d73697465",
       "//packages/repo-targets:repositoryInputs_617070732f6d7670",
       "//packages/repo-targets:repositoryInputs_617070732f7061747465726e732d73697465",
@@ -74093,6 +74593,26 @@
     }
   },
   {
+    "label": "//packages/repo-targets:repositoryInputs_617070732f63692d73697465",
+    "package": "packages/repo-targets",
+    "name": "repositoryInputs_617070732f63692d73697465",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/ci-site/**/*",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/repo-targets/PACKAGE.ts"
+    }
+  },
+  {
     "label": "//packages/repo-targets:repositoryInputs_617070732f6465627567676572",
     "package": "packages/repo-targets",
     "name": "repositoryInputs_617070732f6465627567676572",
@@ -74103,6 +74623,26 @@
       {
         "kind": "glob",
         "pattern": "apps/debugger/**/*",
+        "exclude": []
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/repo-targets/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/repo-targets:repositoryInputs_617070732f666163746f72792d73697465",
+    "package": "packages/repo-targets",
+    "name": "repositoryInputs_617070732f666163746f72792d73697465",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "glob",
+        "pattern": "apps/factory-site/**/*",
         "exclude": []
       }
     ],
@@ -77989,6 +78529,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/repo-targets/contracts/test-reach.test.mjs"
+      },
+      {
+        "kind": "file",
         "path": "packages/repo-targets/contracts/vibelang-inputs.test.mjs"
       },
       {
@@ -78003,6 +78547,18 @@
       {
         "kind": "file",
         "path": "packages/repo-targets/scripts/workspace-packages.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/contracts/test-reach-gaps.json"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/test/coding-native-gate.mjs"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/release/release-gates.mjs"
       },
       {
         "kind": "file",
@@ -78031,7 +78587,8 @@
     ],
     "outputs": [],
     "dependencies": [
-      "//packages/repo-targets:repositoryInputs"
+      "//packages/repo-targets:repositoryInputs",
+      "//packages/repo-targets:workflowSources"
     ],
     "source": {
       "file": "packages/repo-targets/PACKAGE.ts"

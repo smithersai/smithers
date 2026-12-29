@@ -399,7 +399,7 @@ const docsTextTest = Smithers.Shell.Test({
 /** Changes to the product menu, panorama, styles, fonts and screenshots must invalidate the site build. */
 const buildInputsTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/build-inputs.test.mjs",
-  data: [repoTargetsPackage.repositoryInputs]
+  data: [Smithers.file("scripts/build-inputs.test.mjs"), repoTargetsPackage.repositoryInputs]
 })
 
 /**
@@ -525,6 +525,45 @@ const docs = Smithers.DocsParity({
   cwd,
   readme: Smithers.file("README.md")
 }).provide(catalogPublicationTest)
+
+/**
+ * Page copy, flow terms, the migration guide, the sitemap filter, the demo form and the API index against their
+ * sources. They read other packages' docs and manifests, so no verdict is reused.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const contentTests = Smithers.NodeTest({
+  runner: Smithers.testRunner([
+    Smithers.file("//apps/site/scripts/api-reference.test.mjs"),
+    Smithers.file("//apps/site/scripts/bug-redirect.test.mjs"),
+    Smithers.file("//apps/site/scripts/demo-form.test.mjs"),
+    Smithers.file("//apps/site/scripts/filter-sitemap.test.mjs"),
+    Smithers.file("//apps/site/scripts/flow-terms.test.mjs"),
+    Smithers.file("//apps/site/scripts/llms-order.test.mjs"),
+    Smithers.file("//apps/site/scripts/local-model-accuracy.test.mjs"),
+    Smithers.file("//apps/site/scripts/migration-guide.test.mjs"),
+    Smithers.file("//apps/site/scripts/product-copy.test.mjs"),
+    Smithers.file("//apps/site/scripts/repository-install-link.test.mjs")
+  ]),
+  srcs: sources,
+  cache: false
+}).provide(repoTargetsPackage.repositoryInputs)
+
+/**
+ * The built landing page, demo page and not-found page: copy, install commands, link previews and theme colors.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const builtPageTests = Smithers.NodeTest({
+  runner: Smithers.testRunner([
+    Smithers.file("//apps/site/scripts/landing-html.test.mjs"),
+    Smithers.file("//apps/site/scripts/page-metadata.test.mjs")
+  ]),
+  srcs: sources,
+  cache: false
+}).provide(build)
 
 /**
  * The collector and resolver behind `//apps/site:smithersLinks`:
@@ -842,6 +881,8 @@ export const Package = Smithers.Package({
     recordTapeTest,
     supportMatrixTest,
     publishedLinksUnit,
+    contentTests,
+    builtPageTests,
     smithersLinks,
     catalogPublicationTest,
     docs,

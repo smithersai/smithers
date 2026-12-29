@@ -421,6 +421,8 @@ gate_tools() {
     repository-tests) echo 'js jj' ;;
     canary-tests|debugger-tests|flows|flows-egress|flows-coding-host-size) echo 'js' ;;
     flows-repository|flows-fixtures) echo 'js jj' ;;
+    factory) echo 'js jj rust' ;;
+    sites) echo 'js' ;;
     flows-lint) echo 'js' ;;
     swebench-lint) echo 'js' ;;
     jsdoc) echo 'js' ;;
@@ -598,6 +600,12 @@ run_gate() {
       ;;
     repository-tests)
       pnpm exec smthrs test '//apps/debugger:test' '//.smithers/flows:fixtures' '//.smithers/flows:pack' '//apps/sh:canaryTest' '//.smithers/flows:egress' '//.smithers/flows:codingHostSize' '//.smithers/flows:repository' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    factory)
+      pnpm exec smthrs test '//.smithers/flows:automation' '//.smithers/flows:coding' '//.smithers/flows:codingConfigBun' '//.smithers/flows:codingHostBundle' '//.smithers/flows:codingNative' '//.smithers/flows:codingPolicy' '//.smithers/flows:codingRuntime' '//.smithers/flows:coverageSnapshotFormat' '//.smithers/flows:customerJourneyCli' '//.smithers/flows:customerOnboardingEval' '//.smithers/flows:exampleVerify' '//.smithers/flows:issueSweep' '//.smithers/flows:issueSweepRunner' '//.smithers/flows:issueSweepVm' '//.smithers/flows:issuesFileTree' '//.smithers/flows:landFarm' '//.smithers/flows:memory' '//.smithers/flows:provider' '//.smithers/flows:quality' '//.smithers/flows:recording' '//.smithers/flows:testCoverage' '//.smithers/flows:wiki' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    sites)
+      pnpm exec smthrs test '//apps/sh:test' '//apps/sh:canaryCheck' '//apps/sh:openSourceTest' '//apps/ci-site:test' '//apps/factory-site:test' '//apps/bazel-site:links' '//apps/patterns-site:links' '//demos:test' '//demos:check' '//demos:lint' '//evals/authoring:validatorTest' '//:fuzz' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
       ;;
     flows-lint)
       pnpm exec smthrs lint '//.smithers/flows/...' --known-red '.github/ci-known-red.json' --verbose

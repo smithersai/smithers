@@ -676,7 +676,7 @@ const repositoryConformance = Smithers.NodeTest({
 }).provide(conformanceCheck)
 
 /**
- * Check workspace test wiring and the VibeLang inputs of every indexed target.
+ * Every workspace member with tests is reachable from the command CI runs, with every uncovered file recorded.
  *
  * @since 1.0.0
  * @category test
@@ -684,10 +684,14 @@ const repositoryConformance = Smithers.NodeTest({
 const testScriptWiring = Smithers.NodeTest({
   runner: Smithers.testRunner([
     Smithers.file("//packages/repo-targets/contracts/test-script-wiring.test.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/test-reach.test.mjs"),
     Smithers.file("//packages/repo-targets/contracts/vibelang-inputs.test.mjs")
   ]),
   srcs: [
     ...contracts,
+    Smithers.file("//packages/repo-targets/contracts/test-reach-gaps.json"),
+    Smithers.file("//.smithers/flows/test/coding-native-gate.mjs"),
+    Smithers.file("//.smithers/flows/release/release-gates.mjs"),
     Smithers.file("//.smithers/flows/release/release-rehearsal.mjs"),
     Smithers.file("//PACKAGE.ts"),
     Smithers.file("//.smithers/target-index.json"),
@@ -695,7 +699,7 @@ const testScriptWiring = Smithers.NodeTest({
     Smithers.file("//package.json"),
     Smithers.file("//pnpm-workspace.yaml")
   ]
-}).provide(repositoryInputs)
+}).provide(repositoryInputs, workflowSources)
 
 /**
  * The local CI runner repeats every hosted command, and the Cloud machine image carries every tool those commands

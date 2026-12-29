@@ -83,10 +83,45 @@ const canaryCheck = Smithers.Shell.Test({
   timeout: "5m",
 })
 
+/**
+ * The whole suite: the CLI, the server, the Workers, the pages and the Chromium cases. It also reads
+ * the CI viewer, the docs site and the workflows, so its verdict is never reused.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const test = Smithers.Vitest({
+  tests: [Smithers.glob("test/**/*.test.{ts,mjs}")],
+  sources: [
+    Smithers.glob("{infra,public,scripts,spec,src,test,worker}/**"),
+    Smithers.glob("*.{html,js,ts}"),
+    Smithers.file("package.json"),
+  ],
+  config: Smithers.file("vitest.config.ts"),
+  environment: "node",
+  passWithNoTests: false,
+  cache: false,
+  cwd,
+})
+
+/**
+ * The open-source page's repository list against its generator.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const openSourceTest = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//apps/sh/scripts/open-source.test.mjs")]),
+  srcs: [Smithers.glob("//apps/sh/scripts/*open-source*"), Smithers.file("//apps/sh/open-source.html")],
+  cache: false,
+})
+
 export const Package = Smithers.Package({
   targets: {
     canary,
     canaryTest,
     canaryCheck,
+    openSourceTest,
+    test,
   },
 })

@@ -56,7 +56,7 @@ test("PRs and release rehearsals require the CI, billing, gift and session proof
 
 // Mutate parsed copies only. Every job exercises the real parity entry point;
 // no workflow file or command outcome is replaced on disk.
-const parityJobs = [["test", ci], ["repository", ci], ["apps-e2e", ci]]
+const parityJobs = [["test", ci], ["repository", ci], ["factory", ci], ["sites", ci], ["apps-e2e", ci]]
 const metadataSteps = parse(release).jobs.publish.steps
   .filter(step => ["Validate release tag", "Compute the publish plan"].includes(step.name))
 const withRun = (source, job, name, run) => {
@@ -280,7 +280,7 @@ test("exclusion drift checks use literal tokens and reject dynamic gates", () =>
 })
 
 /** Pin every job so a new one forces a release decision. `on.push` is a trigger, not a job. */
-const ciJobs = ["test", "repository", "scripts", "docs", "apps-e2e", "rust", "rust-ffi", "wasm-repro", "browser", "packages-platform", ...Array.from({ length: 8 }, (_, index) => `packages-platform-${index + 2}`)]
+const ciJobs = ["test", "repository", "factory", "sites", "scripts", "docs", "apps-e2e", "rust", "rust-ffi", "wasm-repro", "browser", "packages-platform", ...Array.from({ length: 8 }, (_, index) => `packages-platform-${index + 2}`)]
 
 /** A copy of the release workflow with one more step ahead of the build. */
 const withUnlistedStep = (source, name, command) => {
@@ -598,6 +598,18 @@ const repositoryTests = [
   "//.smithers/flows:repository"
 ]
 
+const factoryTests = [
+  "automation", "coding", "codingConfigBun", "codingHostBundle", "codingNative", "codingPolicy", "codingRuntime",
+  "coverageSnapshotFormat", "customerJourneyCli", "customerOnboardingEval", "exampleVerify", "issueSweep",
+  "issueSweepRunner", "issueSweepVm", "issuesFileTree", "landFarm", "memory", "provider", "quality", "recording",
+  "testCoverage", "wiki"
+].map((name) => "//.smithers/flows:" + name)
+const siteTests = [
+  "//apps/sh:test", "//apps/sh:canaryCheck", "//apps/sh:openSourceTest", "//apps/ci-site:test",
+  "//apps/factory-site:test", "//apps/bazel-site:links", "//apps/patterns-site:links", "//demos:test",
+  "//demos:check", "//demos:lint", "//evals/authoring:validatorTest", "//:fuzz"
+]
+
 function assertSharedPlan(job, targets) {
   const gate = releaseGates.find((gate) => gate.target === targets[0])
   assert.ok(gate)
@@ -635,6 +647,11 @@ test("release tooling shares one plan without losing any target or accepting a p
 
 test("the repository plan requires all seven test targets and the two-job bound", () => {
   assertSharedPlan("repository", repositoryTests)
+})
+
+test("factory and site plans reject every missing suite and a missing two-job bound", () => {
+  assertSharedPlan("factory", factoryTests)
+  assertSharedPlan("sites", siteTests)
 })
 
 test("every shared check maps to one exact command, including the complete workspace matrix", () => {
@@ -678,7 +695,12 @@ test("only a complete main push on the source commit proves shared work", () => 
       return { total_count: count, jobs: rows }
     })
   assert.equal(report().passed, true)
-  for (const [shared, count] of [["Release tooling tests", 8], ["Repository and app tests", repositoryTests.length]]) {
+  for (const [shared, count] of [
+    ["Release tooling tests", 8],
+    ["Repository and app tests", repositoryTests.length],
+    ["Coding factory and repository automation", factoryTests.length],
+    ["Site and app suites", siteTests.length]
+  ]) {
     for (const conclusion of ["skipped", "failure"]) {
       const rows = structuredClone(jobs)
       const step = rows.flatMap((job) => job.steps).find((s) => s.name === shared)
@@ -700,7 +722,7 @@ test("only a complete main push on the source commit proves shared work", () => 
   const queued = report({ status: "queued", conclusion: null }, [])
   assert.equal(queued.passed, false)
   assert.equal(summary(queued).split("\n").length, 1)
-  assert.match(summary(queued), /Push CI pending .*0\/74 checks passed/)
+  assert.match(summary(queued), /Push CI pending .*0\/108 checks passed/)
   assert.equal(report({ status: "in_progress", conclusion: null }).passed, false)
   assert.equal(report({ conclusion: "failure" }).passed, false)
   assert.equal(report({}, jobs.slice(0, -1)).passed, false)

@@ -13,6 +13,26 @@ Run `pnpm exec smthrs test '//packages/repo-targets:cloudContract'` to
 compare the Cloud runner with the hosted commands and the Nix image.
 Use `pnpm exec smthrs lint '//:ci'` to check the generated workflow.
 
+### Files that CI selects
+
+The wiring check compares tracked test files with required commands in
+`.github/workflows`, including the gates run only on release. It ignores
+lint commands, comments, disabled steps and jobs that tolerate failure.
+An exclusive target needs its name in the selector. The check is static.
+Only a test report can tell you whether a selected test ran or skipped.
+
+If a new file fails the check, declare the test in its package and select
+the target in a required job. The `factory` job runs the coding and issue
+workflows, including `codingNative` with JJ and the workspace exporter.
+The native launcher counts only named fixtures. Its two moved-off agent
+cases still require an installed reference guest. The `sites` job runs
+the site and app suites. Keep the local Cloud and release commands in
+sync when updating either job.
+
+`test-reach-gaps.json` records individual files that run indirectly or
+lack a hosted job. It cannot exempt a directory. Remove entries as tests
+gain a job, move or disappear. Stale entries fail the same check.
+
 ## Resolved CI and runtime policy
 
 `node packages/repo-targets/contracts/ci-inventory.mjs <output.json>` plans the actual commands in the

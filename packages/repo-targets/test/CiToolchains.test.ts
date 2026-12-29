@@ -619,6 +619,7 @@ describe("real repository CI graph tool derivation", () => {
       "packages-platform-7",
       "packages-platform-8",
       "repository",
+      "sites",
       "test"
     ])
     // ui-styleguide:unitTests launches Chromium to verify the CSS cascade.
@@ -695,12 +696,12 @@ describe("real repository CI graph tool derivation", () => {
       "test"
     ])
 
-    // Ripgrep: installed ONLY on test, apps-e2e, and packages-platform-8 (where @smthrs/std runs).
+    // Ripgrep: installed ONLY on test, factory, apps-e2e, and packages-platform-8 (where @smthrs/std runs).
     const ripgrepJobs = Object.entries(jobs)
       .filter(([, job]) => hasStep(job, "Install ripgrep"))
       .map(([id]) => id)
       .sort()
-    expect(ripgrepJobs).toEqual(["apps-e2e", "packages-platform-8", "test"])
+    expect(ripgrepJobs).toEqual(["apps-e2e", "factory", "packages-platform-8", "test"])
 
     // jj: omitted on packages-platform-2, docs, rust, wasm-repro, browser.
     const jjJobs = Object.entries(jobs)

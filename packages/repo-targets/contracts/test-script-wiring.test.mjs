@@ -287,7 +287,9 @@ describe("test-file ownership", () => {
     assert.ok(expected.includes("//packages/repo-targets:*"))
     assert.ok(expected.includes("//packages/ci:lint") && !expected.includes("//packages/ci:*"))
     assert.deepEqual(selected.sort(), expected, "every package needs exactly one required CI owner")
-    assert.deepEqual(advisoryFlags(workflow.jobs.repository), [], "repository")
+    for (const name of ["repository", "factory", "sites"]) {
+      assert.deepEqual(advisoryFlags(workflow.jobs[name]), [], name)
+    }
   })
 
   it("counts every spelling of continue-on-error, on the job or on a step, as advisory", () => {
