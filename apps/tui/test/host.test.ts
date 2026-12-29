@@ -160,38 +160,43 @@ const turn = async (role: "coordinator" | "worker") => {
   }
 }
 
+// These turns run the durable host through multiple frames, including on cold CI workers.
 describe("Host.run required asks", () => {
-  test("explicit cancellation while a final-frame question awaits its answer retains the cancelled outcome", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-cancel-"))
-    roots.push(cwd)
-    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
-    const cells = Array.from({ length: 7 }, (_, index) => `console.log(${index})`)
-    cells.push("ctx.park(\"waiting-input\", \"Required final question?\")")
-    const waiting = Promise.withResolvers<void>()
-    const queue = Steering.make({
-      ask: (_question, signal) => {
-        waiting.resolve()
-        return new Promise<string>((_resolve, reject) => {
-          signal.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true })
-        })
-      }
-    })
-    try {
-      const running = host.run({
-        prompt: "Ask before finishing",
-        role: "coordinator",
-        steering: queue.source,
-        seat: `replay:${doneReplay(cwd, cells[0], ...cells.slice(1))}`,
-        history: [],
-        onEvent: () => {}
+  test(
+    "explicit cancellation while a final-frame question awaits its answer retains the cancelled outcome",
+    async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-cancel-"))
+      roots.push(cwd)
+      const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
+      const cells = Array.from({ length: 7 }, (_, index) => `console.log(${index})`)
+      cells.push("ctx.park(\"waiting-input\", \"Required final question?\")")
+      const waiting = Promise.withResolvers<void>()
+      const queue = Steering.make({
+        ask: (_question, signal) => {
+          waiting.resolve()
+          return new Promise<string>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true })
+          })
+        }
       })
-      await waiting.promise
-      running.cancel()
-      expect(await running.done).toEqual({ _tag: "cancelled" })
-    } finally {
-      await host.dispose()
-    }
-  })
+      try {
+        const running = host.run({
+          prompt: "Ask before finishing",
+          role: "coordinator",
+          steering: queue.source,
+          seat: `replay:${doneReplay(cwd, cells[0], ...cells.slice(1))}`,
+          history: [],
+          onEvent: () => {}
+        })
+        await waiting.promise
+        running.cancel()
+        expect(await running.done).toEqual({ _tag: "cancelled" })
+      } finally {
+        await host.dispose()
+      }
+    },
+    25_000
+  )
 
   test("a required ask on the coordinator's eighth frame fails without an answer channel", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-ask-"))
@@ -218,7 +223,7 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 
   test("the coordinator's final-frame ask delivers its answer and pending steering to one extra frame", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-answer-"))
@@ -259,7 +264,7 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 
   for (const role of ["worker", "coordinator"] as const) {
     test(`${role} fails a required ask without an answer channel before a self-answer`, async () => {
@@ -287,7 +292,7 @@ describe("Host.run required asks", () => {
       } finally {
         await host.dispose()
       }
-    })
+    }, 25_000)
   }
   test("a worker resumes only after its answer channel supplies the person's reply", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-answer-"))
@@ -328,7 +333,7 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 })
 
 const basis = (events: ReadonlyArray<AgentEvent.AgentEvent>) =>
@@ -396,7 +401,7 @@ describe("Host.run workspace observation", () => {
         if (previous === undefined) delete process.env.SMITHERS_TUI_SESSION_DIR
         else process.env.SMITHERS_TUI_SESSION_DIR = previous
       }
-    })
+    }, 25_000)
   }
 
   test("resolves relative flow paths against the host cwd, not the process cwd", async () => {
@@ -862,7 +867,7 @@ describe("Host.run frame budget", () => {
     )
     // The transcript renders the resolved event, so it must carry the same words.
     expect(resolved).toEqual([[{ type: "text", text: answer }]])
-  })
+  }, 25_000)
 
   test("a delegation refused once and accepted later reads as requested, not as not delegated", async () => {
     const { answer } = await pollingTurn((attempt) => {
@@ -871,7 +876,7 @@ describe("Host.run frame budget", () => {
     })
 
     expect(answer).toBe("Stopped after 8 frames.\nRequested: Fix tab.read output")
-  })
+  }, 25_000)
 
   test("a worker starts knowing its repository's files, and one that may not read is told none", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))

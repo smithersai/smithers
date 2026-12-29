@@ -3,11 +3,26 @@ import { expect, it } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { isAbsolute, join, resolve } from "node:path"
 import * as Cli from "../src/cli.ts"
+
+// Reuse the two compiler caches declared by the test target, just like the
+// tmux fixtures. Never forward arbitrary parent settings into a replay.
+const compilerCaches = () => {
+  const caches: Record<string, string> = {}
+  for (const key of ["VIBELANG_CACHE_DIR", "NODE_COMPILE_CACHE"]) {
+    const path = process.env[key]
+    if (path !== undefined && isAbsolute(path)) caches[key] = path
+  }
+  return caches
+}
+
+// Print mode boots the full agent runtime in a separate process.
+const printTimeout = 45_000
 
 /** Only the CLI's runtime and replay inputs; all writes stay in the preload's temporary root. */
 const childEnv = (fixture?: string, sessions = mkdtempSync(join(tmpdir(), "tui-print-sessions-"))) => ({
+  ...compilerCaches(),
   PATH: process.env.PATH,
   HOME: process.env.HOME,
   TMPDIR: process.env.TMPDIR,
@@ -93,7 +108,8 @@ it("refuses redirected interactive streams while print mode still works", () => 
   expect(interactive.stdout).toBe("")
   expect(interactive.stderr).toBe("Interactive mode requires a terminal. Use --print <prompt>.\n")
   expect(transcripts(sessions)).toEqual([])
-  const printed = spawnSync("bun", [app, "--print", "ping"], { encoding: "utf8", env, timeout: 10_000 })
+  const printed = spawnSync("bun", [app, "--print", "ping"], { encoding: "utf8", env, timeout: printTimeout })
+  expect(printed.error).toBeUndefined()
   expect(printed.status, printed.stderr).toBe(0)
   // The conversation and its root worker land in the session directory the child was given, nowhere else.
   const written = transcripts(sessions)
@@ -114,14 +130,17 @@ it("refuses redirected interactive streams while print mode still works", () => 
   expect(printed.stdout.trim()).toBe("pong")
   expect(printed.stderr).toBe("")
   // The test's own bound covers both child bounds under a loaded suite.
-}, 25_000)
+}, printTimeout + 15_000)
 
 it("continues a printed conversation from another process, and refuses when there is none", () => {
   const app = resolve(import.meta.dir, "../src/main.tsx")
   const sessions = mkdtempSync(join(tmpdir(), "tui-print-sessions-"))
   const env = childEnv("pong.jsonl", sessions)
-  const print = (...args: ReadonlyArray<string>) =>
-    spawnSync("bun", [app, ...args], { encoding: "utf8", env, timeout: 10_000 })
+  const print = (...args: ReadonlyArray<string>) => {
+    const result = spawnSync("bun", [app, ...args], { encoding: "utf8", env, timeout: printTimeout })
+    expect(result.error).toBeUndefined()
+    return result
+  }
   const none = print("-c", "-p", "ping")
   expect(none.status).toBe(1)
   expect(none.stdout).toBe("")
@@ -143,27 +162,41 @@ it("continues a printed conversation from another process, and refuses when ther
     "ping",
     "ping again"
   ])
-}, 45_000)
+}, 3 * printTimeout + 5_000)
 
 it("refuses to continue a printed conversation that is still running", async () => {
   const app = resolve(import.meta.dir, "../src/main.tsx")
   const sessions = mkdtempSync(join(tmpdir(), "tui-print-sessions-"))
   const env = childEnv("pong.jsonl", sessions)
-  const running = spawn("bun", [app, "-p", "ping"], { env: { ...env, SMITHERS_TUI_REPLAY_HOLD_MS: "8000" } })
+  const canPause = process.platform !== "win32"
+  const running = spawn("bun", [app, "-p", "ping"], {
+    env: { ...env, SMITHERS_TUI_REPLAY_HOLD_MS: canPause ? "8000" : String(printTimeout + 5_000) }
+  })
   const exited = new Promise((settle) => running.once("exit", settle))
   try {
-    for (let waited = 0; transcripts(sessions).length < 2 && waited < 100; waited++) await Bun.sleep(100)
-    const second = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: 10_000 })
-    expect(second.status).toBe(1)
-    expect(second.stderr).toContain("open in another Smithers process")
+    const deadline = Date.now() + printTimeout
+    while (transcripts(sessions).length < 2 && running.exitCode === null && Date.now() < deadline) await Bun.sleep(100)
+    expect(transcripts(sessions).length).toBeGreaterThanOrEqual(2)
+    // Hold the owner through the entire competing launch on POSIX. A cold
+    // second process can otherwise outlast the replay's eight-second delay.
+    if (canPause) process.kill(running.pid!, "SIGSTOP")
+    try {
+      const second = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: printTimeout })
+      expect(second.error).toBeUndefined()
+      expect(second.status).toBe(1)
+      expect(second.stderr).toContain("open in another Smithers process")
+    } finally {
+      if (canPause) process.kill(running.pid!, "SIGCONT")
+    }
     // The refused run settled nothing: the first still answers, and then it can be continued.
     expect(await exited).toBe(0)
   } finally {
     running.kill()
   }
-  const third = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: 10_000 })
+  const third = spawnSync("bun", [app, "-c", "-p", "ping again"], { encoding: "utf8", env, timeout: printTimeout })
+  expect(third.error).toBeUndefined()
   expect(third.status, third.stderr).toBe(0)
-}, 45_000)
+}, 4 * printTimeout + 15_000)
 
 it("print mode delegates, waits for its children and prints their aggregate", () => {
   const app = resolve(import.meta.dir, "../src/main.tsx")
@@ -172,13 +205,14 @@ it("print mode delegates, waits for its children and prints their aggregate", ()
   const printed = spawnSync("bun", [app, "--plugin", "supervised", "--print", "Review the range"], {
     encoding: "utf8",
     env,
-    timeout: 20_000
+    timeout: printTimeout
   })
+  expect(printed.error).toBeUndefined()
   expect(printed.status, printed.stderr).toBe(0)
   expect(printed.stdout.split("\n")[0]).toBe("parent of parent of parent of leaf")
   expect(printed.stdout).toContain("AgentDepthExceeded (depth_exceeded)")
   expect(printed.stdout).not.toContain("Unknown flow")
-}, 30_000)
+}, printTimeout + 5_000)
 
 it.each([
   { args: ["--help"], status: 0, message: "Usage: smithers-tui" },
