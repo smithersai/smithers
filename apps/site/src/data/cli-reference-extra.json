@@ -726,7 +726,7 @@
             "type": "string"
           },
           "environment": {
-            "description": "Run in a saved execution environment",
+            "description": "Run in a saved environment or ssh://[user@]host/absolute/path",
             "type": "string"
           },
           "verbose": {

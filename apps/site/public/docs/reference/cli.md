@@ -346,7 +346,7 @@ smthrs code [directory] [options]
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -1468,7 +1468,7 @@ smthrs tui [directory] [options]
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ### Smithers Agent
