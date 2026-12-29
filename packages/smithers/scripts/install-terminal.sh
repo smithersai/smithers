@@ -11,7 +11,7 @@
 # only those that hold this installer's mark.
 
 # The public pin names a release npm already serves, not the version in package.json.
-package=@smthrs/cli@1.0.0-rc.29
+package=@smthrs/cli@1.0.0-rc.30
 version=${package##*@}
 node_version=26.15.1
 entry=node_modules/@smthrs/cli/bin/smithers.mjs

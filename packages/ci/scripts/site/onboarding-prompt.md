@@ -33,7 +33,7 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
      "${home%/}/"*) echo "Set TMPDIR outside the home directory before setup." >&2; exit 1 ;;
    esac
    tool=$(mktemp -d "$tmp/smithers-tool.XXXXXXXX")
-   spec=smithers-ci@1.0.0-rc.29
+   spec=smithers-ci@1.0.0-rc.30
    preview=${spec#*@}
    : "${tool:?missing tool directory}" "${preview:?missing preview}"
    (cd "$tool" && npm view "$spec" version engines.node bin.smithers-ci --json > release.json)

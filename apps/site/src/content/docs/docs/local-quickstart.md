@@ -32,7 +32,7 @@ Use the installer above for a tested set of dependencies. With a global npm inst
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 ```
 
 ### Connect a model
@@ -157,7 +157,7 @@ That is what we are building in this tutorial. You will create a tiny Node proje
 Install the `@smthrs/cli` package from npm (which provides the `smthrs` binary) and run `smthrs doctor` before touching any code:
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 smthrs doctor
 ```
