@@ -135,10 +135,17 @@ describe("give each agent its own worktree", () => {
     expect(existsSync(folder)).toBe(false)
   }, 120_000)
 
-  it("locks an overlay itself, and cleans it although Git refuses to", async (test) => {
+  it("locks and cleans an overlay or refuses unsupported mounts without leaving a worktree", async () => {
     const { bash, folder, ok } = await repository()
     const made = await bash("smthrs worktrees create fix-login --strategy overlay")
-    if (made.status !== 0) return test.skip(`This host cannot mount an overlay: ${all(made)}`)
+    if (made.status !== 0) {
+      expect(made.status, all(made)).toBe(1)
+      expect(all(made)).toContain("cannot use overlay. Omit --strategy to use what works.")
+      expect(existsSync(folder)).toBe(false)
+      expect(await ok("git worktree list --porcelain")).not.toContain("fix-login")
+      expect(await ok("git branch --list fix-login")).toBe("")
+      return
+    }
     expect(await ok("git worktree list --porcelain")).toMatch(/fix-login\n(?:.+\n)*locked/)
     expect((await bash(`git worktree remove --force "${folder}"`)).status).not.toBe(0)
     await ok("smthrs worktrees clean fix-login")

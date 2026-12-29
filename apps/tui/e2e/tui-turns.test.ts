@@ -248,12 +248,24 @@ describe("! shell commands", () => {
     const { tui, cwd, sessions } = await start()
     await tui.type("!ls && echo done-$((1+1))")
     await tui.press(key.enter)
-    const screen = await tui.until((screen) => screen.includes("done-2"), 10_000, "shell output")
+    // The open-session marker is an empty sibling of the journal. Output
+    // can also reach the screen before the writer appends the shell record.
+    const screen = await tui.until(
+      (screen) => {
+        if (!screen.includes("done-2")) return false
+        const folder = sessionFolder(sessions)
+        const file = readdirSync(folder).find((name) => name.endsWith(".jsonl"))
+        return file !== undefined && Session.load(join(folder, file)).at(-1)?.type === "shell"
+      },
+      10_000,
+      "shell output and persisted command"
+    )
     expect(screen).toContain("$ ls && echo done-$((1+1))")
     expect(screen).toContain("check.mjs")
     const folder = sessionFolder(sessions)
-    const [file] = readdirSync(folder)
-    const records = readFileSync(join(folder, file!), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    const journals = readdirSync(folder).filter((name) => name.endsWith(".jsonl"))
+    expect(journals).toHaveLength(1)
+    const records = readFileSync(join(folder, journals[0]!), "utf8").trim().split("\n").map((line) => JSON.parse(line))
     expect(records.at(-1)).toMatchObject({
       type: "shell",
       excluded: false,
