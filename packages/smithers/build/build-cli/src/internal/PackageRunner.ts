@@ -200,7 +200,7 @@ export const executionServicesLive: ExecutionServices = {
   sandboxHost: () => ExecSandbox.host(),
   writeProtection: (host) => ExecSandbox.writeProtectionRefusal(host),
   observer: (host) =>
-    ObservedReads.observer({
+    ObservedReads.cacheObserver({
       ...host,
       supervisor: ObservedReads.supervisorPath(),
       unsupervised: ObservedReads.unsupervised()

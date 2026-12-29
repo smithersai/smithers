@@ -193,6 +193,30 @@ const makeFixture = async (
 }
 
 describe("closing unevidenced cached greens on observed targets", () => {
+  posixIt("refuses a cached pass and reruns the target when strace has no guard", async () => {
+    const fx = await makeFixture()
+    const tracer = await fx.makeTracer(
+      "[ \"$1\" = \"$0\" ] && exit 0\n" +
+        "\"$@\" || exit $?\nprintf '1 access(\"/nonexistent\", F_OK) = -1 ENOENT (No such file or directory)\\n' > \"$out\""
+    )
+    // Seed a sealed pass whose trace omitted the undeclared input.
+    const seed = { ...executionServicesLive, observer: () => ({ tracer }) }
+    expect((await fx.run(["terminal"], seed)).statuses).toEqual({ terminal: "ran" })
+    expect((await fx.run(["terminal"], seed)).statuses).toEqual({ terminal: "hit" })
+
+    const host = { platform: "linux" as const, executable: () => tracer, guard: undefined }
+    expect(ObservedReads.observer(host)).toEqual({ tracer })
+    const services = { ...executionServicesLive, observer: () => ObservedReads.cacheObserver(host) }
+    const again = await fx.run(["terminal"], services)
+    expect(again.statuses).toEqual({ terminal: "ran" })
+    expect(again.summary.recorder).toEqual({
+      name: "none",
+      why: "strace needs smthrs-observe --guard to see every file access"
+    })
+    await fx.write("undeclared.txt", "fail\n")
+    expect((await fx.run(["terminal"], services)).statuses).toEqual({ terminal: "failed" })
+  })
+
   posixIt(
     "never caches a terminal observed target when no recorder is available (macOS / Linux no-recorder)",
     async () => {

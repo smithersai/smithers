@@ -544,6 +544,20 @@ export const observer = (host: {
 }
 
 /**
+ * Choose a recorder for cache lookup and storage. A plain strace probe can
+ * succeed even when the tracer omits newer file calls. Keep that probe
+ * available for diagnostics, but never use its incomplete trace as proof.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const cacheObserver = (host: Parameters<typeof observer>[0]): Observer => {
+  const found = observer(host)
+  if ("reason" in found || found.supervisor === true || found.guard !== undefined) return found
+  return { reason: "strace needs smthrs-observe --guard to see every file access" }
+}
+
+/**
  * What a trace says a run did, by path. Every path is absolute, written as
  * the run wrote it against its working directory. Each map holds the line of
  * the trace where the path first appears that way.
@@ -577,6 +591,8 @@ export interface Trace {
   readonly possiblyCreated?: ReadonlySet<string> | undefined
   /** Of those, the names nothing was at as the first such open began, as `smthrs-observe` saw (`ABSENT`). */
   readonly createdNew?: ReadonlySet<string> | undefined
+  /** When git first opened each `.git/HEAD` only to find a repository or its configuration ({@link asksGitSetup}). */
+  readonly gitHeads?: ReadonlyMap<string, number> | undefined
   /** When git first checked HEAD or the object store for repository setup ({@link asksGitSetup}). */
   readonly gitSetupReads?: ReadonlyMap<string, number> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
@@ -1027,6 +1043,13 @@ export const asksGitSetup = (argv: ReadonlyArray<string>, workspace?: string, pr
 
 /** The file that says which commit or branch a repository has checked out. */
 const gitHead = /\/\.git\/HEAD$/
+
+// Existing trace consumers expect gitHeads to contain only HEAD paths.
+const gitSetupFields = (gitSetupReads: ReadonlyMap<string, number>): Pick<Trace, "gitHeads" | "gitSetupReads"> => {
+  if (gitSetupReads.size === 0) return {}
+  const gitHeads = new Map([...gitSetupReads].filter(([path]) => gitHead.test(path)))
+  return gitHeads.size === 0 ? { gitSetupReads } : { gitHeads, gitSetupReads }
+}
 
 /**
  * The flags a package manager takes before its command: those that take the next word as their value, and those
@@ -3414,7 +3437,7 @@ const readTrace = (
     exclusive: began,
     ...(possiblyCreated.size === 0 ? {} : { possiblyCreated }),
     ...(createdNew.size === 0 ? {} : { createdNew }),
-    ...(gitSetupReads.size === 0 ? {} : { gitSetupReads }),
+    ...gitSetupFields(gitSetupReads),
     required,
     transientLinks,
     renamed,
@@ -3698,6 +3721,7 @@ export const servedBy = (
     exclusive: whole.exclusive,
     possiblyCreated: whole.possiblyCreated,
     createdNew: whole.createdNew,
+    gitHeads: whole.gitHeads,
     gitSetupReads: whole.gitSetupReads,
     required: whole.required,
     transientLinks: whole.transientLinks,
@@ -3758,7 +3782,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   const unfollowed = joined((trace) => trace.unfollowed ?? new Map())
   const stated = united((trace) => trace.stated)
   const statedUnfollowed = united((trace) => trace.statedUnfollowed)
-  const gitSetupReads = joined((trace) => trace.gitSetupReads ?? new Map())
+  const gitSetupReads = joined((trace) => trace.gitSetupReads ?? trace.gitHeads ?? new Map())
   const meta = united((trace) => trace.meta)
   // A name a program took away unseen is one the run never looked at either, or it is the run's by its own line.
   const unlinked = new Set(
@@ -3794,7 +3818,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
     // Interleaved traces do not establish which lookup came first.
     possiblyCreated: served.length === 0 ? own.possiblyCreated : undefined,
     createdNew: served.length === 0 ? own.createdNew : undefined,
-    ...(gitSetupReads.size === 0 ? {} : { gitSetupReads }),
+    ...gitSetupFields(gitSetupReads),
     required: joined((trace) => trace.required ?? new Map()),
     transientLinks: united((trace) => trace.transientLinks),
     renamed: united((trace) => trace.renamed),
@@ -5328,12 +5352,13 @@ export const observe = (
   // Git asked for its setup sees no more of the workspace's own HEAD than that it names no branch, as long as the run
   // left the file alone. Any other HEAD it opened is a file it read, in its place among what the run did.
   const head = `${options.root}/.git/HEAD`
-  const askedOfHead = trace.gitSetupReads?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
+  const setup = trace.gitSetupReads ?? trace.gitHeads
+  const askedOfHead = setup?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
     io.lstat(NodePath.posix.dirname(head)).isDirectory() && io.lstat(head).ctimeMs < options.startedMs
   // Git also checks that its alternate object store exists. A new loose
   // object can add a fanout directory without affecting that answer.
   const stores = new Set<string>()
-  for (const [path, at] of trace.gitSetupReads ?? []) {
+  for (const [path, at] of setup ?? []) {
     if (path.endsWith("/.git/objects")) {
       stores.add(path)
       events.push([at, "gitStore", path])

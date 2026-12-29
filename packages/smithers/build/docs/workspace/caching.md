@@ -828,12 +828,17 @@ program cannot listen, a container without `CAP_SYS_PTRACE`, where
 Docker's default profile refuses it `pidfd_getfd`) a run is recorded by
 `strace` 5.3 or newer, which stops the traced thread at each file-system call;
 `SMTHRS_OBSERVE_WITH=strace` asks for it anywhere. `smthrs-observe` also sets
-the filter that shows `strace` each call it has no name for. Where the
-installation holds none for the machine, `strace` can miss such a call
-(`getxattrat` with `strace` 6.8), and a later run can then reuse a result whose
-input changed. The published package holds one for x86_64 and aarch64. In a
-source checkout, build it with
-`node packages/smithers/build/build-cli/scripts/build-observe.mjs`.
+the filter that shows `strace` each call it has no name for. Without that
+filter, `strace` 6.8 can miss a read through `getxattrat`. If the helper is
+missing, observed targets run every time. Smithers neither reuses a previous
+result nor stores a new one, even if you select `SMTHRS_OBSERVE_WITH=strace`.
+
+The published package includes the helper for x86_64 and aarch64. In a
+source checkout, run
+`node packages/smithers/build/build-cli/scripts/build-observe.mjs` from
+the repository root to build it. Run the target again and check which
+recorder the build reports.
+
 click's pre-commit hooks,
 83,000 such calls, take 1.6 s recorded by `smthrs-observe` and 2.6 s by
 `strace`, against 1.2 s unrecorded. Under `strace` the run is refused

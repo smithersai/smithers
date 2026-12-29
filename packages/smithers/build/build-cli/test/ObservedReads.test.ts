@@ -139,6 +139,16 @@ describe("finding the tracer", () => {
       .toEqual({ reason: "strace is not installed" })
   })
 
+  it.skipIf(process.platform === "win32")("allows only complete recorders to cache", async () => {
+    const tracer = await program("exit 0")
+    const guard = await program("exit 0")
+    const host = { platform: "linux" as const, executable: () => tracer, guard }
+    expect(ObservedReads.cacheObserver(host)).toEqual({ tracer, guard })
+    expect(ObservedReads.cacheObserver({ ...host, supervisor: guard })).toEqual({ tracer: guard, supervisor: true })
+    expect(ObservedReads.cacheObserver({ ...host, executable: () => undefined }))
+      .toEqual({ reason: "strace is not installed" })
+  })
+
   it.skipIf(process.platform === "win32")("answers with a tracer that traces a process", async () => {
     const tracer = await program("exit 0")
     expect(ObservedReads.observer({ platform: "linux", executable: () => tracer, guard: undefined })).toEqual({
@@ -5173,6 +5183,11 @@ describe("a tool's own notes", () => {
       if ("refusal" in record) throw new Error(record.refusal)
       return record
     }
+    const head = Path.join(root, ".git", "HEAD")
+    const mixed = ObservedReads.read(() => [git, open(100, head), stat(100)], root)
+    expect([...mixed.gitHeads!.keys()]).toEqual([head])
+    expect([...mixed.gitSetupReads!.keys()]).toEqual([head, objects])
+    expect(ObservedReads.read(() => [git, stat(100)], root).gitHeads).toBeUndefined()
     const setup = recorded(git, stat(100), stat(100).replace(", 0)", ", AT_SYMLINK_NOFOLLOW)"))
     expect(setup.reads).toContainEqual([".git/objects", "d"])
     const before = recorded(stat(101), git, stat(100))
