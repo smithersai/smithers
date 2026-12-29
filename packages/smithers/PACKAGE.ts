@@ -280,6 +280,7 @@ const test = Smithers.Shell.Test({
     Smithers.file("test/support/bin.ts"),
     Smithers.file("test/support/backend-fixture.ts"),
     Smithers.file("test/temporaryEnvironment.ts"),
+    Smithers.file("test/fixtures/await-host-release.ts"),
     Smithers.file("test/fixtures/cli-exit-observer.ts"),
     Smithers.file("test/fixtures/external-peer-scenario.ts"),
     Smithers.file("test/fixtures/native-control-external-peer.ts"),

@@ -19,6 +19,7 @@ import { childEnvironment } from "./support/node-child.ts"
 
 const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const preload = fileURLToPath(new URL("./fixtures/scripted-native-host.ts", import.meta.url))
+const releaseGate = fileURLToPath(new URL("./fixtures/await-host-release.ts", import.meta.url))
 const nodeModules = fileURLToPath(new URL("../node_modules", import.meta.url))
 const source = `import { Action, Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
@@ -38,15 +39,26 @@ export default Flow.make("hold", {
 })`
 
 type Result = { code: number | null; stdout: string; stderr: string }
-const command = (root: string, args: ReadonlyArray<string>) => {
+const command = (root: string, args: ReadonlyArray<string>, waitForHost = false) => {
   const environment = { ...process.env }
   delete environment.SMITHERS_POSTGRES_TEST_BIN
   delete environment.SMITHERS_TEST_PG_URL
   const child = spawn(
     process.execPath,
-    ["--no-warnings", "--import", preload, bin, ...args, "--root", root, "--json"],
+    [
+      "--no-warnings",
+      "--import",
+      preload,
+      ...(waitForHost ? ["--import", releaseGate] : []),
+      bin,
+      ...args,
+      "--root",
+      root,
+      "--json"
+    ],
     {
       cwd: root,
+      stdio: waitForHost ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
       env: childEnvironment({
         ...environment,
         SMITHERS_REMOTE: "",
@@ -55,10 +67,15 @@ const command = (root: string, args: ReadonlyArray<string>) => {
       })
     }
   )
+  // If the test times out while awaiting a command, its finally block has
+  // not run yet. Do not leave that CLI holding a store open for the next test.
+  onTestFailed(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL")
+  })
   const finished = new Promise<Result>((resolve, reject) => {
     let stdout = "", stderr = ""
-    child.stdout.on("data", (chunk) => stdout += chunk)
-    child.stderr.on("data", (chunk) => stderr += chunk)
+    child.stdout!.on("data", (chunk) => stdout += chunk)
+    child.stderr!.on("data", (chunk) => stderr += chunk)
     child.once("error", reject)
     child.once("close", (code) => resolve({ code, stdout, stderr }))
   })
@@ -94,7 +111,8 @@ const until = async <A>(read: () => A | undefined, timeoutMs = 10_000, starting?
   throw new Error("Native cancellation did not converge")
 }
 
-describe("native CLI cancellation", { timeout: 120_000 }, () => {
+// Five cold CLI launches share the case deadline. The lease check below stays at the real cutoff.
+describe("native CLI cancellation", { timeout: 180_000 }, () => {
   beforeEach(() => vi.stubEnv("SMITHERS_BACKEND", "sqlite"))
   afterEach(() => vi.unstubAllEnvs())
   it("reports an exited host instead of waiting for its startup marker", async () => {
@@ -140,6 +158,22 @@ describe("native CLI cancellation", { timeout: 120_000 }, () => {
         )
         expect(rows(root, "engine").some((row) => row.status === "running")).toBe(true)
         const entered = readFileSync(marker, "utf8")
+        // Load the offline judge while the host still renews its heartbeat.
+        // The CLI entry cannot run until after SIGTERM, exit and the dead-pid
+        // check. A cold module graph must not consume the fresh lease.
+        let prepared: ReturnType<typeof command> | undefined
+        if (mode === "released") {
+          mark("preload cancel")
+          prepared = command(root, ["runs", "cancel", runId], true)
+          const ready = await Promise.race([
+            once(prepared.child, "message").then(([value]) => value),
+            prepared.finished.then(({ code }) => {
+              throw new Error(`Cancel exited before host release (${code})`)
+            })
+          ])
+          expect(ready).toBe("ready")
+          expect(rows(root, "control")[0]?.status).toBe("running")
+        }
         if (mode.startsWith("released")) {
           mark("release host")
           runner.child.kill("SIGTERM")
@@ -171,7 +205,11 @@ describe("native CLI cancellation", { timeout: 120_000 }, () => {
           )
         } else {
           mark("cancel via CLI")
-          const cancelled = await command(root, ["runs", "cancel", runId]).finished
+          prepared?.child.send("released")
+          const cancel = prepared ?? command(root, ["runs", "cancel", runId])
+          cancel.child.stdout!.once("data", () => mark("cancel receipt"))
+          cancel.child.once("exit", () => mark("cancel exit"))
+          const cancelled = await cancel.finished
           // The receipt controls the exit (RC4 #3071, retained by a17c0ca10679).
           // A live external cancellation can settle before its caller returns,
           // so it can legitimately answer Terminal rather than Accepted.
