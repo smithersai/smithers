@@ -394,7 +394,7 @@ export const shell = (
         flow: {
           ...Bash.flow,
           description:
-            "{command} runs a shell command and returns {exitCode, stdout, stderr}. Or use {script, interpreter}."
+            "{command} or {script, interpreter} returns {exitCode, stdout, stderr}. Example: console.log(await ctx.call(\"bash\", {command: \"ls\"}))"
         },
         // Never route the coding terminal binding through Exec or Container.
         handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(

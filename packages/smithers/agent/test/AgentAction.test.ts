@@ -1426,7 +1426,7 @@ describe("AgentAction frame budgets and system teaching", () => {
     expect(conversation).not.toContain("Example bug fix")
     expect(conversation).not.toContain("7. Bug-fix evidence")
     const code = await ask(undefined)
-    expect(code).toContain("Top-level bindings persist")
+    expect(code).toContain("Variables persist")
     expect(code).not.toContain("Example bug fix")
     const workspace = await ask("workspace")
     expect(workspace).toContain("Example bug fix")

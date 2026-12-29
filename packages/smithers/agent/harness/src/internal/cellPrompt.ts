@@ -524,7 +524,7 @@ export const make = (
   if (profile === "code") {
     const names = Object.keys(flows).sort()
     const text = names.length === 0 ? CodeMode.contract : CodeMode.contract +
-      " Use await ctx.call(name, input). Check result.ok === false for failures. Inspect ctx.flows for schemas. Flows: " +
+      " Use await ctx.call(name, input) with an object. Failures have result.ok === false. Schemas in ctx.flows. Flows: " +
       "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
       "\n</untrusted-data>"
     return [

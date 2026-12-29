@@ -283,15 +283,18 @@ describe("system teaching crossed with memory", () => {
       })
     ).then((outcome) => {
       events(outcome)
-      return systemTexts(requests[0]!)
+      const request = requests[0]!
+      const system = systemTexts(request)
+      expect(system.join("\n")).not.toContain("do the task")
+      expect(request.messages).toEqual([ModelRequest.Message.user("do the task")])
+      return system
     })
   }
 
   it("injects neither when neither is declared, and still teaches the cell contract", async () => {
     const texts = await run({})
     expect(texts.some((text) => text.includes(memoryText))).toBe(false)
-    // The task is always a prefix segment, whatever else is declared.
-    expect(texts.some((text) => text.includes("do the task"))).toBe(true)
+    expect(texts.join("\n")).toContain("ctx.done(answer)")
   })
 
   it("injects system teaching alone, ahead of the task", async () => {
@@ -299,9 +302,6 @@ describe("system teaching crossed with memory", () => {
     expect(texts.indexOf("first teaching")).toBeGreaterThanOrEqual(0)
     // Declaration order is preserved, and both land before the task.
     expect(texts.indexOf("first teaching")).toBeLessThan(texts.indexOf("second teaching"))
-    expect(texts.indexOf("second teaching")).toBeLessThan(
-      texts.findIndex((text) => text.includes("do the task"))
-    )
     expect(texts.some((text) => text.includes(memoryText))).toBe(false)
   })
 
@@ -314,10 +314,8 @@ describe("system teaching crossed with memory", () => {
     const texts = await run({ system: ["first teaching"], memory })
     const teaching = texts.indexOf("first teaching")
     const remembered = texts.findIndex((text) => text.includes(memoryText))
-    const task = texts.findIndex((text) => text.includes("do the task"))
     expect(teaching).toBeGreaterThanOrEqual(0)
     expect(teaching).toBeLessThan(remembered)
-    expect(remembered).toBeLessThan(task)
   })
 
   it("injects nothing for a present-but-empty memory snapshot, declared beside system teaching", async () => {
@@ -495,7 +493,7 @@ describe("the contract profile", () => {
     const code = await run({})
     expect(code.armed).toMatchObject({ readOnlyCap: 0, repeatCap: 0, narrowingCap: 0, revalidations: 0 })
     for (const system of code.systems) {
-      expect(system.join("\n")).toContain("Top-level bindings persist")
+      expect(system.join("\n")).toContain("Variables persist")
       expect(system.join("\n")).toContain("app/theme/set")
       expect(system.join("\n")).not.toContain("- History:")
       expect(system).not.toContain(Checkpointed.unpinnedFact)

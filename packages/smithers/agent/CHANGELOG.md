@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Code Mode keeps the request in a user message across cells. A host that provides the shell flow also supplies an example call.
+
 - Workspace cells now see the object that each standard file and shell call
   accepts. In particular, `apply_patch` takes `{ input: patch }`.
 

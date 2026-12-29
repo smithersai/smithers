@@ -626,6 +626,8 @@ describe("the standard capability catalog", () => {
     expect(text).toContain("edit {path, oldString, newString")
     expect(text).toContain("apply_patch {input}")
     expect(text).toContain("bash {command}")
+    expect(text).toContain("console.log(await ctx.call(\"bash\", {command: \"ls\"}))")
+    expect(text).toContain("No imports")
     expect(text).toContain("exitCode")
     expect(text).not.toContain("FREEFORM")
     expect(text.length).toBeLessThan(1600)

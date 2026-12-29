@@ -559,33 +559,30 @@ const opening = (
   if (options.memory !== undefined && memory.length > 0) {
     declared.push(CellTurn.memorySegment(memory, options.memory.digest))
   }
+  // Keep the task across cells without elevating a user's request to
+  // system instructions. Supervised runs retain their original contract.
+  if (options.profile === "code") {
+    declared.push({ kind: "instructions", zone: "prefix", content: [ModelRequest.Message.user(options.prompt)] })
+  } else {
+    declared.push(
+      {
+        kind: "instructions",
+        zone: "prefix",
+        content: [ModelRequest.SystemPart.make({ text: `The task for this run:\n\n${options.prompt}` })]
+      },
+      {
+        kind: "transcript",
+        zone: "tail",
+        content: [
+          ModelRequest.Message.user(
+            "Begin. Your task and environment are in the system context above and remain visible every frame."
+          )
+        ]
+      }
+    )
+  }
   return CellTurn.teach(
-    ContextWindow.make({
-      modelId: options.seat.modelId,
-      segments: [
-        ...declared,
-        // The task itself is a PREFIX segment, so it survives compaction: a
-        // benchmark run made the intended fix, forgot the environment teaching
-        // that lived only in the opening prompt, and parked asking a human for
-        // what the prompt had told it.
-        {
-          kind: "instructions",
-          zone: "prefix",
-          content: [ModelRequest.SystemPart.make({ text: `The task for this run:\n\n${options.prompt}` })]
-        },
-        {
-          kind: "transcript",
-          zone: options.profile === "code" ? "prefix" : "tail",
-          content: [
-            ModelRequest.Message.user(
-              options.profile === "code" ?
-                "Begin." :
-                "Begin. Your task and environment are in the system context above and remain visible every frame."
-            )
-          ]
-        }
-      ]
-    }),
+    ContextWindow.make({ modelId: options.seat.modelId, segments: declared }),
     flows,
     options.environment,
     stanceOf(options),

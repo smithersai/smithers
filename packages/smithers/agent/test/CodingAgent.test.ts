@@ -120,6 +120,26 @@ describe("CodingAgent", () => {
     }
   })
 
+  it("keeps the task as a user message and exposes it to later cells", async () => {
+    const task = "Check the input."
+    const prompts: Array<ReturnType<typeof ScriptedModel.transcript>> = []
+    const host = reviewer.layer.pipe(
+      Layer.provideMerge(CodingAgent.layerHost()),
+      Layer.provideMerge(services((request) => {
+        prompts.push(ScriptedModel.transcript(request))
+        const cell = prompts.length === 1 ? "console.log(7)" : "ctx.done(ctx.task)"
+        return { name: "task", text: "```cell\n" + cell + "\n```" }
+      }))
+    )
+    const answer = await Effect.runPromise(reviewer.run(task).pipe(Effect.provide(host)))
+    expect(prompts).toHaveLength(2)
+    for (const prompt of prompts) {
+      expect(prompt.filter((message) => message.content.includes(task))).toEqual([{ role: "user", content: task }])
+      expect(prompt.some((message) => message.content === "Begin.")).toBe(false)
+    }
+    expect(answer).toBe(task)
+  })
+
   it("asks again for identical observations in new frames and replays the same execution", async () => {
     const prompts: Array<string> = []
     const host = reviewer.layer.pipe(
