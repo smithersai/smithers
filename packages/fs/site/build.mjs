@@ -17,7 +17,7 @@ const bark = `<svg aria-hidden="true" width="0" height="0" style="position:absol
 </defs></svg>`
 const sprout = read("sprout.svg")
 const deviceHead = sharedDeviceHead.replace('href="https://smithers.sh/apple-touch-icon.png"', 'href="/apple-touch-icon.png"')
-const github = "https://github.com/smithersai/sfs"
+const productRepo = "https://github.com/smithersai/grove"
 const link = (h, href, text) => h.a.attr("href", href).children(text)
 const card = "https://grovefs.org/og.png"
 const cardAlt = "Grove · Give each agent a folder without copying the whole repo."
@@ -44,7 +44,7 @@ async function page(name, summary, view, path = "/") {
     h.header.children(
       h.a.class("logo").attr("href", "/").attr("aria-label", "Grove home").children("{{mark}}", h.b.children("Grove")),
       h.nav.attr("aria-label", "Resources").children(link(h, "/docs/", "Docs"),
-        guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("{{star}}", "Star on GitHub"))
+        guide ? link(h, productRepo, "GitHub") : h.a.attr("href", productRepo).children("{{star}}", "Star on GitHub"))
     ), view(h)
   ))
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)

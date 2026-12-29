@@ -4,6 +4,8 @@ Grove gives people and agents separate workspaces on shared file content. Open a
 
 Open [the workspace](/app/) and select **Choose a folder** to work locally. For a public GitHub repository, open **Advanced**. Importing it requests the tree and file previews from GitHub over the network.
 
+Try [the four-byte example on GitHub](https://github.com/smithersai/grove) to see what happens when two branches share a file and one changes.
+
 ## Storage at a glance
 
 Fork a branch in the browser workspace. **Tab files** shows the content used and saved across this project. Expand it for exact bytes and the full-copy baseline. The [storage guide](storage.md) explains CitC, private edits, branch sync and team boundaries.

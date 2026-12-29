@@ -592,6 +592,30 @@ test("docs preserve every code example, table row, current page and mobile navig
   assert.match(await p.locator(":target").innerText(), /^sfs add/)
 })
 
+const productRepo = "https://github.com/smithersai/grove"
+const sfsRepo = "https://github.com/smithersai/sfs"
+const benchmark = sfsRepo + "/blob/main/bench/results.md"
+
+test("Grove’s star and docs link to the product while SFS retains its source and benchmark links", async t => {
+  const p = await open(t)
+  for (const width of [390, 1280]) {
+    await p.setViewportSize({ width, height: 780 })
+    await p.goto(origin + "/")
+    const star = p.getByRole("link", { name: "Star on GitHub", exact: true })
+    assert.ok(await star.isVisible())
+    assert.equal(await star.getAttribute("href"), productRepo)
+    assert.equal(await p.getByRole("link", { name: /How we measured/ }).getAttribute("href"), benchmark)
+    await p.goto(origin + "/docs/")
+    const github = p.locator("header").getByRole("link", { name: "GitHub", exact: true })
+    assert.ok(await github.isVisible())
+    assert.equal(await github.getAttribute("href"), productRepo)
+  }
+  await p.goto(origin + "/docs/storage/")
+  assert.equal(await p.getByRole("link", { name: "SFS core" }).getAttribute("href"), sfsRepo)
+  await p.goto(origin + "/docs/quickstart/")
+  assert.ok((await p.locator("main").innerText()).includes("git clone " + sfsRepo + " "))
+})
+
 test("every local link resolves, external destinations match and pages fit 200 KB", async t => {
   const p = await open(t)
   const urls = new Set()
@@ -602,6 +626,7 @@ test("every local link resolves, external destinations match and pages fit 200 K
     t.diagnostic(path + " " + bytes + " bytes excluding fonts, uncompressed")
     await p.goto(origin + path)
     assert.equal(await p.locator("main h1").count(), 1)
+    assert.equal(await p.locator("header nav a").last().getAttribute("href"), productRepo, path)
     const ids = await p.locator("[id]").evaluateAll(nodes => nodes.map(n => n.id))
     assert.equal(ids.length, new Set(ids).size, path)
     for (const url of await p.locator("a").evaluateAll(nodes => nodes.map(n => n.href))) urls.add(url)
@@ -609,7 +634,8 @@ test("every local link resolves, external destinations match and pages fit 200 K
   for (const href of urls) {
     const url = new URL(href)
     if (url.origin !== origin) {
-      assert.match(href, /^https:\/\/github\.com\/smithersai\/(sfs|hub)(\/blob\/main\/(bench\/results|src\/ws\/agents)\.md)?$/)
+      assert.ok([productRepo, sfsRepo, benchmark, sfsRepo + "/blob/main/src/ws/agents.md",
+        "https://github.com/smithersai/hub"].includes(href), href)
     } else {
       assert.equal((await p.goto(href))?.status() ?? 200, 200)
       if (url.hash) assert.equal(await p.locator(url.hash).count(), 1, href)

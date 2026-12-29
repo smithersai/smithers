@@ -22,6 +22,10 @@ Open [the local workspace](http://127.0.0.1:8080/app/) directly. The static serv
 3. After deployment, hand off the exact web commit and URL, screenshots, dimensions, inputs and outcomes to the native owner in smithersai/hub under grove/desktop. Repeat the scenario at comparable window sizes. Compare layout, wording, controls, transitions, focus, errors and state changes side by side. Report unsupported steps as gaps.
 4. Record the reason for each intentional difference, such as a native folder picker, persistent local work, Git permissions or a different storage scope. Keep native performance and OS integration. Differences in capability do not justify unrelated design drift.
 
+## Public project
+
+The homepage star and documentation header lead to [smithersai/grove](https://github.com/smithersai/grove). Its README contains the first browser exercise and links to the implementations. Keep the four-byte example aligned with the browser workspace. Verify the public README and links without signing in before changing the destination. SFS installation, implementation and benchmark links belong to [smithersai/sfs](https://github.com/smithersai/sfs).
+
 ## Site files
 
 | To change | Edit |
