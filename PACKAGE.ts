@@ -847,7 +847,8 @@ const ci = Smithers.GithubCiGen({
             ".github/workflows/product.yml",
             ".github/workflows/public-install.yml",
             ".github/workflows/uphill.yml",
-            ".github/workflows/patterns-browser.yml"
+            ".github/workflows/patterns-browser.yml",
+            ".github/workflows/mvp-runner.yml"
           ]
         })
       }),

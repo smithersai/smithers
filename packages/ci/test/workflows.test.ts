@@ -178,7 +178,7 @@ describe("every workflow", () => {
   it("is linted by actionlint, in CI and before a release", () => {
     // Syntax checks include workflows outside the release toolchain's policy tests.
     // The tracked hygiene gate independently checks this list against the tree.
-    const expected = [...names, "design", "patterns-browser", "product", "public-install", "uphill"]
+    const expected = [...names, "design", "mvp-runner", "patterns-browser", "product", "public-install", "uphill"]
       .map((name) => `.github/workflows/${name}.yml`).sort()
     const lints = steps.filter(({ step }) => step.uses?.startsWith("docker://rhysd/actionlint@"))
     expect(lints.map(({ file }) => file).sort()).toEqual(["ci", "release"])

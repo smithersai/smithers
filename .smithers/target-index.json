@@ -15145,6 +15145,10 @@
       {
         "kind": "file",
         "path": ".github/workflows/patterns-browser.yml"
+      },
+      {
+        "kind": "file",
+        "path": ".github/workflows/mvp-runner.yml"
       }
     ],
     "outputs": [
