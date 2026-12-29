@@ -161,10 +161,14 @@ else {
      * with the script on stdin as `curl | sh` does.
      */
     terminal: (args = [], extra = {}, { redirect = "", typed = "", hidden } = {}) => {
-      const line = typeof args === "string"
+      const invocation = typeof args === "string"
         ? `exec /bin/sh -s -- ${args} < "$INSTALLER"`
         : `exec ${[command, ...args].map(quote).join(" ")}${redirect}`
+      // util-linux script runs -c with $SHELL. The shell being tested is
+      // installer input and need not be installed on the machine running CI.
       const config = { ...options(extra), input: typed }
+      const line = `export SHELL=${quote(config.env.SHELL)}; ${invocation}`
+      config.env.SHELL = "/bin/sh"
       if (hidden !== undefined) {
         for (const marker of ["hidden", "restored"]) rmSync(join(log, marker), { force: true })
         const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", `read -r header || read -r header; ${line}`]
@@ -1023,6 +1027,9 @@ test("setup prints a line to copy when it cannot edit the profile safely", termi
   copies({ ZDOTDIR: join(box.dir, "missing") }, `  ${pathLine(box)}\n`)
   copies({ SHELL: "/bin/sh" }, `  ${pathLine(box)}\n`)
   copies({ SHELL: "/usr/bin/fish" }, `  fish_add_path ${quote(join(box.root, "bin"))}\n`)
+  const absent = join(box.dir, "uninstalled shell", "fish")
+  assert.equal(existsSync(absent), false)
+  copies({ SHELL: absent }, `  fish_add_path ${quote(join(box.root, "bin"))}\n`)
   assert.deepEqual(readdirSync(box.home), [".smthrs"])
 })
 
