@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -150,6 +150,22 @@ test("a build-cli holding both recorders, static, for their machines and executa
     const passed = spawnSync(process.execPath, [gateProgram, packs], { encoding: "utf8" })
     assert.equal(passed.status, 0, passed.stderr)
     assert.match(passed.stdout, /ships smthrs-observe for x86_64 and aarch64, executable after npm install and bunx/)
+  }))
+
+test("the gate installs the packed recorder when Node and npm live in separate directories", () =>
+  inTemporary(async (root) => {
+    const { packs } = packWith(root, right())
+    // Node resolves symlinks in execPath. Give the real binary its own directory.
+    const node = join(root, "node")
+    try {
+      linkSync(process.execPath, node)
+    } catch (error) {
+      if (!["EXDEV", "EPERM", "EACCES", "EROFS"].includes(error.code)) throw error
+      copyFileSync(process.execPath, node)
+    }
+    const result = spawnSync(node, [gateProgram, packs], { encoding: "utf8" })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /executable after npm install and bunx/)
   }))
 
 test("the gate fails a pack without the aarch64 recorder, naming the file", () =>
