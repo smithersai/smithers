@@ -625,35 +625,39 @@ describe("the hold on a workspace's machines", () => {
     expect(await Fs.readdir(turn)).toEqual(["unknown-owner"])
   })
 
-  unprivilegedIt("keeps a turn when the operating system denies checking its owner", async () => {
-    const base = await directory("denied-owner")
+  // Observe two actual directory reads instead of relying on a timer to fire
+  // after the OS probe. A busy worker can otherwise stop before the first read.
+  const expectRetainedOwner = async (pid: number) => {
+    const base = await directory("retained-owner")
     const path = Path.join(base, "lock")
-    const live = "1-0000000000000001"
+    const live = `${pid}-0000000000000001`
     const turn = `${path}.turn`
-    await write(turn, live, "")
-    await expect(Machine.unstale(path, AbortSignal.timeout(250), "darwin")).rejects.toMatchObject({
-      name: "TimeoutError"
-    })
-    expect(await Fs.readdir(turn)).toEqual([live])
-  })
-
-  posixIt("preserves an owner when its liveness probe returns EPERM, even under the same uid", async () => {
-    const base = await directory("denied-probe")
-    const path = Path.join(base, "lock")
-    const turn = `${path}.turn`
-    const live = `${process.pid}-0000000000000001`
     await write(turn, live, "")
     const stop = new AbortController()
-    const probe = vi.spyOn(process, "kill").mockImplementationOnce(() => {
-      stop.abort()
-      throw Object.assign(new Error("permission denied"), { code: "EPERM" })
-    })
+    let reads = 0
+    await expect(Machine.unstale(path, stop.signal, "darwin", {
+      ...Fs,
+      readdir: async (directory) => {
+        const entries = await Fs.readdir(directory)
+        expect(entries).toEqual([live])
+        if (++reads === 2) stop.abort()
+        return entries
+      }
+    })).rejects.toMatchObject({ name: "AbortError" })
+    expect(reads).toBe(2)
+    expect(await Fs.readdir(turn)).toEqual([live])
+  }
+
+  unprivilegedIt("keeps a system turn even when the operating system denies checking its owner", async () => {
+    await expectRetainedOwner(1)
+  })
+
+  posixIt("keeps a turn held by another live build under the same uid", async () => {
+    const child = await otherHold(Path.join(await lockDirectory(), "other"))
     try {
-      await expect(Machine.unstale(path, stop.signal, "darwin")).rejects.toMatchObject({ name: "AbortError" })
-      expect(probe).toHaveBeenCalledWith(process.pid, 0)
-      expect(await Fs.readdir(turn)).toEqual([live])
+      await expectRetainedOwner(child.pid!)
     } finally {
-      probe.mockRestore()
+      await killed(child)
     }
   })
 
