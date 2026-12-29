@@ -1852,13 +1852,23 @@ describe("recording what a run read", () => {
     `100 openat(AT_FDCWD<${root}>, ${JSON.stringify(name)}, O_RDONLY) = -1 ENOENT (No such file or directory)`
 
   it("asks for the status of each path once while it reads a trace", async () => {
-    const { outside, root } = await setup()
+    const fixture = await setup()
+    // strace names POSIX paths even when the files backing this test live on a Windows drive.
+    // Count requests for the actual files, including aliases that resolve to the same path.
+    const root = "/ws"
+    const outside = "/outside.txt"
+    const host = (path: string) => Path.join(fixture.base, path)
     const asked = new Map<string, number>()
+    const { defaultIo } = ObservedReads
     const io: ObservedReads.Io = {
-      ...ObservedReads.defaultIo,
+      readlink: (path) => defaultIo.readlink(host(path)),
+      readdir: (path) => defaultIo.readdir(host(path)),
+      readFile: (path) => defaultIo.readFile(host(path)),
+      head: (path, length) => defaultIo.head(host(path), length),
       lstat: (path) => {
-        asked.set(path, (asked.get(path) ?? 0) + 1)
-        return ObservedReads.defaultIo.lstat(path)
+        const file = host(path)
+        asked.set(file, (asked.get(file) ?? 0) + 1)
+        return defaultIo.lstat(file)
       }
     }
     const lines = [
@@ -1880,8 +1890,10 @@ describe("recording what a run read", () => {
     expect(value.reads.map(([path]) => path)).toEqual([outside, "src/a.txt", "src/b.txt", "src/none.txt"])
     // Resolving each path, measuring it and checking that it did not change while the run ran take one answer.
     expect([...asked].filter(([, count]) => count > 1)).toEqual([])
-    expect(asked.get(Path.join(root, "src", "a.txt"))).toBe(1)
-    expect(asked.get(outside)).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "a.txt"))).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "b.txt"))).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "none.txt"))).toBe(1)
+    expect(asked.get(fixture.outside)).toBe(1)
   })
 
   it("takes a file the run moved into place inside a directory for the run's own", async () => {
