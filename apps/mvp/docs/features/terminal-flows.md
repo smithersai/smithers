@@ -4,8 +4,10 @@ The [terminal installer](../../../../packages/smithers/docs/terminal-install.md)
 
 Open `smthrs` in the project. Sign in with an installed Codex or Claude Code,
 enter an OpenAI or Anthropic key for this session or try a practice repair.
-You can also press Enter to look around. Use `/login` or `/connect` when
-ready. If you write a message first, setup keeps it as an unsent draft.
+You can also press Enter to look around. In a new folder without Git
+or ripgrep, `@` offers visible files in that folder. Repositories and
+folders with `.ignore` or `.rgignore` still need Git or ripgrep. Use `/help` to browse commands
+and `/login` or `/connect` to connect a model. If you write a message first, setup keeps it as an unsent draft.
 Review the message and press Enter to send it. Ask Smithers to fix a file.
 Inspect the proposed edit before approving it. To pick up where you left
 off, run `smthrs -c` in the same directory.

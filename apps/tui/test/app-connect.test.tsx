@@ -102,6 +102,15 @@ test("with no menu, a message starts nothing, says how to connect and stays in t
   expect(connects).toEqual([])
 })
 
+test("/help opens the command list before a model is connected", async () => {
+  await mount(Models.unconnected)
+  await enter("/help")
+  await until(() => setup!.captureCharFrame().includes("/model"))
+  expect(setup!.captureCharFrame()).not.toContain("Unknown command")
+  expect(runs).toBe(0)
+  expect(connects).toEqual([])
+})
+
 test("a first message opens setup without starting a turn or writing the message", async () => {
   await mount(Models.unconnected)
   await enter("fix the failing test")

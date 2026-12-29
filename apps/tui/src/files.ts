@@ -7,6 +7,8 @@ import * as Log from "./log.ts"
  * file the agent just wrote shows up.
  */
 import { execFile } from "node:child_process"
+import { lstat, opendir, realpath } from "node:fs/promises"
+import { dirname, join } from "node:path"
 
 const maxFiles = 20_000
 const freshMs = 5_000
@@ -43,14 +45,47 @@ const run = (
       { cwd, encoding: "buffer", timeout, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 },
       (error, stdout) => {
         if (error) Log.write(`files.${command}`, error)
+        // An installed rg can legitimately return no matches. Never second-guess
+        // its filters or undo a timeout by starting another search.
+        if (command === "rg" && error && error.code !== "ENOENT") return resolve([])
         resolve(error ? undefined : parse(stdout))
       }
     )
   })
 
+// On a fresh machine a folder of sample files may have neither Git nor ripgrep.
+// Stay in that folder and leave repositories and ignore rules to the tools.
+// Like rg, only apply Git ignore rules inside a repository. A global ~/.gitignore
+// does not turn every folder under home into a repository.
+const markers = [".git", ".jj", ".ignore", ".rgignore"]
+
+const plainFolder = async (cwd: string): Promise<Array<string>> => {
+  try {
+    const root = await realpath(cwd)
+    for (let dir = root;; dir = dirname(dir)) {
+      const marked = await Promise.all(
+        markers.map((name) =>
+          lstat(join(dir, name)).then(() => true, (error: NodeJS.ErrnoException) => error.code !== "ENOENT")
+        )
+      )
+      if (marked.includes(true)) return []
+      if (dirname(dir) === dir) break
+    }
+    const paths: Array<string> = []
+    let checked = 0
+    for await (const entry of await opendir(root)) {
+      if (++checked > maxFiles) break
+      if (entry.isFile() && !entry.name.startsWith(".") && !entry.name.includes("\uFFFD")) paths.push(entry.name)
+    }
+    return paths
+  } catch {
+    return []
+  }
+}
+
 export const list = async (cwd: string, timeoutMs = 2_000): Promise<ReadonlyArray<string>> =>
   await run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd, timeoutMs) ??
-    await run("rg", ["--files", "--null"], cwd, timeoutMs) ?? []
+    await run("rg", ["--files", "--null"], cwd, timeoutMs) ?? await plainFolder(cwd)
 
 /** `list`, cached for a few seconds. */
 export const lister = (

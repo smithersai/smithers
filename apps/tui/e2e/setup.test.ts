@@ -68,6 +68,21 @@ test("a machine with no model runs the practice repair, returns to the menu and 
   expect(readdirSync(scratch).filter((name) => name.startsWith("smthrs-try-"))).toEqual([])
 }, 90_000)
 
+test("a file in a plain folder can be mentioned before sign-in", async () => {
+  const { tui } = await bare({ files: { "math.js": "export const add = (a, b) => a - b" } })
+  await tui.press(key.enter)
+  await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat")
+  await tui.type("@m")
+  await tui.until((screen) => screen.includes("math.js"), 15_000, "file suggestion")
+  await tui.press(key.tab)
+  await tui.until((screen) => screen.includes("@math.js"), 15_000, "inserted mention")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => !screen.includes("@math.js"), 15_000, "empty composer")
+  await tui.type("/exit")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+}, 120_000)
+
 test("a person looks around without a model, then connects one and keeps the conversation", async () => {
   const { tui } = await bare({ saved: true })
   await tui.press(key.enter)

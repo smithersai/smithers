@@ -1681,6 +1681,9 @@ export function App(props: AppProps) {
     if (parsed === undefined) return false
     const { name: verb, argument } = parsed
     switch (verb) {
+      case "help":
+        setPicker({ kind: "palette", query: "/", selected: 0 })
+        return true
       case "summary":
         showTab("summary")
         return true
