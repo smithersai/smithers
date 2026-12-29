@@ -214,10 +214,17 @@ to one file, and `emptyLabel` covers an empty or unparseable patch.
 `unsafeCSS` takes trusted, static host CSS for pierre's shadow surface; never
 pass it repository content.
 
-`normalizeDiffPath` decodes git's quoted, octal-escaped path form and strips a
-leading `a/` or `b/`. `selectedPath` first looks for an exact repository path, then
-tries removing one git prefix. When a patch contains both `file.ts` and
-`a/file.ts`, selecting `a/file.ts` shows only the file in the `a` directory.
+`normalizeDiffPath` decodes Git's quoted path form and removes one leading
+`a/` or `b/`. Pass the repository path directly to `selectedPath`, including
+literal quotes, backslashes and spaces at either end. A current path takes
+precedence over the old name of a renamed file. If neither matches, you can
+also use a Git prefix or a quoted path. When both `file.ts` and `a/file.ts`
+changed, `a/file.ts` opens the file in the `a` directory. An unmatched
+selection shows `emptyLabel` (by default, `No diff`).
+
+If a patch deletes and adds the same path, both sections appear in patch
+order. Each item has a distinct ID. Read the repository path from
+`item.fileDiff.name` on a diff item.
 
 Syntax token colors follow the resolved `mode` and `palette`, which default to
 the document's theme and palette. `diffsThemeForMode` selects
