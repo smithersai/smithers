@@ -57,7 +57,11 @@ const retold = 3
  * The conversation so far, oldest first: its answered turns, and in their
  * places the last turns that were stopped, killed or failed, with their steps.
  */
-const told = (records: ReadonlyArray<Session.Record>, tabs: ReadonlyArray<Tab>): ReadonlyArray<Context.Entry> => {
+const told = (
+  records: ReadonlyArray<Session.Record>,
+  tabs: ReadonlyArray<Tab>,
+  plugin: Host.Host["plugin"]
+): ReadonlyArray<Context.Entry> => {
   const history = [...Session.restore(records).entries]
   const roots = tabs.filter(isRoot)
   const starts = records.flatMap((record, index) => record.type === "user" && record.steered !== true ? [index] : [])
@@ -93,7 +97,8 @@ const told = (records: ReadonlyArray<Session.Record>, tabs: ReadonlyArray<Tab>):
         asked.text,
         Session.restore(own).transcript,
         "This run stopped before it finished. Its steps so far:",
-        message
+        message,
+        plugin
       )
     )
   }
@@ -105,7 +110,8 @@ export const conversation = (
   cwd: string,
   continued: boolean,
   /** Told once when the disk refuses the conversation; the turn still runs. */
-  unsaved: (failure: Session.WriteFailed) => void = () => {}
+  unsaved: (failure: Session.WriteFailed) => void = () => {},
+  plugin?: Host.Host["plugin"]
 ): Conversation | { readonly error: string } => {
   const guarded = (writer: Session.Writer) => Session.guarded(writer, unsaved)
   const file = continued ? Session.latest(cwd) : undefined
@@ -132,7 +138,7 @@ export const conversation = (
   const turns = workspace.tabs.filter(isRoot).length
   return {
     writer,
-    history: told(recovered.records, workspace.tabs),
+    history: told(recovered.records, workspace.tabs, plugin),
     root: turns === 0 ? rootId : `${rootId}-${turns + 1}`
   }
 }

@@ -94,7 +94,8 @@ export const run = async (
     const conversation = Print.conversation(
       cwd,
       values.continue === true,
-      (failure) => console.error(Failures.line("session", failure, `Details: ${Log.path()}`))
+      (failure) => console.error(Failures.line("session", failure, `Details: ${Log.path()}`)),
+      host.plugin
     )
     if ("error" in conversation) {
       await host.dispose()

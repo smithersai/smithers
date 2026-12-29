@@ -288,6 +288,38 @@ it("continues a killed run from its worker's steps, and never restarts that work
   expect(JSON.stringify(next.history[0])).toContain("renamed src/index.js")
 })
 
+for (const [plugin, kept] of [["code", 1], ["workspace", 2], ["supervised", 4]] as const) {
+  it(`bounds the steps retold after an interrupted ${plugin} turn and keeps the journal`, async () => {
+    const { host, inputs } = fake()
+    const opened = open(host.cwd, false)
+    void Print.run({
+      host,
+      prompt: "Update both files",
+      workerSeat: "worker:test",
+      delegable: [],
+      conversation: opened
+    })
+    await tick()
+    const step = (event: object) => inputs.get(Print.rootId)!.onEvent(event as never)
+    const files = ["first", "second", "third", "fourth"]
+    for (const name of files) {
+      step({ _tag: "cell-produced", cell: { text: "read " + name } })
+      step({ _tag: "cell-printed", text: "receipt " + name })
+      step({ _tag: "cell-settled", outcome: { _tag: "settled" } })
+    }
+    const next = Print.conversation(host.cwd, true, undefined, plugin)
+    if ("error" in next) throw new Error(next.error)
+    const text = JSON.stringify(next.history)
+    expect(text).toContain("Update both files")
+    expect(files.filter((name) => text.includes("receipt " + name))).toEqual(files.slice(-kept))
+    expect(files.filter((name) => text.includes("read " + name))).toEqual(files.slice(-kept))
+    expect(text.includes("Prior transcript truncated.")).toBe(kept < files.length)
+    const saved = Session.restore(Session.load(opened.writer.file))
+    const worker = saved.workspace.tabs.find((tab) => tab.id === Print.rootId)!
+    expect(JSON.stringify(Session.load(worker.file))).toContain("receipt first")
+  })
+}
+
 it("shows a printed answer when a terminal opens the conversation", async () => {
   const { host, inputs, controls } = fake()
   const conversation = open(host.cwd, false)

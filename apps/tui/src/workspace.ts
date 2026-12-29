@@ -116,9 +116,12 @@ export const unfinished = (
   prompt: string,
   transcript: Transcript.Transcript,
   lead: string,
-  lastError?: string
+  lastError?: string,
+  plugin?: Host.Host["plugin"]
 ): Extract<Context.Entry, { kind: "exchange" }> => {
-  const cells = transcript.items.filter((item) => item.kind === "cell")
+  const all = transcript.items.filter((item) => item.kind === "cell")
+  // Limit only what the next model sees. The journal retains every step.
+  const cells = plugin === "code" ? all.slice(-1) : plugin === "workspace" ? all.slice(-2) : all
   const output = cells.map((item) =>
     `Step ${item.index} output: ${item.printed.slice(-4_000)}${
       item.error === undefined ? "" : `\nError: ${item.error.slice(-1_000)}`
@@ -133,7 +136,7 @@ export const unfinished = (
       : []
   ).join("\n")
   const truncated = output.length > 12_000 || sources.length > 5_000 || notes.length > 1_000 ||
-    cells.length > 6 ||
+    cells.length < all.length || cells.length > 6 ||
     cells.some((item) => item.source.length > 1_000 || item.printed.length > 4_000 || (item.error?.length ?? 0) > 1_000)
   return {
     kind: "exchange",
@@ -697,7 +700,8 @@ export class Workspace {
       tab.prompt,
       transcript,
       "Continue the same worker task from this prior run. Do not repeat completed steps.",
-      lastError
+      lastError,
+      this.options.host.plugin
     )
   }
   private relaunch(tab: Tab): void {
