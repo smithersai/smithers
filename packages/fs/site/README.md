@@ -4,7 +4,6 @@ A painted homepage, live agent connections and docs for **Grove** ([smithersai/s
 
 ```sh
 node packages/fs/site/build.mjs
-node --test packages/fs/site/site.browser.mjs
 python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
 ```
 
@@ -26,6 +25,31 @@ and legacy links on `trees.smithers.sh`. Keep the Worker and stack IDs stable.
 
 Run `node packages/fs/site/cards.mjs` after changing the lead, sprout mark or forest art.
 Commit both generated PNGs in `art/`. Grove serves the link preview and home screen icon itself.
+
+## Testing
+
+Run the same checks as the Design workflow from the repository root after
+installing the workspace dependencies. Install Chromium once per Playwright version.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+bash packages/fs/site/check.sh
+```
+
+The check builds the site, requires 100% line, branch and function coverage in
+`agent.mjs` and `oauth.mjs`, and exercises the comparison script in temporary Git
+repositories. Chromium tests cover the homepage, pairing and browser workspace.
+They use a local Worker, temporary signing keys and disposable files. The workspace
+tests control GitHub responses to reproduce delays and errors without network access.
+
+After a build, run just the Playwright specs with the first command below. The
+second explicitly targets the public workspace for a post-deploy check. It uses
+synthetic files and skips pairing. Neither command needs a live account.
+
+```sh
+pnpm exec playwright test --config packages/fs/site/playwright.config.mjs
+GROVE_LIVE=1 pnpm exec playwright test --config packages/fs/site/playwright.config.mjs workspace.spec.mjs
+```
 
 ## Forest homepage
 

@@ -39,8 +39,9 @@ export function mount(root) {
     terminal, el("small", "Requires separate Cloud access."))
   root.replaceChildren(home)
 
-  async function github(path) {
-    const response = await fetch("https://api.github.com/repos/" + path, { credentials: "omit", referrerPolicy: "no-referrer" })
+  let pendingRepo
+  async function github(path, signal) {
+    const response = await fetch("https://api.github.com/repos/" + path, { credentials: "omit", referrerPolicy: "no-referrer", signal })
     if (!response.ok) throw new Error("GitHub couldn’t open that public repo or has reached its request limit.")
     return response.json()
   }
@@ -53,10 +54,13 @@ export function mount(root) {
     }
     notice.textContent = "Reading the file tree…"
     open.disabled = true
+    const request = new AbortController()
+    pendingRepo = request
     try {
-      const info = await github(name)
+      const info = await github(name, request.signal)
       const branch = info.default_branch
-      const data = await github(name + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1")
+      const data = await github(name + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1", request.signal)
+      if (request.signal.aborted) return
       if (data.truncated) throw new Error("This tree exceeds GitHub’s limit. Choose its local folder instead.")
       const files = new Map()
       for (const entry of data.tree) {
@@ -71,8 +75,9 @@ export function mount(root) {
       }
       workspace(name, branch, files)
     } catch (error) {
-      notice.textContent = error.message
+      if (!request.signal.aborted) notice.textContent = error.message
     } finally {
+      pendingRepo = null
       open.disabled = false
     }
   }
@@ -85,6 +90,8 @@ export function mount(root) {
       name = dir
       files.set(parts.join("/"), file)
     }
+    // A later folder selection owns the editor, even if GitHub is still loading.
+    if (files.size) pendingRepo?.abort()
     workspace(name, "main", files)
     local.value = ""
   }
@@ -205,6 +212,7 @@ export function mount(root) {
       paths()
       if (current) readFile(current)
     }
+    search.oninput = paths
     branches.onchange = () => { branch = branches.value; refresh() }
     bar.append(button("← Projects", () => {
       if (reading && !confirm("Close this workspace? Branches and edits in this tab will be discarded.")) return

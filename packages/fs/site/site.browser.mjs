@@ -1,6 +1,6 @@
 // node packages/fs/site/build.mjs && node --test packages/fs/site/site.browser.mjs
 import assert from "node:assert/strict"
-import { existsSync, globSync, mkdirSync, readFileSync } from "node:fs"
+import { globSync, mkdirSync, readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { extname, join } from "node:path"
 import { after, before, test } from "node:test"
@@ -37,7 +37,7 @@ before(async () => {
   const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH
   browser = await chromium.launch({
     args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
-    ...(executablePath ? { executablePath } : existsSync(chromium.executablePath()) ? {} : { channel: "chrome" })
+    executablePath
   })
 })
 after(async () => {

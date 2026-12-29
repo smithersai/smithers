@@ -2,53 +2,14 @@
 // Miniflare, so the production verifier and every RPC run with synthetic data.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { existsSync } from "node:fs"
-import { join } from "node:path"
-import { build } from "esbuild"
-import { exportJWK, generateKeyPair, SignJWT } from "jose"
-import { Miniflare, convertV4MiniflareOptions, Response as WorkerResponse } from "miniflare"
 import { chromium } from "playwright"
-import { issuer, metadata, metadataPath, resource } from "./oauth.mjs"
+import { metadata, metadataPath } from "./oauth.mjs"
+import { startGrove } from "./grove.fixture.mjs"
 
 test("OAuth discovery, grant isolation, tab approval, refresh, navigation and revocation", async t => {
-  const { privateKey, publicKey } = await generateKeyPair("RS256")
-  const key = { ...await exportJWK(publicKey), alg: "RS256", kid: "fixture" }
-  const issue = (claims = {}) => new SignJWT({
-    sub: "user_fixture", sid: "consent", client_id: "client_fixture", aud: resource, iss: issuer,
-    exp: Math.floor(Date.now() / 1000) + 300, ...claims
-  }).setProtectedHeader({ alg: "RS256", kid: "fixture" }).setIssuedAt().setJti(crypto.randomUUID()).sign(privateKey)
-  const bundle = await build({
-    entryPoints: [join(import.meta.dirname, "worker.mjs")], bundle: true, write: false,
-    format: "esm", platform: "browser", external: ["cloudflare:workers"]
-  })
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-11-01",
-    assets: { routerConfig: { has_user_worker: true }, directory: join(import.meta.dirname, "dist") },
-    durableObjects: { GROVE_SESSIONS: { className: "GroveSession", useSQLite: true } },
-    ratelimits: {
-      MCP_LIMIT: { namespace_id: "71031", simple: { limit: 240, period: 60 } },
-      SESSION_LIMIT: { namespace_id: "71032", simple: { limit: 30, period: 60 } }
-    },
-    outboundService(request) {
-      assert.equal(request.url, issuer + "/oauth2/jwks")
-      return WorkerResponse.json({ keys: [key] })
-    }
-  }))
-  t.after(() => mf.dispose())
-  const { origin } = await mf.ready
+  const { origin, issue, rpc, close } = await startGrove()
+  t.after(close)
   const user = await issue(), other = await issue({ sub: "user_other" })
-  async function rpc(method, params, token, status = 200) {
-    const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }
-    if (token) headers.Authorization = "Bearer " + token
-    const response = await fetch(origin + "/mcp", {
-      method: "POST", headers, redirect: "error", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-    })
-    if (response.status === 500) throw Error((await response.text()).split("\n")[0].slice(0, 154))
-    assert.equal(response.status, status, method)
-    if (status === 401) assert.ok(response.headers.get("WWW-Authenticate").includes(metadataPath))
-    const body = await response.json()
-    return body.result?.structuredContent ?? body.result ?? body.error
-  }
   for (const path of [metadataPath, "/.well-known/oauth-protected-resource"]) {
     assert.deepEqual(await (await fetch(origin + path)).json(), metadata)
   }
@@ -60,9 +21,7 @@ test("OAuth discovery, grant isolation, tab approval, refresh, navigation and re
   const listed = await rpc("tools/list", {}, user)
   assert.ok(listed.tools.some(tool => tool.name === "connect_grove"))
   const call = (name, args = {}, token = user) => rpc("tools/call", { name, arguments: args }, token)
-  const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE_PATH
-    ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH }
-    : existsSync(chromium.executablePath()) ? {} : { channel: "chrome" })
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH })
   t.after(() => browser.close())
   const errors = []
   async function tab(width) {

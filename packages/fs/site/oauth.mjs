@@ -24,8 +24,8 @@ export function challenge(invalid) {
 }
 
 const keys = createRemoteJWKSet(new URL("/oauth2/jwks", issuer))
-export async function grant(token) {
-  const { payload } = await jwtVerify(token, keys, {
+export async function grant(token, keySet = keys) {
+  const { payload } = await jwtVerify(token, keySet, {
     issuer, audience: resource, algorithms: ["RS256"],
     requiredClaims: ["exp", "iat", "sub", "client_id", "sid"]
   })
