@@ -150,7 +150,8 @@ describe("live CI", () => {
         args: ReadonlyArray<string>,
         planResponse: unknown,
         receipt: unknown,
-        exitCode = 0
+        exitCode = 0,
+        duringCheck?: () => void
       ) => {
         const smthrsCaptures: Array<ReadonlyArray<string>> = []
         const smthrsMonitors: Array<ReadonlyArray<string>> = []
@@ -171,6 +172,7 @@ describe("live CI", () => {
               smthrsMonitors.push(cmdArgs)
               smthrsMonitorEnvs.push(childEnv)
               const file = cmdArgs[cmdArgs.indexOf("--results-file") + 1]!
+              duringCheck?.()
               writeFileSync(file, JSON.stringify(receipt))
               return exitCode
             })
@@ -303,6 +305,17 @@ describe("live CI", () => {
       expect(remote.code).toBe(0)
       expect(remote.smthrsCaptures).toHaveLength(1)
       expect(remote.smthrsMonitors[0]).toEqual(expect.arrayContaining(["ci", "//:a", "--remote", "pool"]))
+
+      // Git reports an embedded checkout as one directory. Its contents cannot be fingerprinted.
+      const changed = await runWith(["--json"], {}, onePassed, 0, () => {
+        git(root, "init", "--quiet", "nested")
+        commit(join(root, "nested"), "nested", { "file.txt": "new" })
+      })
+      expect(changed.smthrsMonitors).toHaveLength(1)
+      expect(changed.code).toBe(2)
+      const dirty = await runWith(["--json"], {}, onePassed)
+      expect(dirty.code).toBe(4)
+      expect(dirty.smthrsMonitors).toHaveLength(0)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

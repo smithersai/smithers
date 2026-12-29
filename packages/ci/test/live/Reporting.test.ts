@@ -54,6 +54,8 @@ async function peer() {
   const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = []
   const state = {
     reads: 0,
+    commentReads: 0,
+    checkReads: 0,
     current: original,
     truncated: false,
     denyChecks: false,
@@ -62,7 +64,7 @@ async function peer() {
     // Reads of the tested merge that fail before one succeeds.
     mergeDown: 0,
     // Faults for the next matching writes: `lost` applies the write and drops the reply, `down` applies nothing.
-    faults: [] as Array<{ readonly channel: "check-runs" | "comments"; readonly kind: "lost" | "down" }>
+    faults: [] as Array<{ readonly channel: "check-runs" | "comments"; readonly kind: "lost" | "down" | "limited" }>
   }
   const progress = Promise.withResolvers<void>()
   const server = createServer(async (req, res) => {
@@ -82,7 +84,10 @@ async function peer() {
         state.reads++
         return respond(state.current)
       }
-      if (path === "/issues/7/comments") return respond(comments)
+      if (path === "/issues/7/comments") {
+        state.commentReads++
+        return respond(comments)
+      }
       if (path === "/git/commits/" + revision && state.mergeDown > 0) {
         state.mergeDown--
         res.writeHead(502)
@@ -95,6 +100,7 @@ async function peer() {
         [original.head.sha, revision].some((sha) => path === "/commits/" + sha + "/check-runs") &&
         url.searchParams.get("check_name") === "Smithers CI"
       ) {
+        state.checkReads++
         return respond({ total_count: checks.length + Number(state.truncated), check_runs: checks })
       }
       res.writeHead(404)
@@ -105,6 +111,10 @@ async function peer() {
     const body = JSON.parse(raw)
     const fault = state.faults.findIndex(({ channel }) => path.includes(channel))
     const kind = fault < 0 ? undefined : state.faults.splice(fault, 1)[0]!.kind
+    if (kind === "limited") {
+      res.writeHead(429, { "retry-after": "600" })
+      return respond({})
+    }
     if (kind === "down") {
       res.writeHead(502)
       return respond({})
@@ -236,6 +246,30 @@ it.each(["lost", "down"] as const)(
     expect(writes.slice(before)).toHaveLength(2)
   }
 )
+
+it.each(["comments", "check-runs"] as const)("retries only the unavailable %s channel", async (channel) => {
+  const { checks, comments, writes, state, origin } = await peer()
+  state.faults.push({ channel, kind: "down" })
+  await github(["finish"], finished, origin)
+  expect(checks).toMatchObject([{ status: "completed", conclusion: "failure" }])
+  expect(comments).toHaveLength(1)
+  expect(comments[0]!.body).toContain("Failed")
+  expect(writes).toHaveLength(2)
+  // Each round rechecks the head, but only the failed channel needs a second read.
+  expect(state.reads).toBe(2)
+  expect(state.commentReads).toBe(channel === "comments" ? 2 : 1)
+  expect(state.checkReads).toBe(channel === "check-runs" ? 2 : 1)
+})
+
+it("leaves a rate-limited check alone and still publishes the final comment", async () => {
+  const { checks, comments, state, origin } = await peer()
+  state.faults.push({ channel: "check-runs", kind: "limited" })
+  await github(["finish"], finished, origin)
+  expect(state.faults).toHaveLength(0)
+  expect(state.reads).toBe(1)
+  expect(checks).toHaveLength(0)
+  expect(comments[0]!.body).toContain("Failed")
+})
 
 it("creates the final check once when the run's first report never arrived", async () => {
   const { checks, comments, state, origin } = await peer()
