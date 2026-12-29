@@ -31,6 +31,8 @@
 
 ### Fixed
 
+- Stop Code Mode after five consecutive identical failures. A successful cell clears the count.
+
 - After a reply without a cell, Code Mode shows how to call an available shell flow. Rejected commands never run.
 
 - Code Mode exposes the user message through `ctx.task` and describes the JavaScript environment before the first cell.

@@ -4137,7 +4137,11 @@ const codeStep = (exit: Settling, outcome: Cell.Outcome): Effect.Effect<Step, Ha
       yield* close(exit, "resolved", transition._tag === "complete" ? transition.output : undefined)
       return { _tag: "Done" }
     }
-    return yield* finish(exit, yield* resumed(exit, ready))
+    const output = outcome._tag === "raised" && outcome.name === "TypeError" &&
+        outcome.message.includes("not a function") && exit.input.flows.length > 0
+      ? exit.printed + "\nFor a flow use await ctx.call(name, input) with an object."
+      : exit.printed
+    return yield* finish(exit, yield* resumed(exit, ready, {}, output))
   })
 
 const frame = (
@@ -4368,15 +4372,31 @@ const frame = (
       })
     }
 
-    const exit = settling(cell.digest, printed, {}, { mutated: false, checks: [] })
+    const failed = ran.calls.length > 0 && ran.calls.every((call) => !call.ok || call.failing)
+    const failure = ran.calls.some((call) => call.ok && !call.failing)
+      ? ""
+      : outcome._tag === "raised"
+      ? `cell threw ${outcome.name}: ${outcome.message}`
+      : failed
+      ? ran.calls.map((call) => `${call.flow}: ${call.summary}`).join("; ")
+      : ""
+    // The key names the calls as well as what they printed: five searches for
+    // five names that each match nothing print the same text, and each one is a
+    // new question, not a retry. Only the same calls failing the same way repeat.
+    const failureKey = failure === ""
+      ? ""
+      : `${failure.slice(0, 1_000)} (calls ${
+        Digest.digest(CanonicalJson.stringify(ran.calls.map((call) => call.subject)))
+      })`
+    const failureFrames = failureKey === "" ? 0 : failureKey === state.failureKey ? state.failureFrames + 1 : 1
+    const exit = settling(cell.digest, printed, { failureFrames, failureKey }, { mutated: false, checks: [] })
     if (simple) {
       return yield* codeStep({
         ...exit,
         facts: {
           truncatedOutputs: TruncatedOutput.retain(ran.captures),
           checkpointIds: [...state.checkpointIds, ...ran.minted],
-          failureFrames: 0,
-          failureKey: ""
+          ...exit.facts
         }
       }, outcome)
     }
@@ -4415,23 +4435,6 @@ const supervisedStep = (
     const written = Supervisor.prose(assistantText(answer))
     const { mutated } = accounting
     const { readOnlyFrames } = accounting.facts
-    const failed = ran.calls.length > 0 && ran.calls.every((call) => !call.ok || call.failing)
-    const failure = ran.calls.some((call) => call.ok && !call.failing)
-      ? ""
-      : outcome._tag === "raised"
-      ? `cell threw ${outcome.name}: ${outcome.message}`
-      : failed
-      ? ran.calls.map((call) => `${call.flow}: ${call.summary}`).join("; ")
-      : ""
-    // The key names the calls as well as what they printed: five searches for
-    // five names that each match nothing print the same text, and each one is a
-    // new question, not a retry. Only the same calls failing the same way repeat.
-    const failureKey = failure === ""
-      ? ""
-      : `${failure.slice(0, 1_000)} (calls ${
-        Digest.digest(CanonicalJson.stringify(ran.calls.map((call) => call.subject)))
-      })`
-    const failureFrames = failureKey === "" ? 0 : failureKey === state.failureKey ? state.failureFrames + 1 : 1
     const facts: Frame.StateChanges = ran.restored.size === 0 ? accounting.facts : {
       ...accounting.facts,
       withheldFlows: state.withheldFlows.filter((name) => !ran.restored.has(name))
@@ -4441,7 +4444,7 @@ const supervisedStep = (
     const { capped: skillsCapped, ...offered } = Supervision.catalog(input.flows, accounting.facts.callLedger)
     const exit: Settling = {
       ...base,
-      facts: { ...facts, failureFrames, failureKey },
+      facts: { ...facts, ...base.facts },
       written: { mutated, checks: accounting.frameChecks.map((check) => check.label) },
       offer: supervision.offer({
         frame: state.frame,

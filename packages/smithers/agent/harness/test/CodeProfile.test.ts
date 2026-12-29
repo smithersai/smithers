@@ -190,6 +190,27 @@ describe("code profile", () => {
     expect(waiting.engine.recorder.suspend).toHaveLength(1)
   })
 
+  it("stops repeated exceptions and explains how to call a host flow", async () => {
+    const { failure, model, engine } = await code({
+      flows: [descriptor("edit")],
+      script: Array.from({ length: 8 }, (_, i) => emits(`await ctx.edit("file", "a", "${i}")`))
+    }, 8)
+    expect(engine.recorder.calls).toHaveLength(0)
+    expect(String(failure)).toContain("Runaway guard: 5 consecutive frames")
+    expect(model.recorder.requests).toHaveLength(5)
+    expect(JSON.stringify(model.recorder.requests[1]!.messages.at(-1))).toContain("ctx.call(name, input)")
+  })
+
+  it("clears a failure on success and allows identical successful observations", async () => {
+    const errors = () => Array.from({ length: 4 }, () => emits("throw Error(\"retry\")"))
+    const prints = Array.from({ length: 6 }, () => emits("console.log(7)"))
+    const script = [...errors(), ...prints, ...errors(), emits("ctx.done(\"ok\")")]
+    const { failure, model, events } = await code({ script }, script.length)
+    expect(failure).toBeUndefined()
+    expect(model.recorder.requests).toHaveLength(script.length)
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "ok" }])
+  })
+
   it("stops at the final frame without buying another model call", async () => {
     const { failure, model, events } = await code({ script: [emits("console.log(\"last\")")] }, 1)
     expect(failure).toBeUndefined()
