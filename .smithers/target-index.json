@@ -163391,6 +163391,10 @@
       },
       {
         "kind": "file",
+        "path": "packages/smithers/test/fixtures/await-host-release.ts"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/test/fixtures/cli-exit-observer.ts"
       },
       {

@@ -97,7 +97,15 @@ async function workspaceDiffText(repoDir: string, prefix: string) {
 
   // NUL-delimited: a name may start or end with spaces or hold a newline.
   // `:/` and `--full-name` list the whole repository by root path, as `git diff` does, from any subdirectory.
-  const untracked = await runGit(repoDir, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ":/"])
+  const untracked = await runGit(repoDir, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--exclude-standard",
+    "--full-name",
+    "--",
+    ":/"
+  ])
   const root = prefix === "" ? repoDir : (await runGit(repoDir, ["rev-parse", "--show-toplevel"])).replace(/\n$/, "")
   const pieces = [tracked]
   for (const relPath of untracked.split("\0").filter((path) => path !== "")) {
