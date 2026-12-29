@@ -9,29 +9,12 @@
   <div class="app-bar">
     <button type="button" id="back-home">← <span>Back to Grove</span></button>
     <span class="stage">Grove · Preview</span>
-    <button type="button" id="sign-out" hidden>Sign out</button>
+    <button type="button" id="workspace-connect" popovertarget="connect">Connect agent</button>
+    <button type="button" id="account" hidden>Sign in</button>
   </div>
-  <div class="gate">
-    <div class="welcome">
-      {{sprout}}
-      <h2 tabindex="-1" id="welcome">Enter Grove</h2>
-      <p>Sign in to your workspace</p>
-      <div class="sign-in">
-        <button type="button" hidden data-login="GitHubOAuth">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.05c-3.06.66-3.7-1.3-3.7-1.3-.5-1.28-1.22-1.62-1.22-1.62-1-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.69 2.58 1.2 3.21.92.1-.71.39-1.2.7-1.47-2.45-.28-5.02-1.22-5.02-5.44 0-1.2.43-2.19 1.13-2.96-.11-.28-.49-1.4.11-2.92 0 0 .92-.29 3.03 1.13a10.59 10.59 0 0 1 5.51 0c2.1-1.42 3.02-1.13 3.02-1.13.6 1.52.22 2.64.11 2.92.71.77 1.14 1.76 1.14 2.96 0 4.22-2.58 5.15-5.04 5.43.4.35.75 1.02.75 2.06v3.01c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/></svg>
-          Continue with GitHub
-        </button>
-        <button type="button" hidden data-login="GoogleOAuth">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285f4" d="M22.6 12.3q0-1.1-.2-2.2H12v4.3h6q-.4 2-2.2 3.3v2.8h3.6a10.9 10.9 0 0 0 3.2-8.2Z"/><path fill="#34a853" d="M12 23q4.5 0 7.4-2.5l-3.6-2.8c-1 .7-2.3 1.1-3.8 1.1a6.7 6.7 0 0 1-6.3-4.6H2v2.9A11 11 0 0 0 12 23Z"/><path fill="#fbbc05" d="M5.7 14.2a6.8 6.8 0 0 1 0-4.4V7H2a11 11 0 0 0 0 10.1Z"/><path fill="#ea4335" d="M12 5.2q2.5 0 4.3 1.7l3.2-3.1A10.8 10.8 0 0 0 2 7l3.7 2.8A6.7 6.7 0 0 1 12 5.2Z"/></svg>
-          Continue with Google
-        </button>
-        <button type="button" data-login="email">Continue with email</button>
-      </div>
-      <p class="join">New here? <button type="button" data-login="signup">Sign up</button></p>
-      <p id="login-message" role="status"></p>
-    </div>
+  <div id="workspace" tabindex="-1" aria-label="Grove workspace" role="region">
+    <p role="status">Opening workspace…</p>
   </div>
-  <div id="workspace" hidden></div>
 </div>
 <div id="captions" hidden>
   <span>Agent</span><span role="status" aria-live="polite" aria-atomic="true"></span>

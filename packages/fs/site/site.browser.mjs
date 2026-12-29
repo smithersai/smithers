@@ -398,9 +398,9 @@ test("entering Grove by button and agent supports captions and reduced motion", 
   await p.locator("#grove-space").waitFor()
   assert.equal(await p.locator("#connect").isHidden(), true)
   assert.equal(await p.locator("#passage").isHidden(), true)
-  assert.ok(await p.locator("#sign-out").isHidden())
-  assert.ok(await p.locator("#workspace").isHidden())
-  assert.ok(await p.locator("[data-login=email]").isVisible())
+  await p.getByRole("button", { name: "Choose local folder" }).waitFor()
+  assert.ok(await p.locator("#workspace-connect").isHidden())
+  assert.ok(await p.locator("#workspace").isVisible())
   assert.equal(new URL(p.url()).pathname, "/app/")
   socket.send(JSON.stringify({ subtitle: "Welcome to your workspace" }))
   await p.getByText("Welcome to your workspace").waitFor()
@@ -419,17 +419,56 @@ test("entering Grove by button and agent supports captions and reduced motion", 
   assert.ok(await p.locator("#grove-space").isHidden())
 })
 
-test("the preview forks local text without editing the original branch", async t => {
+test("direct entry works before, during and after an unavailable optional sign-in", async t => {
+  const p = await browser.newPage({ reducedMotion: "reduce" })
+  t.after(() => p.close())
+  p.setDefaultTimeout(4500)
+  p.on("pageerror", e => failures.push(e.message))
+  const app = "https://grovefs.org/app/"
+  const html = readFileSync(join(dir, "dist/app/index.html"))
+  let authLoads = 0
+  await p.route("**/*", route => {
+    const url = new URL(route.request().url())
+    if (url.origin !== "https://grovefs.org") return route.abort()
+    if (url.pathname === "/app/") return route.fulfill({ contentType: "text/html", body: html })
+    if (url.pathname.includes("/authkit-")) {
+      authLoads++
+      return route.abort()
+    }
+    const body = files.get(url.pathname)
+    return body ? route.fulfill({ contentType: types[extname(url.pathname)], body }) : route.abort()
+  })
+  await p.goto(app)
+  const folder = p.getByRole("button", { name: "Choose local folder" })
+  await folder.waitFor()
+  assert.equal(authLoads, 0)
+  await p.getByRole("button", { name: "Sign in", exact: true }).click()
+  await p.getByText("Account unavailable.", { exact: false }).waitFor()
+  assert.equal(authLoads, 1)
+  assert.ok(await folder.isEnabled())
+  await p.goto(app + "?error=access_denied")
+  await p.getByText("Sign-in was cancelled.").waitFor()
+  assert.equal(p.url(), app)
+  assert.ok(await folder.isEnabled())
+  assert.equal(authLoads, 1)
+})
+
+test("the browser workspace opens without an account or agent and edits branches locally", async t => {
   const p = await open(t, { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" })
-  await p.route("**/app/authkit-0.20.5.mjs", route => route.fulfill({
-    contentType: "text/javascript",
-    body: 'export async function createClient() { return { getUser() {return { firstName: "Fern" }} } }'
-  }))
-  await p.evaluate(() => window.history.pushState({}, "", "/app/"))
-  await p.evaluate(() => window.dispatchEvent(new PopStateEvent("popstate")))
-  await p.getByText("Welcome, Fern").waitFor()
-  assert.ok(await p.locator("#sign-out").isVisible())
-  assert.ok(await p.locator(".gate").isHidden())
+  const loginRequests = []
+  p.on("request", r => {
+    if (/authkit|workos/.test(r.url())) loginRequests.push(r.resourceType())
+  })
+  await p.locator(".pitch [data-connect]").click()
+  await p.locator("#use-browser").click()
+  await p.getByText("Your workspace", { exact: true }).waitFor()
+  assert.equal(new URL(p.url()).pathname, "/app/")
+  assert.ok(await p.locator("#workspace-connect").isVisible())
+  assert.deepEqual(loginRequests, [])
+  await p.locator("#workspace-connect").click()
+  await p.getByText("Live pairing unavailable").waitFor()
+  assert.ok(await p.locator("#use-browser").isHidden())
+  await p.keyboard.press("Escape")
   assert.ok(await p.locator('#workspace input[type=file]').isHidden())
   await p.locator('#workspace input[type=file]').evaluate(input => {
     const file = new File(["original"], "notes.txt")

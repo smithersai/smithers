@@ -17,9 +17,16 @@ const grove = (() => {
   captions.querySelector("button").onclick = () => caption("")
 
   function initApp() {
+    if (!find("#workspace-style")) {
+      const css = document.createElement("link")
+      css.id = "workspace-style"
+      css.rel = "stylesheet"
+      css.href = "/app/workspace.css"
+      document.head.append(css)
+    }
     workspace ??= import("/app/workspace.mjs").then(module => module.start()).catch(() => {
       workspace = null
-      find("#login-message").textContent = "Couldn’t load sign-in. Check your connection and try again."
+      find("#workspace").textContent = "Couldn’t open the workspace. Check your connection and reload."
     })
   }
   function arrived() {
@@ -29,7 +36,7 @@ const grove = (() => {
     passage.querySelector(".pollen").replaceChildren()
     root.classList.add("inside")
     root.classList.remove("entering")
-    if (!find(".gate").hidden) find("#welcome").focus({ preventScroll: true })
+    find("#workspace").focus({ preventScroll: true })
     window.dispatchEvent(new Event("grove-view"))
   }
   function enter() {
@@ -68,6 +75,7 @@ const grove = (() => {
     if (location.pathname === "/app/") history.replaceState(null, "", returnURL)
     window.dispatchEvent(new Event("grove-view"))
   }
+  find("#use-browser").onclick = enter
   find("#back-home").onclick = leave
   addEventListener("popstate", () => location.pathname === "/app/" ? enter() : leave())
   addEventListener("keydown", event => {

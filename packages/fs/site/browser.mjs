@@ -1,6 +1,6 @@
-// A signed-in browser workspace. File handles, edits and branches live only in this tab.
+// A local browser workspace. File handles, edits and branches live only in this tab.
 // WorkOS identity is never sent to GitHub or exchanged for a Cloud permission.
-export function mount(root, user) {
+export function mount(root) {
   const el = (tag, text, name) => {
     const node = document.createElement(tag)
     if (name) node.className = name
@@ -14,7 +14,7 @@ export function mount(root, user) {
     return b
   }
   const home = el("div", "", "desk")
-  const welcome = el("h2", user.firstName ? "Welcome, " + user.firstName : "Your workspace")
+  const welcome = el("h2", "Your workspace")
   const local = el("input")
   local.type = "file"
   local.multiple = true
@@ -29,12 +29,14 @@ export function mount(root, user) {
   form.append(repo, open)
   const notice = el("p")
   notice.setAttribute("role", "status")
+  const accountStatus = el("p", "", "account-status")
+  accountStatus.setAttribute("role", "status")
   const terminal = el("a", "Cloud terminal ↗")
   terminal.href = "https://smithers.sh/app"
   terminal.target = "_blank"
   terminal.rel = "noopener noreferrer"
   home.append(welcome, el("p", "Open a public GitHub repo or a local folder."), form,
-    button("Choose local folder", () => local.click(), "choose-folder"), local, notice,
+    button("Choose local folder", () => local.click(), "choose-folder"), local, notice, accountStatus,
     el("p", "Branches and edits stay in this tab. Download changes before you leave.", "privacy"),
     terminal, el("small", "Requires separate Cloud access."))
   root.replaceChildren(home)
@@ -87,6 +89,14 @@ export function mount(root, user) {
     }
     workspace(name, "main", files)
     local.value = ""
+  }
+
+  // Changing account state must never reset a folder or an open editor.
+  return {
+    setUser(user) {
+      welcome.textContent = user?.firstName ? "Welcome, " + user.firstName : "Your workspace"
+    },
+    message(text) { accountStatus.textContent = text }
   }
 
   function workspace(name, branch, files) {

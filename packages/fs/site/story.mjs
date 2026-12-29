@@ -157,5 +157,6 @@ export function connectPanel(h) {
       h.div.class("manage").attr("hidden", "").children(
         button().attr("data-rotate", "").children("New invite"),
         button().attr("data-disconnect", "").children("Disconnect")),
+      button().attr("id", "use-browser").children("Open workspace without an agent →"),
       h.p.class("direct").children("Or ask your agent to open ", h.a.attr("href", "/llms.txt").children("grovefs.org"), "."))
 }

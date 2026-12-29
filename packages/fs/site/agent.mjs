@@ -41,7 +41,7 @@ function tools(paired) {
         { chapter: { type: "string", enum: chapters } })
       : tool("create_grove_session", "Create a private pairing for a new tab. Share only browserUrl with the user. Keep the token private."),
     ...(paired ? [
-      tool("enter_grove", "On request, enter the Grove app in the paired tab. The user signs in."),
+      tool("enter_grove", "On request, open the Grove browser workspace in the paired tab. No account required."),
       tool("show_subtitle", "Caption the current scene briefly. Plain explanatory text only, no links or credentials.", {
         text: { type: "string", minLength: 1, maxLength: 180 }
       }),

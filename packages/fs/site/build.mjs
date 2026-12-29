@@ -73,7 +73,7 @@ ${guide ? "" : read("portal.css")}</style>
 </head>
 <body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : read("portal.html").replace("{{sprout}}", sprout)}
+${guide ? "" : read("portal.html")}
 ${guide ? "" : "<script>" + ["portal.js", "estimate.js", "connect.js", "shoal.js", "forest.js"].map(read).join("\n").replace('"GROVE_PROMPT"', JSON.stringify(prompt)) + "</script>"}
 </body>
 </html>\n`

@@ -52,48 +52,35 @@ html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidde
 }
 .app-bar .stage { margin-left: auto; font: 500 12px/1.4 var(--mono); color: #f5dda4 }
 .app-bar button { min-height: 44px }
-.gate {
-  position: relative; display: grid; min-height: 100%; place-items: center; padding: 88px 18px 96px;
-  background: radial-gradient(ellipse, #041d21cb 17%,#05202262 72%), url(/art/forest.webp) 50% 56% / cover
+#workspace { outline: none }
+#connect #use-browser { color: #196348; font-size: 14px }
+#connect #use-browser:hover { text-decoration: underline; text-underline-offset: 4px }
+:is(.inside, .entering) #use-browser, #connect:has(.confirm-pair:not([hidden]),.live) #use-browser { display: none }
+#grove-space .app-bar button, #captions button {
+  display: inline-block; border: 0; background: transparent; color: inherit; padding: 6px
 }
-.welcome { text-align: center; width: min(100%, 540px) }
-.welcome > svg { width: 56px; height: 56px; margin: 0 auto 20px; color: #e7f6ae }
-.welcome h2 {
-  font: italic 390 clamp(54px,7.2vw,96px)/1 var(--serif);
-  color: inherit; letter-spacing: -.052em; margin: 0 0 12px; outline: 0
+#grove-space .app-bar button:hover { color: #dbf98a }
+#grove-space #workspace-connect {
+  padding-inline: 16px; border: 1px solid #d0ecaf77; border-radius: 24px 32px 25px 36px;
+  color: #edffd8; background: #0b382ea8
 }
-.welcome p { margin: 0; color: #fff9e3e0; font-size: 18px }
-.sign-in { display: grid; gap: 11px; margin: 29px auto 19px; width: min(100%, 310px) }
-#grove-space .sign-in button {
-  color: #173e30; display: flex; justify-content: center; align-items: center; gap: 12px;
-  min-height: 51px; border-radius: 36px; background: #fff9e4; font-size: 16px; font-weight: 590
-}
-#grove-space .sign-in button:not([hidden]) ~ button[data-login=email] { color: #fff9dd; background: #06333166; border: 1px solid #fff7d6a6 }
-#grove-space .sign-in button:hover { background: #e7f6ae; color: #123c31 }
-.sign-in svg { width: 22px; height: 22px }
-.welcome .join, .welcome #login-message { font-size: 15px }
-.welcome .join button { text-decoration: underline; text-underline-offset: .2em }
-.welcome #login-message:not(:empty) { margin-top: 18px; color: #ffe2a6 }
+#grove-space #workspace-connect:hover { background: #1a573e }
+#grove-space:has(.worktree-desk) #account { display: none }
 @media (prefers-reduced-motion:no-preference) {
-  .gate { animation: arrive 1s backwards }
-  .welcome { animation: emerge .8s .16s backwards }
+  #workspace { animation: arrive .8s backwards }
+  #workspace .desk { animation: emerge .65s .12s backwards }
   @keyframes arrive { from { opacity: 0 } }
 }
 @media(max-width: 580px) {
   #agent-controls { font-size: 11px; padding: 9px 10px; right: 10px; bottom: 16px }
   #captions { padding-left: 12px; gap: 6px }
-  .app-bar { font-size: 13px; gap: 12px; padding: 12px 15px }
-  .app-bar .stage { font-size: 10px }
-  .gate { background-image: radial-gradient(ellipse, #041d21bf 17%,#05202262 72%), url(/art/mobile.webp) }
+  .app-bar { font-size: 13px; gap: 8px; padding: 12px 10px }
+  .app-bar .stage { display: none }
+  .app-bar #back-home { margin-right: auto }
+  #grove-space #workspace-connect { padding-inline: 11px }
 }
-#grove-space .app-bar button, #grove-space .join button, #captions button {
-  display: inline-block; border: 0; background: transparent; color: inherit; padding: 6px;
-}
-#grove-space .join button { padding-inline: 3px; color: #fffccc }
-#grove-space .sign-in button { border: 1px solid #f8f1d7 }
-#grove-space .app-bar button:hover, #grove-space .join button:hover { color: #dbf98a }
-@media (max-height: 650px) {
-  .gate { padding: 62px 16px 64px }
-  .welcome > svg { width: 40px; height: 40px; margin-bottom: 12px }
-  .sign-in { margin-block: 16px 10px }
+@media(max-width: 360px) {
+  .app-bar { gap: 4px }
+  #back-home span { font-size: 0 }
+  #back-home span::after { content: "Grove"; font-size: 13px }
 }

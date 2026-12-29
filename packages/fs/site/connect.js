@@ -50,6 +50,7 @@
     find(".choose").hidden = !!session && (!session.invite || connected)
     find("[data-rotate]").hidden = !session?.canInvite
     document.querySelector("#agent-controls").hidden = !connected
+    document.querySelector("#workspace-connect").hidden = connected
     for (const button of document.querySelectorAll("[data-connect]")) {
       button.querySelector("span").textContent = connected ? "Enter Grove" : "Connect agent"
       if (connected) button.removeAttribute("popovertarget")
@@ -148,7 +149,7 @@
     busy = true
     const current = claim || session
     const path = current ? "/" + current.sessionId + (action ? "/" + action : "") : ""
-    for (const button of panel.querySelectorAll("button:not(.dismiss)")) button.disabled = true
+    for (const button of panel.querySelectorAll("button:not(.dismiss, #use-browser)")) button.disabled = true
     try {
       const response = await fetch("/api/sessions" + path, {
         method: current && !action ? "DELETE" : "POST",

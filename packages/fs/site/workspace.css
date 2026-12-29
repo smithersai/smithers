@@ -1,7 +1,10 @@
 #workspace { min-height: 100svh; display: grid; place-items: center; padding: 88px var(--edge) 86px;
-  background: linear-gradient(#011c18a8,#051f1df2), url(/art/ferns.webp) center / cover }
+  background: radial-gradient(ellipse, #041d21e6 14%,#05202273 80%), url(/art/forest.webp) 50% 56% / cover }
+#workspace:has(.worktree-desk) { background-image: linear-gradient(#011c18b3,#051f1df2), url(/art/ferns.webp) }
+#workspace p:empty { display: none }
+#workspace .account-status { color: #ffe5b0; font-size: 14px }
 #workspace .desk { width: min(100%, 530px); text-align: center }
-#workspace h2 { font: 400 clamp(46px,6vw,78px)/1 var(--serif); letter-spacing: -.05em; margin-bottom: 18px }
+#workspace h2 { font: italic 400 clamp(45px,6.2vw,82px)/1 var(--serif); letter-spacing: -.05em; margin-bottom: 18px }
 #workspace p { font-size: 16px; margin-block: 12px; color: #e4ebd7 }
 #workspace form { display: flex; gap: 9px; margin: 26px 0 14px; justify-content: center }
 #workspace :is(input,select,textarea,button) {
@@ -34,7 +37,10 @@
 #workspace .source-pane textarea { resize: none; flex: 1; min-height: 0; font: 13px/1.6 var(--mono); tab-size: 2 }
 .source-pane button { align-self: flex-end }
 @media (max-width: 680px) {
-  #workspace { grid-template-columns: minmax(0,1fr) }
+  #workspace {
+    grid-template-columns: minmax(0,1fr);
+    background-image: radial-gradient(ellipse, #041d21e6 14%,#05202273 80%), url(/art/mobile.webp)
+  }
   .worktree-desk { grid-template-columns: minmax(0,1fr) }
   .tree-pane { height: 22svh }
   #workspace :is(input,select,textarea,button) { padding: 9px 10px; font-size: 14px }

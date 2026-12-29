@@ -124,7 +124,7 @@ Run `python3 -I packages/fs/site/compare.test.py` for a disposable Git fixture.
 The browser tests cover display and reset. The integration test also checks
 permission and input bounds using synthetic data.
 
-## Entrance and account preview
+## Browser workspace
 
 After pairing, either **Enter Grove** button or the paired `enter_grove` tool opens
 `/app/`. The camera passes through the canopy. Reduced motion skips the transition.
@@ -133,14 +133,20 @@ can scroll to a chapter, add a temporary plain-text caption with
 `show_subtitle`, or dismiss it with `clear_subtitle`. Captions are capped at 180
 characters. Account data and file contents do not cross the pairing channel.
 
-Grove uses its own WorkOS AuthKit public client at https://grovefs.org. The
+Open [/app/](https://grovefs.org/app/) directly, or select **Open workspace
+without an agent** in the connection panel. The browser workspace starts without
+a login or a paired agent. **Connect agent** is also available inside it.
+
+On grovefs.org, optional **Sign in** opens WorkOS AuthKit with GitHub and email.
+The workspace loads before authentication. Local files stay in the tab even if
+the identity service is unavailable. Account navigation is hidden while a
+project is open to prevent losing edits. Grove uses a public WorkOS client. The
 callback is https://grovefs.org/app/ and the sign-out destination is
 https://grovefs.org/. The vendored browser SDK and its MIT license come from
 the published @workos-inc/authkit-js 0.20.5 package (dist/index.mjs and LICENSE).
-Only enable social buttons when their matching production OAuth clients have
-been registered with WorkOS. Do not add provider secrets to this application.
+Configure providers in WorkOS. Do not add provider secrets to this application.
 
-The signed-in preview reads local files selected by the user or a public repo
+The browser preview reads local files selected by the user or a public repo
 from GitHub. Forks share unchanged file objects in memory. Edits replace a
 single object in the active branch and can be downloaded. Closing or refreshing
 the tab discards the workspace. The existing Cloud terminal has its own sign-in
