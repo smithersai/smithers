@@ -1,4 +1,4 @@
-import { NodeChildProcessSpawner, NodeFileSystem } from "@effect/platform-node"
+import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node"
 import type * as CloudflareSandbox from "@smthrs/sandbox/CloudflareSandbox"
 import * as HttpSandbox from "@smthrs/sandbox/HttpSandbox"
 import * as Effect from "effect/Effect"
@@ -6,7 +6,6 @@ import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
-import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
@@ -42,11 +41,13 @@ const hostPath = (path: string) =>
 const processes = mkdtempSync(join(hostPath("/tmp"), "smithers-processes-"))
 afterAll(() => rmSync(processes, { recursive: true, force: true }))
 
+// The spawner resolves `cwd` through its `Path` service. `effect/Path`'s layer is
+// POSIX on every host and reads `C:\...` as relative, so this takes Node's own.
 const spawner = Effect.runSync(
   Effect.gen(function*() {
     return yield* ChildProcessSpawner
   }).pipe(
-    Effect.provide(Layer.provideMerge(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, Path.layer)))
+    Effect.provide(Layer.provideMerge(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, NodePath.layer)))
   )
 )
 

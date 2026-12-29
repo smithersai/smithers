@@ -5,10 +5,11 @@
 # Keep the private Git directory outside the bind mount and discard it on exit.
 WORK="$(cd "$WORK" && pwd -P)"
 CAPTURE_GIT="$(mktemp -d /tmp/swebench-capture-git.XXXXXX)"
-if [[ "$OSTYPE" == msys* ]]; then
-  # Git Bash can implement ln -s by copying the directory. The snapshot
-  # would then disappear with the private Git directory. Native junctions
-  # share the objects and refs without requiring symlink privileges.
+if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
+  # Git Bash names its platform msys or cygwin, depending on the build, and
+  # can implement ln -s by copying the directory. The snapshot would then
+  # disappear with the private Git directory. Native junctions share the
+  # objects and refs without requiring symlink privileges.
   # Use the private directory as cwd so cleanup never relies on MSYS
   # rewriting a /tmp argument to the right native drive and directory.
   capture_remove_private_git() {

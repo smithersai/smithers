@@ -52,9 +52,18 @@ describe("built-in scorer real dependency boundaries", () => {
     await local((provider) =>
       Effect.gen(function*() {
         const sandbox = yield* provider.acquire("timeout")
-        // 300 ms flaked on a loaded machine: the shell had not written its pid
-        // before the timeout fired. 3 s still ends a 30 s sleep long before it exits.
-        const scorer = Scorers.testsPass({ sandbox, command: "echo $$ > owned-pid; exec sleep 30", timeoutMs: 3_000 })
+        // The owned process reports its own pid. The shell's `$$` is not a native pid
+        // in Git Bash on Windows, so `process.kill` would probe an unrelated process.
+        yield* sandbox.writeFile(
+          `${sandbox.workdir}/owned.cjs`,
+          new TextEncoder().encode(
+            "require(\"node:fs\").writeFileSync(\"owned-pid\", String(process.pid)); setTimeout(() => {}, 30_000)"
+          )
+        )
+        const node = process.execPath.replaceAll("\\", "/").replaceAll("'", "'\\''")
+        // 300 ms flaked on a loaded machine: the command had not written its pid
+        // before the timeout fired. 3 s still ends a 30 s wait long before it exits.
+        const scorer = Scorers.testsPass({ sandbox, command: `exec '${node}' owned.cjs`, timeoutMs: 3_000 })
         expect(yield* Effect.flip(scorer.score({ input: null, output: null })))
           .toMatchObject({ code: "inconclusive" })
         const pid = Number(new TextDecoder().decode(yield* sandbox.readFile(`${sandbox.workdir}/owned-pid`)))

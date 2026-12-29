@@ -239,7 +239,8 @@ describe("the guide's program as printed", () => {
     expect(red.status).toBe(1)
     expect(red.lines).toEqual([printed[0]])
     // The guide prints stderr straight after the step line, so the lines must be whole, in order and adjacent.
-    const errors = red.stderr.split("\n")
+    // Split on either host line ending without trimming or dropping any output.
+    const errors = red.stderr.split(/\r?\n/)
     const start = errors.indexOf(printed[1]!)
     expect(errors.slice(start, start + printed.length - 1)).toEqual(printed.slice(1))
 

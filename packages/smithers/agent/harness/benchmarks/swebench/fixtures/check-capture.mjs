@@ -21,7 +21,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { scriptCommand, spawnScriptSync } from "./script-command.mjs"
 
@@ -123,6 +123,26 @@ try {
       git(work, "show", `${base}:tox.ini`),
       "commands=\n    pytest --durations 25",
       `${label}: the base commit does not`
+    )
+  }
+
+  // Git Bash reports its platform as msys or cygwin, and its `ln -s` can copy a
+  // directory. Reproduce both on every host: a snapshot written into a copy of
+  // the refs disappears with the private Git directory.
+  const copyingLink = join(temporary, "copying-link")
+  mkdirSync(copyingLink)
+  writeFileSync(join(copyingLink, "ln"), `#!/bin/sh\ncp -R "$2" "$3"\n`, { mode: 0o755 })
+  for (const platform of ["msys", "cygwin"]) {
+    const { work } = makeTestbed(`platform-${platform}`, { commitChurn: false })
+    const snapshot = spawnScriptSync(join(root, "lib/snapshot-base.sh"), [work], {
+      encoding: "utf8",
+      env: { ...process.env, OSTYPE: platform, PATH: `${copyingLink}${delimiter}${process.env.PATH}` }
+    })
+    assert.equal(snapshot.status, 0, `${platform}: snapshot succeeds: ${snapshot.stderr}`)
+    assert.equal(
+      git(work, "for-each-ref", "--format=%(objectname)", "refs/flows/capture-base"),
+      snapshot.stdout.trim(),
+      `${platform}: the capture ref is written to the task repository, not to a copy`
     )
   }
 
@@ -260,5 +280,5 @@ try {
 }
 
 console.log(
-  "check-capture.mjs: 2 capture scenarios, 18 hostile-config scenarios, missing-ref refusal and mode cleanup passed."
+  "check-capture.mjs: 2 capture, 2 platform and 18 hostile-config scenarios, missing-ref refusal and mode cleanup passed."
 )
