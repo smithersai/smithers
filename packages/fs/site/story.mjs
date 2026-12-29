@@ -1,26 +1,54 @@
-// The cover is a time-lapse. The chapters that follow are in fossil-record order.
-export const chapters = [
+import { prompt, promptNote, proof } from "./content.mjs"
+
+const chapters = [
   {
-    scene: "water", date: "1 billion years ago", title: "Green in the sea",
-    text: "Long before there were leaves, green algae caught sunlight in shallow seas. Some of the oldest fossils are just two millimeters tall."
+    scene: "water", label: "Parallel agents", title: "A folder for every branch",
+    body: h => h.p.children("One agent fixes login while another writes tests. Each works in its own folder, so neither has to switch branches or stash the other’s edits.")
   },
   {
-    scene: "bank", date: "470 million years ago", title: "A foothold on land",
-    text: "Tiny plants spread across damp ground. Without roots or wood, they hugged the shore and scattered spores."
+    scene: "bank", label: "Shared storage", title: "One copy on disk",
+    body: h => h.p.children("On macOS, ", h.code.children("sfs"), " stores identical files once, even inside ",
+      h.code.children("node_modules"), " and build output. Edit a file and only your branch sees the change.")
   },
   {
-    scene: "ferns", date: "385 million years ago", title: "The first forests",
-    text: "With vessels to carry water up their trunks, trees rose above the wetlands. For the first time, entire forests cast shade."
+    scene: "ferns", label: "Disk usage", title: proof.title, body: comparison
   },
   {
-    scene: "seeds", date: "360 million years ago", title: "A forest in a seed",
-    text: "A protective coat and a store of food gave a young plant time to wait. It could take root far from the water’s edge."
+    scene: "seeds", label: "macOS and Linux", title: "Native Git worktrees",
+    body: h => h.div.children(
+      h.p.children("Prefer a regular Git checkout? On supported disks, unchanged files share space. Each branch runs its own install."),
+      h.code.class("command").children("smthrs worktrees create fix-login"),
+      h.a.class("learn").attr("href", "/docs/worktrees/").children("Read the worktrees guide →"))
   },
   {
-    scene: "forest", date: "Today", title: "Room to branch out",
-    text: "Flowers and fruit have changed how seeds travel. Birds carry some. Others catch the breeze. And every tree grows new branches from a shared trunk."
+    scene: "forest", label: "Try it on your repo", title: "Room to branch out",
+    body: (h, copyButton) => h.div.class("last").children(
+      h.p.children(promptNote),
+      h.div.class("local-actions").children(copyButton(h)),
+      h.div.class("start-links").children(
+        h.button.attr("type", "button").attr("popovertarget", "install").children("View prompt"),
+        h.a.attr("href", "/docs/quickstart/").children("Quickstart →")),
+      h.div.attr("id", "install").attr("popover", "auto").attr("aria-labelledby", "prompt-label").children(
+        h.div.children(h.b.attr("id", "prompt-label").children("Install prompt"),
+          h.button.attr("type", "button").attr("popovertarget", "install").attr("popovertargetaction", "hide").children("Close")),
+        h.pre.attr("id", "prompt").attr("tabindex", "0").attr("aria-labelledby", "prompt-label").children(prompt)))
   }
 ]
+
+function comparison(h) {
+  const most = Math.max(...proof.rows.map(row => row.megabytes))
+  const gb = mb => (mb / 1000).toFixed(1) + " GB"
+  return h.figure.class("proof").attr("aria-labelledby", "ferns-title").children(
+    h.dl.children(...proof.rows.map(({ label, megabytes }) => h.div.children(
+      h.dt.children(label),
+      h.dd.children(h.b.children(gb(megabytes)), " ", h.span.children(gb(megabytes / 3) + " each"),
+        h.div.class("track").attr("aria-hidden", "true").children(
+          h.div.attr("style", "width:" + (megabytes / most * 100).toFixed(2) + "%"))
+      )))),
+    h.figcaption.children(proof.note, " ", h.strong.children(proof.cost), " ",
+      h.a.attr("href", proof.source[1]).children(proof.source[0]))
+  )
+}
 
 const paths = {
   arrow: "M12 3v17m-7-7 7 7 7-7",
@@ -68,24 +96,24 @@ export function cover(h, copyButton, lead) {
   )
 }
 
-export function story(h) {
-  return h.section.class("story").attr("aria-label", "The evolution of plants").children(
+export function story(h, copyButton) {
+  return h.section.class("story").attr("id", "product").attr("aria-label", "How Smithers Trees works").children(
     h.div.class("plates").attr("aria-hidden", "true").children(
       ...chapters.map(({ scene }) => h.img.attr("alt", "").attr("loading", "lazy")
-        .attr("src", "/art/" + scene + ".webp"))),
+        .attr("src", "/art/" + scene + ".webp")),
+      h.canvas.class("shoal")),
     h.div.class("rail").children(
-      h.a.attr("href", "#product").children("Skip to Trees", draw(h, "arrow")),
-      h.nav.attr("aria-label", "Eras").children(...chapters.map(({ scene, title, date }) =>
-        h.a.attr("href", "#" + scene).attr("aria-label", date + " — " + title)
-          .children(h.span.children(date))))),
-    h.div.class("chapters").children(...chapters.map(({ scene, date, title, text }, index) => {
+      h.nav.attr("aria-label", "How it works").children(...chapters.map(({ scene, title }) =>
+        h.a.attr("href", "#" + scene).attr("aria-label", title).children(h.span.children(title))))),
+    h.div.class("chapters").children(...chapters.map(({ scene, label, title, body }, index) => {
       const next = chapters[index + 1]
-      return h.section.class("era").attr("id", scene).attr("aria-label", date).children(
+      return h.section.class("chapter").attr("id", scene).attr("aria-labelledby", scene + "-title").children(
         h.div.children(
-          h.p.class("date").children(date),
-          h.h2.children(title), h.p.children(text),
-          h.a.class("next").attr("href", next ? "#" + next.scene : "#product")
-            .attr("aria-label", next ? "Next era, " + next.title : "How Smithers Trees works")
-            .children(next ? "" : "How Smithers Trees works", draw(h, "arrow"))))
+          h.p.class("chapter-label").children(label),
+          h.h2.attr("id", scene + "-title").children(title),
+          body(h, copyButton),
+          ...(scene === "water" ? [control(h, "swim", "Pause animation", draw(h, "pause"), draw(h, "play"))] : []),
+          ...(next ? [h.a.class("next").attr("href", "#" + next.scene)
+            .attr("aria-label", next.title).children(draw(h, "arrow"))] : [])))
     })))
 }

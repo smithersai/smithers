@@ -76,15 +76,22 @@ test("every Trees page previews its own address with the shared card", () => {
   }
 })
 
-test("the number, the prompt and what it installs show without a click", async t => {
+test("the painted walkthrough includes both modes, the comparison and the full prompt without JavaScript", async t => {
   for (const javaScriptEnabled of [true, false]) {
     const p = await open(t, { javaScriptEnabled, viewport: { width: 1440, height: 900 } })
     assert.equal(await p.locator("h1").textContent(), "Smithers Trees")
     assert.match(await p.locator(".pitch .lead").textContent(), /Git branch without copying/)
-    assert.deepEqual(await p.locator(".modes a").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
+    assert.deepEqual(await p.locator(".chapter a[href^='/docs/']").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
     assert.equal(await p.locator("#prompt").textContent(), prompt)
+    assert.deepEqual(await p.locator(".chapter h2").allTextContents(), [
+      "A folder for every branch", "One copy on disk", "Disk used by three agents", "Native Git worktrees", "Room to branch out"
+    ])
+    assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
+    assert.ok(await p.locator("#prompt").isHidden())
+    await p.getByRole("button", { name: "View prompt" }).click()
     assert.ok(await p.locator("#prompt").isVisible())
-    assert.equal(await p.locator("details, dialog, [popover], form, table").count(), 0)
+    await p.getByRole("button", { name: "Close" }).click()
+    assert.ok(await p.locator("#prompt").isHidden())
     assert.deepEqual(await p.locator(".proof dd b").allTextContents(), ["3.4 GB", "1.0 GB"])
     assert.deepEqual(await p.locator(".proof dd span").allTextContents(), ["1.1 GB each", "0.3 GB each"])
     const [worktree, fs] = await p.locator(".track > div").evaluateAll(bars => bars.map(bar => bar.getBoundingClientRect().width))
@@ -109,7 +116,7 @@ test("seeds, pointer depth, pause, replay and the finished forest", async t => {
   await p.mouse.move(1200, 300)
   await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   assert.ok(await still() === stopped, "seeds should stay still")
-  await p.getByRole("button", { name: "Play animation" }).click()
+  await p.locator(".cover").getByRole("button", { name: "Play animation" }).click()
   await p.waitForFunction(() => {
     const canvas = document.querySelector(".growth")
     return canvas.width > 0 && canvas.getContext("2d")
@@ -120,8 +127,34 @@ test("seeds, pointer depth, pause, replay and the finished forest", async t => {
   assert.ok(await p.locator(".canopy").evaluate(img => img.naturalWidth > 0 && getComputedStyle(img).visibility === "visible"))
 })
 
-test("reduced motion, chapters, skip link and opt-in sound work on a phone", async t => {
-  const p = await open(t, { reducedMotion: "reduce", viewport: { width: 390, height: 844 }, hasTouch: true })
+test("the shoal moves, pauses with the forest and resumes on the water", async t => {
+  const p = await open(t, { viewport: { width: 900, height: 600 } }, "/#water")
+  await p.locator('.rail a[aria-current][href="#water"]').waitFor()
+  const water = p.locator(".shoal")
+  await p.waitForFunction(() => {
+    const canvas = document.querySelector(".shoal")
+    return canvas.width > 0 && canvas.getContext("2d")
+      .getImageData(0, 0, canvas.width, canvas.height).data.some(value => value)
+  })
+  const changes = () => water.evaluate(async canvas => {
+    const before = canvas.toDataURL()
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return before !== canvas.toDataURL()
+  })
+  await p.mouse.move(200, 130)
+  assert.ok(await changes())
+  const control = p.locator("[data-swim]")
+  await control.click()
+  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "true")
+  await p.mouse.click(680, 180)
+  assert.equal(await changes(), false)
+  await control.click()
+  assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "false")
+  assert.ok(await changes())
+})
+
+test("reduced motion, chapters and opt-in sound work on a phone", async t => {
+  const p = await open(t, { permissions: [], reducedMotion: "reduce", viewport: { width: 390, height: 844 }, hasTouch: true })
   assert.equal(await p.locator(".growing").count(), 0)
   assert.equal(await p.locator("[data-motion]").getAttribute("aria-pressed"), "true")
   assert.ok(await p.locator(".canopy").evaluate(img => img.currentSrc.endsWith("/mobile.webp") && img.naturalHeight > img.naturalWidth))
@@ -138,14 +171,24 @@ test("reduced motion, chapters, skip link and opt-in sound work on a phone", asy
     }))
     await p.waitForFunction(id => [...document.querySelectorAll(".plates img")].some(img =>
       img.src.endsWith("/" + id + ".webp") && img.naturalWidth > 0 && getComputedStyle(img).opacity === "1"), id)
-    await p.locator("#" + id + " .next").tap()
+    if (id === "ferns") {
+      const caption = await p.locator(".proof figcaption").boundingBox()
+      assert.ok(caption.y > 0 && caption.y + caption.height < 844)
+    }
+    if (id !== "forest") await p.locator("#" + id + " .next").tap()
   }
-  assert.equal(new URL(p.url()).hash, "#product")
-  assert.ok(await p.locator("#product").evaluate(n => document.elementFromPoint(innerWidth / 2, 160).closest("#product") === n))
+  assert.ok(await p.evaluate(() => Math.abs(document.documentElement.scrollHeight - innerHeight - scrollY) < 2))
+  assert.equal(await p.locator(".rail > a").count(), 0)
+  await p.evaluate(() => scrollTo(0, 0))
+  await p.locator("header a[href='#product']").tap()
+  await p.locator('.rail a[aria-current][href="#water"]').waitFor()
   await p.locator('.rail a[href="#bank"]').click()
   await p.locator('.rail a[aria-current][href="#bank"]').waitFor()
-  await p.getByText("Skip to Trees").tap()
-  assert.equal(new URL(p.url()).hash, "#product")
+  await p.locator('.rail a[href="#forest"]').tap()
+  assert.equal(new URL(p.url()).hash, "#forest")
+  await p.locator(".last [data-copy]").tap()
+  await p.locator("#prompt").waitFor()
+  assert.equal(await p.evaluate(() => getSelection().toString()), prompt)
 })
 
 test("the page promises nothing that is not there", async t => {
@@ -258,7 +301,7 @@ test("responsive geometry, zero load shift and screenshots", async t => {
       const issues = await p.evaluate(() => {
         const bad = []
         if (document.documentElement.scrollWidth > innerWidth) bad.push("page overflow")
-        for (const node of document.querySelectorAll("h1, h2, .local-actions, .terminal, .proof, dt, dd, nav, td, pre, .table-wrap")) {
+        for (const node of document.querySelectorAll("h1, h2, .local-actions, .proof, dt, dd, nav, td, pre, .table-wrap")) {
           if (node.clientWidth && node.scrollWidth > node.clientWidth + 1) bad.push(node.outerHTML.slice(0, 120))
         }
         if (document.querySelector(".pitch") && document.querySelector("h1").getBoundingClientRect().height >
@@ -271,11 +314,10 @@ test("responsive geometry, zero load shift and screenshots", async t => {
           const hero = document.querySelector(".cover").getBoundingClientRect()
           const foot = document.querySelector(".foot").getBoundingClientRect()
           if (hero.height !== innerHeight || foot.bottom > hero.bottom || box?.bottom > foot.top) bad.push("cover fit")
-          if (number.getBoundingClientRect().bottom > document.querySelector(".evidence").getBoundingClientRect().bottom) bad.push("clipped benchmark")
+          if (number.getBoundingClientRect().bottom > document.querySelector("#ferns").getBoundingClientRect().bottom) bad.push("clipped benchmark")
         }
-        for (const label of document.querySelectorAll(".diagram svg text")) {
-          if (parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a < 12) bad.push("small label " + label.textContent)
-        }
+        const ending = document.querySelector("#forest")
+        if (ending && Math.abs(ending.getBoundingClientRect().bottom + scrollY - document.documentElement.scrollHeight) > 1) bad.push("content below forest")
         return bad
       })
       assert.deepEqual(issues, [], path + " " + width + " " + issues)

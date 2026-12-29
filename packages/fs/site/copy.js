@@ -12,7 +12,9 @@ for (const button of document.querySelectorAll("[data-copy]")) {
       label.textContent = "Copied"
       if (note) note.hidden = false
     } catch {
-      // Select the visible prompt, so that the copy shortcut works.
+      // Open the prompt first so the selection and copy shortcut are visible.
+      const install = document.querySelector("#install")
+      if (install.showPopover && !install.matches(":popover-open")) install.showPopover()
       text.focus()
       getSelection().selectAllChildren(text)
       label.textContent = "Press ⌘C to copy"

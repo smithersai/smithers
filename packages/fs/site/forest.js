@@ -204,11 +204,14 @@
     }
   }
 
-  const eraCount = document.querySelectorAll(".era").length
+  const chapters = [...document.querySelectorAll(".chapter")]
   const plates = [...document.querySelectorAll(".plates img")]
   const links = [...document.querySelectorAll(".rail nav a")]
   const story = one(".story")
   const backdrop = one(".plates")
+  const water = one(".shoal")
+  const swim = one("[data-swim]")
+  const startSwimming = shoal(water, one("#water"), () => paused)
   story.addEventListener("pointermove", event => {
     if (paused || event.pointerType === "touch") return
     backdrop.style.setProperty("--depth-x", (1 - 2 * event.clientX / innerWidth) * 1.2 + "%")
@@ -218,14 +221,20 @@
   function scrollStory() {
     const box = story.getBoundingClientRect()
     if (box.top > innerHeight || box.bottom < 0) return
-    const pos = -box.top / (box.height / eraCount)
-    const index = Math.max(0, Math.min(eraCount - 1, Math.round(pos)))
+    // Chapter heights vary with the benchmark and with large text settings.
+    const centers = chapters.map(node => node.offsetTop + node.offsetHeight / 2)
+    const cursor = innerHeight / 2 - box.top
+    const before = Math.max(0, centers.findLastIndex(center => center <= cursor))
+    const gap = centers[before + 1] - centers[before]
+    const pos = before + (gap ? clamp((cursor - centers[before]) / gap) : 0)
+    const index = Math.round(pos)
     plates.forEach((plate, i) => {
       const delta = pos - i
       const opacity = paused ? Number(i === index) : ramp(delta, -.72, -.28) * (1 - ramp(delta, .72, 1))
       plate.style.opacity = opacity
       plate.style.transform = paused ? "none" : "scale(" + (1.08 + .05 * Math.max(-1, Math.min(delta, 1))) + ")"
     })
+    water.style.opacity = 1 - ramp(pos, .06, .64)
     if (index !== current) {
       links[current]?.removeAttribute("aria-current")
       links[index].setAttribute("aria-current", "step")
@@ -279,11 +288,12 @@
   function setPaused(value) {
     paused = value
     backdrop.classList.toggle("still", paused)
-    label(motion, paused, paused ? "Play animation" : "Pause animation")
+    for (const button of [motion, swim]) label(button, paused, paused ? "Play animation" : "Pause animation")
+    startSwimming()
     schedule()
     scrollStory()
   }
-  motion.onclick = () => setPaused(!paused)
+  motion.onclick = swim.onclick = () => setPaused(!paused)
   one("[data-replay]").onclick = () => {
     elapsed = 0
     trail.length = 0

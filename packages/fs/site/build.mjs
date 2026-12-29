@@ -2,7 +2,7 @@ import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:f
 import { dirname, join, posix } from "node:path"
 import { deviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
-import { close, copyLabel, day, description, headline, installs, lead, prompt, promptNote, proof, questions, read, shared, title } from "./content.mjs"
+import { copyLabel, description, lead, read, title } from "./content.mjs"
 import { cover, draw, icons, story } from "./story.mjs"
 
 const github = "https://github.com/smithersai/sfs"
@@ -12,66 +12,15 @@ const cardAlt = "Smithers Trees · Give each agent a folder without copying the 
 const here = import.meta.dirname
 const docs = join(here, "../docs")
 
-const inline = (h, text) => text.split(/(`[^`]+`)/).filter(Boolean).map(part =>
-  part.startsWith("`") ? h.code.children(part.slice(1, -1)) : part)
-const gigabytes = megabytes => (megabytes / 1000).toFixed(1) + " GB"
-
 function copyButton(h) {
   return h.button.class("action primary").attr("type", "button").attr("data-copy", "")
     .children("{{copy}}", h.span.attr("aria-live", "polite").children(copyLabel))
 }
 
-function comparison(h) {
-  const most = Math.max(...proof.rows.map(row => row.megabytes))
-  return h.figure.class("proof").attr("aria-labelledby", "proof").children(
-    h.h2.attr("id", "proof").children(proof.title),
-    h.dl.children(...proof.rows.map(({ label, megabytes }) => h.div.children(
-      h.dt.children(label),
-      h.dd.children(h.b.children(gigabytes(megabytes)), " ", h.span.children(gigabytes(megabytes / 3) + " each"),
-        h.div.class("track").attr("aria-hidden", "true").children(
-          h.div.attr("style", "width:" + (megabytes / most * 100).toFixed(2) + "%"))
-      )))),
-    h.figcaption.children(proof.note, " ", h.strong.children(proof.cost), " ", link(h, proof.source[1], proof.source[0]))
-  )
-}
-
 function landing(h) {
   return h.main.class("hero").attr("id", "main").children(
     cover(h, copyButton, lead),
-    story(h),
-    h.section.class("product").attr("id", "product").children(
-      h.p.class("date").children("Smithers Trees"),
-      h.h2.children(headline),
-      h.p.class("lead").children("Run agents side by side. Each can change files, build and test in its own folder. Unchanged files can share space on disk."),
-      h.div.class("modes").children(
-        h.div.children(h.h3.children("Git worktrees"),
-          h.p.children("On macOS and Linux, ", h.code.children("smthrs worktrees"), " shares unchanged files on supported disks. Each branch runs its own install."),
-          link(h, "/docs/worktrees/", "Use the worktrees CLI →")),
-        h.div.children(h.h3.children("Shared dependencies"),
-          h.p.children("On macOS, ", h.code.children("sfs"), " also shares identical dependencies and build output across branches in ", h.code.children("~/s"), "."),
-          link(h, "/docs/quickstart/", "Set up sfs →")))),
-    h.div.class("evidence").children(
-      comparison(h),
-      h.div.class("prompt-text").children(
-        h.p.attr("id", "prompt-label").children("The install prompt"),
-        h.p.class("safety").children(promptNote),
-        h.pre.attr("id", "prompt").attr("tabindex", "0").attr("aria-labelledby", "prompt-label").children(prompt))
-    ),
-    h.section.class("mechanism split top").children(
-      h.h2.children(installs.title),
-      h.dl.class("facts").children(...installs.rows.map(([name, text]) =>
-        h.div.children(h.dt.children(name), h.dd.children(...inline(h, text)))))),
-    h.section.class("mechanism split").children(
-      h.div.children(h.h2.children(shared.title), h.p.class("lead").children(shared.text)),
-      h.div.class("diagram").children("{{modules}}")),
-    h.section.class("mechanism split").children(
-      h.div.children(h.h2.children(day.title), h.p.class("lead").children(day.text)),
-      h.ul.class("terminal").children(...day.lines.map(([command, effect]) =>
-        h.li.children(h.code.children(command), h.span.children(effect))))),
-    h.section.class("mechanism").children(h.h2.children("Questions"),
-      h.dl.class("questions").children(...questions.map(([question, answer]) =>
-        h.div.children(h.dt.children(question), h.dd.children(...inline(h, answer)))))),
-    h.section.class("mechanism last").children(h.h2.children(close), copyButton(h))
+    story(h, copyButton)
   )
 }
 
@@ -88,7 +37,7 @@ async function page(name, summary, view, path = "/") {
   ))
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)
     .map(name => name === "fonts" ? typography("/fonts") : sheet(name)).join("\n")
-  const body = icons(illustrations(html.replace("{{modules}}", () => read("modules.svg"))
+  const body = icons(illustrations(html
     .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>')))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
@@ -101,12 +50,11 @@ ${previewHead(name, summary, "https://trees.smithers.sh" + path, card, cardAlt)}
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
 ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-${style}.woff2" crossorigin>`).join("\n")}
-<style>${styles}\n${read("fs.css")}
-${guide ? "" : read("forest.css")}</style>
+<style>${styles}\n${read(guide ? "fs.css" : "forest.css")}</style>
 </head>
 <body class="home fs${guide ? " guide" : " trees"}">
 ${body}
-${guide ? "" : "<script>" + read("copy.js") + "\n" + read("forest.js") + "</script>"}
+${guide ? "" : "<script>" + ["copy.js", "shoal.js", "forest.js"].map(read).join("\n") + "</script>"}
 </body>
 </html>\n`
 }
