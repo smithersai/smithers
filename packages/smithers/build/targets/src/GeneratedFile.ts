@@ -22,6 +22,7 @@ import * as Fs from "node:fs/promises"
 import * as NodePath from "node:path"
 import * as NodeUtil from "node:util/types"
 import * as Input from "./Input.ts"
+import * as DriftText from "./internal/DriftText.ts"
 import { PublicationFileSystem } from "./internal/PublicationFileSystem.ts"
 import * as SafeFs from "./SafeFs.ts"
 
@@ -568,7 +569,9 @@ export const checkGeneratedFile = (
             reason: actual === undefined ? "missing" : "drifted",
             message: actual === undefined
               ? "the generated file is missing"
-              : "the checked-in file drifted from its generated form"
+              : `the checked-in file drifted from its generated form: ${
+                DriftText.firstDifference(actual, payload.contents)
+              }`
           })
         )
   )

@@ -224,6 +224,40 @@ describe("generated-file checks", () => {
     await expect(check("missing.json", "expected\n")).rejects.toThrow(/missing/)
   })
 
+  it("names the first line that differs", async () => {
+    await Fs.writeFile(NodePath.join(root, "index.json"), "a\nb\nd\n", "utf8")
+    await expect(check("index.json", "a\nb\nc\nd\n")).rejects.toThrow(
+      "the checked-in file drifted from its generated form: 4 line(s) checked in, 5 regenerated; " +
+        "first difference at line 3: \"d\" became \"c\""
+    )
+  })
+
+  it("reports a missing or extra last line as the end of the file", async () => {
+    await Fs.writeFile(NodePath.join(root, "index.json"), "a\nb", "utf8")
+    await expect(check("index.json", "a\nb\nc")).rejects.toThrow("at line 3: (end of file) became \"c\"")
+    await expect(check("index.json", "a")).rejects.toThrow("at line 2: \"b\" became (end of file)")
+  })
+
+  it("shows the part of a long line that differs", async () => {
+    const shared = "x".repeat(5_000)
+    await Fs.writeFile(NodePath.join(root, "index.json"), `${shared}old${shared}`, "utf8")
+    const text = await check("index.json", `${shared}new${shared}`).then(() => "the check passed", String)
+    expect(text).toContain(`"...${"x".repeat(80)}old${"x".repeat(117)}..."`)
+    expect(text).toContain(`"...${"x".repeat(80)}new${"x".repeat(117)}..."`)
+  })
+
+  it("shows the start or the end of a long line when the difference is there", async () => {
+    const shared = "x".repeat(300)
+    await Fs.writeFile(NodePath.join(root, "index.json"), `old${shared}\n`, "utf8")
+    await expect(check("index.json", `new${shared}\n`)).rejects.toThrow(
+      `"old${"x".repeat(197)}..." became "new${"x".repeat(197)}..."`
+    )
+    await Fs.writeFile(NodePath.join(root, "index.json"), `${shared}old\n`, "utf8")
+    await expect(check("index.json", `${shared}new\n`)).rejects.toThrow(
+      `"...${"x".repeat(80)}old" became "...${"x".repeat(80)}new"`
+    )
+  })
+
   it.skipIf(process.platform === "win32")("refuses a checked-in symlink", async () => {
     await Fs.writeFile(NodePath.join(root, "target.json"), "expected\n", "utf8")
     await Fs.symlink("target.json", NodePath.join(root, "config.json"))

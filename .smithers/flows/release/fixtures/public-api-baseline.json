@@ -12669,6 +12669,7 @@
         "internal/CargoPlatform.d.ts": "8d5433e64209e13d4c4fba5c6aed5ef94c1684fe3e8db65368dd316b224f571b",
         "internal/DeclarationSource.d.ts": "29192d96f0675075db3d0946668cd789e71e7dc2e6c0b4a79b6ea38948a775f0",
         "internal/DestinationBrokerRoot.d.ts": "afd3ac8e25e42794560c7316c846ebcc50af1a9e15c9384a9048b9f9d87507a7",
+        "internal/DriftText.d.ts": "365fc9e63dff84071a65c1455619b6d6bd3882dcdad53b230f370e0fd490a03c",
         "internal/ExecDestinationPolicy.d.ts": "0a74df6c0d2657fe5d2a1c67b06db221b0702427f6b197decad0f599aa2fa71c",
         "internal/ExecEnvironment.d.ts": "ad9f5beab901deeb28ace9873ee596e5e4e879eea1b93d8dcaf1ee19fe2c8c84",
         "internal/ExecLaunch.d.ts": "8598ed3c4ad6d4e29594be3c5978ceb8b222c5f91f18959bcbad26a0870aa984",
