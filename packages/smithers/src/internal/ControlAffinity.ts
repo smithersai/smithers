@@ -37,8 +37,8 @@ export const make =
   ({ runs, engineRuns, claimant, canRetryReleased, joining, isAlive = HostLiveness.sameHostPidProbe }: Options) =>
   (runId: string): Effect.Effect<boolean> =>
     Effect.gen(function*() {
-      const readControl = (id: string) =>
-        runs.get(id).pipe(
+      const readRow = (store: RunStore.Service, id: string) =>
+        store.get(id).pipe(
           Effect.catch((error) => error.code === "not_found_row" ? Effect.succeed(undefined) : Effect.fail(error))
         )
       const sameProcess = (owner: Ownership.OwnerId) => owner.hostId === claimant.hostId && owner.pid === claimant.pid
@@ -52,15 +52,13 @@ export const make =
           if (!stale(row.heartbeatAtMs)) return false
           return !(yield* isAlive(row.owner, { claimant, heartbeatAtMs: row.heartbeatAtMs, nowMs }))
         })
-      const exact = yield* readControl(runId)
+      const exact = yield* readRow(runs, runId)
       // Ownership recovery is not permission to repeat a released root's
       // unfinished effects. Roots use the same keyed/explicit-grant policy.
       if (exact !== undefined) {
         if (!(yield* admitsRunning(exact))) return false
         if (engineRuns === undefined) return true
-        const native = yield* engineRuns.get(runId).pipe(
-          Effect.catch((error) => error.code === "not_found_row" ? Effect.succeed(undefined) : Effect.fail(error))
-        )
+        const native = yield* readRow(engineRuns, runId)
         if (native === undefined || native.cancelRequestedAtMs !== null || native.status !== "suspended") return true
         const state = yield* decodeState(native.stateJson)
         if (state.cancellation !== undefined || state.result !== undefined) return true
@@ -76,6 +74,7 @@ export const make =
         : undefined
       const released = native.status === "suspended" && state.result === undefined
       const seen = new Set([runId])
+      let linked = true
       for (;;) {
         const parent = state.parentExecutionId ?? native.parentRunId
         if (parent === undefined || parent === null) {
@@ -83,7 +82,15 @@ export const make =
         }
         if (seen.has(parent)) return false
         seen.add(parent)
-        const control = yield* readControl(parent)
+        // During takeover a parent's request can be durable before it has
+        // cascaded. Keep linked children out of their bodies until their own
+        // request admits cleanup above. Fork ancestry alone never cascades.
+        linked = linked && state.parentExecutionId !== undefined
+        const ancestor = yield* readRow(engineRuns, parent)
+        if (linked && ancestor && (ancestor.cancelRequestedAtMs !== null || ancestor.status === "cancelled")) {
+          return false
+        }
+        const control = yield* readRow(runs, parent)
         if (control !== undefined) {
           // An adopted module retains the original adapter tag for replay. Its
           // new body can issue a different child at the same call site. A stale
@@ -118,7 +125,8 @@ export const make =
           if (yield* isAlive(owner, { claimant, heartbeatAtMs: park.updatedAt, nowMs })) return false
           return released ? yield* canRetryReleased?.(runId, parent) ?? Effect.succeed(false) : true
         }
-        native = yield* engineRuns.get(parent)
+        if (ancestor === undefined) return false
+        native = ancestor
         state = yield* decodeState(native.stateJson)
       }
     }).pipe(Effect.catchCause((cause) =>

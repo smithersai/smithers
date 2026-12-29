@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import { Ownership, RunStore } from "@smthrs/run-store"
 import * as TestRunStore from "@smthrs/run-store/test/TestRunStore"
-import { Cause, Clock, Duration, Effect, Exit } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 import * as ControlAffinity from "../src/internal/ControlAffinity.ts"
@@ -107,4 +107,30 @@ it.effect("fails closed for read errors and defects while preserving interruptio
       ControlAffinity.make({ runs: { ...runs, get: () => Effect.interrupt }, claimant })("root")
     )
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+  })))
+
+it.effect("does not restart a child between its parent's cancellation request and the cascade", () =>
+  stored(Effect.gen(function*() {
+    const runs = yield* RunStore.RunStore
+    yield* running(runs, claimant)
+    yield* Effect.gen(function*() {
+      const engineRuns = yield* RunStore.RunStore
+      const admit = ControlAffinity.make({ runs, engineRuns, claimant })
+      const state = { version: 1, flowName: "job", payload: {} }
+      yield* engineRuns.create("orphan", JSON.stringify({ ...state, parentExecutionId: "missing" }))
+      expect(yield* admit("orphan")).toBe(false)
+      yield* engineRuns.create("root", JSON.stringify(state))
+      yield* engineRuns.create("child", JSON.stringify({ ...state, parentExecutionId: "root" }))
+      yield* engineRuns.create("leaf", JSON.stringify({ ...state, parentExecutionId: "child" }))
+      expect(yield* admit("child")).toBe(true)
+      yield* engineRuns.requestCancelLineage("root", 10)
+      expect(yield* admit("root")).toBe(true)
+      expect(yield* admit("child")).toBe(false)
+      expect(yield* admit("leaf")).toBe(false)
+      yield* engineRuns.create("fork", JSON.stringify(state), { parentRunId: "child" })
+      expect(yield* admit("fork")).toBe(true)
+      yield* engineRuns.requestCancel("child", 11)
+      expect(yield* admit("child")).toBe(true)
+      expect(yield* admit("leaf")).toBe(false)
+    }).pipe(Effect.provide(Layer.fresh(TestRunStore.layer)))
   })))
