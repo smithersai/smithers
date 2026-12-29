@@ -1037,10 +1037,19 @@ describe("the host as a machine that is not made yet would find it", () => {
       expect([name, view.measured(Path.join(root, name))])
         .toEqual([name, ObservedReads.measure(Path.join(machine.tree, name))])
     }
+    const objects = Path.join(root, ".git/objects")
+    const fresh = Path.join(machine.tree, ".git/objects")
+    // A new commit can add loose object directories. Git sees the machine's
+    // own store when it locates the repository to run git config.
+    await Fs.mkdir(Path.join(objects, "aa"), { recursive: true })
+    expect((await Fs.readdir(fresh)).sort()).toEqual(["info", "pack"])
+    expect(view.io.readdir(objects)).toEqual(["info", "pack"])
+    expect(ObservedReads.dirLinks(objects, [], view.io)).toBe(4)
     expect(view.io.readdir(Path.join(root, ".git"))).not.toContain("hooks")
     expect(() => view.io.lstat(Path.join(root, ".git/hooks"))).toThrow("ENOENT")
     // Without a fresh checkout's names the whole workspace is copied, its store with it.
     const whole = Machine.unmade({ root, cacheDirectory: ".flows", held: undefined, kept })
+    expect(whole.io.readdir(objects)).toContain("aa")
     expect(whole.measured(Path.join(root, ".git/hooks"))).toBe("d")
     expect(whole.measured(Path.join(root, ".git/config")))
       .toBe(ObservedReads.measure(Path.join(root, ".git/config")))

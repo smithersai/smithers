@@ -777,6 +777,7 @@ export const unmade = (
     }
     return storeHere
   }
+  const objectDirectory = NodePath.join(root, ".git", "objects")
   const configPath = NodePath.join(root, ".git", "config")
   /** What the copy's configuration holds, where that is not what the checkout's does. */
   const cleanConfig = (path: string): Buffer | undefined => {
@@ -831,6 +832,11 @@ export const unmade = (
     return copied === undefined ? undefined : { at: copied }
   }
   const find = (path: string): Found => {
+    // repository() makes an empty object store with two subdirectories.
+    // Loose objects live in the alternate store. New fanout directories there
+    // change the checkout's link count, never the machine's. A read of an
+    // individual object still has to match its recorded bytes.
+    if (path === objectDirectory && ownStore()) return { names: ["info", "pack"] }
     if (under(path, root)) return inWorkspace(path.slice(root.length + 1)) ? { at: path } : undefined
     if (!under(path, kept) || path === kept) return { at: path }
     const [, part, ...rest] = path.slice(kept.length + 1).split("/")
