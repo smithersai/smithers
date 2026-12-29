@@ -207,8 +207,9 @@ to one file, and `emptyLabel` covers an empty or unparseable patch.
 pass it repository content.
 
 `normalizeDiffPath` decodes git's quoted, octal-escaped path form and strips a
-leading `a/` or `b/`, which is why `selectedPath` compares equal across all four
-spellings of a name.
+leading `a/` or `b/`. `selectedPath` first looks for an exact repository path, then
+tries removing one git prefix. When a patch contains both `file.ts` and
+`a/file.ts`, selecting `a/file.ts` shows only the file in the `a` directory.
 
 Syntax token colors follow the resolved `mode` and `palette`, which default to
 the document's theme and palette. `diffsThemeForMode` selects
@@ -284,7 +285,10 @@ the text the edit was made on, so the host can merge it past edits that
 arrived meanwhile (`SharedText.replace(value, { base, caret })`). A `value`
 that changes from outside goes in without coming back out as an edit.
 
-- `CodeEditor` is CodeMirror. An outside `value` goes in as one change that
+- `CodeEditor` is CodeMirror. Pass a stable `fileId` when one editor can show
+  several files. Changing it clears the selection and Undo history. Updating
+  the accessible name or receiving a peer edit keeps the history.
+  An outside `value` goes in as one change that
   CodeMirror maps the person's selection through. `onChange` also carries the
   selection after the edit, and `onSelectionChange` the selection when only it
   moves. `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's

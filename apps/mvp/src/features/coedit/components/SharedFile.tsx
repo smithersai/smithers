@@ -43,6 +43,7 @@ export function SharedFile({
         <EmptyState title={FAILED[file.failure ?? "unavailable"]} />
       ) : isMarkdownPath(path) ? (
         <LiveMarkdownEditor
+          key={file.id}
           className="shared-file-editor"
           value={file.text}
           readOnly={readOnly}
@@ -51,6 +52,7 @@ export function SharedFile({
         />
       ) : (
         <CodeEditor
+          fileId={file.id}
           className="shared-file-editor"
           value={file.text}
           readOnly={readOnly}

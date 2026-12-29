@@ -123,6 +123,18 @@ describe("patchToCodeViewItems", () => {
     expect(patchToCodeViewItems(TWO_FILE_PATCH, "a/second.ts").map((item) => item.id)).toEqual(["second.ts"]);
   });
 
+  test("keeps real a/ and b/ directories distinct from git prefixes", () => {
+    const nested = PATCH.replaceAll("greet.ts", "a/greet.ts");
+    const patch = PATCH + nested + PATCH.replaceAll("greet.ts", "b/greet.ts");
+    const paths = ["greet.ts", "a/greet.ts", "b/greet.ts"];
+    expect(patchToCodeViewItems(patch).map((item) => item.id)).toEqual(paths);
+    for (const path of paths) {
+      expect(patchToCodeViewItems(patch, path).map((item) => item.id)).toEqual([path]);
+    }
+    expect(patchToCodeViewItems(nested, "greet.ts")).toEqual([]);
+    expect(patchToCodeViewItems(nested, "b/a/greet.ts").map((item) => item.id)).toEqual(["a/greet.ts"]);
+  });
+
   test("an unmatched selectedPath shows nothing rather than the whole patch", () => {
     // "Only the matching file is shown" cannot mean "every file" when nothing
     // matched: a caller whose selection was renamed away, or misspelled, was

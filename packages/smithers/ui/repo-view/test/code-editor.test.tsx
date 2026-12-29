@@ -2,6 +2,7 @@
 // `LiveMarkdownEditor` renders the Markdown editor's controlled `<textarea>` fallback, as the Markdown editor's own
 // tests do. e2e/coedit.spec.ts in apps/mvp drives both in Chromium.
 import { afterEach, describe, expect, test } from "bun:test";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import type { Collaborator, FieldSelection } from "@smthrs/ui";
 import { personLane } from "@smthrs/ui";
@@ -45,6 +46,43 @@ const carets = () =>
 const BEN: Collaborator = { id: "conn-ben", name: "ben", anchor: 2, head: 2 };
 
 describe("CodeEditor", () => {
+  test("switching ready files cannot undo the previous file's change against the new file", async () => {
+    const edits: Array<[string, string, string]> = [];
+    const show = (id: string, path: string, value: string) => render(
+      <CodeEditor fileId={id} aria-label={path} value={value} onChange={(next, edit) => edits.push([id, next, edit.base])} />,
+    );
+    await show("a", "alpha.ts", "alpha");
+    await act(async () => view().dispatch({ changes: { from: 0, insert: "// note\n" } }));
+    await show("a", "alpha.ts", "// note\nalpha");
+    await show("b", "beta.ts", "// note\nbeta");
+    await act(async () => { undo(view()); });
+    expect(view().state.doc.toString()).toBe("// note\nbeta");
+    expect(view().contentDOM.getAttribute("aria-label")).toBe("beta.ts");
+    expect(edits).toEqual([["a", "// note\nalpha", "alpha"]]);
+
+    // Even the same path in another branch is a new document.
+    await act(async () => view().dispatch({ changes: { from: 0, insert: "!" } }));
+    await show("c", "beta.ts", "!// note\nbeta");
+    await act(async () => { undo(view()); });
+    expect(view().state.doc.toString()).toBe("!// note\nbeta");
+    expect(edits.slice(1)).toEqual([["b", "!// note\nbeta", "// note\nbeta"]]);
+  });
+
+  test("renaming the same file and receiving a peer edit keeps local Undo and the new accessible name", async () => {
+    const edits: Array<[string, string]> = [];
+    const show = (name: string, value: string) => render(
+      <CodeEditor fileId="a" aria-label={name} value={value} onChange={(next, edit) => edits.push([next, edit.base])} />,
+    );
+    await show("alpha.ts", "alpha");
+    await act(async () => view().dispatch({ changes: { from: 0, insert: "!" } }));
+    await show("alpha.ts", "!alpha");
+    await show("renamed.ts", "!alpha peer");
+    expect(view().contentDOM.getAttribute("aria-label")).toBe("renamed.ts");
+    await act(async () => { undo(view()); });
+    expect(view().state.doc.toString()).toBe("alpha peer");
+    expect(edits).toEqual([["!alpha", "alpha"], ["alpha peer", "!alpha peer"]]);
+  });
+
   test("keeps CRLF text, edit bases and both directions of the selection in file offsets", async () => {
     const edits: Array<[string, { readonly base: string; readonly selection: FieldSelection }]> = [];
     const selections: FieldSelection[] = [];

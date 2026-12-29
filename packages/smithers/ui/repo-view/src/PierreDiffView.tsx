@@ -45,6 +45,13 @@ export function diffStyleForLayout(layout: PierreDiffLayout): "split" | "unified
 /** A backslash sequence only git's path quoting produces. */
 const GIT_ESCAPE_RE = /\\(?:[0-7]{3}|[abtnvfr"\\])/;
 
+function decodeDiffPath(path: string | undefined): string {
+  const raw = path ?? "";
+  const quoted = /^"(.*)"$/.exec(raw);
+  const inner = quoted ? quoted[1]! : raw;
+  return quoted || GIT_ESCAPE_RE.test(inner) ? decodeGitPath(inner) : inner;
+}
+
 /**
  * Normalize a diff path for comparison: decode git's quoted form, then strip a
  * leading `a/` or `b/`.
@@ -58,11 +65,7 @@ const GIT_ESCAPE_RE = /\\(?:[0-7]{3}|[abtnvfr"\\])/;
  * because git escapes that as `\\` and the decode maps it back.
  */
 export function normalizeDiffPath(path: string | undefined): string {
-  const raw = path ?? "";
-  const quoted = /^"(.*)"$/.exec(raw);
-  const inner = quoted ? quoted[1]! : raw;
-  const decoded = quoted || GIT_ESCAPE_RE.test(inner) ? decodeGitPath(inner) : inner;
-  return decoded.replace(/^[ab]\//, "");
+  return decodeDiffPath(path).replace(/^[ab]\//, "");
 }
 
 /**
@@ -85,22 +88,18 @@ export function patchToCodeViewItems(patch: string, selectedPath?: string | null
 
   let shown = files;
   if (selectedPath) {
-    // `selectedPath` goes through the same normalization as the parsed names,
-    // so a caller may pass `a/x.ts`, `b/x.ts`, a bare path, or git's quoted
-    // form and still match.
-    const wanted = normalizeDiffPath(selectedPath);
-    // No fallback: a selection that matches nothing renders the empty state.
-    // Falling back to every file, which is what this used to do, answered
-    // "show me only this file" with the entire patch.
-    shown = files.filter((file) => {
-      const path = normalizeDiffPath(file.name);
-      const previous = normalizeDiffPath(file.prevName);
-      return path === wanted || previous === wanted;
-    });
+    // Pierre has already removed the git prefixes. Prefer an exact repository path,
+    // then accept a git-prefixed spelling if no such file exists.
+    const wanted = decodeDiffPath(selectedPath);
+    const matching = (path: string) => files.filter((file) =>
+      decodeDiffPath(file.name) === path || (file.prevName !== undefined && decodeDiffPath(file.prevName) === path),
+    );
+    shown = matching(wanted);
+    if (shown.length === 0 && /^[ab]\//.test(wanted)) shown = matching(wanted.slice(2));
   }
 
   return shown.map((file) => ({
-    id: normalizeDiffPath(file.name) || file.name,
+    id: decodeDiffPath(file.name) || file.name,
     type: "diff",
     fileDiff: file,
   }));
@@ -120,7 +119,7 @@ export type PierreDiffViewProps = {
   /**
    * When set, only the matching file in a multi-file patch is shown. A
    * selection that matches nothing shows the empty state, never the whole
-   * patch. `a/`, `b/`, quoted, and bare spellings all compare equal.
+   * patch. `a/`, `b/`, and quoted spellings work, with exact paths taking precedence.
    */
   selectedPath?: string | null;
   /** Extra class on the CodeView (and the empty-state fallback). */
