@@ -1,6 +1,6 @@
-# Smithers Trees site
+# Grove site
 
-A static page and docs for **Smithers Trees** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
+A static page and docs for **Grove** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
 
 ```sh
 node packages/fs/site/build.mjs
@@ -14,15 +14,18 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
 | The prompt | [prompt.txt](prompt.txt) |
 | The docs | [../docs](../docs) |
 
-The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Smithers Trees costs in time beside what it saves in disk. Keep it that way.
+The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Grove costs in time beside what it saves in disk. Keep it that way.
 
 The prompt and the quickstart install one pinned revision, `commit` in `content.mjs`. Before you move it, check that the `macOS workspace` workflow passed on the new one: the Linux jobs do not build this part of the program.
 
 The docs share the [CI site](../../ci/scripts/site) shell and typography. Screenshots go to `screenshots/`, which is not committed.
 
-Deployed to `trees.smithers.sh` via [alchemy.run.ts](alchemy.run.ts) (`fs.smithers.sh` redirects to `@smthrs/fs` docs).
+[Grove](https://grovefs.org) deploys via [alchemy.run.ts](alchemy.run.ts) with
+`TREES_SITE_DOMAIN=grovefs.org`. The existing Worker also serves `www.grovefs.org`
+and legacy links on `trees.smithers.sh`. Keep the Worker and stack IDs stable.
 
-The build copies the [Trees social card](../../../apps/sh/public/brand-assets/smithers-trees.png) to `/og.png` so previews work even when the brand page ships separately.
+Run `node packages/fs/site/cards.mjs` after changing the lead, sprout mark or forest art.
+Commit both generated PNGs in `art/`. Grove serves the link preview and home screen icon itself.
 
 ## Forest homepage
 

@@ -1,4 +1,4 @@
-# How Smithers Trees works
+# How Grove works
 
 Every branch is a folder at `~/s/<project>/<branch>/`.
 

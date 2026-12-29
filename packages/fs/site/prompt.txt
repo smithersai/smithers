@@ -1,4 +1,4 @@
-Install Smithers Trees (sfs) and compare it with git worktrees on this repository.
+Install Grove (sfs) and compare it with git worktrees on this repository.
 
 Rules:
 - Leave this checkout and my other worktrees as they are.

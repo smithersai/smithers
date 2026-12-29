@@ -59,7 +59,7 @@ test("the cards ZIP contains exactly the public downloads, byte for byte", () =>
   const zip = resolve(root, "apps/sh/public/brand-assets/smithers-social-cards.zip")
   const files = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n")
   assert.deepEqual(files, cardDownloads.map(card => card.filename).sort())
-  assert.ok(files.includes("smithers-trees.png"))
+  assert.ok(!files.includes("smithers-trees.png"))
   assert.ok(!files.includes("smithers-bazel.png"))
   for (const { path, filename } of cardDownloads) {
     assert.deepEqual(execFileSync("unzip", ["-p", zip, filename]), read("apps/sh/public" + path), filename)

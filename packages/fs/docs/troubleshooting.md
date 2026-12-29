@@ -8,7 +8,7 @@ The branch exists, here or on `origin`. Open it with `cd`.
 
 ## `~/s` is empty or missing
 
-Smithers Trees (`sfs`) is stopped, or it has no projects. Run `sfs`, or `sfs add <path>`.
+Grove (`sfs`) is stopped, or it has no projects. Run `sfs`, or `sfs add <path>`.
 
 ## `~/s already has a project named app.`
 

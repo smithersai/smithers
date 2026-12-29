@@ -19,8 +19,7 @@
 .trees header {
   position: absolute; inset: 0 0 auto; z-index: 2; padding: clamp(12px, 2.8vh, 34px) var(--edge)
 }
-.trees .product-symbol, .trees .smithers-s { fill: currentColor }
-.trees .logo { gap: 9px }
+.trees .logo { gap: 6px }
 .trees .logo b { font-size: 23px; font-weight: 640 }
 .trees header nav { gap: clamp(24px, 2.6vw, 50px); font-size: 15px; color: inherit }
 .trees header nav a, .trees .logo { color: inherit }
@@ -51,10 +50,9 @@
 .panorama img, .plates img { object-position: 50% 56% }
 .trees .pitch { padding: 108px 20px 16svh; width: 100%; min-width: 0 }
 .trees .pitch h1 {
-  margin: 0 auto 12px; font: 390 min(10.9vw, 20svh, 214px)/1 var(--serif);
-  letter-spacing: -.064em; word-spacing: -.02em; text-shadow: 0 3px 30px #03281d40
+  margin: 0 auto 12px; font: italic 360 min(17vw, 26svh, 286px)/.94 var(--serif);
+  padding-right: .06em; letter-spacing: -.041em; text-shadow: 0 3px 30px #03281d40
 }
-.trees .pitch h1 em { display: inline-block; padding-right: .06em; font-weight: 360; letter-spacing: -.067em }
 .trees .pitch .lead {
   max-width: 32em; margin: 0 auto; color: inherit;
   font: 430 clamp(18px, 1.58vw, 26px)/1.38 var(--sans); letter-spacing: -.021em
@@ -135,8 +133,7 @@
 
 @media (max-aspect-ratio: 4/5) {
   .panorama .canopy { object-fit: fill }
-  .trees .pitch h1 { font-size: min(17.8vw, 11.9svh); line-height: .92; max-width: 5em }
-  .trees .pitch h1 em { display: block; font-size: 1.25em; line-height: .8; padding-right: .12em }
+  .trees .pitch h1 { font-size: min(31vw, 19svh) }
   .trees .pitch .lead { max-width: 21em }
   .trees .pitch { padding: 13svh 20px 10svh }
 }
@@ -173,7 +170,7 @@
 @media (max-height: 600px) and (min-aspect-ratio: 1/1) {
   .trees .pitch { padding: 80px 18px }
   .cover { min-height: max(100svh, 415px) }
-  .trees .pitch h1 { font-size: min(10vw, 15svh) }
+  .trees .pitch h1 { font-size: min(17vw, 22svh) }
   .trees .pitch .lead { font-size: 16px }
   .trees .local-actions { margin-top: 18px }
   .foot { bottom: 10px }
@@ -189,7 +186,7 @@
   .trees header .external { display: none }
 }
 @media (max-height: 640px) and (max-aspect-ratio: 4/5) {
-  .trees .pitch h1 { font-size: 9.5svh }
+  .trees .pitch h1 { font-size: 17svh }
   .trees .pitch .lead { font-size: 16px }
   .trees .pitch { padding: 72px 14px }
   .home.trees .local-actions { margin-top: 16px }

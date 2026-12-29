@@ -1,6 +1,6 @@
-# Smithers Trees
+# Grove
 
-Smithers Trees gives every branch or agent its own low-disk folder without copying the whole repository. It combines two modes under one product: **`sfs`** (`~/s/<project>/<branch>`, which shares `node_modules` and build output across branches on macOS) and **`smthrs worktrees`** (daemonless copy-on-write Git worktrees for macOS and Linux). It needs no account and is [open source](https://github.com/smithersai/sfs).
+Grove gives every branch or agent its own low-disk folder without copying the whole repository. It combines two modes under one product: **`sfs`** (`~/s/<project>/<branch>`, which shares `node_modules` and build output across branches on macOS) and **`smthrs worktrees`** (daemonless copy-on-write Git worktrees for macOS and Linux). It needs no account and is [open source](https://github.com/smithersai/sfs).
 
 ## Pages
 

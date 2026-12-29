@@ -83,7 +83,7 @@ test("social card selection updates the preview and the download together", asyn
   const product = page.getByRole("combobox", { name: "Product" })
   await expect(product.getByRole("option", { name: "Bazel" })).toHaveCount(0)
   for (const [label, path] of [
-    ["Trees", "/brand-assets/smithers-trees.png"],
+    ["Flows", "/brand-assets/smithers-flows.png"],
     ["Documentation", "/brand-assets/smithers-docs.png"],
     ["Smithers", "/social-card.png"],
   ] as const) {
@@ -105,6 +105,6 @@ test.describe("Without JavaScript", () => {
 
   test("card downloads are available before scripts load", async ({ page }) => {
     await page.goto("/brand")
-    await expect(page.locator("#cards").getByRole("link", { name: "Trees" })).toHaveAttribute("href", "/brand-assets/smithers-trees.png")
+    await expect(page.locator("#cards").getByRole("link", { name: "Flows" })).toHaveAttribute("href", "/brand-assets/smithers-flows.png")
   })
 })

@@ -228,7 +228,6 @@ html:has(.landing, .sh-gate, .cloud) #root {
 }
 
 .landing-project:not(:has(.project-icon)) { grid-template-columns: 1fr; }
-.landing-project[href="/open-source"]:last-child { grid-column: 1 / -1 }
 .landing-project:is(:hover, :focus-visible) { border-color: var(--landing-brand); box-shadow: var(--landing-shadow); transform: translateY(-1px); }
 .landing-project:is(:hover, :focus-visible) h3,
 .landing-project:is(:hover, :focus-visible)::after { color: var(--landing-brand); }
@@ -257,7 +256,6 @@ html:has(.landing, .sh-gate, .cloud) #root {
 .icon-ci { color: #eaf8ff; background: #253444; }
 .icon-flows { color: #2158a1; background: #dcecff; }
 .icon-factory { color: #934117; background: #ffe7cd; }
-.icon-trees { color: #166534; background: #dcfce7; }
 .icon-source { color: #963752; background: #ffdfeb; }
 
 .landing-project h3 {

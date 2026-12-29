@@ -1,14 +1,16 @@
 import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
-import { deviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
+import { deviceHead as sharedDeviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
 import { copyLabel, description, lead, read, title } from "./content.mjs"
 import { cover, draw, icons, story } from "./story.mjs"
 
+const sprout = read("sprout.svg")
+const deviceHead = sharedDeviceHead.replace('href="https://smithers.sh/apple-touch-icon.png"', 'href="/apple-touch-icon.png"')
 const github = "https://github.com/smithersai/sfs"
 const link = (h, href, text) => h.a.attr("href", href).children(text)
-const card = "https://trees.smithers.sh/og.png"
-const cardAlt = "Smithers Trees · Give each agent a folder without copying the whole repo."
+const card = "https://grovefs.org/og.png"
+const cardAlt = "Grove · Give each agent a folder without copying the whole repo."
 const here = import.meta.dirname
 const docs = join(here, "../docs")
 
@@ -26,10 +28,10 @@ function landing(h) {
 
 async function page(name, summary, view, path = "/") {
   const guide = path !== "/"
-  const html = await renderView("SmithersTrees", h => h.div.children(
+  const html = await renderView("Grove", h => h.div.children(
     h.a.class("skip").attr("href", "#main").children("Skip to content"),
     h.header.children(
-      h.a.class("logo").attr("href", "/").attr("aria-label", "Smithers Trees home").children("{{mark}}", h.b.children(guide ? "Trees" : "Smithers")),
+      h.a.class("logo").attr("href", "/").attr("aria-label", "Grove home").children("{{mark}}", h.b.children("Grove")),
       h.nav.attr("aria-label", "Resources").children(...(guide ? [] : [link(h, "#product", "How it works")]),
         link(h, "/docs/", "Docs"),
         guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("GitHub", draw(h, "external")))
@@ -38,6 +40,7 @@ async function page(name, summary, view, path = "/") {
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)
     .map(name => name === "fonts" ? typography("/fonts") : sheet(name)).join("\n")
   const body = icons(illustrations(html
+    .replace("{{mark}}", sprout)
     .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>')))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
@@ -46,7 +49,7 @@ async function page(name, summary, view, path = "/") {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${deviceHead}
-${previewHead(name, summary, "https://trees.smithers.sh" + path, card, cardAlt)}
+${previewHead(name, summary, "https://grovefs.org" + path, card, cardAlt)}
 ${fontFamilies.map(family => `<link rel="preload" as="font" type="font/woff2" href="/fonts/${family}.woff2" crossorigin>`).join("\n")}
 <link rel="icon" href="/favicon.svg">
 ${guide ? "" : ["normal", "italic"].map(style => `<link rel="preload" as="font" type="font/woff2" href="/fonts/newsreader-${style}.woff2" crossorigin>`).join("\n")}
@@ -116,7 +119,7 @@ export async function build() {
   for (const [file] of guides) {
     const source = read("../docs/" + file)
     const name = source.match(/^# (.+)/m)?.[1] ?? "Docs"
-    pages.set(route(file), await page(name + " | Smithers Trees docs", description, h => article(h, source, file, guides), route(file)))
+    pages.set(route(file), await page(name + " | Grove docs", description, h => article(h, source, file, guides), route(file)))
   }
   return pages
 }
@@ -144,6 +147,8 @@ if (import.meta.main) {
   for (const file of globSync("*.{webp,mp3}", { cwd: join(here, "art") })) {
     copyFileSync(join(here, "art", file), join(out, "art", file))
   }
-  copyFileSync(join(here, "../../../apps/sh/public/brand-assets/smithers-trees.png"), join(out, "og.png"))
-  writeFileSync(join(out, "favicon.svg"), read("../../../apps/site/public/favicon.svg"))
+  for (const file of ["og.png", "apple-touch-icon.png"]) copyFileSync(join(here, "art", file), join(out, file))
+  const icon = sprout.replace('class="product-symbol" aria-hidden="true"', 'color="#fff9df"')
+    .replace('viewBox="0 0 40 40"', 'viewBox="-5 -5 50 50"')
+  writeFileSync(join(out, "favicon.svg"), icon.replace(/<path/, '<rect x="-5" y="-5" width="50" height="50" rx="12" fill="#083f37"/><path'))
 }

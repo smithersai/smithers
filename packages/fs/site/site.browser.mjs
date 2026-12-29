@@ -28,7 +28,7 @@ before(async () => {
     assert.ok(html === saved, path + " is stale. Run node packages/fs/site/build.mjs")
     files.set(path, saved)
   }
-  for (const asset of globSync("{fonts/*.woff2,art/*,og.png}", { cwd: join(dir, "dist") })) {
+  for (const asset of globSync("{fonts/*.woff2,art/*,og.png,apple-touch-icon.png}", { cwd: join(dir, "dist") })) {
     const path = "/" + asset
     files.set(path, readFileSync(join(dir, "dist", path)))
   }
@@ -63,16 +63,19 @@ async function open(t, options = {}, path = "/") {
   return p
 }
 
-test("every Trees page previews its own address with the shared card", async () => {
-  const image = "https://trees.smithers.sh/og.png"
+test("every Grove page previews its own address and Grove artwork", async () => {
+  const image = "https://grovefs.org/og.png"
   const response = await fetch(origin + new URL(image).pathname)
   assert.equal(response.status, 200)
   assert.equal(response.headers.get("content-type"), "image/png")
-  const source = readFileSync(join(dir, "../../../apps/sh/public/brand-assets/smithers-trees.png"))
+  const source = readFileSync(join(dir, "art/og.png"))
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), source)
   for (const [path, html] of files) {
     if (!path.endsWith("/")) continue
-    const url = "https://trees.smithers.sh" + path
+    const url = "https://grovefs.org" + path
+    assert.doesNotMatch(html, /Smithers Trees/i)
+    assert.match(html, /<title>[^<]*Grove/)
+    assert.match(html, /property="og:image:alt" content="Grove /)
     assert.ok(html.includes(`<link rel="canonical" href="${url}">`), path)
     assert.ok(html.includes(`<meta property="og:url" content="${url}">`), path)
     assert.ok(html.includes(`<meta property="og:image" content="${image}">`), path)
@@ -84,7 +87,7 @@ test("every Trees page previews its own address with the shared card", async () 
 test("the painted walkthrough includes both modes, the comparison and the full prompt without JavaScript", async t => {
   for (const javaScriptEnabled of [true, false]) {
     const p = await open(t, { javaScriptEnabled, viewport: { width: 1440, height: 900 } })
-    assert.equal(await p.locator("h1").textContent(), "Smithers Trees")
+    assert.equal(await p.locator("h1").textContent(), "Grove")
     assert.match(await p.locator(".pitch .lead").textContent(), /Git branch without copying/)
     assert.deepEqual(await p.locator(".chapter a[href^='/docs/']").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
     assert.equal(await p.locator("#prompt").textContent(), prompt)
@@ -239,14 +242,17 @@ test("a refused clipboard selects the prompt and never says that it copied", asy
   assert.ok(await p.locator(".copied-note").isHidden())
 })
 
-test("every page has the Smithers toolbar colors and icon, and code shows every character", async t => {
+test("every page has the Grove name and icon, and code shows every character", async t => {
   const p = await open(t)
   for (const path of [...files.keys()].filter(path => path.endsWith("/"))) {
     await p.goto(origin + path)
     for (const scheme of ["light", "dark"]) {
       assert.equal(await p.locator(`meta[name=theme-color][media*=${scheme}]`).getAttribute("content"), paperTokens[scheme].paper, path)
     }
-    assert.equal(await p.locator("link[rel=apple-touch-icon]").count(), 1, path)
+    assert.equal(await p.locator("link[rel=apple-touch-icon]").getAttribute("href"), "/apple-touch-icon.png", path)
+    assert.equal(await p.locator("header .logo").innerText(), "Grove")
+    assert.equal(await p.locator("header .logo svg.product-symbol").count(), 1)
+    assert.doesNotMatch(await p.locator("header").innerText(), /smithers/i)
     // Geist Mono joins -- and // unless ligatures are off or letters are spaced.
     const joined = await p.locator("pre, code").evaluateAll(nodes => nodes.filter(node => {
       const style = getComputedStyle(node)

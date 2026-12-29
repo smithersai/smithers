@@ -82,7 +82,7 @@ export function cover(h, copyButton, lead) {
         h.canvas.class("growth")),
       h.canvas.class("wind")),
     h.div.class("pitch").children(
-      h.h1.children("Smithers ", h.em.children("Trees")),
+      h.h1.children("Grove"),
       h.p.class("lead").children(lead),
       h.div.class("local-actions").children(copyButton(h),
         h.p.class("copied-note").attr("hidden", "").attr("aria-live", "polite").children("Paste into Claude Code or Codex in your repo."))
@@ -97,7 +97,7 @@ export function cover(h, copyButton, lead) {
 }
 
 export function story(h, copyButton) {
-  return h.section.class("story").attr("id", "product").attr("aria-label", "How Smithers Trees works").children(
+  return h.section.class("story").attr("id", "product").attr("aria-label", "How Grove works").children(
     h.div.class("plates").attr("aria-hidden", "true").children(
       ...chapters.map(({ scene }) => h.img.attr("alt", "").attr("loading", "lazy")
         .attr("src", "/art/" + scene + ".webp")),

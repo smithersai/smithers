@@ -24,4 +24,4 @@ Mounting needs no admin rights and no system extension. Other users of the Mac c
 
 ## Price
 
-Smithers Trees is free under the MIT license. Nothing is for sale.
+Grove is free under the MIT license. Nothing is for sale.
