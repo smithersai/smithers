@@ -11,7 +11,8 @@ import { createHash } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
-import * as Path from "node:path"
+import * as HostPath from "node:path"
+import * as Path from "node:path/posix"
 import { afterEach, describe, expect, it } from "vitest"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import * as RecordedCalls from "../src/internal/RecordedCalls.ts"
@@ -22,8 +23,8 @@ afterEach(async () => {
   await Promise.all(temporary.splice(0).map((root) => Fs.rm(root, { recursive: true, force: true })))
 })
 
-const directory = async (): Promise<string> => {
-  const root = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smithers-observed-reads-")))
+const directory = async (parent = Os.tmpdir()): Promise<string> => {
+  const root = await Fs.realpath(await Fs.mkdtemp(HostPath.join(parent, "smithers-observed-reads-")))
   temporary.push(root)
   return root
 }
@@ -34,7 +35,7 @@ const paths = (map: ReadonlyMap<string, number>): ReadonlyArray<string> => [...m
 
 /** Stores records in a content store of a new directory and reads them back, as a build does. */
 const roundTrip = async (stored: ObservedReads.Stored | undefined): Promise<ReadonlyArray<ObservedReads.Record>> => {
-  const cas = await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-records-"))
+  const cas = await Fs.mkdtemp(HostPath.join(Os.tmpdir(), "smthrs-records-"))
   try {
     return await RecordStore.load(cas, await RecordStore.save(cas, stored!))
   } finally {
@@ -233,7 +234,7 @@ describe("the program a step runs under where nothing keeps what it leaves runni
 })
 
 describe("picking the recorder", () => {
-  const built = Path.resolve(import.meta.dirname, "..", "native", "out", `linux-${process.arch}`, "smthrs-observe")
+  const built = HostPath.resolve(import.meta.dirname, "..", "native", "out", `linux-${process.arch}`, "smthrs-observe")
   const asked = { SMTHRS_OBSERVE_WITH: "smthrs-observe" }
 
   it("runs a command under smthrs-observe or under strace", () => {
@@ -252,7 +253,7 @@ describe("picking the recorder", () => {
     expect(ObservedReads.supervisorPath("linux", "arm64", { SMTHRS_OBSERVE_WITH: "strace" })).toBeUndefined()
   })
 
-  const builtArm64 = Path.resolve(import.meta.dirname, "..", "native", "out", "linux-arm64", "smthrs-observe")
+  const builtArm64 = HostPath.resolve(import.meta.dirname, "..", "native", "out", "linux-arm64", "smthrs-observe")
   it.skipIf(!NodeFs.existsSync(builtArm64))(
     "records with the one this package built on aarch64 when no recorder is asked for",
     () => {
@@ -269,7 +270,7 @@ describe("picking the recorder", () => {
       "--input-type=module",
       "-e",
       `const m = await import(${
-        JSON.stringify(Path.resolve(import.meta.dirname, "..", "src", "internal", "ObservedReads.ts"))
+        JSON.stringify(HostPath.resolve(import.meta.dirname, "..", "src", "internal", "ObservedReads.ts"))
       }); console.log(m.recorder(), m.recorderKey().recorder)`
     ], { encoding: "utf8", env: { ...process.env, ...asked } })
     expect(named.stdout.trim()).toMatch(/^smthrs-observe:[0-9a-f]{64} smthrs-observe:[0-9a-f]{64}$/)
@@ -376,7 +377,7 @@ describe("picking the recorder", () => {
   })
 
   for (const arch of ["x64", "arm64"]) {
-    const held = Path.resolve(import.meta.dirname, "..", "native", "out", `linux-${arch}`, "smthrs-observe")
+    const held = HostPath.resolve(import.meta.dirname, "..", "native", "out", `linux-${arch}`, "smthrs-observe")
     it.skipIf(NodeFs.existsSync(held))(`says this installation holds none for linux-${arch}`, () => {
       expect(ObservedReads.unsupervised("linux", arch, {}))
         .toBe(`this installation of @smthrs/build-cli holds no smthrs-observe for linux-${arch}`)
@@ -1817,9 +1818,25 @@ describe("measuring", () => {
   })
 })
 
+// strace prints absolute POSIX names. A drive letter looks relative in a trace and
+// a backslash starts a byte escape. Keep the host spelling for cleanup. A rooted
+// path without a drive accesses the same file on Windows only on the current drive.
+const traceDirectory = async (): Promise<string> => {
+  const parent = await Fs.realpath(Os.tmpdir())
+  const cwd = process.cwd()
+  if (process.platform === "win32") {
+    const drive = HostPath.parse(cwd).root
+    const root = await directory(HostPath.parse(parent).root === drive ? parent : cwd)
+    const name = "/" + root.slice(drive.length).replaceAll("\\", "/")
+    expect(await Fs.realpath(name)).toBe(root)
+    return name
+  }
+  return directory(parent.includes("\\") ? cwd : parent)
+}
+
 describe("recording what a run read", () => {
   const setup = async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     await Fs.mkdir(Path.join(root, "src"), { recursive: true })
     await Fs.writeFile(Path.join(root, "src", "a.txt"), "a")
@@ -2746,7 +2763,7 @@ describe("recording what a run read", () => {
 
 describe("a path a record cannot hold as the run found it", () => {
   const fixture = async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     await Fs.mkdir(Path.join(root, "src"), { recursive: true })
     await Fs.writeFile(Path.join(root, "src", "a.txt"), "a")
@@ -3332,7 +3349,7 @@ describe("a path a record cannot hold as the run found it", () => {
   })
 
   it("digests a file of any size a block at a time, and a caller's reads as the caller gives them", async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const large = Path.join(base, "large.bin")
     // Longer than three blocks, and no whole number of them.
     const bytes = Buffer.alloc(3 * 1024 * 1024 + 17, "smthrs")
@@ -3677,7 +3694,7 @@ describe("what the programs a job left running did while a later step ran", () =
 describe("what a run read that an earlier step wrote", () => {
   /** A workspace after an install step: a tree it made, a file it wrote beside the sources, and one it rewrote. */
   const installed = async () => {
-    const root = Path.join(await directory(), "ws")
+    const root = Path.join(await traceDirectory(), "ws")
     const write = async (name: string, text: string): Promise<void> => {
       await Fs.mkdir(Path.dirname(Path.join(root, name)), { recursive: true })
       await Fs.writeFile(Path.join(root, name), text)
@@ -3734,7 +3751,7 @@ describe("what a run read that an earlier step wrote", () => {
         )
       )
     }
-    const bin = await directory()
+    const bin = await traceDirectory()
     await Fs.writeFile(Path.join(bin, "cargo"), "tool")
     await Fs.writeFile(Path.join(bin, "make"), "tool")
     const reads = (program: string) => [
@@ -4012,7 +4029,7 @@ describe("what a run read that an earlier step wrote", () => {
 describe("what a run left behind", () => {
   /** A workspace beside a temporary directory and a home, each with something a run could have written. */
   const places = async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     const temp = Path.join(base, "tmp")
     const home = Path.join(base, "home")
@@ -5181,7 +5198,7 @@ describe("a tool's own notes", () => {
   })
 
   it("tracks an alternate store probed by git config and still checks every other reader", async () => {
-    const root = await Fs.realpath(await directory())
+    const root = await traceDirectory()
     const objects = Path.join(root, ".git", "objects")
     await Fs.mkdir(objects, { recursive: true })
     const loose = Path.join(objects, "ab", "object")
@@ -5226,7 +5243,7 @@ describe("a tool's own notes", () => {
   })
 
   it("hold a run that asked git for its setup to a HEAD on no branch, and one that read HEAD to all of it", async () => {
-    const root = await Fs.realpath(await directory())
+    const root = await traceDirectory()
     const store = Path.join(root, ".git")
     const head = Path.join(store, "HEAD")
     const commit = "0123456789abcdef0123456789abcdef01234567"
@@ -5257,7 +5274,7 @@ describe("a tool's own notes", () => {
     await Fs.rm(head)
     expect(ObservedReads.changed(asked, root)).toBe(".git/HEAD changed")
     // A store kept elsewhere is no part of the checkout: its HEAD is a file like any other.
-    const elsewhere = Path.join(await Fs.realpath(await directory()), "store")
+    const elsewhere = Path.join(await traceDirectory(), "store")
     await Fs.rename(store, elsewhere)
     await Fs.symlink(elsewhere, store)
     await Fs.writeFile(Path.join(elsewhere, "HEAD"), `${commit}\n`)
@@ -5313,7 +5330,7 @@ describe("the variables of the host a run could have used", () => {
 
   /** A workspace that is a git repository which ignores `node_modules`, and a way to record a run in it. */
   const places = async (repository = true) => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     const write = async (file: string, text: string | Buffer = "x"): Promise<string> => {
       const path = Path.resolve(root, file)
@@ -5433,7 +5450,7 @@ describe("the variables of the host a run could have used", () => {
   it("disables the repository's filesystem monitor on every ignore query", async () => {
     const { root, write } = await places()
     const file = await write("dist/index.js")
-    const log = Path.join(await directory(), "trace.jsonl")
+    const log = Path.join(await traceDirectory(), "trace.jsonl")
     const previous = process.env["GIT_TRACE2_EVENT"]
     try {
       process.env["GIT_TRACE2_EVENT"] = log
@@ -5929,30 +5946,30 @@ describe("the stored records", () => {
 describe("the paths a record leaves out", () => {
   it("resolves the cache directory and each declared path", async () => {
     const base = await directory()
-    const root = Path.join(base, "ws")
-    const home = Path.join(base, "home")
-    await Fs.mkdir(Path.join(root, ".flows"), { recursive: true })
-    await Fs.mkdir(Path.join(base, "real-logs"), { recursive: true })
+    const root = HostPath.join(base, "ws")
+    const home = HostPath.join(base, "home")
+    await Fs.mkdir(HostPath.join(root, ".flows"), { recursive: true })
+    await Fs.mkdir(HostPath.join(base, "real-logs"), { recursive: true })
     await Fs.mkdir(home)
-    await Fs.symlink(Path.join(base, "real-logs"), Path.join(home, "logs"))
+    await Fs.symlink(HostPath.join(base, "real-logs"), HostPath.join(home, "logs"), "dir")
     expect(ObservedReads.ignored(root, home, ".flows", ["~/logs", "~", "tmp/scratch", "/var/absolute"])).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(base, "real-logs"),
+      HostPath.join(root, ".flows"),
+      HostPath.join(base, "real-logs"),
       home,
-      Path.join(root, "tmp", "scratch"),
-      "/var/absolute"
+      HostPath.join(root, "tmp", "scratch"),
+      HostPath.resolve(root, "/var/absolute")
     ])
     // `$TMPDIR` is the run's temporary directory: the one it is given, or the host's.
-    const temporary = Path.join(base, "tmp")
+    const temporary = HostPath.join(base, "tmp")
     expect(ObservedReads.ignored(root, home, ".flows", ["$TMPDIR/node-compile-cache", "$TMPDIR"], temporary)).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(temporary, "node-compile-cache"),
+      HostPath.join(root, ".flows"),
+      HostPath.join(temporary, "node-compile-cache"),
       temporary
     ])
     expect(ObservedReads.ignored(root, home, ".flows", ["$TMPDIR/x", "$TMPDIRECTORY"])).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(Os.tmpdir(), "x"),
-      Path.join(root, "$TMPDIRECTORY")
+      HostPath.join(root, ".flows"),
+      HostPath.join(Os.tmpdir(), "x"),
+      HostPath.join(root, "$TMPDIRECTORY")
     ])
   })
 })
