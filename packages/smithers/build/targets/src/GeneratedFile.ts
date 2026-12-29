@@ -507,11 +507,18 @@ export const checkGeneratedSymlink = (
           const stats = await Fs.lstat(absolute)
           return stats.isSymbolicLink() ? await Fs.readlink(absolute) : null
         } catch (cause) {
+          // Windows can report ENOENT for an overlong NTFS component.
+          // Regeneration cannot create that link. Only classify a lookup
+          // that actually failed, leaving successful native lookups alone.
+          if (NodePath.basename(absolute).length > 255) {
+            throw driftError(payload.path, "ENAMETOOLONG: generated link name too long", "unreadable")
+          }
           if (SafeFs.errorCode(cause) === "ENOENT") return undefined
           throw cause
         }
       },
-      catch: (cause) => new DriftError({ path: payload.path, reason: "unreadable", message: failureMessage(cause) })
+      catch: (cause) =>
+        cause instanceof DriftError ? cause : driftError(payload.path, failureMessage(cause), "unreadable")
     }),
     (actual) =>
       typeof actual === "string" && linkText(actual) === linkText(payload.target)

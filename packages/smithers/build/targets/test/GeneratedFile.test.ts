@@ -436,3 +436,23 @@ it("classifies a native symlink lookup failure as unreadable rather than missing
   expect(failure).toMatchObject({ path, reason: "unreadable" })
   expect(failure.message).toMatch(/ENAMETOOLONG|name too long/i)
 })
+
+it("distinguishes a missing link from an unrepresentable name at the component limit", async () => {
+  for (const size of [255, 256]) {
+    const path = "x".repeat(size)
+    const failure = await Effect.runPromise(Effect.flip(checkGeneratedSymlink(root, { path, target: "target" })))
+    expect(failure).toMatchObject({ path, reason: size === 255 ? "missing" : "unreadable" })
+  }
+})
+
+it("preserves a native byte limit below the Windows character limit", async () => {
+  const path = "界".repeat(100)
+  const code = await Fs.lstat(NodePath.join(root, path)).then(
+    () => "exists",
+    (error: NodeJS.ErrnoException) => error.code
+  )
+  expect(["ENOENT", "ENAMETOOLONG"]).toContain(code)
+  const failure = await Effect.runPromise(Effect.flip(checkGeneratedSymlink(root, { path, target: "target" })))
+  expect(failure).toMatchObject({ path, reason: code === "ENOENT" ? "missing" : "unreadable" })
+  if (code === "ENAMETOOLONG") expect(failure.message).toMatch(/ENAMETOOLONG|name too long/i)
+})
