@@ -14,22 +14,50 @@ test("downloads the pinned Microsoft package and verifies it before installation
   const release = provision.match(/\$url = 'https:\/\/github\.com\/microsoft\/WSL\/releases\/download\/(\d+\.\d+\.\d+)\/wsl\.(\d+\.\d+\.\d+)\.0\.x64\.msi'/)
   assert.ok(release, "use a versioned x64 release")
   assert.equal(release[1], release[2])
+  assert.ok(provision.includes(`$expectedVersion = '${release[1]}.0'`))
   assert.match(provision, /\$sha256 = '[0-9a-f]{64}'/)
   const steps = [
     "curl.exe --fail --location --retry 3 --output $installer $url",
     "if ($LASTEXITCODE -ne 0) { throw 'WSL download failed' }",
     "Assert-WslInstaller $installer $sha256",
+    "$reported = wsl --version",
+    "if (-not (Test-WslVersion $reported $LASTEXITCODE $expectedVersion)) {",
     "Start-Process -FilePath msiexec.exe",
     "-Wait -PassThru",
     "if ($install.ExitCode -ne 0) { throw",
+    "$reported = wsl --version",
+    "if (-not (Test-WslVersion $reported $LASTEXITCODE $expectedVersion)) {",
+    'throw "Expected WSL $expectedVersion after installation"',
     "wsl --set-default-version 2"
   ]
   let previous = -1
   for (const step of steps) {
-    const index = provision.indexOf(step)
+    const index = provision.indexOf(step, previous + 1)
     assert.ok(index > previous, `missing or out-of-order provisioning step: ${step}`)
     previous = index
   }
+})
+
+test("only one successful WSL version report matching the pin permits reuse", () => {
+  const verifier = provision?.match(/^          function Test-WslVersion[\s\S]*?^          \}/m)?.[0]
+  assert.ok(verifier)
+  const run = spawnSync(process.env.SMITHERS_PWSH ?? "pwsh", [
+    "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `${verifier}
+    $v = '3.0.5.0'
+    $good = "WSL version: $v"
+    $wide = ($good.ToCharArray() -join [char]0)
+    Test-WslVersion @($good, 'Kernel version: 6.6') 0 $v
+    Test-WslVersion @($wide) 0 $v
+    Test-WslVersion @($good) 1 $v
+    Test-WslVersion @() 0 $v
+    Test-WslVersion @('Kernel version: 3.0.5.0') 0 $v
+    Test-WslVersion @('WSL version: 3.0.5.01') 0 $v
+    Test-WslVersion @('WSL version: 3.0.4.0') 0 $v
+    Test-WslVersion @($good, $good) 0 $v`
+  ], { encoding: "utf8" })
+  assert.ifError(run.error)
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(run.stdout.trim().split(/\r?\n/), ["True", "True", "False", "False", "False", "False", "False", "False"])
 })
 
 test("the actual PowerShell guard accepts a matching digest and refuses changed bytes", () => {

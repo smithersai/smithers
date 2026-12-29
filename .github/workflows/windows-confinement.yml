@@ -90,6 +90,15 @@ jobs:
             }
             Write-Host "WSL2 kernel: $($Kernel.Trim())"
           }
+          # The hosted image can already contain this exact MSI. Never
+          # infer success from a failed install or a kernel version alone.
+          function Test-WslVersion([string[]] $Lines, [int] $Code, [string] $Expected) {
+            if ($Code -ne 0) { return $false }
+            $versions = @($Lines | ForEach-Object { ($_ -replace '\x00', '').Trim() } |
+              Where-Object { $_ -match '^WSL version:' })
+            return $versions.Count -eq 1 -and $versions[0] -eq "WSL version: $Expected"
+          }
+          $expectedVersion = '3.0.5.0'
           # Install Microsoft's versioned x64 package. On the hosted image
           # the updater's discovery request can fail with HTTP 403 before
           # WSL starts. Refresh the release URL and asset digest together.
@@ -104,8 +113,15 @@ jobs:
           curl.exe --fail --location --retry 3 --output $installer $url
           if ($LASTEXITCODE -ne 0) { throw 'WSL download failed' }
           Assert-WslInstaller $installer $sha256
-          $install = Start-Process -FilePath msiexec.exe -ArgumentList "/i `"$installer`" /quiet /norestart" -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "WSL installation failed: $($install.ExitCode)" }
+          $reported = wsl --version
+          if (-not (Test-WslVersion $reported $LASTEXITCODE $expectedVersion)) {
+            $install = Start-Process -FilePath msiexec.exe -ArgumentList "/i `"$installer`" /quiet /norestart" -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "WSL installation failed: $($install.ExitCode)" }
+            $reported = wsl --version
+            if (-not (Test-WslVersion $reported $LASTEXITCODE $expectedVersion)) {
+              throw "Expected WSL $expectedVersion after installation"
+            }
+          }
           wsl --set-default-version 2
           if ($LASTEXITCODE -ne 0) { throw 'WSL2 is unavailable' }
           wsl --install --distribution Ubuntu-24.04 --no-launch --web-download
