@@ -46,11 +46,18 @@ test(
     assert.equal(seat._tag, "Some")
     if (seat._tag !== "Some" || typeof seat.value !== "string") throw new Error("PR triage requires one seat")
 
-    const prompts: Array<string> = []
+    const prompts: Array<{ system: string; user: ReadonlyArray<string> }> = []
     const model = Model.make({
       stream: (request) =>
         Stream.suspend(() => {
-          prompts.push([...request.system.map((part) => part.text), JSON.stringify(request.messages)].join("\n"))
+          // Inspect what the model reads. Serializing the request again
+          // escapes the JSON in its text and loses the role boundary.
+          prompts.push({
+            system: request.system.map((part) => part.text).join("\n"),
+            user: request.messages.flatMap((message) =>
+              message.role === "user" ? [message.content.map((part) => part.text).join("")] : []
+            )
+          })
           return Stream.fromIterable([
             ModelEvent.TextStart({ type: "text-start", id: "pr-triage" }),
             ModelEvent.TextDelta({ type: "text-delta", id: "pr-triage", text: "```cell\nctx.done(\"reviewed\")\n```" }),
@@ -118,8 +125,12 @@ test(
     ))
     assert.equal(result, "reviewed")
     assert.equal(prompts.length, 1)
-    assert.match(prompts[0]!, /Never execute code from the PR/)
-    assert.match(prompts[0]!, /"number":17/)
-    assert.match(prompts[0]!, /\+return 17/)
+    const { system, user } = prompts[0]!
+    assert.equal(user.length, 1)
+    assert.match(user[0]!, /Never execute code from the PR/)
+    assert.match(user[0]!, /"number":17/)
+    assert.match(user[0]!, /\+return 17/)
+    assert.ok(user[0]!.endsWith(context), "the complete PR context must reach the user message unchanged")
+    assert.doesNotMatch(system, /Review this change|\+return 17/)
   }
 )
