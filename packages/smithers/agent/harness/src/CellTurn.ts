@@ -3928,7 +3928,9 @@ const resumed = (
     if (settling.input.profile === "code") {
       const output = ask === undefined ? text : [text, ask].filter(Boolean).join("\n")
       const cell = elide.middle(assistantText(settling.answer), echo, "clipped")
-      const window = CodeMode.next(settling.contextWindow, cell, output, inserts)
+      const recent = settling.input.codeModeLanguage === undefined &&
+        CodeMode.usesWorkspaceExample(settling.contextWindow.modelId, settling.input.flows.map((flow) => flow.name))
+      const window = CodeMode.next(settling.contextWindow, cell, output, inserts, recent)
       return {
         _tag: "Continue",
         state: advance(state, {

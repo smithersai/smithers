@@ -36,6 +36,11 @@ Press Ctrl+O to inspect the program, output, calls and timing.
 | `smthrs code --plugin workspace`  | Read project instructions, inspect files and request edits and shell commands  |
 | `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
 
+With `--plugin workspace`, Qwen3.5-9B can compare recent results during a
+turn. Up to three earlier cells and their printed output or errors can accompany
+the latest cell, sharing a budget of 4,096 estimated tokens. This lets it use
+a file read and a test failure together when choosing an edit.
+
 The sandbox home screen names these limits and the workspace launch command
 when the terminal has room.
 

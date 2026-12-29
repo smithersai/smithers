@@ -13,6 +13,8 @@
 
 ### Added
 
+- Give Qwen3.5-9B a worked example and up to three earlier exchanges in Code Mode when the host provides read, edit and shell flows.
+
 - Hosts that measure a live tree without snapshots can now pass
   `mutations: "irreversible"` to `StandardFlows.filesystem`. Use
   `Agent.Options.frameScopedReads` to limit reuse of reads that can see

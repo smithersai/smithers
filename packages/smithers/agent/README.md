@@ -42,6 +42,12 @@ on `Agent.run` or an agent action. Setting `judged`, a supervisor or a positive
 evidence cap also selects the longer contract. See the
 [host example](./docs/guides/coding-agent.md).
 
+With Qwen3.5-9B and the `read`, `edit` and `bash` flows, the model sees a worked
+example and can compare recent results during a turn. In addition to the latest
+cell, it gets up to three earlier exchanges totaling at most 4,096 estimated
+tokens. Each exchange contains the cell and its explicit output or error.
+The host still controls each call.
+
 If your host measures a live tree but cannot restore a snapshot, use
 `StandardFlows.filesystem(services, search, { mutations: "irreversible" })`.
 This keeps reads sealed while marking writes, edits and patches irreversible.

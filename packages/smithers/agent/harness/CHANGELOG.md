@@ -4,6 +4,8 @@
 
 ### Added
 
+- Give Qwen3.5-9B a worked example and up to three earlier exchanges in Code Mode when the host provides read, edit and shell flows.
+
 - Use `CellTurn.Input.frameScopedReads` for live reads whose inputs can change
   outside the measured tree. Replaying the same frame can reuse its answer.
   A later frame reads again. Checkpoint reads keep their existing keys.

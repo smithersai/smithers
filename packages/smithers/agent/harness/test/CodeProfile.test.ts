@@ -94,6 +94,38 @@ describe("code profile", () => {
     expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "2" }])
   })
 
+  it("uses worked examples only for the matching model and workspace flows", () => {
+    const flows = ["bash", "read", "edit"].map((name) => descriptor(name))
+    const text = (modelId: string, tools = flows) => {
+      const window = ContextWindow.make({ modelId, segments: start.segments })
+      const taught = CellTurn.teach(window, tools, undefined, undefined, "code")
+      return ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+    }
+    const model = "openai:Qwen3.5-9B-Q4_K_M.gguf"
+    expect(text(model)).toContain("Only recent cells")
+    expect(text(model)).toContain("ctx.call(\"edit\", {path: \"src/math.js\"")
+    for (const other of [text(model, []), text(model, flows.slice(0, 2)), text("qwen3.5-90b"), text("test-model")]) {
+      expect(other).toContain("Only the last cell")
+      expect(other).not.toContain("src/math.js")
+    }
+  })
+
+  it("caps related exchanges and drops older ones across a large observation", () => {
+    const advance = (w: ContextWindow.ContextWindow, output: string) =>
+      CodeMode.next(w, "console.log(value)", output, [], true)
+    let w = CodeMode.next(start, "first", "forgotten", [ModelRequest.Message.user("Keep this correction.")], true)
+    for (let i = 0; i < 40; i++) w = advance(w, "receipt-" + i)
+    const tail = () => w.segments.filter((s) => s.zone === "tail" && s.kind === "transcript")
+    expect(tail()).toHaveLength(4)
+    expect(JSON.stringify(tail())).not.toContain("receipt-35")
+    expect(JSON.stringify(tail())).toContain("receipt-36")
+    w = advance(w, "x".repeat(25_000))
+    w = advance(w, "latest")
+    expect(tail()).toHaveLength(1)
+    expect(JSON.stringify(tail())).toContain("latest")
+    expect(JSON.stringify(w.segments)).toContain("Keep this correction.")
+  })
+
   it("bounds a rejection by bytes and keeps the print that preceded it", () => {
     const failure = new Cell.Rejected({ code: "limit_exceeded", message: "π".repeat(1025), reason: "stack" })
     expect(CodeMode.observation("before", failure)).toBe(
