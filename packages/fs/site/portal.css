@@ -47,10 +47,61 @@ html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidde
 #grove-space button { cursor: pointer; color: inherit; font: inherit }
 #grove-space button:disabled { opacity: .58; cursor: progress }
 .app-bar {
-  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center;
-  padding: 20px var(--edge); gap: 20px; font-size: 14px; z-index: 1
+  position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
+  min-height: 76px; padding: 10px var(--edge); gap: 16px; font-size: 14px; z-index: 2;
+  background: #052822fa; border-bottom: 1px solid #d6edb433
 }
-.app-bar .stage { margin-left: auto; font: 500 12px/1.4 var(--mono); color: #f5dda4 }
+#grove-space .app-bar #agent-controls { position: static; display: flex; color: #def5bc; font-size: 13px }
+#storage {
+  position: relative; margin-inline: auto; font: 510 14px/1.45 var(--sans);
+  color: #fffae7; text-align: left; font-variant-numeric: tabular-nums
+}
+#storage summary {
+  display: flex; align-items: center; justify-content: center; gap: 12px; list-style: none;
+  min-height: 44px; cursor: pointer; padding-inline: 6px; border-radius: 8px
+}
+#storage summary::-webkit-details-marker { display: none }
+#storage summary:hover { background: #bdefa310 }
+#storage summary:focus-visible { outline: 2px solid #f3db83; outline-offset: 2px }
+#storage summary::after {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg); flex: none
+}
+#storage[open] summary::after { transform: translateY(2px) rotate(225deg) }
+.storage-scope { color: #bdd9b6; font-size: 13px }
+#storage summary [role="status"] { position: relative; font-weight: 620; color: #e0faad }
+#storage:not(.empty) summary [role="status"]::after {
+  content: ""; position: absolute; inset: auto 0 -6px; height: 3px; border-radius: 80% 3px 80% 3px;
+  background: linear-gradient(to right, #e5b46b var(--used), #b9ec89 var(--used))
+}
+#storage.empty summary [role="status"] { color: #fff9de; font-weight: 480 }
+.storage-note {
+  position: absolute; z-index: 1; top: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+  width: min(380px, 100vw - 24px); max-height: calc(100svh - 132px); overflow: auto;
+  padding: 22px; background: #fffae6; border: 1px solid #ebe0aa; border-radius: 18px;
+  color: #12382d; box-shadow: 0 12px 40px #00130c70; font-size: 14px
+}
+.storage-note h3 { margin: 0; font: italic 500 28px/1.14 var(--serif); letter-spacing: -.035em }
+.storage-note p { font: inherit; margin: 10px 0 0; color: inherit }
+.storage-note .storage-limit { color: #425e50; font-size: 13px }
+.storage-note dl { margin: 14px 0; display: grid; grid-template-columns: 1fr auto; gap: 5px 10px }
+.storage-note :is(dt,dd) { margin: 0; font: inherit }
+.storage-note dd { text-align: right; overflow-wrap: anywhere; min-width: 0; max-width: 36vw }
+.storage-note :is(dt,dd):nth-child(n+5):nth-child(-n+8) { font-size: 13px; color: #456252 }
+.storage-note :is(dt,dd):nth-last-child(-n+2) {
+  color: #155939; font-weight: 680; padding-top: 8px; margin-top: 4px; border-top: 1px solid #364a3033
+}
+@media(max-width: 830px) {
+  .app-bar { flex-wrap: wrap; padding: 4px 12px 9px; gap: 0 6px }
+  #storage { order: 3; width: 100% }
+  #storage summary { font-size: 13px; gap: 9px; padding: 0; flex-wrap: wrap }
+  .storage-scope { font-size: 12px }
+}
+@media(max-width: 440px) {
+  .storage-note { padding: 16px }
+  #storage summary { gap: 3px 9px }
+  #storage summary .storage-scope { flex-basis: 100%; text-align: center }
+}
 .app-bar button { min-height: 44px }
 #workspace { outline: none }
 #connect #use-browser { color: #196348; font-size: 14px }
@@ -73,13 +124,12 @@ html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidde
 @media(max-width: 580px) {
   #agent-controls { font-size: 11px; padding: 9px 10px; right: 10px; bottom: 16px }
   #captions { padding-left: 12px; gap: 6px }
-  .app-bar { font-size: 13px; gap: 8px; padding: 12px 10px }
-  .app-bar .stage { display: none }
+  .app-bar { font-size: 13px }
   .app-bar #back-home { margin-right: auto }
   #grove-space #workspace-connect { padding-inline: 11px }
 }
 @media(max-width: 360px) {
-  .app-bar { gap: 4px }
+  .app-bar { column-gap: 4px }
   #back-home span { font-size: 0 }
   #back-home span::after { content: "Grove"; font-size: 13px }
 }

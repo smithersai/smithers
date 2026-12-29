@@ -1,4 +1,4 @@
-#workspace { min-height: 100svh; display: grid; place-items: center; padding: 88px var(--edge) 86px;
+#workspace { min-height: calc(100svh - 76px); display: grid; place-items: center; padding: 32px var(--edge) 48px;
   background: radial-gradient(ellipse, #041d21e6 14%,#05202273 80%), url(/art/forest.webp) 50% 56% / cover }
 #workspace:has(.worktree-desk) { background-image: linear-gradient(#011c18b3,#051f1df2), url(/art/ferns.webp) }
 #workspace p:empty { display: none }
@@ -19,11 +19,11 @@
 #workspace a { color: #f1f8ac; text-decoration: underline; text-underline-offset: 4px }
 #workspace small { display: block; margin-top: 8px; color: #bed3c0 }
 .worktree-desk { width: min(100%, 1450px); min-width: 0; display: grid; grid-template-columns: minmax(210px, 28%) minmax(0, 1fr); gap: 12px; text-align: left }
-#workspace .worktree-desk > :is(.branch-bar,form,p) { grid-column: 1/-1; margin: 0 }
+#workspace .worktree-desk > :is(.branch-bar,form) { grid-column: 1/-1; margin: 0 }
 .branch-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
 .branch-bar strong { margin-right: auto; overflow-wrap: anywhere }
 .branch-bar select { max-width: 50% }
-#workspace .worktree-desk > p { color: #d2efa7; font: 500 14px/1.5 var(--mono) }
+
 .tree-pane, .source-pane { display:flex; flex-direction: column; gap: 8px; min-width: 0; height: 60svh }
 #workspace .tree-pane input { flex: none; width: 100% }
 #workspace .paths { overflow-y: auto }
@@ -37,7 +37,7 @@
 .source-pane button { align-self: flex-end }
 @media (max-width: 680px) {
   #workspace {
-    grid-template-columns: minmax(0,1fr);
+    grid-template-columns: minmax(0,1fr); padding-block: 22px 32px; min-height: calc(100svh - 105px);
     background-image: radial-gradient(ellipse, #041d21e6 14%,#05202273 80%), url(/art/mobile.webp)
   }
   .worktree-desk { grid-template-columns: minmax(0,1fr) }

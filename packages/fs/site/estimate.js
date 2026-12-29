@@ -69,16 +69,16 @@ function showEstimate({ branches, fullBytes, sharedBytes }) {
   const difference = fullBytes - sharedBytes
   const percent = 100 * difference / fullBytes
   const pretty = percent < 1 ? "<1" : percent > 99 ? ">99" : Math.round(percent)
-  const headline = difference ? pretty + "% less disk" : "No overlap"
+  const headline = difference ? pretty + "% saved" : "No overlap"
   chart.classList.add("personal")
-  find("#ferns .chapter-label").textContent = "Your repo · Estimate"
+  find("#ferns .chapter-label").textContent = "Your repo · File estimate"
   find("#ferns-title").textContent = headline
   title(headline)
   const note = find("#ferns .measurement")
   const summary = document.createElement("p")
   summary.textContent = difference
-    ? "Sharing identical files could save " + bytes(difference) + ". Committed files only."
-    : "These branches share no identical committed files."
+    ? "Sharing committed files could save " + bytes(difference) + ". Disk usage was not measured."
+    : "These branches share no identical committed files. Estimated savings are 0 B."
   const list = document.createElement("div")
   list.className = "branch-list"
   for (const branch of branches) {
@@ -102,7 +102,7 @@ function showEstimate({ branches, fullBytes, sharedBytes }) {
   note.replaceChildren(summary, list, inspect, clear)
   chart.querySelectorAll(".proof dl > div").forEach((row, i) => {
     const size = i ? sharedBytes : fullBytes
-    row.querySelector("dt").textContent = i ? "Shared files" : "Full copies"
+    row.querySelector("dt").textContent = i ? "Unique content" : "Full copies"
     row.querySelector("b").textContent = bytes(size)
     row.querySelector("dd span").remove()
     row.querySelector(".track > div").style.width = (100 * size / fullBytes) + "%"

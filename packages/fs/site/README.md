@@ -37,7 +37,7 @@ bash packages/fs/site/check.sh
 ```
 
 The check builds the site, requires 100% line, branch and function coverage in
-`agent.mjs` and `oauth.mjs`, and exercises the comparison script in temporary Git
+`agent.mjs`, `oauth.mjs` and `storage.mjs`, and exercises the comparison script in temporary Git
 repositories. Chromium tests cover the homepage, pairing and browser workspace.
 They use a local Worker, temporary signing keys and disposable files. The workspace
 tests control GitHub responses to reproduce delays and errors without network access.
@@ -117,6 +117,10 @@ node --test packages/fs/site/pairing.browser.mjs
 
 Ship the Worker and generated assets together. The build uses the agent marks
 in `apps/patterns-site/site` alongside the shared fonts and site shell.
+
+## Browser storage
+
+Read [Storage and sharing](../docs/storage.md) before changing workspace behavior. Keep the tab meter, optional agent estimate and Hono disk benchmark separate. [storage.mjs](storage.mjs) counts references on import, fork and replacement. Only the selected preview and edits supply bytes for local identity matching. Never send file identities, paths, contents or tab totals with connection state. Exercise offline, paired and unpaired flows with disposable projects.
 
 ## Optional repo estimate
 

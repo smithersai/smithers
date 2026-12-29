@@ -95,21 +95,24 @@ test("estimates replace each other at rounding boundaries and clear back to the 
   const agent = await requestTab(page, grove)
   await approve(page, agent)
   const examples = [
-    [["one"], 1000, 999, "<1% less disk", "1 B"],
-    [["two", "other"], 1000, 1, ">99% less disk", "999 B"],
-    [["three", "forest", "root"], 2000, 1000, "50% less disk", "1 KB"],
+    [["one"], 1000, 999, "<1% saved", "1 B"],
+    [["two", "other"], 1000, 1, ">99% saved", "999 B"],
+    [["three", "forest", "root"], 2000, 1000, "50% saved", "1 KB"],
     [["last", "twig"], 123, 123, "No overlap", null]
   ]
   for (const [branches, fullBytes, sharedBytes, title, saved] of examples) {
     const result = await agent.act("show_repo_estimate", { branches, fullBytes, sharedBytes })
     expect(result.requested).toBe("ferns")
     await expect(page.locator("#ferns-title")).toHaveText(title)
+    await expect(page.locator("#ferns .chapter-label")).toHaveText("Your repo · File estimate")
+    await expect(page.locator("#ferns dt")).toHaveText(["Full copies", "Unique content"])
     await expect(page.locator("#ferns .branch-list span")).toHaveText(branches.length === 1 ? ["3 agents on one"] : branches)
     await expect(page.locator("#ferns .measurement p")).toContainText(saved ? "save " + saved + "." : "share no identical")
     await expect(page.locator("#seeds .branch-name")).toHaveCount(branches.length === 2 ? 2 : 3)
   }
   await button(page, "Clear result").click()
   await expect(page.locator("#ferns-title")).toHaveText("70% less disk")
+  await expect(page.locator("#ferns .chapter-label")).toHaveText("Disk benchmark · Three agents")
   await expect(page.locator("#bank .branch-name")).toHaveText(["fix-login", "add-tests"])
   await expect(page.locator("#ferns .learn")).toBeFocused()
 })
@@ -152,4 +155,36 @@ test("the HTTP transport enforces content and byte limits and remains usable aft
   const notification = await post({ jsonrpc: "2.0", method: "notifications/initialized" })
   expect(notification.status()).toBe(202)
   expect(await notification.text()).toBe("")
+})
+
+test("agent navigation and a repo estimate leave the connected tab's actual file usage intact", async ({ page, grove }) => {
+  await page.setViewportSize({ width: 375, height: 780 })
+  const agent = await requestTab(page, grove)
+  await approve(page, agent)
+  await page.locator("#workspace input[type=file]").evaluate(input => {
+    const data = new DataTransfer()
+    const file = new File(["fern"], "note")
+    Object.defineProperty(file, "webkitRelativePath", { value: "tree/note" })
+    data.items.add(file)
+    input.files = data.files
+    input.dispatchEvent(new Event("change"))
+  })
+  const meter = page.locator("#storage summary")
+  await expect(meter).toContainText("4 B used · 0 B saved")
+  await button(page, "Fork branch").click()
+  await page.getByLabel("New branch name").fill("copy")
+  await button(page, "Create branch").click()
+  await expect(meter).toContainText("4 B used · 4 B saved")
+  await agent.act("show_repo_estimate", { branches: ["one"], fullBytes: 300, sharedBytes: 100 })
+  await expect(page.locator("#ferns-title")).toHaveText("67% saved")
+  await agent.act("enter_grove")
+  await expect(meter).toBeVisible()
+  await expect(meter).toContainText("4 B used · 4 B saved")
+  await button(page, "Manage connected agent").click()
+  await button(page, "Disconnect").click()
+  await expect(page.getByText(/Disconnected/)).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(button(page, "Connect agent")).toBeVisible()
+  await expect(meter).toContainText("4 B used · 4 B saved")
+  await expect(page.getByLabel("Select branch")).toHaveValue("copy")
 })

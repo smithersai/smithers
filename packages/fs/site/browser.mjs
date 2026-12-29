@@ -1,3 +1,5 @@
+import { Storage, size } from "./storage.mjs"
+
 // A local browser workspace. File handles, edits and branches live only in this tab.
 // WorkOS identity is never sent to GitHub or exchanged for a Cloud permission.
 export function mount(root) {
@@ -39,6 +41,39 @@ export function mount(root) {
     terminal, el("small", "Requires separate Cloud access."))
   root.replaceChildren(home)
 
+  const meter = document.querySelector("#storage")
+  const scope = meter.querySelector(".storage-scope")
+  const status = meter.querySelector('[role="status"]')
+  const info = meter.querySelector(".storage-info")
+  const idle = info.textContent
+  const details = meter.querySelector("dl")
+  const values = details.querySelectorAll("dd")
+  function showStorage(count, totals) {
+    meter.classList.toggle("empty", !totals?.full)
+    details.hidden = !totals
+    const label = count ? "Tab files · " + count + (count === 1 ? " branch" : " branches") : "Tab storage"
+    if (scope.textContent !== label) scope.textContent = label
+    if (!totals) {
+      status.textContent = count ? "Usage unavailable" : "No project open"
+      info.textContent = count ? "Some file sizes are missing or too large to count reliably." : idle
+      values.forEach(value => value.textContent = "")
+      meter.style.removeProperty("--used")
+      return
+    }
+    const { full, used, shared, private: single, saved, opaque } = totals
+    const text = size(used) + " used · " + size(saved) + " saved"
+    if (status.textContent !== text) status.textContent = text
+    meter.style.setProperty("--used", (full ? used * 100 / full : 0) + "%")
+    const note = "Compare all branches of this project with separate full copies. Shared versions count once." +
+      (opaque ? " Unmatched local files count separately. Forks reuse them without reading them." : "")
+    if (info.textContent !== note) info.textContent = note
+    const amounts = [full, used, shared, single, saved]
+    amounts.forEach((n, i) => {
+      const value = n.toLocaleString("en-US") + " B"
+      if (values[i].textContent !== value) values[i].textContent = value
+    })
+  }
+
   let pendingRepo
   async function github(path, signal) {
     const response = await fetch("https://api.github.com/repos/" + path, { credentials: "omit", referrerPolicy: "no-referrer", signal })
@@ -66,14 +101,14 @@ export function mount(root) {
       for (const entry of data.tree) {
         if (entry.type !== "blob") continue
         files.set(entry.path, {
-          size: entry.size,
-          async text() {
+          size: entry.size, sha: entry.sha,
+          async arrayBuffer() {
             const blob = await github(name + "/git/blobs/" + entry.sha)
-            return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(blob.content), c => c.charCodeAt(0)))
+            return Uint8Array.from(atob(blob.content), c => c.charCodeAt(0)).buffer
           }
         })
       }
-      workspace(name, branch, files)
+      workspace(name, branch, files, true)
     } catch (error) {
       if (!request.signal.aborted) notice.textContent = error.message
     } finally {
@@ -96,7 +131,7 @@ export function mount(root) {
     local.value = ""
   }
 
-  function workspace(name, branch, files) {
+  function workspace(name, branch, files, git = false) {
     if (!files.size) {
       notice.textContent = "No files in this project."
       return
@@ -107,7 +142,8 @@ export function mount(root) {
     const bar = el("div", "", "branch-bar")
     const branches = el("select")
     branches.setAttribute("aria-label", "Select branch")
-    const stats = el("p")
+    const storage = new Storage()
+    storage.add(branch, files)
     const list = el("div", "", "paths")
     const search = el("input")
     search.type = "search"
@@ -140,21 +176,22 @@ export function mount(root) {
         return
       }
       copies.set(newName, new Map(copies.get(branch)))
+      storage.add(newName, copies.get(newName))
       branch = newName
       field.value = ""
       fork.hidden = true
       refresh()
     }
     function usage() {
-      const shared = new Set()
-      let full = 0, stored = 0
-      for (const snapshot of copies.values()) for (const file of snapshot.values()) {
-        full += file.size
-        if (!shared.has(file)) stored += file.size
-        shared.add(file)
+      if (desk.isConnected) showStorage(copies.size, storage.totals())
+    }
+    async function identify(file, bytes) {
+      try {
+        await storage.identify(file, bytes ?? await file.arrayBuffer(), git)
+      } catch {
+        // If hashing is unavailable, keep separate source identities.
       }
-      const size = n => n < 1000 ? n + " B" : n < 1e6 ? (n / 1e3).toFixed(1) + " KB" : (n / 1e6).toFixed(2) + " MB"
-      stats.textContent = size(stored) + " of file content · " + size(full - stored) + " saved by sharing"
+      usage()
     }
     const download = button("Download file", () => {
       const link = el("a")
@@ -176,7 +213,9 @@ export function mount(root) {
         return
       }
       try {
-        const text = await file.text()
+        const bytes = await file.arrayBuffer()
+        if (!git) void identify(file, bytes)
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
         if (index !== reading) return
         if (/[\x00\ufffd]/.test(text)) throw new Error()
         editor.value = text
@@ -186,8 +225,11 @@ export function mount(root) {
       }
     }
     editor.oninput = () => {
-      copies.get(branch).set(current, new Blob([editor.value]))
-      usage()
+      const files = copies.get(branch)
+      const next = new Blob([editor.value])
+      storage.replace(branch, files.get(current), next)
+      files.set(current, next)
+      void identify(next)
     }
     function paths() {
       const query = search.value.toLowerCase()
@@ -216,13 +258,14 @@ export function mount(root) {
     branches.onchange = () => { branch = branches.value; refresh() }
     bar.append(button("← Projects", () => {
       if (reading && !confirm("Close this workspace? Branches and edits in this tab will be discarded.")) return
+      showStorage(0, null)
       root.replaceChildren(home)
     }), el("strong", name), branches, button("Fork branch", () => {
       fork.hidden = !fork.hidden
       if (!fork.hidden) field.focus()
     }))
     pane.append(title, editor, download)
-    desk.append(bar, fork, stats, side, pane)
+    desk.append(bar, fork, side, pane)
     root.replaceChildren(desk)
     refresh()
     readFile([...files.keys()].find(n => /^readme\.md$/i.test(n)) || files.keys().next().value)

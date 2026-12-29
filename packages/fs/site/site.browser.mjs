@@ -360,7 +360,7 @@ test("a paired estimate updates the fern chart and branches, then clears on disc
   }))
   const names = ["feature/login", "fix/checkout", "long/" + "x".repeat(90)]
   send(names, 800, 400)
-  await p.getByRole("heading", { name: "50% less disk" }).waitFor()
+  await p.getByRole("heading", { name: "50% saved" }).waitFor()
   assert.deepEqual(await p.locator(".branch-list span").allTextContents(), names)
   assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), names.slice(0, 2))
   assert.deepEqual(await p.locator(".proof b").allTextContents(), ["800 B", "400 B"])
@@ -478,7 +478,7 @@ test("the browser workspace opens without an account or agent and edits branches
   await p.getByRole("button", { name: "Fork branch" }).click()
   await p.getByLabel("New branch name").fill("sapling")
   await p.getByRole("button", { name: "Create branch" }).click()
-  await p.getByText(/8 B saved by sharing/).waitFor()
+  await p.getByText(/8 B used · 8 B saved/).waitFor()
   await editor.fill("changed")
   await p.getByLabel("Select branch").selectOption("main")
   await p.waitForFunction(() => document.querySelector("#workspace textarea").value === "original")

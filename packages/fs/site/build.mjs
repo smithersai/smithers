@@ -152,7 +152,7 @@ if (import.meta.main) {
   }
   mkdirSync(join(out, "app"), { recursive: true })
   writeFileSync(join(out, "app/index.html"), pages.get("/").replace("<head>", '<head><meta name="robots" content="noindex">'))
-  for (const asset of ["workspace.mjs", "browser.mjs", "workspace.css"]) {
+  for (const asset of ["workspace.mjs", "browser.mjs", "storage.mjs", "workspace.css"]) {
     copyFileSync(join(here, asset), join(out, "app", posix.basename(asset)))
   }
   copyFileSync(join(here, "compare.py"), join(out, "compare.py"))

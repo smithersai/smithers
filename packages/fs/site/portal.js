@@ -29,9 +29,21 @@ const grove = (() => {
       find("#workspace").textContent = "Couldn’t open the workspace. Check your connection and reload."
     })
   }
+  const storage = find("#storage")
+  document.addEventListener("pointerdown", event => {
+    if (storage.open && !storage.contains(event.target)) storage.open = false
+  })
+  storage.addEventListener("keydown", event => {
+    if (event.key === "Escape" && storage.open) {
+      storage.open = false
+      storage.querySelector("summary").focus()
+      event.stopPropagation()
+    }
+  })
   function arrived() {
     starting = false
     space.hidden = false
+    space.querySelector(".app-bar").append(find("#agent-controls"))
     passage.hidden = true
     passage.querySelector(".pollen").replaceChildren()
     root.classList.add("inside")
@@ -68,6 +80,8 @@ const grove = (() => {
     if (!starting && space.hidden) return
     clearTimeout(entrance)
     starting = false
+    storage.open = false
+    space.before(find("#agent-controls"))
     space.hidden = passage.hidden = true
     passage.querySelector(".pollen").replaceChildren()
     root.classList.remove("entering", "inside")

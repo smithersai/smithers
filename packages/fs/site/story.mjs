@@ -1,6 +1,7 @@
 import { proof } from "./content.mjs"
 
 const [native, shared] = proof.rows
+const gb = mb => (mb / 1000).toFixed(1) + " GB"
 const saved = Math.round(100 * (1 - shared.megabytes / native.megabytes))
 
 const chapters = [
@@ -10,7 +11,7 @@ const chapters = [
     picture: "lilies"
   },
   {
-    scene: "bank", label: "Grove (sfs) on macOS", title: "One copy on disk",
+    scene: "bank", label: "Example · Grove (sfs) on macOS", title: "One copy on disk",
     body: h => h.div.children(
       h.p.attr("aria-live", "polite").children(
         h.span.class("original").children("Identical files share space, even in ", h.code.children("node_modules"), "."),
@@ -21,9 +22,10 @@ const chapters = [
     picture: "roots"
   },
   {
-    scene: "ferns", label: "Disk usage · Three agents", title: saved + "% less disk",
+    scene: "ferns", label: "Disk benchmark · Three agents", title: saved + "% less disk",
     body: h => h.div.class("measurement").children(
-      h.p.children(proof.note, " ", h.strong.children(proof.cost)),
+      h.p.children(proof.note, " Grove used ", gb(shared.megabytes), " and saved ",
+        gb(native.megabytes - shared.megabytes), ". ", h.strong.children(proof.cost)),
       h.a.class("learn").attr("href", proof.source[1]).children(proof.source[0], " →")),
     picture: "fronds"
   },
@@ -46,7 +48,6 @@ const chapters = [
 ]
 
 function comparison(h) {
-  const gb = mb => (mb / 1000).toFixed(1) + " GB"
   return h.figure.class("proof").attr("aria-labelledby", "ferns-title").children(
     h.dl.children(...proof.rows.map(({ label, megabytes }, i) => h.div.children(
       h.dt.children(label),

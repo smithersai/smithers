@@ -48,20 +48,24 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
   })
   const editor = page.getByLabel("File content")
   const branch = page.getByLabel("Select branch")
-  const stats = page.locator(".worktree-desk > p")
+  const stats = page.locator("#storage [role=status]")
   await expect(editor).toHaveValue("seed")
   await expect(page.locator(".paths button")).toHaveCount(2)
-  await expect(stats).toHaveText("7 B of file content · 0 B saved by sharing")
+  await expect(stats).toHaveText("7 B used · 0 B saved")
   await fork(page, "canopy")
-  await expect(stats).toHaveText("7 B of file content · 7 B saved by sharing")
+  await expect(stats).toHaveText("7 B used · 7 B saved")
   await page.getByRole("button", { name: "src/note.txt" }).click()
   await expect(editor).toHaveValue("oak")
   await editor.fill("🌱")
-  await expect(stats).toHaveText("11 B of file content · 4 B saved by sharing")
+  await expect(stats).toHaveText("11 B used · 4 B saved")
   await fork(page, "leaf")
-  await expect(stats).toHaveText("11 B of file content · 12 B saved by sharing")
+  await expect(stats).toHaveText("11 B used · 12 B saved")
   await editor.fill("elm")
-  await expect(stats).toHaveText("14 B of file content · 8 B saved by sharing")
+  await expect(stats).toHaveText("14 B used · 8 B saved")
+  await page.locator("#storage summary").press("Enter")
+  await expect(page.locator("#storage dd")).toHaveText(["22 B", "14 B", "4 B", "10 B", "8 B"])
+  await page.keyboard.press("Escape")
+  await expect(page.locator("#storage summary")).toBeFocused()
   for (const [name, text] of [["main", "oak"], ["canopy", "🌱"], ["leaf", "elm"]]) {
     await branch.selectOption(name)
     await expect(editor).toHaveValue(text)
@@ -79,6 +83,8 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
   page.once("dialog", dialog => dialog.accept())
   await back.click()
   await expect(editor).toHaveCount(0)
+  await expect(stats).toHaveText("No project open")
+  await expect(page.locator("#storage dd")).toHaveText(["", "", "", "", ""])
   await expect(page.getByRole("button", { name: "Choose local folder" })).toBeEnabled()
   expect(requests).toEqual([])
   await context.setOffline(false)
@@ -191,4 +197,72 @@ test("invalid repositories stay local and failed or truncated imports recover", 
   expect(requests).toEqual(["/repos/grove/missing", "/repos/grove/huge", "/repos/grove/huge/git/trees/main"])
   await choose(page, info, { "README.md": "restored" })
   await expect(page.getByLabel("File content")).toHaveValue("restored")
+})
+
+test("the mobile meter distinguishes no project, zero bytes, edits and reverting a shared version", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto("/app/")
+  const summary = page.locator("#storage summary")
+  const editor = page.getByLabel("File content")
+  await expect(summary).toContainText("No project open")
+  await choose(page, info, { "README.md": "" })
+  await expect(summary).toContainText("0 B used · 0 B saved")
+  await fork(page, "seed")
+  await editor.fill("oak")
+  await fork(page, "tree")
+  await expect(summary).toContainText("3 B used · 3 B saved")
+  await editor.fill("elm")
+  await expect(summary).toContainText("6 B used · 0 B saved")
+  await editor.fill("oak")
+  await expect(summary).toContainText("3 B used · 3 B saved")
+  await page.locator("#grove-space").evaluate(el => el.scrollTo(0, el.scrollHeight))
+  await expect(summary).toBeInViewport({ ratio: 1 })
+  await summary.click()
+  await expect(page.locator("#storage dd")).toHaveText(["6 B", "3 B", "3 B", "0 B", "3 B"])
+  await expect(page.locator(".storage-note")).toBeInViewport({ ratio: 1 })
+  await expect(page.locator(".storage-limit")).toContainText("can’t measure disk")
+  await page.keyboard.press("Escape")
+  await page.getByLabel("Select branch").selectOption("main")
+  await expect(editor).toHaveValue("")
+  await expect(summary).toContainText("3 B used · 3 B saved")
+})
+
+test("GitHub metadata deduplicates aliases without fetching extra blobs and missing sizes stay unavailable", async ({ page }) => {
+  const reads = []
+  const sha = "ce013625030ba8dba906f756967f9e9ca394464a"
+  await page.route("https://api.github.com/**", route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.includes("/git/trees/")) {
+      const tree = [{ path: "README.md", type: "blob", size: 6, sha },
+        { path: "copy.txt", type: "blob", size: 6, sha },
+        { path: "unread.txt", type: "blob", size: path.includes("missing") ? undefined : 8, sha: "b".repeat(40) }]
+      return route.fulfill({ json: { tree } })
+    }
+    if (path.includes("/git/blobs/")) {
+      reads.push(path.split("/").at(-1))
+      return route.fulfill({ json: { content: "aGVsbG8K" } })
+    }
+    return route.fulfill({ json: { default_branch: "main" } })
+  })
+  await page.goto("/app/")
+  const meter = page.locator("#storage summary")
+  for (const project of ["aliases", "missing"]) {
+    await page.getByLabel("Public GitHub repository").fill("grove/" + project)
+    await page.getByRole("button", { name: "Open repo" }).click()
+    await expect(page.getByLabel("File content")).toHaveValue("hello\n")
+    if (project === "aliases") {
+      await expect(meter).toContainText("14 B used · 6 B saved")
+      await meter.click()
+      await expect(page.locator("#storage dd")).toHaveText(["20 B", "14 B", "0 B", "14 B", "6 B"])
+      await page.keyboard.press("Escape")
+      page.once("dialog", dialog => dialog.accept())
+      await page.getByRole("button", { name: "← Projects" }).click()
+    } else {
+      await expect(meter).toContainText("Usage unavailable")
+      await meter.click()
+      await expect(page.locator("#storage dl")).toBeHidden()
+      await expect(page.locator(".storage-info")).toContainText("missing")
+    }
+  }
+  expect(reads).toEqual([sha, sha])
 })

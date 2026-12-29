@@ -1,6 +1,9 @@
 // A single guide for agents following a link or using Streamable HTTP.
 export const workspaceGuide = [
   "Grove gives each agent its own file system. It can run locally, in the cloud or in the browser.",
+  "CitC pins a shared tree, reads file content lazily and keeps writes private. In the SFS copy API a fork inherits the current view and exports only changes since that fork. Export does not publish a commit.",
+  "The browser is a separate in-memory preview. Tab files counts all branches of the chosen project. Used is distinct logical versions, saved is independent full copies minus used. Unread sources may count separately. Expand for shared and single-branch bytes. Zero is known, unavailable is unknown. The browser cannot measure disk allocation. The Hono benchmark is a measured example only.",
+  "Tab edits, totals and file identities stay local. Pairing gives no access to them. The browser downloads individual files and has no sync. Mac branch sync is opt-in for committed history. Teams collaborate through authorized projects. No workspace or pairing grants another team access. See https://grovefs.org/docs/storage/.",
   "On macOS, sfs can share identical files, dependencies and build output across branch folders. Installs may take longer.",
   "On macOS and Linux, smthrs worktrees uses native Git worktrees. Files share blocks where the disk supports it. Each branch manages its own dependencies.",
   "After pairing the button becomes Enter Grove. Offer a guided tour or, when the user wants to enter, call enter_grove. During a tour, use show_chapter to scroll and show_subtitle for a brief explanation in plain text. Clear it with clear_subtitle. Keep login, account actions, permissions and secrets out of captions. Let the user handle sign-in.",

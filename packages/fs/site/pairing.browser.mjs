@@ -121,7 +121,7 @@ test("OAuth discovery, grant isolation, tab approval, refresh, navigation and re
     assert.equal((await first.call("show_repo_estimate", { ...estimate, ...invalid })).code, -32602)
   }
   assert.equal((await first.call("show_repo_estimate", estimate)).requested, "ferns")
-  await p.getByRole("heading", { name: "40% less disk" }).waitFor()
+  await p.getByRole("heading", { name: "40% saved" }).waitFor()
   assert.deepEqual(await p.locator("#bank .branch-name").allTextContents(), estimate.branches)
   await p.locator("#agent-controls").click()
   await p.locator("[data-rotate]").click()

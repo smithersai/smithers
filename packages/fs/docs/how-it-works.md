@@ -1,6 +1,10 @@
 # How Grove works
 
-Every branch is a folder at `~/s/<project>/<branch>/`.
+See [Storage and sharing](storage.md) for the CitC model, browser meter and team access.
+
+## macOS branch folders
+
+In the quickstart version of `sfs`, every branch is a folder at `~/s/<project>/<branch>/`.
 
 ```text
 ~/s/app/

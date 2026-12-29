@@ -1,6 +1,10 @@
 # Grove
 
-Grove gives every branch or agent its own low-disk folder without copying the whole repository. It combines two modes under one product: **`sfs`** (`~/s/<project>/<branch>`, which shares `node_modules` and build output across branches on macOS) and **`smthrs worktrees`** (daemonless copy-on-write Git worktrees for macOS and Linux). The local tools need no account. Grove is [open source](https://github.com/smithersai/sfs).
+Grove gives people and agents separate workspaces on shared file content. Open a folder in the browser, use SFS on macOS or work in native Git worktrees. The browser preview and local tools need no account.
+
+## Storage at a glance
+
+Fork a branch in the browser workspace. **Tab files** shows the content used and saved across this project. Expand it for exact bytes and the full-copy baseline. The [storage guide](storage.md) explains CitC, private edits, branch sync and team boundaries.
 
 ## Pages
 

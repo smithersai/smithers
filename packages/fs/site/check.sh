@@ -5,7 +5,7 @@ site=packages/fs/site
 
 node "$site/build.mjs"
 node --test --experimental-test-coverage \
-  --test-coverage-include="$site/agent.mjs" --test-coverage-include="$site/oauth.mjs" \
+  --test-coverage-include="$site/agent.mjs" --test-coverage-include="$site/oauth.mjs" --test-coverage-include="$site/storage.mjs" \
   --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 \
   "$site"/*.test.mjs
 python3 -I "$site/compare.test.py"

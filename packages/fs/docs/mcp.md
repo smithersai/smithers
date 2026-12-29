@@ -34,6 +34,10 @@ Call `connect_grove` with the invitation as `invite`. For a new tab, call `creat
 
 Pass the returned `tab` to `get_grove_state` and all later tools. Wait for both `paired` and `browserConnected` to be true before reporting success. The panel closes automatically. Only run the optional repo comparison or send branch names and byte counts with separate permission.
 
+## Storage and consent
+
+The [tab meter](storage.md) is local. Pairing grants no access to its totals, paths or edits. To show a separate estimate, ask first about running the read-only comparison and sending the result. Offer anonymous branch labels. Only the approved labels and two byte counts belong in the estimate. Use **Clear result** to return to the benchmark.
+
 ## Disconnect
 
 Choose **Agent connected** and then **Disconnect** to end access to this tab. **New invite** replaces the previous pairing. A tab connection lasts up to 24 hours. Your client's account authorization is separate. To sign out in Codex, run `codex mcp logout grove`.

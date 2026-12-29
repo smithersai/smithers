@@ -16,7 +16,7 @@ export const proof = {
     { label: "Git worktrees", megabytes: 3413 },
     { label: "Grove (sfs)", megabytes: 1013 }
   ],
-  note: "Three Hono branches, installed, built and tested.",
+  note: "Three Hono branches after install, build and test.",
   cost: "Installs took about twice as long with sfs.",
   source: ["How we measured", "https://github.com/smithersai/sfs/blob/main/bench/results.md"]
 }
