@@ -33,6 +33,8 @@
 
 ### Fixed
 
+- Keep the request prefix stable between trims for Qwen3.5-9B workspace sessions. Show how to rerun a focused check after editing.
+
 - Stop Code Mode after five consecutive identical failures. A successful cell clears the count.
 
 - After a reply without a cell, Code Mode shows how to call an available shell flow. Rejected commands never run.

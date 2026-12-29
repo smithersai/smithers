@@ -43,9 +43,10 @@ evidence cap also selects the longer contract. See the
 [host example](./docs/guides/coding-agent.md).
 
 With Qwen3.5-9B and the `read`, `edit` and `bash` flows, the model sees a worked
-example and can compare recent results during a turn. In addition to the latest
-cell, it gets up to three earlier exchanges totaling at most 4,096 estimated
-tokens. Each exchange contains the cell and its explicit output or error.
+example of a focused check before and after an edit. The latest cell can
+travel with up to three earlier exchanges totaling at most 4,096 estimated
+tokens. After four exchanges, the next request keeps the latest two if they
+fit. This gives subsequent requests a shared prefix until the window fills. Each exchange contains the cell and its explicit output or error.
 The host still controls each call.
 
 If your host measures a live tree but cannot restore a snapshot, use

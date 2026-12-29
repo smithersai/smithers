@@ -110,15 +110,48 @@ describe("code profile", () => {
     }
   })
 
+  it("runs the example cells and reuses the original assertion after the edit", async () => {
+    const flows = ["bash", "read", "edit"].map((name) => descriptor(name))
+    const window = ContextWindow.make({ modelId: "qwen3.5-9b", segments: start.segments })
+    const taught = CellTurn.teach(window, flows, undefined, undefined, "code")
+    const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+    const script = Array.from(text.matchAll(/^```cell\n([\s\S]+?)\n```/gm), (match) => emits(match[1]!))
+    expect(script).toHaveLength(4)
+    const { failure, engine, events } = await code({
+      flows,
+      calls: [
+        { _tag: "Success", value: { exitCode: 0 } },
+        { _tag: "Success", value: { exitCode: 1 } },
+        { _tag: "Success", value: { hunk: "return a + b" } },
+        { _tag: "Success", value: { exitCode: 0 } }
+      ],
+      script
+    })
+    expect(failure).toBeUndefined()
+    const inputs = engine.recorder.calls.map((call) => call.input)
+    expect(inputs).toHaveLength(4)
+    expect(inputs[1]).toMatchObject({ command: expect.stringContaining(".equal(add(3, 4), 7)") })
+    expect(inputs[2]).toMatchObject({ path: "src/math.js", newString: "return a + b" })
+    const check = (inputs[1] as { command: string }).command
+    expect(inputs[3]).toEqual({ command: check + " && npm test" })
+    expect(of(events, "resolved")).toHaveLength(1)
+  })
+
   it("caps related exchanges and drops older ones across a large observation", () => {
     const advance = (w: ContextWindow.ContextWindow, output: string) =>
       CodeMode.next(w, "console.log(value)", output, [], true)
     let w = CodeMode.next(start, "first", "forgotten", [ModelRequest.Message.user("Keep this correction.")], true)
-    for (let i = 0; i < 40; i++) w = advance(w, "receipt-" + i)
+    for (let i = 1; i < 40; i++) w = advance(w, "receipt-" + i)
     const tail = () => w.segments.filter((s) => s.zone === "tail" && s.kind === "transcript")
     expect(tail()).toHaveLength(4)
     expect(JSON.stringify(tail())).not.toContain("receipt-35")
     expect(JSON.stringify(tail())).toContain("receipt-36")
+    w = advance(w, "receipt-40")
+    expect(tail()).toHaveLength(2)
+    expect(JSON.stringify(tail())).toContain("receipt-39")
+    const prefix = tail()
+    w = advance(w, "receipt-41")
+    expect(tail().slice(0, 2)).toEqual(prefix)
     w = advance(w, "x".repeat(25_000))
     w = advance(w, "latest")
     expect(tail()).toHaveLength(1)

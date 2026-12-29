@@ -73,24 +73,18 @@ export const next = (
   steering: ReadonlyArray<Message>,
   recent = false
 ): ContextWindow.ContextWindow => {
-  let keepFrom = window.segments.length
-  if (recent) {
-    let budget = 4096
-    let count = 0
-    for (let i = keepFrom - 1; i >= 0 && count < 3; i--) {
-      const segment = window.segments[i]!
-      if (segment.kind !== "transcript" || segment.zone !== "tail") continue
-      budget -= segment.tokens.value
-      if (budget < 0) break
-      keepFrom = i
-      count++
-    }
-  }
+  const exchanges = recent
+    ? window.segments.filter((segment) => segment.zone === "tail" && segment.kind === "transcript")
+    : []
+  // On overflow keep one previous exchange. The next two requests can then
+  // append to the cached prefix instead of shifting it on every model call.
+  const prior = exchanges.length >= 4 ? exchanges.slice(-1) : exchanges
+  while (prior.length > 0 && prior.reduce((n, segment) => n + segment.tokens.value, 0) > 4096) prior.shift()
   return ContextWindow.make({
     modelId: window.modelId,
     segments: [
-      ...window.segments.filter((segment, i) =>
-        segment.zone === "prefix" || segment.kind === "steering" || (i >= keepFrom && segment.kind === "transcript")
+      ...window.segments.filter((segment) =>
+        segment.zone === "prefix" || segment.kind === "steering" || prior.includes(segment)
       ),
       {
         kind: "transcript",
