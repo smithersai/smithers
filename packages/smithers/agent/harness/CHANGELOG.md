@@ -4,6 +4,10 @@
 
 ### Added
 
+- Use `CellTurn.Input.frameScopedReads` for live reads whose inputs can change
+  outside the measured tree. Replaying the same frame can reuse its answer.
+  A later frame reads again. Checkpoint reads keep their existing keys.
+
 - Add the `code` profile with one recent exchange, persistent bindings and no automatic workspace inspection.
 
 - An offline eval report, pinned public datasets and Smithers workflow
