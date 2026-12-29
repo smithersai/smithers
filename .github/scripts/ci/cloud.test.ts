@@ -230,9 +230,15 @@ describe("Local CI gate runner", () => {
       expect(result.stdout).toContain("TAR -xzf")
       expect(result.stdout).not.toContain("APT")
       expect(result.stderr).toContain("is below the supported floor")
-      // node/bin goes on the front of PATH, behind only the npm global prefix.
+      // Ask an independent shell for the checkout path. Git Bash spells a drive as /d/,
+      // while fileURLToPath uses a native drive letter and backslashes.
+      const checkout = spawnSync("bash", ["-c", "pwd"], { cwd: root, encoding: "utf8" })
+      expect(checkout.error).toBeUndefined()
+      expect(checkout.status).toBe(0)
+      const directory = `${checkout.stdout.trimEnd()}/${tools}`
       const path = result.stdout.match(/^PATH=(.*)$/m)?.[1]
-      expect(path?.startsWith(`${root}${tools}/bin:${root}${tools}/node/bin:`)).toBe(true)
+      // Only the npm global prefix may precede the pinned Node executable.
+      expect(path?.startsWith(`${directory}/bin:${directory}/node/bin:`)).toBe(true)
     })
 
     test("picks the arm64 tarball on arm64 runners", () => {

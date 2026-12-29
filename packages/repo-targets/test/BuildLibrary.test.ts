@@ -433,10 +433,12 @@ it("refuses a declaration that names a module outside dist", () => {
   write(join(dist, "esm/deep/ok.d.ts"), "export * from \"../index.ts\"\n/** See import(\"../../../src/a.ts\"). */\n")
   write(join(dist, "esm/index.d.ts"), "export type A = import(\"effect\").Effect.Effect<import(\"./deep/ok.ts\").A>\n")
   expect(() => assertSelfContainedDeclarations(dist)).not.toThrow()
-  write(join(dist, "esm/Pnpm.d.ts"), "export declare const I: typeof import(\"../../src/PackageManager.ts\").E\n")
-  expect(() => assertSelfContainedDeclarations(dist)).toThrow(/esm\/Pnpm\.d\.ts: \.\.\/\.\.\/src\/PackageManager\.ts/)
-  write(join(dist, "esm/Pnpm.d.ts"), "export type R = import('../../src/Install.ts').Requires\n")
-  expect(() => assertSelfContainedDeclarations(dist)).toThrow(/esm\/Pnpm\.d\.ts: \.\.\/\.\.\/src\/Install\.ts/)
+  // The declaration path uses the host separator. The module specifier keeps its source spelling.
+  const file = join(dist, "esm/Pnpm.d.ts")
+  write(file, "export declare const I: typeof import(\"../../src/PackageManager.ts\").E\n")
+  expect(() => assertSelfContainedDeclarations(dist)).toThrow(`${file}: ../../src/PackageManager.ts`)
+  write(file, "export type R = import('../../src/Install.ts').Requires\n")
+  expect(() => assertSelfContainedDeclarations(dist)).toThrow(`${file}: ../../src/Install.ts`)
 })
 
 it("emits Schema.Json fields in declarations without the patched-only JsonValueSchema", async () => {

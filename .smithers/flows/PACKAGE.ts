@@ -377,6 +377,8 @@ const coding = Smithers.NodeTest({
   srcs: codingSources,
   cwd
 }).provide(...codingDependencies)
+// These general NodeTest runners read beyond their declared sources. Keep the
+// source dependencies for selection. A result needs proof of the inputs it read.
 const codingPolicy = Smithers.NodeTest({
   runtime: node,
   runner: Smithers.testRunner([
@@ -402,7 +404,7 @@ const codingPolicy = Smithers.NodeTest({
     Smithers.file("//packages/smithers/flows/flow/test/MemoryFlowRuntime.ts")
   ],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 const codingRuntime = Smithers.NodeTest({
   runtime: node,
@@ -455,7 +457,7 @@ const codingRuntime = Smithers.NodeTest({
   ]),
   srcs: [...codingSources, ...codingProjectInputs],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 // Agent memory: the dependency-doc import, calibration, the transcript miner
 // and the wrapped-harness launch, each over `@smthrs/agent/Memory`.
@@ -474,7 +476,7 @@ const memory = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/fixtures/memory-calibrate-e2e.jsonl")
   ],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 const codingConfigBun = Smithers.NodeTest({
   runtime: bun,
