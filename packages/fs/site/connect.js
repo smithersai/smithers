@@ -11,6 +11,8 @@
   const fallback = "Open https://grovefs.org/ and read https://grovefs.org/llms.txt. Tell me how Grove would work for this project. Do not install anything, run commands or make changes."
   const template = "GROVE_PROMPT"
   let session, socket, retry, active = false, busy = false
+  // A socket reconnect must leave a reopened management panel alone.
+  let dismissOnConnect = false
   let selected = buttons[0]
 
   function promptFor(button) {
@@ -73,7 +75,10 @@
     ws.onmessage = ({ data }) => {
       if (ws !== socket) return
       if (data === "connected" || data === "waiting") {
-        display(data === "connected" ? "Agent connected" : "Waiting for agent", data === "connected")
+        const connected = data === "connected"
+        display(connected ? "Agent connected" : "Waiting for agent", connected)
+        if (connected && dismissOnConnect && panel.matches(":popover-open")) panel.hidePopover()
+        dismissOnConnect = !connected
         report()
       } else if (["water", "bank", "ferns", "seeds", "forest"].includes(data)) {
         panel.hidePopover()
@@ -104,6 +109,8 @@
       if (!response.ok) throw new Error()
       const data = await response.json()
       if (data.revoked) return reset("Disconnected. Reopen to connect again.")
+      // The agent can pair before the browser finishes claiming its link.
+      dismissOnConnect = true
       save(action === "rotate" ? { ...session, ...data } : data)
       if (action === "rotate") display("Waiting for agent")
       else openSocket()

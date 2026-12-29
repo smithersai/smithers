@@ -2,6 +2,6 @@ Connect to my Grove tab from CLIENT using Streamable HTTP MCP at ENDPOINT for th
 
 Authorization: Bearer TOKEN
 
-Call get_grove_state first. Explain which workspace mode fits my project, or ask me about my platform and workload. Use show_chapter only if I ask to see a section. Do not install anything, change configuration, edit files, run project commands or upload repository data.
+Call get_grove_state first to pair and immediately close the Connect agent panel. Leave the Grove browser tab open. Explain which workspace mode fits my project, or ask me about my platform and workload. Use show_chapter only if I ask to see a section. Do not install anything, change configuration, edit files, run project commands or upload repository data.
 
 If there is no MCP client available, use direct JSON-RPC POST requests to that endpoint with the same header and Accept: application/json, text/event-stream. If you cannot connect, say so and read the public guide at https://grovefs.org/llms.txt.

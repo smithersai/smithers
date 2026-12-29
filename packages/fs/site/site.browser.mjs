@@ -290,6 +290,30 @@ test("the page promises nothing that is not there", async t => {
   assert.ok(read("../docs/quickstart.md").includes("checkout " + commit))
 })
 
+test("pairing closes the picker once and leaves session controls available", async t => {
+  const p = await open(t, { reducedMotion: "reduce" })
+  await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
+    sessionId: "example", browserToken: "browser", mcpToken: "agent", expiresAt: Date.now() + 60000
+  } }))
+  let socket
+  await p.routeWebSocket("**/api/sessions/example/ws", ws => {
+    socket = ws
+    ws.send("waiting")
+  })
+  const toggle = p.locator(".pitch [data-connect]")
+  await toggle.click()
+  await p.getByText("Waiting for agent", { exact: true }).waitFor()
+  await p.locator("#connect summary").click()
+  socket.send("connected")
+  await toggle.getByText("Agent connected").waitFor()
+  assert.ok(await p.locator("#connect").isHidden())
+  await toggle.click()
+  assert.ok(await p.locator("#prompt").isHidden())
+  socket.send("connected")
+  await p.waitForTimeout(100)
+  assert.ok(await p.locator("[data-disconnect]").isVisible())
+})
+
 test("both entry points offer the guide when live pairing is unavailable", async t => {
   const p = await open(t, { permissions: ["clipboard-read", "clipboard-write"] })
   await p.keyboard.press("Tab")

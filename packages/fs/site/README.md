@@ -65,6 +65,9 @@ Agents can also start with [the guide](https://grovefs.org/llms.txt) and call
 Streamable HTTP. The `create_grove_session` tool returns a one-time browser
 link and a separate agent token. Keep both private.
 
+The first paired `get_grove_state` closes the panel automatically. The tab stays
+connected. Select **Agent connected** to reopen the session controls.
+
 [worker.mjs](worker.mjs) pairs a browser WebSocket to its own Durable Object.
 The browser stores session credentials in tab-scoped session storage. The
 agent uses its bearer token to read the guide, check the current chapter or
