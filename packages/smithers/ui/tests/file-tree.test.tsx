@@ -84,6 +84,8 @@ describe("FileTree", () => {
     const active = files().find((file) => file.getAttribute("data-active") === "true");
     expect(active).not.toBeUndefined();
     expect(active!.textContent).toBe("index.ts");
+    expect(files().filter((file) => file.hasAttribute("aria-current"))).toHaveLength(1);
+    expect(active!.getAttribute("aria-current")).toBe("true");
     // Only the selected leaf is highlighted.
     expect(files().filter((file) => file.getAttribute("data-active") === "true").length).toBe(1);
 
@@ -158,6 +160,7 @@ describe("FileTree", () => {
           className: "host-file",
           "data-slot": "hostile-slot",
           "data-active": "false",
+          "aria-current": "page",
           onClick: (event) => {
             events.push(`host:${node.path}`);
             if (node.path === "cancelled.ts") event.preventDefault();
@@ -172,6 +175,7 @@ describe("FileTree", () => {
     expect(active.classList).toContain("host-file");
     expect(active.dataset.slot).toBe("file-tree-file");
     expect(active.dataset.active).toBe("true");
+    expect(active.getAttribute("aria-current")).toBe("page");
     await click(active);
     expect(events).toEqual(["host:active.ts", "select:active.ts"]);
 

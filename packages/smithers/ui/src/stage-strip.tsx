@@ -98,6 +98,7 @@ export function StageStrip({
             >
               <span aria-hidden className="sui-status-dot" />
               {stage.label}
+              {stage.status?.trim() ? <span className="sui-sr-only">{`, ${stage.status.trim()}`}</span> : null}
             </Badge>
           );
         })}
