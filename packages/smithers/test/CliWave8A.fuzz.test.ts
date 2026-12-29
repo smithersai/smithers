@@ -1788,19 +1788,36 @@ export default Flow.make("waiter", {
             Layer.merge(engine.runtime, registry)
           )
         }
-        const settled = (runId: ControlSchema.RunId, since?: number) =>
-          Effect.gen(function*() {
+        // A park releases the owner before a resume takes a new fence. Two
+        // transitions can share a millisecond. Cross the clock tick before the
+        // next request so we can require both a new timestamp and a new claim.
+        const settled = (runId: ControlSchema.RunId, phase: string, previous?: ControlSchema.RunSummary) => {
+          let last = "unread"
+          return Effect.gen(function*() {
             const runtime = yield* ControlRuntime.ControlRuntime
             for (;;) {
               const run = yield* runtime.getRun(runId)
+              last = `${run.status} at ${run.updatedAt}`
               if (
-                (since === undefined || run.updatedAt > since) && run.status !== "running" && run.status !== "accepted"
+                (previous === undefined || run.updatedAt > previous.updatedAt) &&
+                run.status !== "running" && run.status !== "accepted"
               ) {
+                if (run.status === "parked") {
+                  expect(run.parkedBy).toBeDefined()
+                  expect(run.parkedBy).not.toBe(previous?.parkedBy)
+                  while (Date.now() <= run.updatedAt) yield* Effect.sleep("1 millis")
+                }
                 return run
               }
               yield* Effect.sleep("10 millis")
             }
-          }).pipe(Effect.timeout("8 seconds"))
+          }).pipe(
+            Effect.timeoutOrElse({
+              duration: "8 seconds",
+              orElse: () => Effect.die(`${runId} did not settle after ${phase}, last state was ${last}`)
+            })
+          )
+        }
 
         writeFileSync(flow, waiter)
         const parked = await Effect.runPromise(
@@ -1818,7 +1835,7 @@ export default Flow.make("waiter", {
             if (ran._tag !== "Accepted" || ran.runId === undefined) {
               return yield* Effect.die(`expected an accepted run, got ${ran._tag}`)
             }
-            return yield* settled(ran.runId)
+            return yield* settled(ran.runId, "launch")
           }).pipe(Effect.provide(host()), Effect.scoped)
         )
         expect(parked.status).toBe("parked")
@@ -1832,19 +1849,19 @@ export default Flow.make("waiter", {
             const { runId } = parked
             const plain = yield* ctrl.resume({ runId, idempotencyKey: "w8a-res-no", allowCodeDrift: false })
             expect(plain._tag).toBe("Accepted")
-            const retained = yield* settled(runId, parked.updatedAt)
+            const retained = yield* settled(runId, "retained resume", parked)
             expect(retained.status).toBe("parked")
             expect(retained.executionDigest).toBe(parked.executionDigest)
 
             const adopt = yield* ctrl.resume({ runId, idempotencyKey: "w8a-res-yes", allowCodeDrift: true })
             expect(adopt._tag).toBe("Accepted")
-            const adopted = yield* settled(runId, retained.updatedAt)
+            const adopted = yield* settled(runId, "adoption", retained)
             expect(adopted.status).toBe("parked")
             expect(adopted.executionDigest).toBeDefined()
             expect(adopted.executionDigest).not.toBe(parked.executionDigest)
 
             yield* ctrl.cancel({ runId, idempotencyKey: "w8a-can-1" })
-            expect((yield* settled(runId, adopted.updatedAt)).status).toBe("cancelled")
+            expect((yield* settled(runId, "cancel", adopted)).status).toBe("cancelled")
             const again = yield* ctrl.cancel({ runId, idempotencyKey: "w8a-can-2" })
             expect(again).toMatchObject({ _tag: "Terminal", runId, status: "cancelled" })
           }).pipe(Effect.provide(host()), Effect.scoped)
