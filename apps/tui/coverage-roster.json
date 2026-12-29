@@ -95,6 +95,7 @@
   "src/transcript.ts",
   "src/tree.ts",
   "src/undo.ts",
+  "src/undoText.ts",
   "src/view.tsx",
   "src/watch.ts",
   "src/workspace.ts",
