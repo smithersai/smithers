@@ -2563,12 +2563,15 @@ describe("a park budget", () => {
 })
 
 describe("an explicitly unbounded composition", () => {
-  it("accounts nothing and refuses nothing", async () => {
+  it("still accepts reservations and records no usage after resuming", async () => {
     const observed = await Effect.runPromise(
       Effect.gen(function*() {
         const budget = yield* Budget.current
         yield* budget.record("step-a", { totalTokens: 10_000 })
+        yield* budget.suspend
+        yield* budget.resume()
         return {
+          reservation: yield* Effect.scoped(budget.reserve("step-b")),
           verdict: yield* budget.check(undefined),
           usage: yield* budget.usage,
           run: yield* budget.usageOf("any-run")
@@ -2576,6 +2579,7 @@ describe("an explicitly unbounded composition", () => {
       }).pipe(Effect.provide(Budget.layerUnbounded()))
     )
 
+    expect(observed.reservation._tag).toBe("proceed")
     expect(observed.verdict._tag).toBe("proceed")
     expect(observed.usage).toEqual({ tokens: 0, calls: 0, largestCall: 0 })
     expect(observed.run).toEqual({ tokens: 0, calls: 0, largestCall: 0 })
