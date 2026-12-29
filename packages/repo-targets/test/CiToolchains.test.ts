@@ -613,8 +613,8 @@ describe("real repository CI graph tool derivation", () => {
       .map(([id]) => id)
       .sort()
     expect(playwrightJobs).toEqual([
+      "packages-platform-2",
       "packages-platform-4",
-      "packages-platform-5",
       "packages-platform-6",
       "packages-platform-7",
       "packages-platform-8",
@@ -622,7 +622,7 @@ describe("real repository CI graph tool derivation", () => {
       "test"
     ])
     // ui-styleguide:unitTests launches Chromium to verify the CSS cascade.
-    expect(stepRun(jobs["packages-platform-6"]!, "Install Playwright browsers")).toContain("'chromium'")
+    expect(stepRun(jobs["packages-platform-2"]!, "Install Playwright browsers")).toContain("'chromium'")
     const webkitJobs = playwrightJobs.filter((id) =>
       stepRun(jobs[id]!, "Install Playwright browsers").includes("'webkit'")
     )
@@ -672,10 +672,8 @@ describe("real repository CI graph tool derivation", () => {
       .sort()
     expect(postgresJobs).toEqual([
       "packages-platform-3",
-      "packages-platform-4",
       "packages-platform-5",
       "packages-platform-6",
-      "packages-platform-7",
       "packages-platform-8",
       "packages-platform-9",
       "test"
@@ -688,20 +686,21 @@ describe("real repository CI graph tool derivation", () => {
       .sort()
     expect(dockerJobs).toEqual([
       "packages-platform",
-      "packages-platform-2",
       "packages-platform-4",
       "packages-platform-5",
+      "packages-platform-6",
+      "packages-platform-7",
       "packages-platform-8",
       "packages-platform-9",
       "test"
     ])
 
-    // Ripgrep: installed ONLY on test, apps-e2e, and packages-platform-9 (where @smthrs/std runs).
+    // Ripgrep: installed ONLY on test, apps-e2e, and packages-platform-8 (where @smthrs/std runs).
     const ripgrepJobs = Object.entries(jobs)
       .filter(([, job]) => hasStep(job, "Install ripgrep"))
       .map(([id]) => id)
       .sort()
-    expect(ripgrepJobs).toEqual(["apps-e2e", "packages-platform-9", "test"])
+    expect(ripgrepJobs).toEqual(["apps-e2e", "packages-platform-8", "test"])
 
     // jj: omitted on packages-platform-2, docs, rust, wasm-repro, browser.
     const jjJobs = Object.entries(jobs)
@@ -731,8 +730,8 @@ describe("real repository CI graph tool derivation", () => {
     expect(stepRun(jobs["packages-platform"]!, "Install system packages")).toContain(
       "'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace'"
     )
-    expect(stepRun(jobs["packages-platform-3"]!, "Install system packages")).toContain("'bubblewrap' 'ffmpeg' 'strace'")
-    expect(stepRun(jobs["packages-platform-3"]!, "Install system packages")).not.toContain("'openssh-server'")
+    expect(stepRun(jobs["packages-platform-5"]!, "Install system packages")).toContain("'bubblewrap' 'ffmpeg' 'strace'")
+    expect(stepRun(jobs["packages-platform-5"]!, "Install system packages")).not.toContain("'openssh-server'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).toContain("'bubblewrap' 'strace'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).not.toContain("'ffmpeg'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).not.toContain("'openssh-server'")
