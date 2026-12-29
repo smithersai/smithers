@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
@@ -71,7 +71,7 @@ const verify = async (scenario) => {
     SMITHERS_BACKEND: "sqlite",
     SMITHERS_TELEMETRY_DISABLED: "1"
   }
-  const cli = (args, success = true) => {
+  const cli = (args, expectedStatus = 0) => {
     const run = spawnSync(join(process.cwd(), "node_modules/.bin/smthrs"), [...args, "--json", "--root", root], {
       cwd: root,
       env,
@@ -79,7 +79,7 @@ const verify = async (scenario) => {
       encoding: "utf8"
     })
     assert.ifError(run.error)
-    assert.equal(run.status, success ? 0 : 1, args.join(" ") + "\n" + run.stderr + run.stdout)
+    assert.equal(run.status, expectedStatus, args.join(" ") + "\n" + run.stderr + run.stdout)
     return JSON.parse(run.stdout)
   }
   const lines = (name) => existsSync(join(root, name))
@@ -120,7 +120,7 @@ const verify = async (scenario) => {
       active = undefined
       writeFileSync(join(root, "release"), "")
       for (const from of [[], ["--from", "Third"], ["--from", "First"], ["--from", "Second"]]) {
-        const refusal = cli(["runs", "retry", runId, ...from, "--wait"], false)
+        const refusal = cli(["runs", "retry", runId, ...from, "--wait"], 1)
         assert.equal(refusal.code, "InvalidInput")
         assert.match(refusal.message, /scheduled Third/)
         assert.match(refusal.message, /Check the journal and external effects/)
@@ -141,7 +141,7 @@ const verify = async (scenario) => {
       assert.deepEqual(lines("effects"), all)
       // A replay would now finish and append another write to the destination.
       writeFileSync(join(root, "release"), "")
-      const resumed = cli(["runs", "resume", runId], false)
+      const resumed = cli(["runs", "resume", runId], 1)
       assert.match(resumed.cause, /may have completed/)
       const failed = inspect()
       assert.equal(failed.status, "failed")
@@ -149,10 +149,10 @@ const verify = async (scenario) => {
       assert.equal(failed.failure.action, "Third")
       assert.equal(failed.failure.retryable, false)
       assert.match(failed.failure.message, /may have completed/)
-      const terminal = cli(["runs", "resume", runId], false)
+      const terminal = cli(["runs", "resume", runId], 1)
       assert.match(terminal.next, /destination/)
       assert.doesNotMatch(terminal.next, /flow start/)
-      const retry = cli(["runs", "retry", runId, "--from", "First", "--wait"], false)
+      const retry = cli(["runs", "retry", runId, "--from", "First", "--wait"], 1)
       assert.match(retry.message, /destination/)
       assert.deepEqual(lines("attempts"), all)
       assert.deepEqual(lines("effects"), all)
@@ -172,13 +172,31 @@ const verify = async (scenario) => {
     assert.ok(edited.executionDigest)
     assert.notEqual(edited.executionDigest, unchanged.executionDigest)
     if (scenario === "move") {
-      // A second checkout stands for the other machine: its own root, home and
-      // effect log, and no file of this one but the export.
-      writeFileSync(helper, 'export const value = "Third"')
-      const bundle = join(root, "bundle")
-      assert.deepEqual(cli(["runs", "export", bundle]).unfinished, [{ runId, status: "running" }])
-      const other = mkdtempSync(join(process.cwd(), "recovery-"))
+      // Cancel the source copy before resuming elsewhere, as the operator guide requires.
+      const scratch = mkdtempSync(join(process.cwd(), "transfer-"))
+      const bundle = join(scratch, "bundle")
+      const other = join(scratch, "checkout")
+      const offline = join(scratch, "offline")
       try {
+        assert.deepEqual(cli(["runs", "export", bundle]).unfinished, [{ runId, status: "running" }])
+        const cancellation = cli(["runs", "cancel", runId])
+        assert.equal(cancellation.runId, runId)
+        // A dead host can leave cancellation pending. A takeover may settle
+        // that request, but must never re-enter Third, even if it can now finish.
+        writeFileSync(join(root, "release"), "")
+        if (show() !== "cancelled") {
+          const stopped = cli(["runs", "resume", runId], 130)
+          assert.equal(stopped.status, "cancelled")
+        }
+        assert.equal(show(), "cancelled")
+        assert.deepEqual(lines("attempts"), all)
+        assert.deepEqual(lines("effects"), finished)
+        // The second checkout has only the edited sources. It must run the original
+        // helper from the imported execution, even without the export or first checkout.
+        const destination = join(other, ".smithers/flows/release-proof")
+        mkdirSync(destination, { recursive: true })
+        writeFileSync(join(destination, "flow.ts"), source)
+        writeFileSync(join(destination, "helper.ts"), readFileSync(helper))
         const there = (...args) => {
           const run = spawnSync(join(process.cwd(), "node_modules/.bin/smthrs"), [...args, "--json", "--root", other], {
             cwd: other,
@@ -191,22 +209,29 @@ const verify = async (scenario) => {
           return JSON.parse(run.stdout)
         }
         const written = (name) => readFileSync(join(other, name), "utf8").trim().split("\n")
-        cpSync(join(root, ".smithers"), join(other, ".smithers"), { recursive: true })
         writeFileSync(join(other, "package.json"), '{"private":true}')
         writeFileSync(join(other, "release"), "")
         assert.equal(spawnSync("git", ["init", "-q"], { cwd: other, env }).status, 0)
-        assert.deepEqual(there("runs", "import", bundle).unfinished, [{ runId, status: "running" }])
-        assert.equal(there("runs", "resume", runId).status, "completed")
-        assert.equal(there("runs", "show", runId).executionDigest, recorded.executionDigest)
+        renameSync(root, offline)
+        try {
+          assert.deepEqual(there("runs", "import", bundle).unfinished, [{ runId, status: "running" }])
+          rmSync(bundle, { recursive: true })
+          const resumed = there("runs", "resume", runId)
+          assert.equal(resumed.runId, runId)
+          assert.equal(resumed.status, "completed")
+          assert.equal(there("runs", "show", runId).executionDigest, recorded.executionDigest)
+          assert.equal(existsSync(root), false)
+        } finally {
+          renameSync(offline, root)
+        }
         // Only the interrupted step ran here, and nothing more ran there.
         assert.deepEqual(written("attempts"), ["Third"])
         assert.deepEqual(written("effects"), ["Third"])
         assert.deepEqual(lines("attempts"), all)
         assert.deepEqual(lines("effects"), finished)
       } finally {
-        rmSync(other, { recursive: true, force: true })
+        rmSync(scratch, { recursive: true, force: true })
       }
-      cli(["cancel", runId])
       return
     }
     writeFileSync(join(root, "release"), "")

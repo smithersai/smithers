@@ -10,9 +10,12 @@ left.
 ```bash
 # On the first machine, once no process drives the run
 smthrs runs export ./runs-export
+smthrs runs cancel <run-id>
+smthrs runs show <run-id>
 
 # On the second machine, in a clean checkout of the same commit
 smthrs runs import ./runs-export
+# Check the original worker is stopped and reconcile unfinished writes first.
 smthrs runs resume <run-id>
 ```
 
@@ -24,8 +27,11 @@ treat it like the project's `.flows/`.
 ## Before you resume
 
 **Resume each run on one machine only.** The export is a copy, and the first
-machine still has its own. Cancel the run there with
-`smthrs runs cancel <run-id>`.
+machine still has its own. Request cancellation on the first machine after
+export. If its worker died, the command can succeed while `runs show` still
+says `running`. Keep the first checkout offline and disable automatic retries.
+If you cannot rule out another worker taking over there, stop before resuming
+on the second machine.
 
 **Check unfinished writes at their destination.** A step that was interrupted
 may have written before it stopped. Resume runs that step again, as it does on
