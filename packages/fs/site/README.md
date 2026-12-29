@@ -35,16 +35,21 @@ draws windblown seeds and a branching mask over the paintings in [art](art/).
 [shoal.js](shoal.js) draws fish, moving light and bubbles in the first chapter.
 [forest.css](forest.css) sets the layout, including a separate portrait composition.
 Newsreader and its license come from the [Factory site](../../../apps/factory-site/fonts).
-All assets are served locally. The page is silent.
+[diagrams.mjs](diagrams.mjs) draws the SVG stems, moving highlights, folders
+and fern fronds around the painted sprites. The frond lengths use the measured
+bytes in [content.mjs](content.mjs). All assets are served locally. The page is silent.
 
 To check a build, open the local URL above. Watch seeds reach the banks and the
 forest grow. Click or tap the painting to scatter seeds. Scroll partway down and
 back up to see the pond blend into the underwater scene. Follow **Scroll to explore**
-or **How it works** to see separate branch folders, shared files, the three-agent
+to see separate branch folders, shared files, the three-agent
 disk comparison and native Git worktrees. Move the pointer through a school of
 fish or tap the water. Ripples spread, bubbles rise and nearby fish dart away
 before returning to the school. The pause button in the water stops motion
-throughout the page. The last forest scene has the quickstart and another
+throughout the page.
+
+Choose **Edit utils.ts** to split the roots, then **Undo edit** to share the
+file again. This changes the illustration only. The last forest scene has the quickstart and another
 **Connect agent** button. With reduced motion, the finished painting and text
 appear immediately. Without JavaScript, the agent guide and chapters still work.
 

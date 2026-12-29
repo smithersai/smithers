@@ -97,7 +97,7 @@ test("the painted walkthrough includes both modes, the comparison and the agent 
     assert.deepEqual(await p.locator(".chapter a[href^='/docs/']").evaluateAll(nodes => nodes.map(n => n.pathname)), ["/docs/worktrees/", "/docs/quickstart/"])
     assert.match(files.get("/llms.txt").toString(), /create_grove_session/)
     assert.deepEqual(await p.locator(".chapter h2").allTextContents(), [
-      "A folder for every branch", "One copy on disk", "Disk used by three agents", "Native Git worktrees", "Room to branch out"
+      "One folder per branch", "One copy on disk", "70% less disk", "Native Git worktrees", "Room to branch out"
     ])
     assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
     await p.locator(".cover [data-connect]").click()
@@ -111,9 +111,9 @@ test("the painted walkthrough includes both modes, the comparison and the agent 
     const [before, now] = proof.rows.map(row => row.megabytes)
     assert.ok(Math.abs(fs / worktree - now / before) < .005)
     // The bar and the number must not hide what it costs.
-    assert.ok(await p.locator(".proof").getByText(proof.cost).isVisible())
+    assert.ok(await p.locator("#ferns").getByText(proof.cost).isVisible())
     assert.equal(await p.locator("[data-connect]:visible").count(), 2)
-    assert.deepEqual((await p.locator("header nav a").allTextContents()).map(text => text.trim()), ["How it works", "Docs", "Star on GitHub"])
+    assert.deepEqual((await p.locator("header nav a").allTextContents()).map(text => text.trim()), ["Docs", "Star on GitHub"])
   }
 })
 
@@ -176,7 +176,7 @@ test("the pond and water overlap on scroll and separate again at both ends", asy
 })
 
 test("a tap creates ripples at the contact point in the water", async t => {
-  const p = await open(t, { freezeTime: true, hasTouch: true, viewport: { width: 390, height: 844 } }, "/#water")
+  const p = await open(t, { freezeTime: true, hasTouch: true, viewport: { width: 390, height: 844 } })
   const brightPixels = () => p.locator(".shoal").evaluate(canvas => {
     const data = canvas.getContext("2d").getImageData(140, 372, 100, 100).data
     let count = 0
@@ -192,6 +192,18 @@ test("a tap creates ripples at the contact point in the water", async t => {
   assert.ok(await brightPixels() > before + 40)
   await p.clock.runFor(2100)
   assert.equal(await brightPixels(), before)
+})
+
+test("editing a shared file only splits the edited branch and undo rejoins it", async t => {
+  const p = await open(t, { reducedMotion: "reduce", viewport: { width: 390, height: 844 }, hasTouch: true }, "/#bank")
+  const copies = p.locator('#bank image[href="/art/pod.webp"]:visible')
+  assert.equal(await copies.count(), 1)
+  await p.getByRole("button", { name: "Edit utils.ts" }).tap()
+  assert.equal(await copies.count(), 2)
+  assert.ok(await p.getByText(/gets a new copy/).isVisible())
+  await p.getByRole("button", { name: "Undo edit" }).tap()
+  assert.equal(await copies.count(), 1)
+  assert.equal(await p.locator("#bank .flurry").count(), 0)
 })
 
 test("the shoal moves, pauses and resumes on the water", async t => {
@@ -240,7 +252,7 @@ test("reduced motion and chapters work on a phone", async t => {
     await p.waitForFunction(id => [...document.querySelectorAll(".plates img")].some(img =>
       img.src.endsWith("/" + id + ".webp") && img.naturalWidth > 0 && getComputedStyle(img).opacity === "1"), id)
     if (id === "ferns") {
-      const caption = await p.locator(".proof figcaption").boundingBox()
+      const caption = await p.locator(".measurement").boundingBox()
       assert.ok(caption.y > 0 && caption.y + caption.height < 844)
     }
     if (id !== "forest") await p.locator("#" + id + " .next").tap()
@@ -248,7 +260,7 @@ test("reduced motion and chapters work on a phone", async t => {
   assert.ok(await p.evaluate(() => Math.abs(document.documentElement.scrollHeight - innerHeight - scrollY) < 2))
   assert.equal(await p.locator(".rail > a").count(), 0)
   await p.evaluate(() => scrollTo(0, 0))
-  await p.locator("header a[href='#product']").tap()
+  await p.goto(origin + "/#product")
   await p.locator('.rail a[aria-current][href="#water"]').waitFor()
   await p.locator('.rail a[href="#bank"]').click()
   await p.locator('.rail a[aria-current][href="#bank"]').waitFor()

@@ -2,6 +2,7 @@ import { copyFileSync, globSync, mkdirSync, rmSync, writeFileSync } from "node:f
 import { dirname, join, posix } from "node:path"
 import { deviceHead as sharedDeviceHead, previewHead, fontFamilies, illustrations, layers, Markdown, MarkdownParser, renderView, sheet, typography } from "../../ci/scripts/site/shell.mjs"
 import { slugify } from "../../ci/scripts/site/components.mjs"
+import { diagrams } from "./diagrams.mjs"
 import { agentGuide } from "./agent.mjs"
 import { description, lead, prompt, read, title } from "./content.mjs"
 import { connectPanel, cover, icons, story } from "./story.mjs"
@@ -34,20 +35,19 @@ async function page(name, summary, view, path = "/") {
     h.a.class("skip").attr("href", "#main").children("Skip to content"),
     h.header.children(
       h.a.class("logo").attr("href", "/").attr("aria-label", "Grove home").children("{{mark}}", h.b.children("Grove")),
-      h.nav.attr("aria-label", "Resources").children(...(guide ? [] : [link(h, "#product", "How it works")]),
-        link(h, "/docs/", "Docs"),
+      h.nav.attr("aria-label", "Resources").children(link(h, "/docs/", "Docs"),
         guide ? link(h, github, "GitHub") : h.a.attr("href", github).children("{{star}}", "Star on GitHub"))
     ), view(h)
   ))
   const styles = (guide ? [...layers.guide, "brand.css"] : layers.home)
     .map(name => name === "fonts" ? typography("/fonts") : sheet(name)).join("\n")
-  const body = icons(illustrations(html
+  const body = diagrams(icons(illustrations(html
     .replace("{{mark}}", sprout)
     .replace("{{star}}", read("star.svg"))
     .replaceAll("{{leaf}}", read("leaf.svg"))
     .replaceAll("{{twig}}", read("twig.svg"))
     .replaceAll("{{branch-arrow}}", '<svg class="branch-arrow" width="24" height="24" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12H22L15 5M22 12L15 19"/><path fill="currentColor" stroke="none" d="M10 12Q3 11 3 5Q10 6 10 12ZM13 12Q12 19 6 19Q6 13 13 12Z"/></svg>')
-    .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>')))
+    .replace("{{forest}}", '<picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img class="canopy" fetchpriority="high" src="/art/forest.webp" alt=""></picture>'))))
   if (body.includes("{{")) throw new Error("Unresolved picture in " + name)
   return `<!doctype html>
 <html lang="en">

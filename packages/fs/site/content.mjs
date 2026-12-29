@@ -12,12 +12,11 @@ export const description = "Every branch is a folder on your machine, and files 
 export const lead = "Give every agent a filesystem without copying the filesystem"
 // From smithersai/sfs, bench/results.md. Disk is in megabytes of distinct blocks for all three agents.
 export const proof = {
-  title: "Disk used by three agents",
   rows: [
     { label: "Git worktrees", megabytes: 3413 },
     { label: "Grove (sfs)", megabytes: 1013 }
   ],
-  note: "We ran npm install, built and tested three branches of Hono.",
+  note: "Three Hono branches, installed, built and tested.",
   cost: "Installs took about twice as long with sfs.",
   source: ["How we measured", "https://github.com/smithersai/sfs/blob/main/bench/results.md"]
 }

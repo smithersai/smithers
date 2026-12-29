@@ -1,29 +1,43 @@
 import { proof } from "./content.mjs"
 
+const [native, shared] = proof.rows
+const saved = Math.round(100 * (1 - shared.megabytes / native.megabytes))
+
 const chapters = [
   {
-    scene: "water", label: "Parallel agents", title: "A folder for every branch",
-    body: h => h.p.children("One agent fixes login while another writes tests. Each works in its own folder, so neither has to switch branches or stash the other’s edits.")
+    scene: "water", label: "Parallel agents", title: "One folder per branch",
+    body: h => h.p.children("Two agents can edit the same file without overwriting each other’s work."),
+    picture: "lilies"
   },
   {
-    scene: "bank", label: "Shared storage", title: "One copy on disk",
-    body: h => h.p.children("On macOS, ", h.code.children("sfs"), " stores identical files once, even inside ",
-      h.code.children("node_modules"), " and build output. Edit a file and only your branch sees the change.")
+    scene: "bank", label: "Grove (sfs) on macOS", title: "One copy on disk",
+    body: h => h.div.children(
+      h.p.attr("aria-live", "polite").children(
+        h.span.class("original").children("Identical files share space, even in ", h.code.children("node_modules"), "."),
+        h.span.class("revised").children("Only ", h.code.children("fix-login"), " gets a new copy. The other branch keeps the original.")),
+      h.button.class("edit-file").attr("type", "button").attr("aria-pressed", "false").children(
+        h.span.class("original").children("Edit utils.ts"),
+        h.span.class("revised").children("Undo edit"))),
+    picture: "roots"
   },
   {
-    scene: "ferns", label: "Disk usage", title: proof.title, body: comparison
+    scene: "ferns", label: "Disk usage · Three agents", title: saved + "% less disk",
+    body: h => h.div.class("measurement").children(
+      h.p.children(proof.note, " ", h.strong.children(proof.cost)),
+      h.a.class("learn").attr("href", proof.source[1]).children(proof.source[0], " →")),
+    picture: "fronds"
   },
   {
     scene: "seeds", label: "macOS and Linux", title: "Native Git worktrees",
     body: h => h.div.children(
-      h.p.children("Prefer a regular Git checkout? On supported disks, unchanged files share space. Each branch runs its own install."),
-      h.code.class("command").children("smthrs worktrees create fix-login"),
-      h.a.class("learn").attr("href", "/docs/worktrees/").children("Read the worktrees guide →"))
+      h.p.children("Each branch runs its own install. Unchanged files share disk blocks where supported."),
+      h.a.class("learn").attr("href", "/docs/worktrees/").children("Worktrees guide →")),
+    picture: "worktrees"
   },
   {
     scene: "forest", label: "Try it on your repo", title: "Room to branch out",
     body: (h, connectButton) => h.div.class("last").children(
-      h.p.children("Connect your coding agent to this tab, or ask it to open grovefs.org."),
+      h.p.children("Connect your agent or ask it to open grovefs.org."),
       h.div.class("local-actions").children(connectButton(h)),
       h.div.class("start-links").children(
         h.a.attr("href", "/llms.txt").children("Agent guide ↗"),
@@ -32,18 +46,28 @@ const chapters = [
 ]
 
 function comparison(h) {
-  const most = Math.max(...proof.rows.map(row => row.megabytes))
   const gb = mb => (mb / 1000).toFixed(1) + " GB"
   return h.figure.class("proof").attr("aria-labelledby", "ferns-title").children(
-    h.dl.children(...proof.rows.map(({ label, megabytes }) => h.div.children(
+    h.dl.children(...proof.rows.map(({ label, megabytes }, i) => h.div.children(
       h.dt.children(label),
       h.dd.children(h.b.children(gb(megabytes)), " ", h.span.children(gb(megabytes / 3) + " each"),
         h.div.class("track").attr("aria-hidden", "true").children(
-          h.div.attr("style", "width:" + (megabytes / most * 100).toFixed(2) + "%"))
-      )))),
-    h.figcaption.children(proof.note, " ", h.strong.children(proof.cost), " ",
-      h.a.attr("href", proof.source[1]).children(proof.source[0]))
+          h.div.attr("style", "width:" + (megabytes / native.megabytes * 100).toFixed(2) + "%")
+            .children(i ? "{{fern-short}}" : "{{fern-long}}"))
+      ))))
   )
+}
+
+function chapterBody(h, { scene, label, title, body, picture }, connectButton) {
+  const text = [
+    h.p.class("chapter-label").children(label),
+    h.h2.attr("id", scene + "-title").children(title),
+    body(h, connectButton)
+  ]
+  if (!picture) return h.div.children(...text)
+  return h.div.class("lesson").children(
+    h.div.class("explanation").children(...text),
+    picture === "fronds" ? comparison(h) : h.figure.class("drawing").children("{{" + picture + "}}"))
 }
 
 const paths = {
@@ -88,17 +112,15 @@ export function story(h, connectButton) {
     h.div.class("rail").children(
       h.nav.attr("aria-label", "How it works").children(...chapters.map(({ scene, title }) =>
         h.a.attr("href", "#" + scene).attr("aria-label", title).children(h.span.children(title))))),
-    h.div.class("chapters").children(...chapters.map(({ scene, label, title, body }, index) => {
+    h.div.class("chapters").children(...chapters.map((chapter, index) => {
+      const { scene } = chapter
       const next = chapters[index + 1]
       return h.section.class("chapter").attr("id", scene).attr("aria-labelledby", scene + "-title").children(
-        h.div.children(
-          h.p.class("chapter-label").children(label),
-          h.h2.attr("id", scene + "-title").children(title),
-          body(h, connectButton),
-          ...(scene === "water" ? [h.button.attr("type", "button").attr("data-swim", "")
-            .attr("aria-label", "Pause animation").children(draw(h, "pause"), draw(h, "play"))] : []),
-          ...(next ? [h.a.class("next").attr("href", "#" + next.scene)
-            .attr("aria-label", next.title).children(draw(h, "arrow"))] : [])))
+        chapterBody(h, chapter, connectButton),
+        ...(scene === "water" ? [h.button.attr("type", "button").attr("data-swim", "")
+          .attr("aria-label", "Pause animation").children(draw(h, "pause"), draw(h, "play"))] : []),
+        ...(next ? [h.a.class("next").attr("href", "#" + next.scene)
+          .attr("aria-label", next.title).children(draw(h, "arrow"))] : []))
     })))
 }
 

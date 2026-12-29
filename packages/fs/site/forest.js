@@ -211,6 +211,15 @@
   const backdrop = one(".plates")
   const water = one(".shoal")
   const swim = one("[data-swim]")
+  const lessons = new IntersectionObserver(entries => {
+    for (const entry of entries) entry.target.classList.toggle("in-view", entry.intersectionRatio >= .3)
+  }, { threshold: .3 })
+  document.querySelectorAll(".lesson").forEach(node => lessons.observe(node))
+  const edit = one(".edit-file")
+  edit.onclick = () => {
+    const edited = one("#bank").classList.toggle("edited")
+    edit.setAttribute("aria-pressed", edited)
+  }
   const startSwimming = shoal(water, one("#water"), () => paused)
   story.addEventListener("pointermove", event => {
     if (paused || event.pointerType === "touch") return
@@ -329,6 +338,7 @@
     paused = value
     if (paused) document.querySelectorAll(".flurry").forEach(node => node.remove())
     backdrop.classList.toggle("still", paused)
+    story.classList.toggle("paused", paused)
     swim.setAttribute("aria-pressed", paused)
     swim.title = paused ? "Play animation" : "Pause animation"
     swim.setAttribute("aria-label", swim.title)
