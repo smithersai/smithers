@@ -69,6 +69,15 @@ const stackOf = (root: string, changes: ReadonlyArray<string>) => ({
   tip: commitOf(root, `change_id("${changes.at(-1)}")`),
   changes: changes.map((changeId) => ({ changeId, commitId: commitOf(root, `change_id("${changeId}")`) }))
 })
+// A writer in a different checkout moves only the bare remote. Pushing
+// from the publisher's checkout also updates its tracking ref on recent
+// Git, so jj can abandon the local tip before the lease is even tested.
+const moveRemoteBack = (root: string, remote: string, stack: ReturnType<typeof stackOf>) => {
+  const first = stack.changes[0]!.commitId
+  git(remote, "--git-dir", remote, "update-ref", "refs/heads/vibe", first, stack.tip)
+  assert.equal(remoteHead(remote, "vibe"), first)
+  assert.deepEqual(stackOf(root, stack.changes.map(({ changeId }) => changeId)), stack)
+}
 const unusedNative = Layer.succeed(NativeCoding, {
   sourcePublication: "local-only",
   read: () => Effect.die("publication reads jj directly"),
@@ -139,7 +148,7 @@ test("stack publication: a branch that moved away from the expected head is neve
   const stack = stackOf(root, changes)
   await Effect.runPromise(lander.publishStack({ branch: "vibe", expected: null, ...stack }))
   // Someone else publishes the first Change only.
-  git(root, "push", "--force", remote, `${stack.changes[0]!.commitId}:refs/heads/vibe`)
+  moveRemoteBack(root, remote, stack)
   jj(root, "describe", "-r", changes[1]!, "-m", "✨ feat: second, amended")
   const rewritten = stackOf(root, changes)
   const stale = await failure(lander.publishStack({ branch: "vibe", expected: stack.tip, ...rewritten }))
@@ -285,7 +294,7 @@ test("stack publication: coding/PublishStack journals the confirmed receipt", as
   assert.equal(receipt.head, stack.tip)
   assert.equal(remoteHead(remote, "vibe"), stack.tip)
   // The branch moves on; the same execution answers its journaled receipt and pushes nothing.
-  git(root, "push", "--force", remote, `${stack.changes[0]!.commitId}:refs/heads/vibe`)
+  moveRemoteBack(root, remote, stack)
   assert.deepEqual(await host.runPromise(PublishStack.execute(input, { executionId: "publish-1" })), receipt)
   assert.equal(remoteHead(remote, "vibe"), stack.changes[0]!.commitId)
   // A new execution with a stale lease is refused.
