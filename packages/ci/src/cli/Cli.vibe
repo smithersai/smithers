@@ -560,9 +560,17 @@ const wroteLine = (file: string | undefined): string =>
 function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: Ref.Ref<number>) {
   const settle = (code: number) => Ref.set(status, code)
 
+  // Only a job selector needs a workspace lookup. Keep the conditional
+  // suspension separate from the decision so V8 counts both outcomes of
+  // that decision across calls with and without a selector.
+  effect function workspaceForJobs(input: ReplayInput) {
+    if (input.job.length === 0) return undefined
+    return try Native.committedWorkspace(root)
+  }
+
   /** True when the jobs asked for cannot be replayed as asked (`jobRefusal`): it has said why and set the exit code. */
   effect function refusesJobs(input: ReplayInput, read: Inventory) {
-    const workspace = input.job.length === 0 ? undefined : try Native.committedWorkspace(root)
+    const workspace = try workspaceForJobs(input)
     const why = jobRefusal(input, read, workspace)
     if (why === undefined) return false
     try Console.error(`${Surface.name}: ${usageMessage(why)}`)

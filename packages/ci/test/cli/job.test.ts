@@ -2,7 +2,7 @@
  * `--job`: the replay asked for some CI jobs only. The program hands the ids to the replay, and refuses, in words
  * and with the usage exit code, an id that names no job and what it cannot measure with `--job`.
  */
-import { rmSync } from "node:fs"
+import { rmSync, writeFileSync } from "node:fs"
 import { afterAll, describe, expect, it } from "vitest"
 import { exitCodes } from "../../src/contract/Command.vibe"
 import { inProcess } from "./inProcess.vibe"
@@ -71,6 +71,26 @@ describe("--job", () => {
       )
       expect(requestOf(outcome.stderr)).toBeNull()
     }
+  })
+
+  it("checks the committed workspace only for selected jobs on successive replays", async () => {
+    const own = keep(repository(["first"]))
+    const args = ["replay", "--commits", "1", "--no-apply-check"]
+    const selected = [...args, "--job", "justfile:test"]
+    writeFileSync(own + "/WORKSPACE.ts", "export default {}")
+    const local = await runIn(selected, own)
+    expect(local.code, local.stderr).toBe(exitCodes.ok)
+    expect(requestOf(local.stderr)?.["only"]).toEqual(["justfile:test"])
+
+    commit(own, "adopt workspace", { "WORKSPACE.ts": "export default {}" })
+    const refused = await runIn(selected, own)
+    expect(refused.code).toBe(exitCodes.usage)
+    expect(refused.stderr).toContain("WORKSPACE.ts defines a Smithers workspace")
+    expect(requestOf(refused.stderr)).toBeNull()
+
+    const all = await runIn(args, own)
+    expect(all.code, all.stderr).toBe(exitCodes.ok)
+    expect(requestOf(all.stderr)).not.toHaveProperty("only")
   })
 
   it("names an existing workspace when --job alone cannot select its workflow jobs", async () => {
