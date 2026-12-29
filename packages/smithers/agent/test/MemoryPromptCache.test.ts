@@ -354,8 +354,7 @@ describe("memory and the prompt cache", () => {
     expect(asked).toBe(askedBeforeResume)
     // The replayed frames asked the model nothing new: three frames, three requests.
     expect(requests).toHaveLength(3)
-    const block = (text: string) =>
-      text.slice(text.indexOf("<smithers_memory>"), text.indexOf("</smithers_memory>"))
+    const block = (text: string) => text.slice(text.indexOf("<smithers_memory>"), text.indexOf("</smithers_memory>"))
     expect(block(textOf(requests[2]!))).toBe(block(textOf(requests[1]!)))
     expect(block(textOf(requests[2]!))).toContain("the answer lives here")
     expect(new Set(requests.map((request) => request.cacheKey)).size).toBe(1)
