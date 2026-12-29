@@ -131,16 +131,16 @@ test("mobile search, empty folders, limits and duplicate branch recovery", async
   await page.goto("/app/")
   await checkWelcome(page)
   await choose(page, info, { ".git/config": "excluded" })
-  await expect(page.getByText("No files in this project.")).toBeVisible()
+  await expect(page.getByText(/No files in this project/)).toBeVisible()
   await choose(page, info, {
     "README.md": "original", "image.bin": Buffer.from([0, 1]), "large.txt": "a".repeat(1_000_001),
     "src/leaf.txt": "leaf", "empty.txt": ""
   })
   const editor = page.getByLabel("File content")
   await expect(editor).toHaveValue("original")
-  for (const [name, message] of [["image.bin", /cannot be displayed/], ["large.txt", /under 1 MB/]]) {
+  for (const [name, message] of [["image.bin", /binary data/], ["large.txt", /up to 1 MB/]]) {
     await page.getByRole("button", { name }).click()
-    await expect(editor).toHaveValue(message)
+    await expect(page.locator(".read-status")).toHaveText(message)
     await expect(editor).toBeDisabled()
     await expect(page.getByRole("button", { name: "Download file" })).toBeDisabled()
   }
@@ -314,6 +314,90 @@ test("a homepage left open across deployment can still open a folder without the
   await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible()
   await choose(page, info, { "README.md": "wood" })
   await fork(page, "second")
-  await expect(page.locator(".worktree-desk [role=status]")).toContainText("4 B used · 4 B saved")
+  await expect(page.locator(".worktree-desk > [role=status]")).toContainText("4 B used · 4 B saved")
   await expect(page.getByLabel("File content")).toHaveValue("wood")
+})
+
+test("GitHub import and blob failures offer scoped retries without losing edits", async ({ page }) => {
+  let status = "network"
+  let retry = 0
+  await page.route("https://api.github.com/**", route => {
+    const path = new URL(route.request().url()).pathname
+    if (status === "network") return route.abort("internetdisconnected")
+    if (status === "denied") return route.fulfill({ status: 403, json: { message: "private detail" } })
+    if (status === "limited") return route.fulfill({ status: 403, headers: {
+      "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Math.ceil(Date.now() / 1000) + 600),
+      "access-control-expose-headers": "x-ratelimit-remaining,x-ratelimit-reset"
+    }, json: { message: "private detail" } })
+    if (path.endsWith("/other")) {
+      retry++
+      if (retry === 1) return route.fulfill({ status: 429, headers: {
+        "retry-after": "90", "access-control-expose-headers": "retry-after"
+      }, json: { message: "private detail" } })
+      if (retry === 2) return route.abort("connectionfailed")
+      if (retry === 3) return route.fulfill({ status: 404, json: {} })
+    }
+    if (path.includes("/blobs/")) return route.fulfill({ json: { content: "c2VlZA==" } })
+    if (path.includes("/trees/")) return route.fulfill({ json: { tree: [
+      { path: "README.md", type: "blob", size: 4, sha: "readme" },
+      { path: "next.txt", type: "blob", size: 4, sha: "other" }
+    ] } })
+    return route.fulfill({ json: { default_branch: "main" } })
+  })
+  await page.goto("/app/")
+  await page.locator(".advanced summary").click()
+  await page.getByLabel("Public GitHub repository").fill("grove/check")
+  const open = page.getByRole("button", { name: "Open repo" })
+  for (const [value, text] of [["network", /connection/], ["denied", /denied access/], ["limited", /request limit.*after .*\d/]]) {
+    status = value
+    await open.click()
+    await expect(page.locator(".desk [role=status]")).toHaveText(text)
+    await expect(page.locator(".desk [role=status]")).toContainText("local folder")
+    await expect(page.locator(".desk")).not.toContainText("private detail")
+  }
+  status = "ok"
+  await open.click()
+  const editor = page.getByLabel("File content")
+  await expect(editor).toHaveValue("seed")
+  await editor.fill("my local changes")
+  await page.getByRole("button", { name: "next.txt" }).click()
+  for (const text of [/request limit.*after .*\d/, /connection/, /couldn’t find this file/]) {
+    await expect(page.locator(".read-status")).toHaveText(text)
+    await expect(page.locator(".read-status")).toContainText("edits remain")
+    await expect(page.locator(".read-status")).not.toContainText("private detail")
+    await page.getByRole("button", { name: "Try again" }).click()
+  }
+  await expect(editor).toHaveValue("seed")
+  await page.getByRole("button", { name: "README.md" }).click()
+  await expect(editor).toHaveValue("my local changes")
+  expect(retry).toBe(4)
+})
+
+test("local read recovery separates permission failures, binary data and UTF-8", async ({ page }, info) => {
+  await page.goto("/app/")
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer
+    let once = true
+    File.prototype.arrayBuffer = function () {
+      if (once && this.name === "README.md") {
+        once = false
+        return Promise.reject(new DOMException("private details", "NotReadableError"))
+      }
+      return read.call(this)
+    }
+  })
+  await choose(page, info, { "README.md": "ok", "invalid.txt": Buffer.from([255]), "valid.txt": "�" })
+  await expect(page.locator(".read-status")).toHaveText(/local file.*readable/)
+  await expect(page.locator(".read-status")).not.toContainText("private details")
+  await page.getByRole("button", { name: "Try again" }).click()
+  const editor = page.getByLabel("File content")
+  await expect(editor).toHaveValue("ok")
+  await editor.fill("retained")
+  await page.getByRole("button", { name: "invalid.txt" }).click()
+  await expect(page.locator(".read-status")).toHaveText(/isn’t valid UTF-8/)
+  await expect(page.getByRole("button", { name: "Try again" })).toBeHidden()
+  await page.getByRole("button", { name: "valid.txt", exact: true }).click()
+  await expect(editor).toHaveValue("�")
+  await page.getByRole("button", { name: "README.md" }).click()
+  await expect(editor).toHaveValue("retained")
 })

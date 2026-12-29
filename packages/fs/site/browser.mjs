@@ -1,5 +1,6 @@
+import { github, WorkspaceError } from "./github.mjs"
 import { Storage } from "./storage.mjs"
-import { button, disclosure, el, empty, fileRow, input, selector, storageMeter } from "./controls.mjs"
+import { button, disclosure, el, empty, fileRow, input, selector, storageMeter, validation } from "./controls.mjs"
 
 // A local browser workspace. File handles, edits and branches live only in this tab.
 // WorkOS identity is never sent to GitHub or exchanged for a Cloud permission.
@@ -32,45 +33,54 @@ export function mount(root) {
   const showStorage = storageMeter(meter, status)
 
   let pendingRepo
-  async function github(path, signal) {
-    const response = await fetch("https://api.github.com/repos/" + path, { credentials: "omit", referrerPolicy: "no-referrer", signal })
-    if (!response.ok) throw new Error("GitHub couldn’t open that public repo or has reached its request limit.")
-    return response.json()
+  repo.oninput = () => {
+    pendingRepo?.abort()
+    validation(repo, "", notice)
   }
   form.onsubmit = async event => {
     event.preventDefault()
+    if (open.disabled) return
     const name = repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, "").replace(/\.git$/, "")
     if (!/^[\w.-]+\/[\w.-]+$/.test(name) || name.split("/").some(s => /^\.{1,2}$/.test(s))) {
-      notice.textContent = "Enter a public repo as owner/repository."
+      validation(repo, "Enter a public repo as owner/repository.", notice)
+      repo.focus()
       return
     }
     notice.textContent = "Reading the file tree…"
     open.disabled = true
+    open.setAttribute("aria-busy", "true")
     const request = new AbortController()
     pendingRepo = request
     try {
       const info = await github(name, request.signal)
-      const branch = info.default_branch
+      const branch = info?.default_branch
+      if (!branch || typeof branch !== "string") throw new WorkspaceError("GitHub didn’t return a default branch. Check the repository or choose a local folder.")
       const data = await github(name + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1", request.signal)
       if (request.signal.aborted) return
-      if (data.truncated) throw new Error("This tree exceeds GitHub’s limit. Choose its local folder instead.")
+      if (data?.truncated) throw new WorkspaceError("This tree exceeds GitHub’s limit. Choose its local folder instead.")
+      if (!Array.isArray(data?.tree)) throw new WorkspaceError("GitHub didn’t return a file list. Retry the import or choose a local folder.")
       const files = new Map()
       for (const entry of data.tree) {
         if (entry.type !== "blob") continue
         files.set(entry.path, {
           size: entry.size, sha: entry.sha,
-          async arrayBuffer() {
-            const blob = await github(name + "/git/blobs/" + entry.sha)
+          async arrayBuffer(signal) {
+            const blob = await github(name + "/git/blobs/" + encodeURIComponent(entry.sha), signal, true)
+            if (typeof blob?.content !== "string" || (blob.encoding && blob.encoding !== "base64")) {
+              throw new WorkspaceError("GitHub didn’t return the file bytes. Try again. Your edits remain in this tab.")
+            }
             return Uint8Array.from(atob(blob.content), c => c.charCodeAt(0)).buffer
           }
         })
       }
       workspace(name, branch, files, true)
     } catch (error) {
-      if (!request.signal.aborted) notice.textContent = error.message
+      if (!request.signal.aborted) notice.textContent = error instanceof WorkspaceError ? error.message :
+        "Grove couldn’t read the repository details. Retry the import or choose a local folder."
     } finally {
       pendingRepo = null
       open.disabled = false
+      open.removeAttribute("aria-busy")
     }
   }
   local.onchange = () => {
@@ -83,14 +93,16 @@ export function mount(root) {
       files.set(parts.join("/"), file)
     }
     // A later folder selection owns the editor, even if GitHub is still loading.
-    if (files.size) pendingRepo?.abort()
+    pendingRepo?.abort()
+    validation(repo, "", notice)
     workspace(name, "main", files)
     local.value = ""
   }
 
   function workspace(name, branch, files, git = false) {
     if (!files.size) {
-      notice.textContent = "No files in this project."
+      notice.textContent = git ? "This repository has no files to open. Try another repository or choose a folder." :
+        "No files in this project. Choose a folder with files outside .git."
       return
     }
     notice.textContent = ""
@@ -110,7 +122,11 @@ export function mount(root) {
     editor.spellcheck = false
     editor.setAttribute("aria-label", "File content")
     editor.disabled = true
-    let current, reading = 0
+    let current, pendingFile, reading = 0
+    const readStatus = el("p", "", "read-status")
+    readStatus.setAttribute("role", "status")
+    const retry = button("Try again", () => readFile(current), "", { mark: "retry" })
+    retry.hidden = true
     const fork = el("form")
     const field = input("New branch name", { required: true })
     field.maxLength = 96
@@ -152,7 +168,11 @@ export function mount(root) {
     })
     download.disabled = true
     async function readFile(path) {
+      pendingFile?.abort()
+      const request = pendingFile = new AbortController()
       const index = ++reading
+      retry.hidden = true
+      readStatus.textContent = ""
       current = path
       for (const row of list.querySelectorAll("button")) {
         if (row.title === path) row.setAttribute("aria-current", "true")
@@ -162,20 +182,34 @@ export function mount(root) {
       editor.disabled = download.disabled = true
       title.textContent = path
       editor.value = ""
-      if (file.size > 1_000_000) {
-        editor.value = "Preview is limited to text files under 1 MB."
-        return
-      }
-      try {
-        const bytes = await file.arrayBuffer()
-        if (!git) void identify(file, bytes)
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+      function issue(message, retryable = false) {
         if (index !== reading) return
-        if (/[\x00\ufffd]/.test(text)) throw new Error()
+        readStatus.textContent = message
+        retry.hidden = !retryable
+      }
+      const large = "Preview supports files up to 1 MB. Select a smaller file."
+      if (file.size > 1_000_000) return issue(large)
+      readStatus.textContent = "Opening file…"
+      let bytes
+      try {
+        bytes = await file.arrayBuffer(request.signal)
+      } catch (error) {
+        const message = error instanceof WorkspaceError ? error.message : git
+          ? "Grove couldn’t read the file data. Try again. Your edits remain in this tab."
+          : "Grove couldn’t read this local file. Check that it’s still available and readable, then try again. Your edits remain in this tab."
+        return issue(message, true)
+      }
+      if (index !== reading) return
+      if (bytes.byteLength > 1_000_000) return issue(large)
+      if (!git) void identify(file, bytes)
+      try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+        if (text.includes("\x00")) return issue("This file contains binary data. Select a UTF-8 text file.")
+        readStatus.textContent = ""
         editor.value = text
         editor.disabled = download.disabled = false
       } catch {
-        if (index === reading) editor.value = "This file cannot be displayed as text."
+        issue("This file isn’t valid UTF-8. Select a UTF-8 text file.")
       }
     }
     editor.oninput = () => {
@@ -212,6 +246,8 @@ export function mount(root) {
     branches.onchange = () => { branch = branches.value; refresh() }
     bar.append(button("← Projects", () => {
       if (reading && !confirm("Close this workspace? Branches and edits in this tab will be discarded.")) return
+      pendingFile?.abort()
+      reading++
       showStorage(0, null)
       advanced.open = false
       root.replaceChildren(home)
@@ -219,7 +255,7 @@ export function mount(root) {
       fork.hidden = !fork.hidden
       if (!fork.hidden) field.focus()
     }))
-    pane.append(title, editor, download)
+    pane.append(title, readStatus, retry, editor, download)
     desk.append(bar, fork)
     if (!meter) {
       status.setAttribute("role", "status")

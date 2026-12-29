@@ -152,7 +152,7 @@ if (import.meta.main) {
   }
   mkdirSync(join(out, "app"), { recursive: true })
   writeFileSync(join(out, "app/index.html"), pages.get("/").replace("<head>", '<head><meta name="robots" content="noindex">'))
-  for (const asset of ["workspace.mjs", "browser.mjs", "storage.mjs", "controls.mjs"]) {
+  for (const asset of ["workspace.mjs", "browser.mjs", "storage.mjs", "controls.mjs", "github.mjs"]) {
     copyFileSync(join(here, asset), join(out, "app", posix.basename(asset)))
   }
   const paint = name => "data:image/svg+xml," + encodeURIComponent(

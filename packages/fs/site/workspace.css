@@ -36,3 +36,7 @@
   .tree-pane { height: 22svh }
   #workspace .g-secondary { padding: 9px 11px; font-size: 14px }
 }
+#workspace .read-status, #workspace .desk [role=status] { color: #ffebc3; font-size: 15px; text-wrap: pretty }
+#workspace .read-status { margin: 5px 0; line-height: 1.45 }
+#workspace .source-pane:has(.read-status:not(:empty)) textarea { display: none }
+#workspace .source-pane { overflow: auto }
