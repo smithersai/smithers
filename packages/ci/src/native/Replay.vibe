@@ -126,6 +126,16 @@ const noWorkspace =
  */
 export type Host = ChildProcessSpawner | FileSystem.FileSystem | Path.Path
 
+/**
+ * The Git configuration for a repository's own targets. A jailed home
+ * already redirects pushes. All other homes need the same rule added once.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const targetGitConfig = (place: Confined): string =>
+  configurationOf(place) + (place.jail === undefined ? pushesGoNowhere : "")
+
 // The repository's CLI needs a private Unix socket for its process supervisor.
 // Only the checkout's own paths are visible. Do not add host planner dependencies.
 const macExecution = (
@@ -410,7 +420,7 @@ const replayIn = <R>(
     // A target of the repository's own gets its way's home and none of the variables that refuse a push.
     for (const place of Object.values(places)) {
       try orFail(
-        fs.writeFileString(path.join(place.home, ".gitconfig"), configurationOf(place) + (place.jail === undefined ? pushesGoNowhere : "")),
+        fs.writeFileString(path.join(place.home, ".gitconfig"), targetGitConfig(place)),
         "could not make the homes of the runs"
       )
     }

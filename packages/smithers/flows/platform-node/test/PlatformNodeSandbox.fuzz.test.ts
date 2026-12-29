@@ -17,7 +17,7 @@ const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFF
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261123")
 
 describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper & HostLiveness fuzz invariants", () => {
-  it("ProcessSandbox.select, plan, environment, launcher, toolchain, hiddenEntries, bubblewrap, seatbelt, docker, wrap, diagnose & writeProtected enforce confinement across linux/darwin/win32", async () => {
+  it("ProcessSandbox confines commands across Linux, macOS and Windows", async () => {
     const tmpBase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "smthrs-psb-fuzz-")))
     const workspaceRoot = path.join(tmpBase, "ws")
     const outside = path.join(tmpBase, "outside")

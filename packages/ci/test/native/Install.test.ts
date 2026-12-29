@@ -23,8 +23,9 @@ import {
   readInstalls,
   smthrsBin
 } from "../../src/native/index.vibe"
-import { targetCommand } from "../../src/native/Replay.vibe"
+import { targetCommand, targetGitConfig } from "../../src/native/Replay.vibe"
 import { confine, held } from "../../src/replay/Confine.vibe"
+import { gitConfig, jailedGitConfig, pushesGoNowhere } from "../../src/replay/Environment.ts"
 import { makePlace } from "../replay/place.ts"
 import { brokenInstall, ownFiles } from "./own.ts"
 import { temporary } from "./repo.ts"
@@ -137,6 +138,13 @@ describe("install", { timeout: 300_000 }, () => {
     const root = checkout(ownFiles())
     expect(await onNode(install(root, "WORKSPACE.ts", place()))).toEqual({ ok: true, smthrs: join(root, smthrsBin) })
     expect(existsSync(join(root, "node_modules/@smthrs/targets/package.json"))).toBe(true)
+  })
+
+  it("redirects pushes exactly once in both kinds of target home on every host", () => {
+    const base = place()
+    const jail = { bwrap: "bwrap", masks: [], tmp: base.tmp, temporary: [], visible: [], filter: "filter" }
+    expect(targetGitConfig(base)).toBe(gitConfig(base.hooks) + pushesGoNowhere)
+    expect(targetGitConfig({ ...base, jail })).toBe(jailedGitConfig)
   })
 
   it("isolates supervisor directories from other runs and leaves planner paths out of target execution", async () => {

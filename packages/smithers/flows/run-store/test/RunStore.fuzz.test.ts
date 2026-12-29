@@ -35,7 +35,7 @@ const evidenceFor = (
 describe("@smthrs/run-store SQLite lifecycle, ownership, and attempt fuzz invariants", () => {
   // Each generated trace opens an isolated store and runs migrations, including
   // on the PostgreSQL lane. Keep every trace and bound the whole property.
-  it("RunStore lifecycle preserves ownership fencing, monotonic heartbeats/cancellation, steal/recovery, guards, and lineage over SQLite", async () => {
+  it("RunStore fences owners and preserves lifecycle invariants across recovery", async () => {
     const ownerArb = Schema.Literals(["a", "b", "c"])
     const evidenceKindArb = Schema.Literals([
       "lease-expired",
