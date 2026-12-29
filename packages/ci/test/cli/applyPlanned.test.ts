@@ -34,18 +34,31 @@ const environment = { HOME: temporary("apply-planned-home"), PATH: process.env["
 
 const smthrs = fileURLToPath(new URL("../../../smithers/bin/smithers.mjs", import.meta.url))
 
-const workflow = (jobs: ReadonlyArray<readonly [name: string, command: string, needs?: string]>): string =>
+const workflow = (
+  jobs: ReadonlyArray<readonly [name: string, command: string, needs?: string]>,
+  runner = hostRunner
+): string =>
   [
     "name: CI",
     "on: [push]",
     "jobs:",
     ...jobs.flatMap(([name, command, needs]) => [
       `  ${name}:`,
-      `    runs-on: ${hostRunner}`,
+      `    runs-on: ${runner}`,
       ...(needs === undefined ? [] : [`    needs: ${needs}`]),
       "    steps:",
       "      - uses: actions/checkout@v4",
-      `      - run: ${JSON.stringify(command)}`
+      `      - run: ${JSON.stringify(command)}`,
+      // Dependent jobs on macOS need declared inputs to share a runner.
+      // These fixture steps only run echo and true and read no other files.
+      ...(jobs.some(([, , need]) => need !== undefined)
+        ? [
+          "        env:",
+          "          SMITHERS_COBUILD_OFFLINE: \"true\"",
+          "          SMITHERS_CI_PORTABLE: \"true\"",
+          "          SMITHERS_CI_INPUTS: \".github/workflows/ci.yml\""
+        ]
+        : [])
     ]),
     ""
   ].join("\n")
@@ -399,6 +412,14 @@ describe("the jobs Smithers build refuses", { timeout: 600_000 }, () => {
 })
 
 describe("apply, when Smithers build refuses", { timeout: 600_000 }, () => {
+  it("plans the refusal fixture with dependent jobs on a macOS runner", async () => {
+    const root = repository({
+      ".github/workflows/ci.yml": workflow([["bad", "echo bad"], ["after", "echo after", "bad"]], "macos-latest")
+    })
+    const map = (await generated(root)).find((file) => file.path === targetMapPath)
+    expect(map?.content).toContain("ci.yml:after")
+  })
+
   it("writes every other job, and keeps the refused one and every job that needs it in the repository's workflow", async () => {
     const root = repository({
       ".github/workflows/ci.yml": workflow([["good", "echo good"], ["bad", "echo bad"], ["after", "echo after", "bad"]])
