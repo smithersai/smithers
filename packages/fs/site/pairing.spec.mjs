@@ -33,6 +33,25 @@ async function approve(page, agent) {
   await expect(button(page, "Manage connected agent")).toBeVisible()
 }
 
+test("the Connect agent close icon is centered across phone and desktop layouts", async ({ page }) => {
+  for (const [path, width] of [["/", 390], ["/app/", 1280]]) {
+    await page.setViewportSize({ width, height: 840 })
+    await page.goto(path)
+    await button(page, "Connect agent").first().click()
+    const dialog = page.getByRole("dialog")
+    const close = button(dialog, "Close")
+    await close.hover()
+    const target = await close.boundingBox()
+    const icon = await close.locator("svg").boundingBox()
+    expect(target.width).toBeGreaterThanOrEqual(44)
+    expect(target.height).toBeGreaterThanOrEqual(44)
+    expect(icon.x + icon.width / 2).toBeCloseTo(target.x + target.width / 2, 0)
+    expect(icon.y + icon.height / 2).toBeCloseTo(target.y + target.height / 2, 0)
+    await close.click()
+    await expect(dialog).toBeHidden()
+  }
+})
+
 test("retry an interrupted approval without changing the code or leaving the workspace", async ({ page, grove }) => {
   const agent = await requestTab(page, grove)
   // Drop one request before the local Worker sees it. The second goes through
