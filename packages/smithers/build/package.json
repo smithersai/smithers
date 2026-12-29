@@ -1,7 +1,7 @@
 {
   "name": "@smthrs/build",
   "type": "module",
-  "version": "1.0.0-rc.30",
+  "version": "1.0.0-rc.31",
   "license": "MIT",
   "smthrs": {
     "group": "tooling"
@@ -126,9 +126,9 @@
     "coverage": "vitest --coverage"
   },
   "dependencies": {
-    "@smthrs/crypto": "1.0.0-rc.30",
-    "@smthrs/flow": "1.0.0-rc.30",
-    "@smthrs/plan": "1.0.0-rc.30",
+    "@smthrs/crypto": "1.0.0-rc.31",
+    "@smthrs/flow": "1.0.0-rc.31",
+    "@smthrs/plan": "1.0.0-rc.31",
     "jsonc-parser": "3.3.1",
     "smol-toml": "1.9.1",
     "yaml": "2.9.1"

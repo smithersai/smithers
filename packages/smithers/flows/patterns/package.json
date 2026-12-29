@@ -1,7 +1,7 @@
 {
   "name": "@smthrs/patterns",
   "type": "module",
-  "version": "1.0.0-rc.30",
+  "version": "1.0.0-rc.31",
   "license": "MIT",
   "smthrs": {
     "group": "agent"
@@ -366,8 +366,8 @@
     "coverage": "vitest --coverage"
   },
   "dependencies": {
-    "@smthrs/flow": "1.0.0-rc.30",
-    "@smthrs/plan": "1.0.0-rc.30"
+    "@smthrs/flow": "1.0.0-rc.31",
+    "@smthrs/plan": "1.0.0-rc.31"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",

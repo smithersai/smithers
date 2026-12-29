@@ -52,8 +52,8 @@ source revision, which can be ahead of npm.
 ```json
 {
   "devDependencies": {
-    "@smthrs/build-cli": "1.0.0-rc.30",
-    "@smthrs/targets": "1.0.0-rc.30",
+    "@smthrs/build-cli": "1.0.0-rc.31",
+    "@smthrs/targets": "1.0.0-rc.31",
     "effect": "4.1.1"
   }
 }
