@@ -20,12 +20,13 @@ const login = JSON.stringify({ tokens: { access_token: "fixture-access-token" } 
  * prints the terminal's modes once Smithers ends, and keeps its exit code.
  * Everything the terminal is sent is also written to `output` under `root`.
  */
-const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false }: {
+const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false, supervised = false }: {
   readonly codex?: string
   readonly env?: Readonly<Record<string, string>>
   readonly files?: Readonly<Record<string, string>>
   readonly modes?: boolean
   readonly saved?: boolean
+  readonly supervised?: boolean
 } = {}) => {
   const root = mkdtempSync(join(tmpdir(), "tui-setup-"))
   const [home, project, scratch, tools] = ["home", "project", "scratch", "tools"].map((name) => join(root, name))
@@ -34,7 +35,8 @@ const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false 
   if (saved) writeFileSync(join(home!, ".codex", "auth.json"), login)
   if (codex !== undefined) writeFileSync(join(tools!, "codex"), `#!/bin/sh\n${codex}\n`, { mode: 0o755 })
   for (const [name, text] of Object.entries(files)) writeFileSync(join(project!, name), text)
-  const smithers = `${bunCommand} ${join(app, "src", "main.tsx")} ${project}`
+  const smithers = `${bunCommand} ${join(app, "src", "main.tsx")} ${project}` +
+    (supervised ? " --plugin supervised --approve all" : "")
   const wrapper = join(root, "run")
   // The shell outlives the signals the terminal sends both of them; its child gets their defaults back.
   writeFileSync(wrapper, `trap : INT QUIT TERM\n${smithers}\ncode=$?\nstty -a\nexit $code\n`)
@@ -263,6 +265,7 @@ test("an API key typed at the menu starts a first edit on the same terminal, and
   try {
     const { project, root, tui } = await bare({
       env,
+      supervised: true,
       files: { "math.js": "export const add = (a, b) => a - b\n" }
     })
     await tui.type("1")
@@ -322,6 +325,7 @@ test("a key typed at the menu also runs the flow saved from that chat, on the sa
   try {
     const { project, root, tui } = await bare({
       env,
+      supervised: true,
       files: { "math.js": "export const add = (a, b) => a + b\n", "other.js": "export const sub = (a, b) => a - b\n" }
     })
     await tui.type("1")
@@ -406,7 +410,7 @@ test.each([
   expect(tui.screen()).toMatch(/(^|\s)echo(\s|$)/m)
 }, 90_000)
 
-test("`smthrs` asks before a first edit, and `smthrs -c` continues that conversation", async () => {
+test("workspace asks before a first edit, and `smthrs -c` continues the conversation", async () => {
   const cwd = repository()
   const home = mkdtempSync(join(tmpdir(), "tui-first-home-"))
   const smthrs = (flag = "") =>
@@ -425,8 +429,8 @@ test("`smthrs` asks before a first edit, and `smthrs -c` continues that conversa
         ])
       }
     })
-  const first = await smthrs()
-  await first.until(drawn, 150_000, "chat from a bare command")
+  const first = await smthrs("code --plugin workspace")
+  await first.until(drawn, 150_000, "workspace chat")
   await first.type("Fix the addition function.")
   await first.press(key.enter)
   await first.until((screen) => /\? edit math\.js[\s\S]*?y Allow once/.test(screen), 60_000, "edit approval")

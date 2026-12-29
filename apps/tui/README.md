@@ -30,10 +30,10 @@ Press Ctrl+O to inspect the program, output, calls and timing.
 
 ## Optional plugins
 
-| Launch | What the model can do |
-| --- | --- |
-| `smthrs code` | Compute in the sandbox with no filesystem, shell or project instructions |
-| `smthrs code --plugin workspace` | Read project instructions, inspect files and request edits and shell commands |
+| Launch                            | What the model can do                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `smthrs code`                     | Compute in the sandbox with no filesystem, shell or project instructions       |
+| `smthrs code --plugin workspace`  | Read project instructions, inspect files and request edits and shell commands  |
 | `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
 
 The workspace plugin uses the same short cell loop. Both plugins ask before

@@ -530,7 +530,7 @@ console.log("reverted");`,
     const launch = async (resume: boolean) => {
       const tui = await openTerminal({
         cwd,
-        command: `${bunCommand} ${join(app, "src", "main.tsx")} ${cwd} ${resume ? "-c" : ""}`,
+        command: `${bunCommand} ${join(app, "src", "main.tsx")} ${cwd} --plugin supervised ${resume ? "-c" : ""}`,
         env: {
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",
