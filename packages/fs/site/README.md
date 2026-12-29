@@ -16,7 +16,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
 
 The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Grove costs in time beside what it saves in disk. Keep it that way.
 
-Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The connection prompt must never ask an agent to install software or change local configuration.
+Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The connection prompt requests only the project’s remote MCP configuration and browser OAuth. It never contains executable code or private credentials.
 
 The docs share the [CI site](../../ci/scripts/site) shell and typography. Screenshots go to `screenshots/`, which is not committed.
 
@@ -55,45 +55,40 @@ appear immediately. Without JavaScript, the agent guide and chapters still work.
 
 ## Agent pairing
 
-**Connect agent** copies an invitation for this tab. **View prompt** shows the
-same text. If clipboard writing fails, select the prompt manually. A static
-server offers the public guide instead.
+**Connect agent** copies a short [setup prompt](prompt.txt). The agent adds
+[the remote server](https://grovefs.org/mcp) to the project and opens its
+built-in browser login. See the [setup guide](../docs/mcp.md). The public
+[agent guide](https://grovefs.org/llms.txt) works without an account.
 
-1. Paste the invitation into Codex or another agent. The prompt includes the
-   [pairing function](pair-client.mjs) for a persistent Node session. The agent
-   needs no MCP installation, file changes or clipboard access.
-2. The function creates a fresh random key locally and sends a pairing request
-   to `/api/pair`. Grove sends a comparison code to both sides. The invitation
-   and code grant no access. Pending requests expire after three minutes.
-3. Compare the codes yourself, then select **Approve match**. Decline an
-   unexpected request. Grove accepts decisions only from the authenticated
-   browser for that specific code. An approved invitation cannot be reused.
-4. The agent calls `get_grove_state` in the same process. If the process exits
-   or the invitation was declined, use **New invite** and paste a fresh prompt.
-   Refresh old tabs before pairing. Never reuse a prompt containing a private header.
+WorkOS Connect issues access tokens for the exact resource
+`https://grovefs.org/mcp`. In Grove production, enable Client ID Metadata
+Documents and Dynamic Client Registration. Use that URI as the default resource
+for clients that omit the resource parameter. [oauth.mjs](oauth.mjs) serves
+protected resource metadata at the root and MCP path and verifies each request
+against the pinned AuthKit issuer and JWKS. The client manages OAuth credentials.
+Login alone grants no control over a tab or its files.
 
-Agents can also start with [the guide](https://grovefs.org/llms.txt) and call
-`get_grove_state` at the public [MCP endpoint](https://grovefs.org/mcp) over
-Streamable HTTP. The `create_grove_session` tool returns a one-time browser
-link and a separate agent token. Keep both private.
+1. The browser keeps a tab credential in session storage. The invitation in
+   the prompt identifies this tab and grants no access. For a new tab the
+   authenticated `create_grove_session` tool returns a single-use browser link
+   that must be claimed within three minutes.
+2. The agent requests approval with `connect_grove` for an existing invitation.
+   Either direction returns a tab ID and comparison code. The user compares
+   the codes and selects **Approve match**. Requests expire in three minutes.
+3. The agent passes `tab` to `get_grove_state` and subsequent tools. The panel
+   closes when the pairing is confirmed. **Agent connected** reopens controls.
+   The Worker binds the tab to a digest of the OAuth user, client, organization
+   and consent. A renewed access token for that grant keeps working.
+4. **New invite** revokes existing approval. **Disconnect** ends the tab
+   session. Sessions expire after 24 hours. To revoke OAuth separately, use the
+   MCP client's logout control. Refresh tabs using older prompts before pairing.
 
-The first paired `get_grove_state` closes the panel automatically. The tab stays
-connected. Select **Agent connected** to reopen the session controls.
-
-[worker.mjs](worker.mjs) pairs a browser WebSocket to its own Durable Object.
-The browser keeps its own credential in tab-scoped session storage. For a
-browser invitation the Worker keeps a digest of the agent key. The agent
-uses its in-memory key to read the guide, check the current chapter or
-request a chapter change. No repository access or command execution is exposed.
-**New invite** revokes the previous agent and any pending request.
-**Disconnect** revokes the whole session. Sessions expire after 24 hours.
-
-Run the integration test against a Worker preview with the session and rate limit
-bindings from [alchemy.run.ts](alchemy.run.ts). The test creates its own sessions,
-verifies both directions, rotates the credential and disconnects.
+Run the integration test locally after building the site. Miniflare uses an
+ephemeral test signing key and intercepts only the verification key request.
+No live account or application credentials are needed.
 
 ```sh
-GROVE_TEST_ORIGIN=https://your-worker-preview.example node --test packages/fs/site/pairing.browser.mjs
+node --test packages/fs/site/pairing.browser.mjs
 ```
 
 Ship the Worker and generated assets together. The build uses the agent marks
@@ -137,14 +132,8 @@ Open [/app/](https://grovefs.org/app/) directly, or select **Open workspace
 without an agent** in the connection panel. The browser workspace starts without
 a login or a paired agent. **Connect agent** is also available inside it.
 
-On grovefs.org, optional **Sign in** opens WorkOS AuthKit with GitHub and email.
-The workspace loads before authentication. Local files stay in the tab even if
-the identity service is unavailable. Account navigation is hidden while a
-project is open to prevent losing edits. Grove uses a public WorkOS client. The
-callback is https://grovefs.org/app/ and the sign-out destination is
-https://grovefs.org/. The vendored browser SDK and its MIT license come from
-the published @workos-inc/authkit-js 0.20.5 package (dist/index.mjs and LICENSE).
-Configure providers in WorkOS. Do not add provider secrets to this application.
+The browser workspace loads without calling an identity provider. GitHub and
+email login appear during the agent's OAuth flow, outside the workspace.
 
 The browser preview reads local files selected by the user or a public repo
 from GitHub. Forks share unchanged file objects in memory. Edits replace a

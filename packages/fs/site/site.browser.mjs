@@ -104,8 +104,9 @@ test("the painted walkthrough includes both modes, the comparison and the agent 
     assert.match(files.get("/llms.txt").toString(), /locally, in the cloud or in the browser/)
     assert.doesNotMatch(await p.locator("main").innerText(), /million years|billion years|algae|spores|The first forests/i)
     await p.locator(".cover [data-connect]").click()
-    assert.ok(await p.locator("#connect .direct a").isVisible())
-    assert.equal(await p.locator("#connect .direct a").getAttribute("href"), "/llms.txt")
+    assert.ok(await p.getByRole("link", { name: "Setup guide", exact: true }).isVisible())
+    assert.ok(await p.locator("#connect .direct a").last().isVisible())
+    assert.equal(await p.locator("#connect .direct a").last().getAttribute("href"), "/llms.txt")
     await p.getByRole("button", { name: "Close" }).click()
     assert.ok(await p.locator("#connect").isHidden())
     assert.deepEqual(await p.locator(".proof dd b").allTextContents(), ["3.4 GB", "1.0 GB"])
@@ -286,7 +287,7 @@ test("the page promises nothing that is not there", async t => {
   // Installation belongs only in the separate, versioned manual guide.
   assert.match(commit, /^[0-9a-f]{40}$/)
   assert.doesNotMatch(prompt, /git clone|checkout|zig build|brew |mcp add/)
-  assert.match(prompt, /Do not install anything/)
+  assert.match(prompt, /Add the Grove MCP server to this project/)
   assert.ok(read("../docs/quickstart.md").includes("checkout " + commit))
 })
 
@@ -305,7 +306,8 @@ test("pairing closes the picker once and leaves session controls available", asy
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   await p.locator("#connect summary").click()
   const invitation = await p.locator("#prompt").textContent()
-  assert.ok(invitation.includes("node_repl") && invitation.includes("crypto.randomUUID()"))
+  assert.ok(invitation.includes("https://grovefs.org/mcp") && invitation.includes("connect_grove"))
+  assert.ok(invitation.length < 400 && !invitation.includes("node_repl"))
   assert.doesNotMatch(invitation, /Bearer [0-9a-f]|mcpToken|browserToken|PAIR_FUNCTION|INVITE|ORIGIN/)
   socket.send(JSON.stringify({ code: "ABCDEF12", until: Date.now() + 180000 }))
   await p.getByText("ABCD EF12").waitFor()
@@ -341,7 +343,7 @@ test("a stale code disappears without approving or connecting", async t => {
 
 test("a paired estimate updates the fern chart and branches, then clears on disconnect", async t => {
   assert.equal(read("dist/compare.py"), read("compare.py"))
-  assert.match(prompt, /Ask before running/)
+  assert.match(read("dist/llms.txt"), /Get permission to run/)
   const p = await open(t, { viewport: { width: 320, height: 568 }, reducedMotion: "reduce" })
   await p.route(origin + "/api/sessions", route => route.fulfill({ json: {
     sessionId: "preview", browserToken: "browser", invite: "a".repeat(32) + "-" + "b".repeat(12), expiresAt: Date.now() + 60000
@@ -419,7 +421,7 @@ test("entering Grove by button and agent supports captions and reduced motion", 
   assert.ok(await p.locator("#grove-space").isHidden())
 })
 
-test("direct entry works before, during and after an unavailable optional sign-in", async t => {
+test("direct entry opens the workspace without loading a login flow", async t => {
   const p = await browser.newPage({ reducedMotion: "reduce" })
   t.after(() => p.close())
   p.setDefaultTimeout(4500)
@@ -442,15 +444,8 @@ test("direct entry works before, during and after an unavailable optional sign-i
   const folder = p.getByRole("button", { name: "Choose local folder" })
   await folder.waitFor()
   assert.equal(authLoads, 0)
-  await p.getByRole("button", { name: "Sign in", exact: true }).click()
-  await p.getByText("Account unavailable.", { exact: false }).waitFor()
-  assert.equal(authLoads, 1)
-  assert.ok(await folder.isEnabled())
-  await p.goto(app + "?error=access_denied")
-  await p.getByText("Sign-in was cancelled.").waitFor()
-  assert.equal(p.url(), app)
-  assert.ok(await folder.isEnabled())
-  assert.equal(authLoads, 1)
+  assert.equal(await p.getByRole("button", { name: "Sign in" }).count(), 0)
+  assert.ok(await p.locator("#workspace-connect").isVisible())
 })
 
 test("the browser workspace opens without an account or agent and edits branches locally", async t => {

@@ -1,25 +1,65 @@
-// Run against a Workers preview with GROVE_TEST_ORIGIN set. Use only sessions
-// minted by this test. Never print or send real prompts to an external agent.
+// Local-only Worker. The OAuth issuer's public key response is replaced in
+// Miniflare, so the production verifier and every RPC run with synthetic data.
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { chromium } from "playwright"
-import { pairGrove } from "./pair-client.mjs"
 import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { build } from "esbuild"
+import { exportJWK, generateKeyPair, SignJWT } from "jose"
+import { Miniflare, convertV4MiniflareOptions, Response as WorkerResponse } from "miniflare"
+import { chromium } from "playwright"
+import { issuer, metadata, metadataPath, resource } from "./oauth.mjs"
 
-const origin = process.env.GROVE_TEST_ORIGIN
-async function call(name, args = {}, token, status = 200) {
-  const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }
-  if (token) headers.Authorization = "Bearer " + token
-  const response = await fetch(origin + "/mcp", {
-    method: "POST", headers, redirect: "error",
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
+test("OAuth discovery, grant isolation, tab approval, refresh, navigation and revocation", async t => {
+  const { privateKey, publicKey } = await generateKeyPair("RS256")
+  const key = { ...await exportJWK(publicKey), alg: "RS256", kid: "fixture" }
+  const issue = (claims = {}) => new SignJWT({
+    sub: "user_fixture", sid: "consent", client_id: "client_fixture", aud: resource, iss: issuer,
+    exp: Math.floor(Date.now() / 1000) + 300, ...claims
+  }).setProtectedHeader({ alg: "RS256", kid: "fixture" }).setIssuedAt().setJti(crypto.randomUUID()).sign(privateKey)
+  const bundle = await build({
+    entryPoints: [join(import.meta.dirname, "worker.mjs")], bundle: true, write: false,
+    format: "esm", platform: "browser", external: ["cloudflare:workers"]
   })
-  assert.equal(response.status, status, name)
-  const body = await response.json()
-  return body.result?.structuredContent ?? body.error
-}
-
-test("pair a browser or an agent, show chapters, rotate and disconnect", { skip: !origin }, async t => {
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-11-01",
+    assets: { routerConfig: { has_user_worker: true }, directory: join(import.meta.dirname, "dist") },
+    durableObjects: { GROVE_SESSIONS: { className: "GroveSession", useSQLite: true } },
+    ratelimits: {
+      MCP_LIMIT: { namespace_id: "71031", simple: { limit: 240, period: 60 } },
+      SESSION_LIMIT: { namespace_id: "71032", simple: { limit: 30, period: 60 } }
+    },
+    outboundService(request) {
+      assert.equal(request.url, issuer + "/oauth2/jwks")
+      return WorkerResponse.json({ keys: [key] })
+    }
+  }))
+  t.after(() => mf.dispose())
+  const { origin } = await mf.ready
+  const user = await issue(), other = await issue({ sub: "user_other" })
+  async function rpc(method, params, token, status = 200) {
+    const headers = { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }
+    if (token) headers.Authorization = "Bearer " + token
+    const response = await fetch(origin + "/mcp", {
+      method: "POST", headers, redirect: "error", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
+    })
+    if (response.status === 500) throw Error((await response.text()).split("\n")[0].slice(0, 154))
+    assert.equal(response.status, status, method)
+    if (status === 401) assert.ok(response.headers.get("WWW-Authenticate").includes(metadataPath))
+    const body = await response.json()
+    return body.result?.structuredContent ?? body.result ?? body.error
+  }
+  for (const path of [metadataPath, "/.well-known/oauth-protected-resource"]) {
+    assert.deepEqual(await (await fetch(origin + path)).json(), metadata)
+  }
+  await rpc("initialize", {}, null, 401)
+  for (const claims of [{ aud: "another" }, { iss: "another" }, { exp: 1 }, { sid: undefined }, { sub_profile: "ai_agent" }]) {
+    await rpc("tools/list", {}, await issue(claims), 401)
+  }
+  assert.equal((await rpc("initialize", {}, user)).serverInfo.name, "grove")
+  const listed = await rpc("tools/list", {}, user)
+  assert.ok(listed.tools.some(tool => tool.name === "connect_grove"))
+  const call = (name, args = {}, token = user) => rpc("tools/call", { name, arguments: args }, token)
   const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE_PATH
     ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH }
     : existsSync(chromium.executablePath()) ? {} : { channel: "chrome" })
@@ -42,15 +82,14 @@ test("pair a browser or an agent, show chapters, rotate and disconnect", { skip:
   async function copy(label) {
     await p.getByRole("button", { name: label, exact: true }).click()
     const text = await p.evaluate(() => window.copied)
-    assert.ok(text.includes("node_repl") && text.includes("Do not install anything"))
-    assert.ok(text.includes("close the Connect agent panel"))
-    assert.ok(!/Bearer [a-f0-9]|mcpToken|browserToken/i.test(text))
+    assert.ok(text.includes("https://grovefs.org/mcp") && text.includes("connect_grove") && text.length < 400)
+    assert.ok(text.includes("https://grovefs.org/docs/mcp/"))
+    assert.doesNotMatch(text, /Bearer|mcpToken|browserToken|node_repl|Authorization|```/i)
     assert.ok(text === await p.locator("#prompt").textContent())
-    const invite = text.match(/"([a-f0-9]{32}-[a-f0-9]{12})"/)?.[1]
-    // Verify against our reviewed, local helper. Never execute JS downloaded from a site.
-    assert.ok(invite && text.includes('(' + pairGrove.toString() + ')("' + origin + '", "' + invite + '")'))
+    const invite = text.match(/[a-f0-9]{32}-[a-f0-9]{12}/)?.[0]
+    assert.ok(invite)
     assert.ok(await p.evaluate(() => {
-      const saved = JSON.parse(sessionStorage.getItem("grove.tab.v1"))
+      const saved = JSON.parse(sessionStorage.getItem("grove.tab.v2"))
       return !saved.mcpToken && !window.copied.includes(saved.browserToken)
     }))
     return invite
@@ -63,28 +102,35 @@ test("pair a browser or an agent, show chapters, rotate and disconnect", { skip:
     assert.ok((await p.locator("#pair-code").textContent()).replace(" ", "") === agent.code)
     assert.ok(await p.locator(".choose").isHidden())
   }
-  const declined = await pairGrove(origin, invite)
+  async function pair(invite) {
+    const result = await call("connect_grove", { invite })
+    assert.ok(result.tab && result.code)
+    return { ...result, call: (name = "get_grove_state", args = {}) => call(name, { ...args, tab: result.tab }) }
+  }
+  const declined = await pair(invite)
   await compare(declined)
-  assert.deepEqual(await declined.call("enter_grove"), { pending: true })
+  assert.equal((await declined.call("enter_grove")).pending, true)
   assert.ok(await p.locator("#grove-space").isHidden())
-  await assert.rejects(pairGrove(origin, invite), /New invite/)
+  assert.ok((await call("connect_grove", { invite }, other)).error)
   await p.locator("[data-decline]").click()
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
-  await assert.rejects(declined.call(), /401/)
-  await assert.rejects(pairGrove(origin, invite), /New invite/)
+  assert.ok((await declined.call()).error)
+  assert.ok((await call("connect_grove", { invite })).error)
   const replacement = await copy("Codex")
   assert.ok(replacement !== invite)
-  const first = await pairGrove(origin, replacement)
+  const first = await pair(replacement)
   await compare(first)
   await p.reload()
   await compare(first)
-  assert.deepEqual(await first.call(), { pending: true })
+  assert.equal((await first.call()).pending, true)
   await p.locator("[data-approve]").click()
   await p.getByText("Approved. Waiting for agent…").waitFor()
-  const connected = await first.wait()
+  const connected = await call("get_grove_state", { tab: first.tab }, await issue())
   assert.ok(connected.paired && connected.browserConnected)
-  await assert.rejects(pairGrove(origin, replacement), /New invite/)
-  const state = token => call("get_grove_state", {}, token)
+  assert.ok((await call("connect_grove", { invite: replacement })).error)
+  for (const foreign of [other, await issue({ client_id: "other" }), await issue({ sid: "other" })]) {
+    assert.ok((await call("enter_grove", { tab: first.tab }, foreign)).error)
+  }
   async function checkDismissed(page) {
     await page.locator(".pitch [data-connect]").getByText("Enter Grove").waitFor()
     assert.ok(await page.locator("#connect").isHidden())
@@ -124,30 +170,35 @@ test("pair a browser or an agent, show chapters, rotate and disconnect", { skip:
   await p.getByText("Waiting for agent", { exact: true }).waitFor()
   const renewed = await copy("Codex")
   assert.ok(renewed !== replacement)
-  await assert.rejects(first.call(), /401/)
-  const next = await pairGrove(origin, renewed)
+  assert.ok((await first.call()).error)
+  const next = await pair(renewed)
   await compare(next)
-  const confirmation = next.wait()
   await p.locator("[data-approve]").click()
-  assert.equal((await confirmation).paired, true)
+  await p.getByText("Approved. Waiting for agent…").waitFor()
+  assert.equal((await next.call()).paired, true)
   await checkDismissed(p)
   await p.locator("#agent-controls").click()
   await p.locator("[data-disconnect]").click()
   await p.getByText(/Disconnected/).waitFor()
-  await assert.rejects(next.call(), /401/)
-  assert.equal((await state()).paired, false)
+  assert.ok((await next.call()).error)
 
   const issued = await call("create_grove_session")
-  assert.equal((await state(issued.mcpToken)).browserConnected, false)
+  assert.ok(!issued.mcpToken)
+  const current = () => call("get_grove_state", { tab: issued.tab })
+  assert.equal((await current()).pending, true)
   const phone = await tab(390)
   await phone.goto(issued.browserUrl)
+  await phone.locator("#pair-code").waitFor()
+  assert.ok((await phone.locator("#pair-code").textContent()).replace(" ", "") === issued.code)
+  await phone.locator("[data-approve]").tap()
+  await phone.getByText("Approved. Waiting for agent…").waitFor()
+  assert.ok((await current()).browserConnected)
   await checkDismissed(phone)
   await phone.locator("#agent-controls").tap()
   assert.ok(phone.url() === origin + "/")
   assert.ok(await phone.locator(".choose").isHidden())
-  assert.equal((await state(issued.mcpToken)).browserConnected, true)
   await phone.locator("[data-disconnect]").tap()
   await phone.getByText(/Disconnected/).waitFor()
-  await call("get_grove_state", {}, issued.mcpToken, 401)
+  assert.ok((await current()).error)
   assert.deepEqual(errors, [])
 })

@@ -65,7 +65,6 @@ html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidde
   color: #edffd8; background: #0b382ea8
 }
 #grove-space #workspace-connect:hover { background: #1a573e }
-#grove-space:has(.worktree-desk) #account { display: none }
 @media (prefers-reduced-motion:no-preference) {
   #workspace { animation: arrive .8s backwards }
   #workspace .desk { animation: emerge .65s .12s backwards }

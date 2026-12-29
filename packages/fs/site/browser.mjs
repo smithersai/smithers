@@ -29,14 +29,12 @@ export function mount(root) {
   form.append(repo, open)
   const notice = el("p")
   notice.setAttribute("role", "status")
-  const accountStatus = el("p", "", "account-status")
-  accountStatus.setAttribute("role", "status")
   const terminal = el("a", "Cloud terminal ↗")
   terminal.href = "https://smithers.sh/app"
   terminal.target = "_blank"
   terminal.rel = "noopener noreferrer"
   home.append(welcome, el("p", "Open a public GitHub repo or a local folder."), form,
-    button("Choose local folder", () => local.click(), "choose-folder"), local, notice, accountStatus,
+    button("Choose local folder", () => local.click(), "choose-folder"), local, notice,
     el("p", "Branches and edits stay in this tab. Download changes before you leave.", "privacy"),
     terminal, el("small", "Requires separate Cloud access."))
   root.replaceChildren(home)
@@ -89,14 +87,6 @@ export function mount(root) {
     }
     workspace(name, "main", files)
     local.value = ""
-  }
-
-  // Changing account state must never reset a folder or an open editor.
-  return {
-    setUser(user) {
-      welcome.textContent = user?.firstName ? "Welcome, " + user.firstName : "Your workspace"
-    },
-    message(text) { accountStatus.textContent = text }
   }
 
   function workspace(name, branch, files) {

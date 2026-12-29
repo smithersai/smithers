@@ -146,11 +146,11 @@ export function connectPanel(h) {
             h.span.children(name), "{{copy}}"))),
         h.details.children(h.summary.children("View prompt"),
           h.pre.attr("id", "prompt").attr("tabindex", "0").children("")),
-        h.small.children("The prompt contains an invitation. You’ll confirm a matching code here. Nothing gets installed.")),
+        h.small.children("Your agent adds Grove to your project. Sign in with GitHub or email in the browser, then confirm the code here.")),
       h.div.class("confirm-pair").attr("hidden", "").children(
         h.p.children("Does your agent show this code?"),
         h.div.attr("id", "pair-code").attr("aria-live", "polite").children(""),
-        h.small.children("Only approve a match. Your agent can guide this tab, show subtitles and open Grove. It can’t sign in or read your files."),
+        h.small.children("Only approve a match. Your agent can guide this tab, show subtitles and open Grove. It can’t read your files."),
         h.div.class("pair-actions").children(
           button().attr("data-decline", "").children("Decline"),
           button().attr("data-approve", "").children("Approve match"))),
@@ -158,5 +158,5 @@ export function connectPanel(h) {
         button().attr("data-rotate", "").children("New invite"),
         button().attr("data-disconnect", "").children("Disconnect")),
       button().attr("id", "use-browser").children("Open workspace without an agent →"),
-      h.p.class("direct").children("Or ask your agent to open ", h.a.attr("href", "/llms.txt").children("grovefs.org"), "."))
+      h.p.class("direct").children(h.a.attr("href", "/docs/mcp/").children("Setup guide"), " · ", h.a.attr("href", "/llms.txt").children("Agent guide")))
 }

@@ -7,7 +7,7 @@
   const confirmation = find(".confirm-pair")
   const preview = find("#prompt")
   const buttons = [...panel.querySelectorAll("[data-client]")]
-  const key = "grove.tab.v1"
+  const key = "grove.tab.v2"
   const choose = "Choose your agent, then paste the prompt in your project."
   const fallback = "Open https://grovefs.org/ and read https://grovefs.org/llms.txt. Tell me how Grove would work for this project. Do not install anything, run commands or make changes."
   const template = "GROVE_PROMPT"
@@ -20,7 +20,7 @@
   function promptFor(button) {
     if (!/^[a-f0-9]{32}-[a-f0-9]{12}$/.test(session?.invite)) return fallback
     const client = button.dataset.client === "other" ? "my coding agent" : button.querySelector("span:not(.symbol)").textContent
-    return template.replace("CLIENT", client).replace("ORIGIN", location.origin).replace("INVITE", session.invite)
+    return template.replace("CLIENT", client).replace("INVITE", session.invite)
   }
   function clearRequest() {
     clearTimeout(expireRequest)
@@ -165,7 +165,7 @@
       const data = await response.json()
       if (data.approved) return
       if (data.revoked) return reset("Disconnected. Reopen to connect again.")
-      // The agent can pair before the browser finishes claiming its link.
+      // A new tab also waits for explicit approval of the displayed code.
       dismissOnConnect = true
       const replace = action === "rotate" || action === "decline"
       save({ ...(replace ? current : {}), ...data, canInvite: !!data.invite })
@@ -192,7 +192,7 @@
     try {
       await navigator.clipboard.writeText(text)
       button.classList.add("copied")
-      instruction.textContent = "Copied. Paste into " + client + (session?.invite ? ", then compare the code here." : ".")
+      instruction.textContent = "Copied. Paste into " + client + (session?.invite ? ", sign in, then compare the code here." : ".")
     } catch {
       find("details").open = true
       preview.focus()
@@ -222,13 +222,11 @@
     }
   } else {
     try {
+      sessionStorage.removeItem("grove.tab.v1")
       const saved = JSON.parse(sessionStorage.getItem(key))
       if (saved?.expiresAt > Date.now()) {
-        // Never restore a legacy prompt containing the reusable agent credential.
-        const { mcpToken, ...current } = saved
-        save(current)
-        if (mcpToken) sessionAction("rotate")
-        else openSocket()
+        save(saved)
+        openSocket()
       } else sessionStorage.removeItem(key)
     } catch { /* No saved session. */ }
   }

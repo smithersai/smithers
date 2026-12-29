@@ -173,12 +173,18 @@ importers:
       istanbul-reports:
         specifier: ^3.2.0
         version: 3.2.0
+      jose:
+        specifier: 6.2.12
+        version: 6.2.12
       lucide-react:
         specifier: 1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       mermaid:
         specifier: ^13.0.0
         version: 13.0.0
+      miniflare:
+        specifier: 5.20261210.1
+        version: 5.20261210.1(@types/node@26.6.12)
       playwright:
         specifier: 1.66.0
         version: 1.66.0

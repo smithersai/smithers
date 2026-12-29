@@ -1,13 +1,4 @@
-Connect CLIENT to my open Grove tab for this session. No Grove client or installation is needed. This invitation alone cannot control the tab.
-
-Use a persistent JavaScript session (Codex node_repl or an interactive Node 20+ process). Run the following code once as a single input. It makes a fresh key in memory. Never read my clipboard, print or persist the key or headers, or put their values in tool inputs. Show me only the comparison code with nodeRepl.write(grove.code) or console.log(grove.code). If you cannot keep a process alive, stop and explain the limitation.
-
-```js
-var grove = await (PAIR_FUNCTION)("ORIGIN", "INVITE")
-```
-
-Ask me to compare that code with the one in Grove and approve it myself within three minutes. Never click Approve for me. Keep this process alive. While I approve, run await grove.wait() in the same session to call get_grove_state first. If pending, repeat grove.wait() until approved or expired. Only say connected when paired and browserConnected are true. Grove will immediately close the Connect agent panel. Leave the tab open.
-
-Use await grove.call(name, args) for subsequent MCP tools. On request call enter_grove, or guide me with show_chapter, show_subtitle and clear_subtitle. Leave sign-in to me.
-
-Offer to personalize the page. Ask before running the read-only Python check or sending up to three branch names and two byte counts. Offer anonymous labels. Do not install anything, change configuration, edit files, run other project commands or send other repository data.
+Add the Grove MCP server to this project in CLIENT.
+Use Streamable HTTP at https://grovefs.org/mcp and let me sign in through the browser.
+Call connect_grove with invite INVITE. Show me the code to approve in Grove, then verify with get_grove_state.
+Setup guide: https://grovefs.org/docs/mcp/

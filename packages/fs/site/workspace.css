@@ -2,7 +2,6 @@
   background: radial-gradient(ellipse, #041d21e6 14%,#05202273 80%), url(/art/forest.webp) 50% 56% / cover }
 #workspace:has(.worktree-desk) { background-image: linear-gradient(#011c18b3,#051f1df2), url(/art/ferns.webp) }
 #workspace p:empty { display: none }
-#workspace .account-status { color: #ffe5b0; font-size: 14px }
 #workspace .desk { width: min(100%, 530px); text-align: center }
 #workspace h2 { font: italic 400 clamp(45px,6.2vw,82px)/1 var(--serif); letter-spacing: -.05em; margin-bottom: 18px }
 #workspace p { font-size: 16px; margin-block: 12px; color: #e4ebd7 }
