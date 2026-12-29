@@ -57,10 +57,13 @@ beside a directory's listing and its README, or a file as code or as a
 Markdown document.
 
 - **It fetches nothing.**
-  - `tree` is every file's path at the revision. A ready tree's `directories`
-    names folders known without their files, such as a repository's top level
-    as GitHub lists it before a clone: they list and open as folders.
-  - `file` is the file at a `blob` location.
+  - `tree.paths` lists files at the revision. A ready tree's `directories`
+    appear in both the sidebar and the listing, even before their files load.
+  - `file` describes the current `blob`. When the location changes, pass the
+    new file's state, including `loading` or `failed`. With `truncated: true`,
+    a supplied file state still shows for an omitted path. A successful read
+    adds the current file to the sidebar until you navigate away. A complete
+    listing still rules out a missing file.
   - `readme` (`{ path, file }`) is a directory's README, which the host
     chooses.
 - **The host owns the location.** `location` says where the view is, `href`
@@ -75,8 +78,9 @@ Markdown document.
   width, a `full` view drops the tree too: the view measures its container,
   not the window.
 - **The tree's open directories:** `expanded` and `onToggle`. Uncontrolled,
-  the view opens the location's directories as it navigates; a host that
-  controls `expanded` does the same.
+  the view opens the location's directories when its kind or path changes,
+  including navigation from outside the view. Line changes and file updates
+  preserve manual collapse. A host that controls `expanded` decides what opens.
 - **Markdown:** a file renders as a read-only WYSIWYG document by default.
   Preview and Code switch it to its source and back, through `markdownMode`
   and `onMarkdownModeChange`, controlled or not. `markdownPreview` takes the
@@ -145,7 +149,11 @@ must memoize the array because a new one redraws the rows. `onTokenRest` fires
 once per token after the pointer rests for `CODE_VIEW_REST_MS`, including across parent renders, reporting a
 `CodeTokenPosition`; `onTokenActivate` fires on ⌘-click or Ctrl-click.
 
-A language server's answers draw through the rest, with no state of their own:
+Controls inside annotations keep their own keyboard input. The code view
+handles keys only while the code itself has focus.
+
+A language server can supply `marks`, `cursor` or `hover` without any event
+handlers. These props alone leave the file outside the tab order.
 
 | Prop | What it draws |
 |---|---|

@@ -420,6 +420,8 @@ export function CodeFileView({
   const keyboard = onCursorMove !== undefined || onKeyDown !== undefined;
   const container = (frame: HTMLElement) => frame.querySelector("diffs-container");
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // An annotation field handles its own keys, including the arrows.
+    if (event.target !== event.currentTarget) return;
     const plain = !event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey;
     if (onCursorMove !== undefined && plain && CURSOR_KEYS.has(event.key)) {
       event.preventDefault();
@@ -440,11 +442,10 @@ export function CodeFileView({
   /*
    * Stable across renders: pierre compares options by key identity and a new
    * object per render would force a full re-render of the code on every
-   * React pass. Only the theme axis and the gesture handlers' presence
-   * rebuild it. `useTokenTransformer` is what makes pierre mark every token
-   * with its column (`data-char`) and keep whitespace out of tokens, which
-   * the token events need; it is on only when a gesture is bound.
+   * React pass. Marks, the cursor and hover placement need the same token
+   * columns (`data-char`) as gestures, even without event handlers.
    */
+  const needsTokens = interactive || marksCss !== "" || hover !== undefined;
   const options = useMemo<FileOptions<AnnotationMeta, undefined>>(
     () => ({
       theme,
@@ -455,9 +456,10 @@ export function CodeFileView({
       overflow: "wrap",
       enableLineSelection: false,
       onPostRender,
-      ...(interactive ? { useTokenTransformer: true, onTokenEnter, onTokenLeave, onTokenClick } : {}),
+      useTokenTransformer: needsTokens,
+      ...(interactive ? { onTokenEnter, onTokenLeave, onTokenClick } : {}),
     }),
-    [theme, resolvedMode, monochrome, onPostRender, interactive, onTokenEnter, onTokenLeave, onTokenClick],
+    [theme, resolvedMode, monochrome, onPostRender, needsTokens, interactive, onTokenEnter, onTokenLeave, onTokenClick],
   );
 
   // Pierre retains the last annotations when omitted. Pass an empty list to clear them.
