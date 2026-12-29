@@ -120,14 +120,22 @@ describe("current @smthrs/ui migration", () => {
   it.effect("keeps the UI dependency and import through the exported project finish", () =>
     Effect.gen(function*() {
       const root = mixedProject()
+      // Command overrides run in the host shell. Keep the import and both
+      // assertions out of its quoting rules, especially on cmd.exe.
+      writeFileSync(
+        join(root, "verify-ui.mjs"),
+        `import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { action } from "./lib/ui.ts"
+const manifest = JSON.parse(readFileSync("package.json", "utf8"))
+assert.equal(action, "ok")
+assert.equal(manifest.dependencies["@smthrs/ui"], "1.0.0-rc.1")
+`
+      )
       const chosen: Options.MigrateOptions = {
         root,
         mode: "apply",
-        commands: {
-          typecheck: [],
-          test:
-            "bun -e 'import { action } from \"./lib/ui.ts\"; import { readFileSync } from \"node:fs\"; const manifest = JSON.parse(readFileSync(\"package.json\", \"utf8\")); if (action !== \"ok\" || manifest.dependencies[\"@smthrs/ui\"] !== \"1.0.0-rc.1\") process.exit(1)'"
-        }
+        commands: { typecheck: [], test: "bun verify-ui.mjs" }
       }
       const scanned = yield* MigrateFlow.scan(chosen)
       const outline = MigrateFlow.outlines(scanned, chosen).find((unit) => unit.id === "project")!
