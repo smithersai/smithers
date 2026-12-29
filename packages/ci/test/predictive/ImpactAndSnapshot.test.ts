@@ -76,6 +76,25 @@ describe("Predictive CI historical and live impact", () => {
     }
   })
 
+  it("does not cache an empty graph when the historical target index is unavailable", () => {
+    const repo = repository({ ".smithers/target-index.json": "[]", "input.txt": "before" })
+    try {
+      const at = commit(repo, "edit", { "input.txt": "after" })
+      const caches = createSnapshotCaches()
+      const options = { repoRoot: repo, commit: at, caches }
+      const sha = git(repo, "rev-parse", at + ":.smithers/target-index.json").trim()
+      const blob = join(repo, ".git/objects", sha.slice(0, 2), sha.slice(2))
+      renameSync(blob, blob + ".missing")
+      expect(() => extractSnapshotFromGit(options)).toThrow("Could not read historical target index.")
+      expect(caches.graphByKey.size).toBe(0)
+      renameSync(blob + ".missing", blob)
+      expect(extractSnapshotFromGit(options).targetIndexSource).toBe("git-commit")
+      expect(caches.graphByKey.has("blob:" + sha)).toBe(true)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
   it("tracks nested root tests and declines shallow or incomplete comparisons", () => {
     const repo = mkdtempSync(join(tmpdir(), "root-predict-"))
     const clone = mkdtempSync(join(tmpdir(), "shallow-predict-"))
@@ -97,6 +116,7 @@ describe("Predictive CI historical and live impact", () => {
       const live = extractLiveSnapshot(opts)
       expect(live.candidates[0]!.affectedTestPaths).toEqual(["tests/cart.test.ts"])
       git(repo, "clone", "--quiet", "--no-local", "--depth=1", repo, clone)
+      expect(() => extractSnapshotFromGit({ repoRoot: clone, commit: "HEAD" })).toThrow(/historical base/)
       expect(() => extractLiveSnapshot({ ...opts, repoRoot: clone })).toThrow("Could not read the workspace diff")
       // A missing unchanged blob leaves numstat intact and fails at the
       // source read, as can happen in a partial checkout.

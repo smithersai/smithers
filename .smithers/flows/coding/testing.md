@@ -1,9 +1,7 @@
 # Coding backpressure targets
 
-`.smithers/flows/PACKAGE.ts` declares the current coding tests using the existing test
-targets. These labels describe test scope, not a claim that a suite is near
-instant. Use measured build/typecheck gates for fast backpressure; run suites
-that take longer asynchronously.
+`.smithers/flows/PACKAGE.ts` declares the coding tests. Start with the
+type checks and run the longer acceptance suites asynchronously.
 
 | Label                               | Scope                                                                                             | Runtime / budget                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------ |
@@ -19,11 +17,9 @@ that take longer asynchronously.
 The native and bundle labels are slow gates. Their private launcher runs one
 existing test file at a time, with a 25 minute child limit in addition to each
 fixture's own timeout. The enclosing existing `Shell.Test` also bounds the entire
-gate. `Shell.Test` caches a green verdict in `execute` mode, but the JJ binary and
-native helper these gates spawn are not key material: only the Node or Bun
-runtime is. Coding checks bind those tools through the check cache partition
-(`.smithers/flows/checks/check-cache.mjs`); a direct `smthrs test` of these labels does not.
-Gate output records measured preflight helper SHA256 and JJ version.
+gate. Each native target declares both jj and the exporter as host tools.
+Its receipt records the exporter SHA256 and jj version. The native and
+bundle gates run uncached.
 
 `//.smithers/flows:codingPolicy` and `//.smithers/flows:codingRuntime` declare `cache: true`. Their
 inputs are every Smithers package source, the flows sources and scripts, the
@@ -32,8 +28,8 @@ A fixture that starts reading another file must declare it, or a rebase can
 replay a verdict that file would have changed.
 
 Native gates require a POSIX host with JJ and the packaged Rust helper. The
-launcher records the JJ version and uses
-`/usr/local/bin/smithers-jj-export` by default. Missing tools refuse the gate
+launcher looks for `SMITHERS_WORKSPACE_JJ_EXPORT_BINARY` first, then
+`smithers-jj-export` on `PATH`. Missing tools refuse the gate
 before a test can report a skip.
 
 For a direct local acceptance run, existing fixture variables may point at
@@ -47,8 +43,8 @@ node .smithers/flows/test/coding-native-gate.mjs source
 Use `bun` for the Bun source matrix, or replace `source` with `bundle` for the
 deployable artifact matrix. Atom and correction standalone fixtures currently
 hardwire NodeRuntime and run in the Node matrix. The Bun request-host fixture
-exercises the production atom/correction composition through Bun injection; the
-launcher does not relabel those standalone Node fixtures as Bun evidence.
+exercises the production atom/correction composition through Bun injection.
+The standalone fixtures provide Node evidence.
 
 For bounded launcher acceptance, append an existing source fixture name, for
 example `node .smithers/flows/test/coding-native-gate.mjs source coding-native.test.ts`.
@@ -61,8 +57,13 @@ configuration as inputs. Existing source-only `Filegroup` dependencies use each
 Smithers package's own `cwd` and cover its `src/**`, package manifest and TypeScript
 configuration, including control and gateway packages. They preserve package
 boundaries and do not trigger package builds. The private directory inventory is
-checked against the existing pnpm workspace membership reader; the existing
+checked against the existing pnpm workspace membership reader. The
 `pnpmWorkspace` input tracks member manifests and export maps.
+
+The ordinary runtime checks that the moved-off-agent driver refuses missing or
+malformed commands before launch. The two installed guest cases belong to the
+uncached native runners. A run outside the registered guest skips those cases
+and cannot establish installed dispatch evidence.
 
 The coverage regression refuses a newly added `coding*.test.ts` file that is absent
 from both ordinary and native gates. The recipe adds labels and a private launcher,

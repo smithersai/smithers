@@ -10,7 +10,8 @@
 import { Smithers as S } from "@smthrs/targets"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
 import * as Effect from "effect/Effect"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
+import { once } from "node:events"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Net from "node:net"
@@ -30,6 +31,10 @@ afterEach(async () => {
 /** The host's tracer, when it has one that can trace a process here. */
 const tracing = ObservedReads.observer(ExecSandbox.host())
 const tracedIt = it.skipIf("reason" in tracing)
+/** For what only `smthrs-observe` sees: whether anything was at a name as a call began. */
+const supervisedIt = it.skipIf(
+  !("supervisor" in ObservedReads.observer({ ...ExecSandbox.host(), supervisor: ObservedReads.supervisorPath() }))
+)
 const posixIt = it.skipIf(process.platform === "win32")
 
 /**
@@ -564,6 +569,17 @@ describe("the targets of one machine", () => {
     expect(git(root, "log", "--format=%s")).toBe("one")
   })
 
+  tracedIt("does not infer a host file's original content from the machine checkout", async () => {
+    const { base, run, write } = await fixture((dir) => ({
+      check: on("job", `cat "${dir}/outside" && printf x >> "${dir}/outside"`)
+    }))
+    const file = Path.join(base, "outside")
+    await write(file, "original")
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await run(["check"])).toEqual({ check: "ran" })
+    expect(await Fs.readFile(file, "utf8")).toBe("originalxx")
+  })
+
   tracedIt("reuses a nonexclusive create only while the machine home template proves absence", async () => {
     const { base, environment, run, write } = await fixture(() => ({
       check: on(
@@ -765,6 +781,44 @@ describe("an observed target on a machine", () => {
     expect(made()).toEqual([])
   })
 
+  // XO's tests copy a fixture that links to its dependencies into a temporary directory, lint it and remove it. No
+  // result of theirs was kept, so every run of a commit already checked ran the whole suite again, recorded.
+  tracedIt("is answered after it read the checkout through links in a directory it made and removed", async () => {
+    const { logs, run, write } = await fixture(() => ({
+      copies: on(
+        "job",
+        "for name in one two; do d=$(mktemp -d) && mkdir \"$d/node_modules\" && ln -s \"$PWD/docs\" \"$d/node_modules/docs\"" +
+          " && grep -q nothing \"$d/node_modules/docs/readme.md\" && ls \"$d/node_modules/docs\" >/dev/null" +
+          " && (cd \"$d/node_modules/docs\" && ls >/dev/null && grep -q nothing readme.md) && rm -r \"$d\" || exit 1; done"
+      )
+    }))
+    expect(await run(["copies"]), logs.join("\n")).toEqual({ copies: "ran" })
+    expect(await run(["copies"]), logs.join("\n")).toEqual({ copies: "hit" })
+    await write("a.txt", "a, which it does not read\n")
+    expect(await run(["copies"])).toEqual({ copies: "hit" })
+    await write("docs/readme.md", "nothing, edited\n")
+    expect(await run(["copies"])).toEqual({ copies: "ran" })
+    expect(logs).toContain("//:copies  runs again: docs/readme.md changed")
+    expect(await run(["copies"])).toEqual({ copies: "hit" })
+  })
+
+  // XO's install builds `dist`, and its test removes `dist` and builds it again. The step before is one no record
+  // answers, so it runs each time and leaves the same files.
+  tracedIt("is answered after it removed and made again the directory a step before it leaves", async () => {
+    const { logs, run, write } = await fixture(() => {
+      const build = "mkdir -p dist/lib && cp a.txt dist/a.txt && cp b.txt dist/lib/b.txt"
+      const install = S.Shell.Build({ shell: build, cache: false, sandbox: "none", machine: "job" })
+      const test = on("job", `rm -rf dist && ${build} && grep -q a dist/a.txt`, [install])
+      return { install, test }
+    })
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "ran" })
+    // The first run did not know what it would find. The second measured it.
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "ran" })
+    expect(await run(["test"]), logs.join("\n")).toEqual({ install: "ran", test: "hit" })
+    await write("b.txt", "b, changed\n")
+    expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+  })
+
   tracedIt("is answered from the cache with no machine made, while what it read is unchanged", async () => {
     const { logs, made, run, write } = await fixture(() => ({
       reads: on("reads", "grep -q a a.txt && test ! -e ~/.seen && touch ~/.seen && : > \"$TMPDIR/scratch\"")
@@ -781,6 +835,68 @@ describe("an observed target on a machine", () => {
     expect(await run(["reads"])).toEqual({ reads: "ran" })
     expect(logs).toContain("//:reads  runs again: a.txt changed")
     expect(made()).toEqual(["reads"])
+  })
+
+  // What esbuild does for every bundle, and so Vite, Vitest and tsup: it lists each directory above the checkout. The
+  // one machines are kept in holds the machines made so far, and is empty when the record is checked.
+  tracedIt("is answered after it listed every directory above its checkout", async () => {
+    const { kept, logs, run, write } = await fixture((base) => ({
+      walks: on(
+        "job",
+        `d=$PWD; while [ "$d" != "${base}" ]; do ls -a "$d" > /dev/null || exit 1; d=$(dirname "$d"); done; grep -q a a.txt`
+      ),
+      other: on("other", "grep -q b b.txt")
+    }))
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    logs.length = 0
+    expect(await run(["walks"]), logs.join("\n")).toEqual({ walks: "hit" })
+    // Another job's machine is made first, and another workspace's build leaves its own directories on the host.
+    await write("b.txt", "b, changed\n")
+    await write(Path.join(kept, "0123456789abcdef.gone-12-89abcdef", "job", "x"), "")
+    await write(Path.join(kept, "fedcba9876543210.lock"), "")
+    await write(Path.join(kept, "0k3x9zq7", "job", "x"), "")
+    await write(Path.join(kept, "7qz9x3k0.gone-12-89abcdef", "job", "x"), "")
+    expect(await run(["other", "walks"]), logs.join("\n")).toEqual({ other: "ran", walks: "hit" })
+    // A file a person put there is the host's, and the job listed it.
+    await write(Path.join(kept, "tsconfig.json"), "{}\n")
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    expect(logs).toContain(`//:walks  runs again: ${kept} gained or lost an entry`)
+    await write("a.txt", "a, changed\n")
+    expect(await run(["walks"])).toEqual({ walks: "ran" })
+    expect(logs).toContain("//:walks  runs again: a.txt changed")
+  })
+
+  // What pnpm does: it links each installed file to its store, so the file has two names. Node asks for the status of
+  // every module it loads, and the store is in the home, where nothing the install left is kept.
+  tracedIt("is answered after it looked at a file an answered install linked to its store", async () => {
+    const { logs, made, run, write } = await fixture(() => {
+      const install = on(
+        "job",
+        "mkdir -p ~/.store deps && cp a.txt ~/.store/a && ln ~/.store/a deps/a && test \"$(stat -c %h deps/a)\" = 2"
+      )
+      const lint = on("job", "stat deps/a > /dev/null && grep -q a deps/a && grep -q ok shared.txt", [install])
+      const test = on("job", "stat deps/a > /dev/null && grep -q a deps/a && grep -q b b.txt", [install, lint])
+      const build = on("job", "stat deps/a > /dev/null && grep -q a deps/a", [install, lint, test])
+      const linked = on("job", "ln deps/a deps/b && grep -q b b.txt", [install, lint, test, build])
+      return { install, lint, test, build, linked, counts: on("job", "stat deps/a > /dev/null", [install, linked]) }
+    })
+    const names = ["lint", "test", "build"]
+    expect(await run(names)).toEqual({ install: "ran", lint: "ran", test: "ran", build: "ran" })
+    logs.length = 0
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "hit", build: "hit" })
+    expect(made()).toEqual([])
+    // Only the test reads the changed file. The install is put back for it from an archive, which holds one name of
+    // the file, and the build after it still finds what it read.
+    await write("b.txt", "b, changed\n")
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "ran", build: "hit" })
+    // What the test read from the archive is what it reads after a real install.
+    expect(await run(names), logs.join("\n")).toEqual({ install: "hit", lint: "hit", test: "hit", build: "hit" })
+    await write("a.txt", "a, changed\n")
+    expect(await run(names)).toEqual({ install: "ran", lint: "ran", test: "ran", build: "ran" })
+    // A step that links the file again changes how many names it has, put back or not.
+    expect(await run(["counts"])).toMatchObject({ install: "hit", linked: "ran", counts: "ran" })
+    await write("b.txt", "b, changed again\n")
+    expect(await run(["counts"]), logs.join("\n")).toMatchObject({ install: "hit", linked: "ran", counts: "hit" })
   })
 
   // What `zig build` does in a fresh checkout: it makes `.zig-cache/h` and opens a manifest there to read and
@@ -804,6 +920,70 @@ describe("an observed target on a machine", () => {
       expect(logs).toContain("//:build  runs again: a.txt changed")
     }
   )
+
+  // What husky, `simple-git-hooks` and Lefthook do from a package's `prepare` script, in every install. The repository
+  // is the machine's own, so what they left in it is put back as the packages are.
+  tracedIt("puts back the hooks and the configuration an install left in its machine's repository", async () => {
+    const hooked = "test \"$(git config core.hooksPath)\" = .husky/_ && test -x .git/hooks/pre-commit"
+    const { logs, made, root, run, write } = await fixture(() => {
+      const install = on(
+        "job",
+        "mkdir -p deps .husky/_ .git/hooks && cp a.txt deps/a && git config core.hooksPath .husky/_ && " +
+          "echo '#!/bin/sh' > .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit"
+      )
+      return {
+        install,
+        hooks: on("job", hooked, [install]),
+        test: on("job", `${hooked} && grep -q a deps/a && grep -q b b.txt`, [install])
+      }
+    })
+    // A workflow checks a commit out by its SHA, on no branch.
+    const commit = async (name: string, text: string) => {
+      await write(name, text)
+      git(root, "commit", "--quiet", "-am", text)
+    }
+    git(root, "checkout", "--quiet", "--detach")
+    // What `actions/checkout` leaves in the configuration, another in each run, and `git init` in the hooks: a machine
+    // is given neither.
+    const token = (value: string) =>
+      git(root, "config", "http.https://github.com/.extraheader", `AUTHORIZATION: basic ${value}`)
+    token("c2VjcmV0")
+    await write(".git/hooks/pre-commit.sample", "#!/bin/sh\n")
+    expect(await run(["hooks", "test"])).toEqual({ install: "ran", hooks: "ran", test: "ran" })
+    expect(logs.filter((line) => line.includes("is not kept"))).toEqual([])
+    await commit("b.txt", "b, changed\n")
+    token("YW5vdGhlcg==")
+    const config = await Fs.readFile(Path.join(root, ".git/config"), "utf8")
+    logs.length = 0
+    expect(await run(["hooks", "test"]), logs.join("\n")).toEqual({ install: "hit", hooks: "hit", test: "ran" })
+    expect(made()).toEqual(["job"])
+    await commit("a.txt", "a, changed\n")
+    expect(await run(["hooks", "test"])).toMatchObject({ install: "ran", test: "ran" })
+    // The workspace's own repository is as it was.
+    expect(await Fs.readFile(Path.join(root, ".git/config"), "utf8")).toBe(config)
+    expect(NodeFs.existsSync(Path.join(root, ".git/hooks/pre-commit"))).toBe(false)
+  })
+
+  for (
+    const [what, step, why] of [
+      ["elsewhere in its machine's repository", ": > .git/marker", "it wrote .git/marker"],
+      ["there that names its machine", "git config core.hooksPath \"$PWD/.githooks\"", "names a path of its machine"],
+      ["there as a link to its machine", "mkdir .git/hooks && ln -s \"$PWD/a.txt\" .git/hooks/a", "names a path"],
+      ["there with a credential", "git config http.extraheader 'Authorization: basic c2VjcmV0'", "holds a credential"],
+      ["there as a lock", ": > .git/config.lock", "it wrote .git/config.lock"]
+    ] as const
+  ) {
+    tracedIt(`does not put back what a step wrote ${what}`, async () => {
+      const { logs, run, write } = await fixture(() => {
+        const install = on("job", `mkdir -p deps && cp a.txt deps/a && ${step}`)
+        return { install, test: on("job", "grep -q a deps/a && grep -q b b.txt", [install]) }
+      })
+      expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+      expect(logs.filter((line) => line.includes("is not kept")).join("\n")).toContain(why)
+      await write("b.txt", "b, changed\n")
+      expect(await run(["test"])).toEqual({ install: "ran", test: "ran" })
+    })
+  }
 
   tracedIt("checks and unpacks an answered workspace file together on the job machine", async () => {
     const { root, run, write } = await fixture(() => {
@@ -924,6 +1104,55 @@ describe("an observed target on a machine", () => {
       )
     }
   )
+
+  // pnpm 12 opens `pnpm-dir-locks-<uid>/<hash>.held` with O_CREAT in every command, and removes it. The step before
+  // had written the name, so a record could not say whether the next found a file there, and never held again.
+  supervisedIt("answers steps that each make and remove one scratch file, at every build after the first", async () => {
+    // It names the lock from `/tmp` itself, which is the machine's own directory on a host with bubblewrap.
+    const held = ["\"$TMPDIR/held\"", ...("bwrap" in mount ? ["/tmp/pnpm-held"] : [])]
+      .map((file) => `: >> ${file} && cat ${file} && rm ${file}`).join(" && ")
+    const { run, write } = await fixture(() => {
+      const install = on("job", `${held} && mkdir -p deps && cat a.txt > deps/a`)
+      const lint = on("job", `${held} && grep -q b b.txt`, [install])
+      return { install, lint, test: on("job", `${held} && cat deps/a`, [lint]) }
+    })
+    const all = ["install", "lint", "test"]
+    expect(await run(all)).toEqual({ install: "ran", lint: "ran", test: "ran" })
+    expect(await run(all)).toEqual({ install: "hit", lint: "hit", test: "hit" })
+    await write("b.txt", "b, changed\n")
+    expect(await run(all)).toEqual({ install: "hit", lint: "ran", test: "hit" })
+  })
+
+  tracedIt("runs the step when either of its two archives cannot be unpacked, though the other is", async () => {
+    const { logs, root, run, write } = await fixture(() => {
+      const tool = on("job", "mkdir -p deps ~/bin && echo one > deps/one && echo two > deps/two && echo x > ~/bin/x")
+      return { tool, uses: on("job", "grep -q two deps/two && grep -q x ~/bin/x && grep -q b b.txt", [tool]) }
+    })
+    expect(await run(["uses"])).toEqual({ tool: "ran", uses: "ran" })
+    // Both archives list the names they hold, and unpacking one of them fails: the disk is full, or a block is bad.
+    const tar = Path.join(root, "..", "failing-tar")
+    const calls = Path.join(root, "..", "failing-tar.calls")
+    for (const [option, archive] of [["-xpf", "the machine's"], ["-xpPf", "the workspace's"], ["", "neither"]]) {
+      await Fs.writeFile(
+        tar,
+        `#!/bin/sh\nfor a in "$@"; do case "$a" in -x*) echo "$a" >> "${calls}"\n` +
+          `[ "$a" = "${option}" ] && exit 2;; esac; done\nexec tar "$@"\n`,
+        { mode: 0o755 }
+      )
+      await Fs.writeFile(calls, "")
+      logs.length = 0
+      await write("b.txt", `b, and ${archive} archive fails\n`)
+      expect(
+        await run(["uses"], {
+          ...executionServicesLive,
+          findOnPath: (name, ...rest) =>
+            name === "tar" ? Effect.succeed(tar) : executionServicesLive.findOnPath(name, ...rest)
+        })
+      ).toEqual({ tool: "hit", uses: "ran" })
+      expect((await Fs.readFile(calls, "utf8")).trim().split("\n").sort()).toEqual(["-xpPf", "-xpf"])
+      expect(logs.some((line) => line.endsWith("could not be put back; it runs for //:uses"))).toBe(option !== "")
+    }
+  })
 
   tracedIt(
     "finds what an answered step left in its machine's temporary directory, put back on a machine that starts empty",
@@ -1392,7 +1621,7 @@ describe("the end of a job whose step left programs running", () => {
 })
 
 describe("a program a step leaves, where nothing keeps or reaps its job's programs", () => {
-  const unreaped = it.skipIf("reason" in tracing || !keeps || !python || ObservedReads.reaperPath() !== undefined)
+  const unreaped = posixIt
   for (const [ends, asked] of [[undefined, "ran"], ["step", "failed"]] as const) {
     unreaped(
       `serves the steps after it until the job ends on a runner, and ends with its step in a replay (${
@@ -1415,7 +1644,8 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
         )
         if (ends !== undefined) environment[Machine.leftEndsVariable] = ends
         // Unrecorded, as on macOS: a recorder ends what a recorded run left, whatever runs it.
-        expect(await run(["ask"], untraced)).toEqual({ serve: "ran", ask: asked })
+        const services: ExecutionServices = { ...untraced, reaper: () => undefined }
+        expect(await run(["ask"], services)).toEqual({ serve: "ran", ask: asked })
         // Either way nothing of the job is left once the build returns.
         const free = await new Promise<boolean>((resolve) => {
           const probe = Net.createServer()
@@ -1427,6 +1657,67 @@ describe("a program a step leaves, where nothing keeps or reaps its job's progra
       300_000
     )
   }
+})
+
+describe("a job answered from its records", () => {
+  tracedIt("fails where the host's tools, which its home links to, cannot be read", async () => {
+    const { run } = await fixture(() => ({ look: on("job", "test ! -e ~/.seen && grep -q a a.txt") }))
+    expect(await run(["look"])).toEqual({ look: "ran" })
+    expect(await run(["look"])).toEqual({ look: "hit" })
+    const services: ExecutionServices = {
+      ...executionServicesLive,
+      sandboxHost: () => ({
+        ...ExecSandbox.host(),
+        exists: () => {
+          throw new Error("the host's tools cannot be read")
+        }
+      }),
+      observer: () => tracing
+    }
+    await expect(run(["look"], services)).rejects.toThrow("the host's tools cannot be read")
+  })
+})
+
+describe("what a step answered from its record left, put back after another step ran", () => {
+  tracedIt("leaves out a directory the step made and removed, though the other step made it", async () => {
+    const { run, write } = await fixture(() => {
+      const clean = on("job", "mkdir scratch && : > scratch/x && rm scratch/x && rmdir scratch && cp a.txt clean.txt")
+      const make = on("job", "if grep -q 2 b.txt; then mkdir scratch; fi")
+      return { clean, make, last: on("job", "cat clean.txt shared.txt > /dev/null", [clean, make]) }
+    })
+    expect(await run(["last"])).toEqual({ clean: "ran", make: "ran", last: "ran" })
+    await write("b.txt", "b 2\n")
+    await write("shared.txt", "ok 2\n")
+    expect(await run(["last"])).toEqual({ clean: "hit", make: "ran", last: "ran" })
+  })
+})
+
+describe("a machine kept for a workflow", () => {
+  tracedIt("fails the build where a step whose files are lost cannot run again", async () => {
+    // The step takes a lock, which no record names, so it is answered while another program holds it.
+    const { base, environment, root, run } = await fixture((base) => ({
+      install: on("job", `flock --nonblock ${base}/lock true && mkdir -p deps && cp a.txt deps/a`)
+    }))
+    const lock = Path.join(base, "lock")
+    await Fs.writeFile(lock, "")
+    environment[Machine.keepVariable] = JSON.stringify({ job: Path.join(base, "kept-job") })
+    expect(await run(["install"])).toEqual({ install: "ran" })
+    const holder = spawn("sh", ["-c", "exec 9< \"$0\"; flock 9; echo held; exec sleep 600", lock], {
+      stdio: ["ignore", "pipe", "inherit"]
+    })
+    try {
+      await once(holder.stdout, "data")
+      const archives = Path.join(root, ".flows", "kept")
+      const lost = (await Fs.readdir(archives)).filter((name) => name.endsWith(".tar"))
+      expect(lost).toHaveLength(1)
+      await Fs.writeFile(Path.join(archives, lost[0]!), "not an archive")
+      await expect(run(["install"])).rejects.toThrow(
+        "machine job cannot be kept: //:install failed when it ran again"
+      )
+    } finally {
+      holder.kill()
+    }
+  })
 })
 
 describe("a step that left a program running and failed only while its reads were recorded", () => {

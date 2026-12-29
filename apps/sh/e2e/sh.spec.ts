@@ -2,6 +2,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { expect, test } from "@playwright/test"
+import { LOCAL_VALUES } from "../src/localPath.ts"
 import { canonicalSlug } from "../src/protocol/Repository.ts"
 import { verifyMountedFork } from "./mounted-fork.ts"
 import { provisionDemoRepository } from "./fixtures.ts"
@@ -40,7 +41,8 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     expect(Array.from(raw.matchAll(/<h3>([^<]+)<\/h3>/g), match => match[1])).toEqual(projects)
     const commands = Array.from(raw.matchAll(/<code>([^<]+)<\/code>/g), match => match[1]!)
     expect(commands[0]).toMatch(/^npm install -g @smthrs\/cli@\d+\.\d+\.\d+(-rc\.\d+)?$/)
-    expect(commands).toContain("smthrs tui")
+    expect(commands).toContain(LOCAL_VALUES.terminalStart)
+    expect(LOCAL_VALUES.terminalStart).toMatch(/^smthrs code(?: --plugin workspace)?$/)
     expect(raw).not.toContain("{{")
 
     await page.goto("/", { waitUntil: "networkidle" })
@@ -53,7 +55,7 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(main.getByRole("heading", { level: 3 })).toHaveText(projects)
     const ci = main.getByRole("link").first()
     await expect(ci).toHaveAccessibleName(/^Featured Smithers CI .*Explore Smithers CI/i)
-    await expect(main.locator(".landing-project")).toHaveCount(6)
+    await expect(main.locator(".landing-project")).toHaveCount(projects.length)
     await expect(main.locator('a[href="https://ci.smithers.sh/"]')).toHaveCount(2)
     await expect(main.getByRole("link", { name: /^Smithers CI Run only/ })).toHaveAttribute("href", "https://ci.smithers.sh/")
     await expect(ci).toHaveAttribute("href", "https://ci.smithers.sh/")
@@ -66,6 +68,8 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     await expect(main.getByRole("link", { name: "Sign-in options" })).toHaveAttribute("href", "/docs/local-quickstart/#connect-a-model")
     const feature = await ci.boundingBox()
     const project = await main.locator(".landing-project").first().boundingBox()
+    const source = await main.getByRole("link", { name: "Open Source" }).boundingBox()
+    expect(source!.width).toBeCloseTo(project!.width, 0)
     const local = await main.locator(".landing-local").boundingBox()
     expect(local!.y, "the terminal path follows the featured CI card").toBeGreaterThanOrEqual(feature!.y + feature!.height)
     expect(local!.y, "the terminal path starts on the first screen").toBeLessThan(800)

@@ -27,8 +27,10 @@ const dirs = packages.map(pkg => pkg.dir.replaceAll("/", "_"));
 if (new Set(dirs).size !== dirs.length) throw new Error("Duplicate workspace label");
 if (!packages.length || byName.size !== packages.length) throw new Error("Missing or duplicate workspace packages");
 
-type Task = ReturnType<typeof S.Shell.Build>;
+type Task = ReturnType<typeof S.Shell.Build> | ReturnType<typeof S.Shell.Test>;
 const tasks: Record<string, Task> = {};
+// A glob holds no file of another package, and this file is one: a group reads from the directory it names.
+const files: Record<string, ReturnType<typeof S.Filegroup>> = {};
 const label = (dir: string, task: string) => task.replaceAll(":", "_") + "_" + dir.replaceAll("/", "_");
 const group = (data: Task[]) => S.Shell.Build({ shell: ":", cache: false, sandbox: "none", data });
 const active = new Set<string>();
@@ -48,16 +50,22 @@ function target(pkg: typeof packages[number], task: string): Task {
   const outputs = task === "build" ? outputDirs[pkg.dir] : undefined;
   const command = ["run", "--cwd", pkg.dir, task];
   const privateTest = task === "test" && existsSync(join(root, ".github/scripts/run-private-tests.sh"));
-  tasks[key] = !pkg.scripts?.[task] ? group(before) : S.Shell.Build({
+  const action = {
     bin: S.Host.bin(privateTest ? "bash" : "bun"),
     args: privateTest ? [".github/scripts/run-private-tests.sh", "bun", ...command] : command,
-    tools, inheritEnv, sandbox: "none",
+    tools, inheritEnv, sandbox: "none" as const,
     ...(task === "dev" ? { timeout: "24h" } : {}),
-    data: [...before, ...common, S.glob("//" + pkg.dir + "/**/*", {
-      exclude: ["dist", "build", "node_modules", ...(outputs ?? [])].map(name => "//" + pkg.dir + "/" + name + "/**"),
+    data: [...before, ...common, files[label(pkg.dir, "files")] ??= S.Filegroup({
+      cwd: pkg.dir,
+      srcs: [S.glob("**/*", {
+        exclude: ["dist", "build", "node_modules", ...(outputDirs[pkg.dir] ?? [])].map(name => name + "/**"),
+      })],
     })],
-    ...(outputs ? { outDirs: outputs.map(dir => "//" + pkg.dir + "/" + dir) } : { cache: false }),
-  });
+  };
+  tasks[key] = !pkg.scripts?.[task] ? group(before)
+    : outputs ? S.Shell.Build({ ...action, outDirs: outputs.map(dir => "//" + pkg.dir + "/" + dir) })
+    : reusable.has(task) ? S.Shell.Test(action)
+    : S.Shell.Build({ ...action, cache: false });
   active.delete(key);
   return tasks[key];
 }
@@ -65,12 +73,18 @@ function target(pkg: typeof packages[number], task: string): Task {
 // Only restore outputs whose paths and shared inputs the project declares.
 const settings = existsSync(join(import.meta.dirname, "build.json")) ? read(".smithers/build.json") : {};
 const outputDirs: Record<string, string[]> = settings.outputs ?? {};
+// Lint and test run every time unless the project says their declared inputs decide whether they pass.
+const reusable = new Set<string>(settings.reusable ?? []);
+for (const name of reusable) {
+  if (name !== "lint" && name !== "test") throw new Error("Only lint and test can be reusable, not " + name);
+}
 const common = [S.file("//.smithers/PACKAGE.ts"), S.file("//.smithers/WORKSPACE.ts"),S.file("//bun.lock"), S.file("//package.json"), S.file("//.smithers/bun.lock"),
-  ...(settings.inputs ?? []).map((path: string) => S.glob("//" + path))];
+  ...(existsSync(join(import.meta.dirname, "build.json")) ? [S.file("//.smithers/build.json")] : []),
+  ...(settings.inputs?.length ? [files.files = S.Filegroup({ cwd: "//", srcs: settings.inputs.map((path: string) => S.glob(path)) })] : [])];
 for (const name of ["build", "test", "lint", "dev", "doc", "doc:documenter"]) {
   const members = packages.map(pkg => target(pkg, name));
   tasks[name.replaceAll(":", "_")] = group(members);
 }
 
-export const Package = S.Package({ targets: tasks });
+export const Package = S.Package({ targets: { ...tasks, ...files } });
 `

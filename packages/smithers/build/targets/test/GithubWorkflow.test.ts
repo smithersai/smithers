@@ -41,6 +41,8 @@ const platformJobs = Array.from(
 const pipelineJobs = [
   "test",
   "repository",
+  "factory",
+  "sites",
   "scripts",
   "docs",
   "apps-e2e",

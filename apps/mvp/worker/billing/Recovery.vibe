@@ -126,7 +126,7 @@ export const apply = effect (ticket: Ticket, facts: Settlement) => {
         const next = facts.state === "expired" ? "expired" : "canceled"
         try sql`UPDATE compute_checkout_sessions SET status=${next},next_check=NULL,problem=NULL WHERE id=${id}`
         try sql`UPDATE compute_orders SET checkout_url=NULL WHERE session_id=${id}`
-        try sql`UPDATE compute_receipts SET handled_at=now() WHERE session_id=${id} AND handled_at IS NULL
+        try sql`UPDATE compute_receipts SET handled_at=now(),problem=NULL WHERE session_id=${id} AND handled_at IS NULL
           AND received_at<=${ticket.observed}::timestamptz AND event_type IN ('checkout.session.expired','checkout.session.async_payment_failed')`
       } else if (facts.state === "processing") {
         try sql`UPDATE compute_orders SET checkout_url=NULL WHERE session_id=${id}`

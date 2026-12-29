@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#181929" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141521" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icon-maskable-512.png" />
     <title>Smithers · Optimizing agentic workflows</title>
     <meta name="description" content="Optimizing agentic workflows" />
     <link rel="canonical" href="https://smithers.sh/" />
@@ -22,6 +23,7 @@
     <meta name="twitter:title" content="Smithers · Optimizing agentic workflows" />
     <meta name="twitter:description" content="Optimizing agentic workflows" />
     <meta name="twitter:image" content="https://smithers.sh/social-card.png" />
+    <meta name="twitter:image:alt" content="Smithers logo and wordmark" />
   </head>
   <body>
     <!-- Static landing page for crawlers and link previews. src/ui/main.ts replaces it when the app mounts. -->
@@ -65,7 +67,7 @@
               <li>
                 <p>Start in your repo</p>
                 <div class="local-command"><code>{{terminalStart}}</code></div>
-                <small>Add --approve ask to confirm each edit and command.</small>
+                <small>Smithers asks before editing files or running commands.</small>
               </li>
               <li>
                 <p>Ask for something you can check</p>

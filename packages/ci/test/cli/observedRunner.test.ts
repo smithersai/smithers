@@ -63,7 +63,14 @@ describe("a workflow whose steps pass values through GITHUB_ENV", () => {
       commit(root, "version 1 again", { "version.txt": "1\n" })
       commit(root, "the checked file changes", { "checked.txt": "still ok\n" })
 
-      const outcome = await spawn(bin, ["--commits", "5", "--no-apply-check", "--json"], root)
+      // Hosted runners prepend tool directories that do not contain sleep.
+      // A short step can finish while the watchdog still searches those paths.
+      const tools = temporary("runner-tools")
+      made.push(tools)
+      const outcome = await spawn(bin, ["--commits", "5", "--no-apply-check", "--json"], root, {
+        ...process.env,
+        PATH: `${tools}:${process.env.PATH}`
+      })
       expect(outcome.stderr).not.toContain("reads are not observed")
       const report = JSON.parse(outcome.stdout) as ReplayReport
       const subjects = git(root, "log", "--reverse", "--format=%H %s", "-5").trim().split("\n")

@@ -146,6 +146,9 @@ const build = Smithers.ToolBuild({
     ...sources,
     appDocsImages,
     Smithers.file("//CHANGELOG.md"),
+    // SiteTitle.astro and index.astro import these shared assets as URLs.
+    Smithers.file("//packages/smithers/ui/design/product-menu.js"),
+    Smithers.file("//packages/smithers/ui/design/flow-panorama.svg"),
     // site.css and Starlight load shared styles and fonts outside the site package.
     Smithers.file("//packages/smithers/ui/design/type.css"),
     Smithers.file("//packages/smithers/ui/design/identity.css"),
@@ -393,10 +396,10 @@ const docsTextTest = Smithers.Shell.Test({
   ]
 })
 
-/** Changes to screenshots, stylesheets and fonts must invalidate the site build. */
+/** Changes to the product menu, panorama, styles, fonts and screenshots must invalidate the site build. */
 const buildInputsTest = Smithers.Shell.Test({
   shell: "node --test apps/site/scripts/build-inputs.test.mjs",
-  data: [repoTargetsPackage.repositoryInputs]
+  data: [Smithers.file("scripts/build-inputs.test.mjs"), repoTargetsPackage.repositoryInputs]
 })
 
 /**
@@ -524,6 +527,45 @@ const docs = Smithers.DocsParity({
 }).provide(catalogPublicationTest)
 
 /**
+ * Page copy, flow terms, the migration guide, the sitemap filter, the demo form and the API index against their
+ * sources. They read other packages' docs and manifests, so no verdict is reused.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const contentTests = Smithers.NodeTest({
+  runner: Smithers.testRunner([
+    Smithers.file("//apps/site/scripts/api-reference.test.mjs"),
+    Smithers.file("//apps/site/scripts/bug-redirect.test.mjs"),
+    Smithers.file("//apps/site/scripts/demo-form.test.mjs"),
+    Smithers.file("//apps/site/scripts/filter-sitemap.test.mjs"),
+    Smithers.file("//apps/site/scripts/flow-terms.test.mjs"),
+    Smithers.file("//apps/site/scripts/llms-order.test.mjs"),
+    Smithers.file("//apps/site/scripts/local-model-accuracy.test.mjs"),
+    Smithers.file("//apps/site/scripts/migration-guide.test.mjs"),
+    Smithers.file("//apps/site/scripts/product-copy.test.mjs"),
+    Smithers.file("//apps/site/scripts/repository-install-link.test.mjs")
+  ]),
+  srcs: sources,
+  cache: false
+}).provide(repoTargetsPackage.repositoryInputs)
+
+/**
+ * The built landing page, demo page and not-found page: copy, install commands, link previews and theme colors.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const builtPageTests = Smithers.NodeTest({
+  runner: Smithers.testRunner([
+    Smithers.file("//apps/site/scripts/landing-html.test.mjs"),
+    Smithers.file("//apps/site/scripts/page-metadata.test.mjs")
+  ]),
+  srcs: sources,
+  cache: false
+}).provide(build)
+
+/**
  * The collector and resolver behind `//apps/site:smithersLinks`:
  * which smithers.sh URLs a published package ships, and whether the page a URL
  * lands on is about the URL's own path. Fixtures only, so it needs no site
@@ -634,6 +676,9 @@ const docsRedirectSources = [
   Smithers.file("infra/Deployment.ts"),
   Smithers.file("docs-redirect/scripts/workerd.mjs"),
   Smithers.file("docs-redirect/alchemy.run.ts"),
+  Smithers.file("//packages/ci/scripts/site/fonts/Geist.woff2"),
+  Smithers.file("//packages/ci/scripts/site/fonts/GeistMono.woff2"),
+  Smithers.file("public/apple-touch-icon.png"),
   Smithers.file("//.smithers/flows/docs-sync/package-docs.mjs"),
   Smithers.file("//.smithers/flows/docs-sync/package-docs.d.mts"),
   Smithers.file("//packages/repo-targets/scripts/workspace-packages.mjs"),
@@ -836,6 +881,8 @@ export const Package = Smithers.Package({
     recordTapeTest,
     supportMatrixTest,
     publishedLinksUnit,
+    contentTests,
+    builtPageTests,
     smithersLinks,
     catalogPublicationTest,
     docs,

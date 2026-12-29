@@ -1,6 +1,10 @@
 /** @jsxImportSource react */
-import { type FocusEvent, type PointerEvent, type ReactNode, useRef } from "react";
+import { type FocusEvent, type PointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { useInjectUiCss } from "./styles";
+
+function linkAt(target: EventTarget | null) {
+  return typeof Element !== "undefined" && target instanceof Element ? target.closest("a[href]") : null;
+}
 
 /**
  * The path a plain link opens in this tab: none for another origin, a new tab
@@ -8,8 +12,10 @@ import { useInjectUiCss } from "./styles";
  * the page, not a line on it.
  */
 export function intentPath(target: EventTarget | null, origin: string): string | undefined {
-  if (typeof Element === "undefined" || !(target instanceof Element)) return undefined;
-  const anchor = target.closest("a[href]");
+  return linkPath(linkAt(target), origin);
+}
+
+function linkPath(anchor: Element | null, origin: string): string | undefined {
   if (anchor === null || !("href" in anchor) || typeof anchor.href !== "string") return undefined;
   const opens = anchor.getAttribute("target");
   if ((opens !== null && opens !== "" && opens !== "_self") || anchor.hasAttribute("download")) return undefined;
@@ -28,37 +34,64 @@ export type LinkIntentProps = {
   children?: ReactNode;
 };
 
+type Source = "pointer" | "focus";
+type Rest = { anchor: Element; timer?: ReturnType<typeof setTimeout> };
+
 /**
- * Reports the intent to follow any plain link inside it, as a router's own
- * links preload on hover or focus: the pointer or focus has rested on the
- * link for `delayMs`. A pointer that leaves first reports nothing. It takes no
- * box of its own (`display: contents`).
+ * Reports a plain link once after `delayMs` of continuous hover or focus.
+ * Leaving with both ends the rest. Unmounting cancels pending callbacks.
+ * The wrapper takes no box of its own (`display: contents`).
  */
 export function LinkIntent({ delayMs, onIntent, origin, children }: LinkIntentProps) {
   useInjectUiCss();
-  const waiting = useRef<{ readonly path: string; readonly timer: ReturnType<typeof setTimeout> } | undefined>(undefined);
-  const cancel = () => {
-    if (waiting.current !== undefined) clearTimeout(waiting.current.timer);
-    waiting.current = undefined;
-  };
-  const start = (event: PointerEvent | FocusEvent) => {
-    const path = intentPath(event.target, origin ?? window.location.origin);
-    if (path === undefined || path === waiting.current?.path) return;
-    cancel();
-    const timer = setTimeout(() => {
-      waiting.current = undefined;
-      onIntent(path);
+  // Hover and focus share one rest on the same anchor, even after its timer fires.
+  const active = useRef<Partial<Record<Source, Rest>>>({});
+  useLayoutEffect(() => {
+    const rests = active.current;
+    return () => {
+      clearTimeout(rests.pointer?.timer);
+      clearTimeout(rests.focus?.timer);
+      delete rests.pointer;
+      delete rests.focus;
+    };
+  }, []);
+  const update = (source: Source, anchor: Element | null) => {
+    const rests = active.current;
+    const previous = rests[source];
+    if (previous?.anchor === anchor) return;
+    const other = rests[source === "pointer" ? "focus" : "pointer"];
+    if (previous && previous !== other) clearTimeout(previous.timer);
+    delete rests[source];
+    if (anchor === null) return;
+    if (other?.anchor === anchor) {
+      rests[source] = other;
+      return;
+    }
+    const site = origin ?? window.location.origin;
+    const path = linkPath(anchor, site);
+    if (path === undefined) return;
+    const rest: Rest = { anchor };
+    rest.timer = setTimeout(() => {
+      delete rest.timer;
+      if (anchor.isConnected && linkPath(anchor, site) === path) onIntent(path);
     }, delayMs);
-    waiting.current = { path, timer };
+    rests[source] = rest;
   };
-  const leave = (event: PointerEvent) => {
-    const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    // Moving between the link's own children stays on it.
-    if (anchor !== null && event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget)) return;
-    cancel();
+  const leave = (source: Source, event: PointerEvent | FocusEvent) => {
+    const anchor = active.current[source]?.anchor;
+    if (!anchor || anchor !== linkAt(event.target) || anchor === linkAt(event.relatedTarget)) return;
+    update(source, null);
   };
   return (
-    <div data-slot="link-intent" className="sui-link-intent" onPointerOver={start} onPointerOut={leave} onFocus={start} onBlur={cancel}>
+    <div
+      data-slot="link-intent"
+      className="sui-link-intent"
+      onPointerOver={(event) => update("pointer", linkAt(event.target))}
+      onPointerOut={(event) => leave("pointer", event)}
+      onPointerCancel={() => update("pointer", null)}
+      onFocus={(event) => update("focus", linkAt(event.target))}
+      onBlur={(event) => leave("focus", event)}
+    >
       {children}
     </div>
   );

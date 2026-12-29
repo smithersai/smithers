@@ -16,8 +16,14 @@ import { withIo } from "../io.ts"
 import { loadReviewSnapshot } from "../review/loadReviewSnapshot.ts"
 import { preparedReviewOf } from "../review/preparedReviewOf.ts"
 import { pluralize } from "../text/pluralize.ts"
+import { fitResult, tooLargeToRead } from "../walkthrough/fitResult.ts"
 import { normalizeStory } from "../walkthrough/normalizeStory.ts"
+import { nothingToReview } from "../walkthrough/nothingToReview.ts"
+import { previousWalkthrough } from "../walkthrough/previousWalkthrough.ts"
 import { renderWalkthroughHtml } from "../walkthrough/renderWalkthroughHtml.ts"
+import { manifestElement } from "../walkthrough/reviewManifest.ts"
+import { sinceSummary } from "../walkthrough/sinceSummary.ts"
+import { trackEdits } from "../walkthrough/trackEdits.ts"
 import { walkthroughPath } from "../walkthrough/walkthroughPath.ts"
 import { writeWalkthroughArtifact } from "../walkthrough/writeWalkthroughArtifact.ts"
 import { PrepareReview, RenderWalkthrough, withNarratorWarning } from "./reviewActions.ts"
@@ -36,11 +42,23 @@ export const prepareReviewLayer = Layer.unwrap(Effect.gen(function*() {
     Effect.gen(function*() {
       // Without review seats the per-file steps never run, so the finalizer must
       // see `runReview: false` and report "skipped" rather than "failed".
-      const snapshot = yield* Effect.tryPromise({
-        try: (signal) => withIo({ fs, spawner, signal }, () => loadReviewSnapshot(input, { out: input.out, db: "" })),
+      //
+      // The previous walkthrough is read here and carried in the payload. The
+      // render step overwrites it, so a resumed render would compare with itself.
+      const { snapshot, previous } = yield* Effect.tryPromise({
+        try: (signal) =>
+          withIo({ fs, spawner, signal }, async () => {
+            const snapshot = await loadReviewSnapshot(input, { out: input.out, db: "" })
+            const outPath = walkthroughPath(snapshot.target.repoDir, input.out)
+            return { snapshot, previous: await previousWalkthrough(snapshot.target, outPath) }
+          }),
         catch: (cause) => new ChangeSetUnreadable({ repo: input.repo, message: reasonOf(cause) })
       })
-      return preparedReviewOf(snapshot)
+      const prepared = preparedReviewOf(snapshot)
+      const result = { ...prepared, changes: trackEdits(prepared.changes, snapshot.diffs, previous) }
+      const tooLarge = tooLargeToRead(result)
+      if (tooLarge !== "") return yield* new ChangeSetUnreadable({ repo: input.repo, message: tooLarge })
+      return result
     })
   )
 }))
@@ -59,46 +77,50 @@ export const renderWalkthroughLayer = Layer.unwrap(Effect.gen(function*() {
       Effect.gen(function*() {
         const review = withNarratorWarning(originalReview, narrateFailure)
         const story = normalizeStory(rawStory, changes.files)
-        const html = yield* Effect.promise(() =>
-          renderWalkthroughHtml({
-            title: input.title,
-            story,
-            files: changes.files,
-            comments: review.comments,
-            outcome: {
-              status: review.status,
-              warnings: review.warnings,
-              files: changes.files.map((file) => {
-                const gaps = review.warnings.filter((warning) =>
-                  warning.file === file.path &&
-                  (warning.type === "subtask_error" || warning.type === "diff_truncated")
-                )
-                const reason = !file.reviewed ?
-                  file.excludeReason || "outside review scope"
-                  : review.status === "skipped" ?
-                  "review skipped"
-                  : gaps.length > 0 ?
-                  gaps.map((warning) => warning.message || "file review failed or incomplete").join("; ")
-                  : review.status === "failed" ?
-                  "review failed"
-                  : ""
-                return { path: file.path, status: reason ? "not_reviewed" as const : "reviewed" as const, reason }
-              })
-            },
-            repoDir: target.repoDir,
-            mode: target.mode,
-            ref: target.ref,
-            generatedAt: new Date().toISOString(),
-            diffStyle: (input.split ? "split" : "unified")
-          })
-        )
+        const generatedAt = new Date().toISOString()
         const outPath = walkthroughPath(target.repoDir, input.out)
+        const page = {
+          title: input.title,
+          story,
+          files: changes.files,
+          comments: review.comments,
+          outcome: {
+            status: review.status,
+            warnings: review.warnings,
+            files: changes.files.map((file) => {
+              const gaps = review.warnings.filter((warning) =>
+                warning.file === file.path &&
+                (warning.type === "subtask_error" || warning.type === "diff_truncated")
+              )
+              const reason = !file.reviewed ?
+                file.excludeReason || "outside review scope"
+                : review.status === "skipped" ?
+                "review skipped"
+                : gaps.length > 0 ?
+                gaps.map((warning) => warning.message || "file review failed or incomplete").join("; ")
+                : review.status === "failed" ?
+                "review failed"
+                : ""
+              return { path: file.path, status: reason ? "not_reviewed" as const : "reviewed" as const, reason }
+            })
+          },
+          repoDir: target.repoDir,
+          mode: target.mode,
+          ref: target.ref,
+          revision: target.revision,
+          previous: changes.previous,
+          // Without its explanation this page is not a reading, so the next run starts afresh instead of folding it.
+          manifest: narrateFailure === "" ? manifestElement(target, changes, generatedAt) : "",
+          generatedAt,
+          diffStyle: input.split ? "split" as const : "unified" as const
+        }
+        const html = yield* Effect.promise(() => renderWalkthroughHtml(page))
         const artifactPath = yield* Effect.tryPromise({
           try: (signal) =>
             withIo({ fs, spawner, signal }, () => writeWalkthroughArtifact(target.repoDir, outPath, html)),
           catch: (cause) => new WalkthroughUnwritable({ path: outPath, message: reasonOf(cause) })
         })
-        return {
+        const result = {
           review,
           walkthrough: {
             path: outPath,
@@ -107,13 +129,21 @@ export const renderWalkthroughLayer = Layer.unwrap(Effect.gen(function*() {
             chapters: story.chapters.length,
             files: changes.files.length,
             findings: review.comments.length,
-            message: `Walkthrough written to ${outPath} (${pluralize(story.chapters.length, "chapter")}, ${
-              pluralize(review.comments.length, "finding")
-            }).`
+            message: [
+              `Walkthrough written to ${outPath} (${pluralize(story.chapters.length, "chapter")}, ${
+                pluralize(review.comments.length, "finding")
+              }).`,
+              changes.previous === undefined ? "" : `Since the last one: ${sinceSummary(changes)}.`,
+              changes.files.length === 0 ? nothingToReview(target.mode) : ""
+            ].filter(Boolean).join(" ")
           },
-          story,
-          ui: { kind: "html" as const, title: input.title || story.headline, html }
+          story
         }
+        const title = input.title || story.headline
+        const shown = yield* Effect.promise(() =>
+          fitResult(html, () => renderWalkthroughHtml({ ...page, fullPage: outPath }), { ...result, title }, outPath)
+        )
+        return { ...result, ui: { kind: "html" as const, title, html: shown } }
       })
   )
 }))

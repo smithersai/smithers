@@ -257,10 +257,12 @@ export const Toolchain = Schema.Struct({
   version: Schema.optionalKey(Schema.String),
   job: Schema.optionalKey(Schema.NonEmptyString),
   action: Schema.optionalKey(Schema.NonEmptyString),
-  /** A setup-php step explicitly requested Composer. */
-  phpComposer: Schema.optionalKey(Schema.Literal(true)),
-  /** A setup-php step explicitly disabled coverage extensions. */
-  phpCoverageNone: Schema.optionalKey(Schema.Literal(true)),
+  /** The inputs its setup step gives besides the version, such as a Java `distribution` or PHP `extensions`. */
+  with: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** The literal variables a setup step tied to one job runs with, from its workflow, job and step. */
+  env: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  /** Of a tool the generated workflow installs for every job: the repository's own setup action it repeats. */
+  setup: Schema.optionalKey(Schema.NonEmptyString),
   /** A job explicitly turned off the compiler cache in mlugg/setup-zig. */
   disableZigCache: Schema.optionalKey(Schema.Literal(true)),
   /** A verified matrix setup guard. Skip this request only when the named version axis is empty. */
@@ -1273,19 +1275,62 @@ const fallbackVerificationNames: ReadonlySet<string> = new Set([
   "test:unit"
 ])
 
-/** True when a job subset has at least one job with steps that can run without blockers or unmet needs. */
-const hasAnyRunnable = (subset: ReadonlyArray<Job>): boolean => {
-  const byId = new Map(subset.map((job) => [job.id, job]))
-  const trees = treeOrder(subset)
-  const prerequisites = new Map(subset.map((job) => [job.id, new Set(job.needs)]))
-  for (const ids of trees.values()) {
-    for (let i = 1; i < ids.length; i++) {
-      const earlier = ids[i - 1]!
-      const earlierOwn = byId.get(earlier)!.unsupported
-      if (earlierOwn.length > 0 && earlierOwn.every((reason) => reason.feature === failsHere)) continue
-      prerequisites.get(ids[i]!)!.add(earlier)
+/**
+ * The jobs left out for no other reason than that a job failed on this machine: the job that failed and every job
+ * that needs it. A job that also has another blocker, or a need that is blocked, missing or cyclic, is not one.
+ */
+const lostHere = (jobs: ReadonlyArray<Job>): ReadonlySet<string> => {
+  const dependents = new Map<string, Array<Job>>()
+  const pending = new Map<string, number>()
+  const settled: Array<Job> = []
+  for (const job of new Map(jobs.map((job) => [job.id, job])).values()) {
+    if (blockers(job).some((reason) => reason.feature !== failsHere)) continue
+    const needs = new Set(job.needs)
+    pending.set(job.id, needs.size)
+    if (needs.size === 0) settled.push(job)
+    for (const id of needs) {
+      const next = dependents.get(id)
+      if (next === undefined) dependents.set(id, [job])
+      else next.push(job)
     }
   }
+  const lost = new Set<string>()
+  // A job that failed here still settles the jobs that need it, so what never settles has another reason.
+  for (const job of settled) {
+    if (blockers(job).length > 0 || job.needs.some((id) => lost.has(id))) lost.add(job.id)
+    for (const next of dependents.get(job.id) ?? []) {
+      const count = pending.get(next.id)! - 1
+      pending.set(next.id, count)
+      if (count === 0) settled.push(next)
+    }
+  }
+  return lost
+}
+
+/**
+ * What each job waits for: the jobs it needs, and the nearest job before it in its shared tree. Each recipe starts
+ * with the tree left by its predecessor, including siblings of a grouping recipe. A job left out only because of a
+ * failure on this machine does not block independent recipes in the same tree, so they wait for the job before it.
+ */
+const prerequisitesOf = (
+  jobs: ReadonlyArray<Job>,
+  trees: ReadonlyMap<string, ReadonlyArray<string>>
+): ReadonlyMap<string, Set<string>> => {
+  const prerequisites = new Map(jobs.map((job) => [job.id, new Set(job.needs)]))
+  const lost = lostHere(jobs)
+  for (const ids of trees.values()) {
+    let earlier: string | undefined
+    for (const id of ids) {
+      if (earlier !== undefined) prerequisites.get(id)!.add(earlier)
+      if (!lost.has(id)) earlier = id
+    }
+  }
+  return prerequisites
+}
+
+/** True when a job subset has at least one job with steps that can run without blockers or unmet needs. */
+const hasAnyRunnable = (subset: ReadonlyArray<Job>): boolean => {
+  const prerequisites = prerequisitesOf(subset, treeOrder(subset))
   const dependents = new Map<string, Array<Job>>()
   const pending = new Map<string, number>()
   const ready: Array<Job> = []
@@ -1430,17 +1475,7 @@ const sortJobs = (
 ): { readonly kept: ReadonlyArray<Job>; readonly left: ReadonlyArray<NotReplayed> } => {
   const byId = new Map(jobs.map((job) => [job.id, job]))
   const trees = treeOrder(jobs)
-  const prerequisites = new Map(jobs.map((job) => [job.id, new Set(job.needs)]))
-  // Each recipe starts with the tree left by its predecessor, including siblings of a grouping recipe.
-  // A job left out only because it failed on this machine does not block independent recipes in the same tree.
-  for (const ids of trees.values()) {
-    for (let i = 1; i < ids.length; i++) {
-      const earlier = ids[i - 1]!
-      const earlierOwn = byId.get(earlier)!.unsupported
-      if (earlierOwn.length > 0 && earlierOwn.every((reason) => reason.feature === failsHere)) continue
-      prerequisites.get(ids[i]!)!.add(earlier)
-    }
-  }
+  const prerequisites = prerequisitesOf(jobs, trees)
   const dependents = new Map<string, Array<Job>>()
   const pending = new Map<string, number>()
   const ready: Array<Job> = []
@@ -1727,6 +1762,22 @@ const everyJobElsewhere = (inventory: Inventory, left: ReadonlyArray<NotReplayed
 }
 
 /**
+ * What to add to a repository with no CI: a `ci` entry in its first root file that already has a check to run.
+ * Nothing is run in its place. Which checks are the repository's CI is for the repository to say.
+ */
+const ciEntryAdvice = (inventory: Inventory): string => {
+  const checks = inventory.jobs.filter((job) =>
+    ["package-json", "justfile", "makefile"].includes(job.source) && !job.file.includes("/") &&
+    fallbackVerificationNames.has(job.name) && blockers(job).length === 0
+  )
+  const file = checks[0]?.file
+  if (file === undefined) return ""
+  const names = checks.filter((job) => job.file === file).map((job) => `\`${job.name}\``).join(", ")
+  const kind = checks[0]?.source === "package-json" ? "script" : "recipe"
+  return `. Its ${file} has ${names}: add a \`ci\` ${kind} that runs the ones a change must pass, commit it and run again`
+}
+
+/**
  * Why nothing of this CI can be run, or `undefined` when `ci` keeps a job.
  * The replay and `apply` refuse with this text, so a repository reads one
  * answer: it has no CI, every job of it runs on another operating system
@@ -1740,7 +1791,8 @@ export const refusal = (inventory: Inventory): string | undefined => {
   const { kept, left } = sort(inventory)
   if (kept.length > 0) return undefined
   if (left.length === 0) {
-    return "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script"
+    return "no job runs on a push or a pull request, and the repository root has no `ci` recipe or script" +
+      ciEntryAdvice(inventory)
   }
   const elsewhere = everyJobElsewhere(inventory, left)
   if (elsewhere !== undefined) return elsewhere

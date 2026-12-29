@@ -92,6 +92,8 @@ export function buildFileReviewPrompt(
     "- Include existingCode for the smallest contiguous snippet related to the issue.",
     "- Include suggestionCode when a concrete replacement is useful.",
     "- startLine/endLine must point at lines present in the new side of this diff; when unsure, leave them 0 and provide exact existingCode for deterministic matching.",
+    "- status says whether you reviewed this diff, never what you found: \"success\" when you did, however severe the findings; \"failed\" when you could not, with the reason in message.",
+    "- A finding that depends on code outside this diff is \"plausible\"; say in its content what it depends on. A later step checks it against the rest of the change.",
     "- If there are no findings, return status \"success\", message \"No comments generated. Looks good to me.\", and an empty comments array.",
     "",
     `Repository: ${target.repoDir}`,

@@ -1,0 +1,65 @@
+name: MVP test infrastructure
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/mvp-runner.yml
+      - .smithers/flows/cerebras-load/**
+      - apps/mvp/bench/**
+      - apps/mvp/e2e/**
+      - apps/mvp/eslint.config.js
+      - apps/mvp/infra/deploy/**
+      - apps/mvp/package.json
+      - apps/mvp/playwright*.ts
+      - .node-version
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  pull_request:
+    paths:
+      - .github/workflows/mvp-runner.yml
+      - .smithers/flows/cerebras-load/**
+      - apps/mvp/bench/**
+      - apps/mvp/e2e/**
+      - apps/mvp/eslint.config.js
+      - apps/mvp/infra/deploy/**
+      - apps/mvp/package.json
+      - apps/mvp/playwright*.ts
+      - .node-version
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mvp-runner-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Reject duplicate production lease declarations
+        working-directory: apps/mvp
+        run: pnpm exec eslint --max-warnings=0 e2e/resources.ts e2e/resource-locks.test.mjs
+      - name: Check deployment planning
+        working-directory: apps/mvp
+        run: node --test infra/deploy/*.test.mjs
+      - run: pnpm exec playwright install --with-deps --only-shell chromium webkit
+      - name: Check the load harness with local fixtures
+        env:
+          SMITHERS_LIVE_MODEL_TESTS: "0"
+        run: node --import=vibelang/register --test apps/mvp/bench/*.test.ts apps/mvp/bench/*/*.test.ts
+      - name: Check browser capabilities and production resource locks
+        working-directory: apps/mvp
+        run: node --import=vibelang/register --test e2e/resource-locks.test.mjs e2e/browserCapabilities.test.mjs e2e/feed-turn.test.mjs

@@ -1,0 +1,21 @@
+<button id="agent-controls" hidden type="button" popovertarget="connect" aria-label="Manage connected agent">
+  <i></i>Agent connected
+</button>
+<div id="passage" aria-hidden="true" hidden>
+  <picture><source media="(max-aspect-ratio: 4/5)" srcset="/art/mobile.webp"><img alt="" src="/art/forest.webp"></picture>
+  <div class="pollen"></div>
+</div>
+<div id="grove-space" hidden>
+  <div class="app-bar">
+    <button type="button" id="back-home">← <span>Back to Grove</span></button>
+    <span class="stage">Grove · Preview</span>
+    <button type="button" id="workspace-connect" popovertarget="connect">Connect agent</button>
+  </div>
+  <div id="workspace" tabindex="-1" aria-label="Grove workspace" role="region">
+    <p role="status">Opening workspace…</p>
+  </div>
+</div>
+<div id="captions" hidden>
+  <span>Agent</span><span role="status" aria-live="polite" aria-atomic="true"></span>
+  <button type="button" aria-label="Dismiss subtitle">×</button>
+</div>

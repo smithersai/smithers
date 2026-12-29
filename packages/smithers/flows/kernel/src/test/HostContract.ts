@@ -19,6 +19,7 @@ import { Deferred, Effect, Fiber, FileSystem, type Layer, Option, Path, Stream }
 import { HttpClient } from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
+import type * as PlatformError from "effect/PlatformError"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { type ChildProcessHandle, ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { tmpdir } from "node:os"
@@ -148,6 +149,10 @@ export interface ChildProcessSuccess {
     | { readonly command: ChildProcess.Command; readonly expectedStdout: string }
     | FailureCapability<string>
     | undefined
+  /**
+   * A command that outlives its interruption. Defaults to a two-leg pipeline,
+   * or to one process when {@link pipeline} declares a refusal.
+   */
   readonly interruptCommand?: ChildProcess.Command | undefined
 }
 
@@ -495,9 +500,12 @@ const defaultPipelineCommand = ChildProcess.pipeTo(
   ChildProcess.make(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"])
 )
 
+/** The cancellation probe for a host that declares no pipeline support. */
+const defaultSingleInterruptCommand = ChildProcess.make(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"])
+
 /** The default multi-leg cancellation probe. */
 const defaultInterruptCommand = ChildProcess.pipeTo(
-  ChildProcess.make(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"]),
+  defaultSingleInterruptCommand,
   ChildProcess.make(process.execPath, ["-e", "process.stdin.pipe(process.stdout)"])
 )
 
@@ -688,16 +696,21 @@ export const runHostContract = (
           ? unsupportedChildProcess("stream", childProcessCap.code)
           : Effect.gen(function*() {
             const spawner = yield* ChildProcessSpawner
-            const ready = yield* Deferred.make<ChildProcessHandle>()
+            const ready = yield* Deferred.make<ChildProcessHandle, PlatformError.PlatformError>()
             const fiber = yield* Effect.scoped(
               Effect.gen(function*() {
                 const handle = yield* spawner.spawn(
-                  childProcessCap.interruptCommand ?? defaultInterruptCommand
+                  childProcessCap.interruptCommand ??
+                    (childProcessCap.pipeline !== undefined && "expected" in childProcessCap.pipeline
+                      ? defaultSingleInterruptCommand
+                      : defaultInterruptCommand)
                 )
                 yield* Deferred.succeed(ready, handle)
                 yield* handle.exitCode
               })
             ).pipe(
+              // A rejected spawn must fail this case, not leave it waiting for a handle.
+              Effect.onError((cause) => Deferred.failCause(ready, cause)),
               Effect.forkChild({ startImmediately: true })
             )
             const handle = yield* Deferred.await(ready)

@@ -82,6 +82,15 @@ describe("share claim encoding", () => {
       })
     }))
 
+  // A secret read from a file saved with a byte order mark is well formed.
+  it.effect("accepts a signing secret that starts with a byte order mark", () =>
+    Effect.gen(function*() {
+      const secret = Redacted.make("\uFEFFkey-0123456789abcdefghijklmnopqrstuv")
+      const keyring = { activeKid: "primary", keys: [{ kid: "primary", secret }] }
+      yield* BranchShare.makeHmac(keyring)
+      yield* WorkspaceShare.makeHmac(keyring)
+    }))
+
   // A well-formed astral id round-trips through UTF-8 and is signed normally,
   // so the refusal above is about non-round-trippable input and not about
   // anything outside the basic multilingual plane.

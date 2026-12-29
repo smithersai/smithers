@@ -406,6 +406,34 @@ export const HOST_REFUSALS = [
   /(?:proxy|Proxy)[^\n]{0,60}127\.0\.0\.1:1\b/u
 ]
 
+const transcriptMarker = /^(?:\$\s|(?:exec|codex|thinking|user|tokens used)\r?$)/u
+const commandStatus = /^\s*(?:succeeded|exited \d+)(?: in [\d.]+m?s)?:?\s*$/u
+
+/**
+ * Which lines of a codex transcript are command output or prose.
+ *
+ * An `exec` line opens a command, which runs to its status line. What follows
+ * the status, or any other turn marker, is text nobody executed until the next
+ * `exec`. A turn marker inside a command does not end it, so a multi-line
+ * script stays a command. A trace whose first marker is a shell prompt, or that
+ * has no marker, does not separate the two and no line of it is called quoted.
+ */
+const quotedLines = (lines) => {
+  const first = lines.find((line) => transcriptMarker.test(line))
+  if (first === undefined || first.startsWith("$")) return lines.map(() => false)
+  let state = "unmarked"
+  return lines.map((line) => {
+    if (/^exec\r?$/u.test(line)) {
+      state = "command"
+    } else if (state === "command") {
+      if (commandStatus.test(line)) state = "quoted"
+    } else if (/^(?:codex|thinking|user|tokens used)\r?$/u.test(line)) {
+      state = "quoted"
+    }
+    return state === "quoted"
+  })
+}
+
 /**
  * Every fetch in one trace that runs on the host, each read to its outcome.
  *
@@ -418,13 +446,18 @@ export const HOST_REFUSALS = [
  * clears it; a fetch that printed bytes, or nothing, is not shown to have
  * stayed on the machine.
  *
+ * Command output and prose in a marked codex transcript are not commands, so a
+ * README that prints `pip install` is not a host fetch.
+ *
  * @category conversions
  * @since 1.0.0
  */
 export const hostEgress = (trace) => {
   const lines = []
   const scanned = []
-  for (const line of trace.split("\n")) {
+  const traceLines = trace.split("\n")
+  const quoted = quotedLines(traceLines)
+  for (const [at, line] of traceLines.entries()) {
     const calls = commandCalls(line, [])
     for (const call of calls) {
       lines.push(callLine(call))
@@ -436,7 +469,7 @@ export const hostEgress = (trace) => {
     }
     // A line that carries structured calls is read through them, above.
     lines.push(line)
-    scanned.push(calls.length === 0)
+    scanned.push(calls.length === 0 && !quoted[at])
   }
   const text = lines.join("\n")
   const read = []

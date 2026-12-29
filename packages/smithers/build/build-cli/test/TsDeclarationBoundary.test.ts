@@ -1082,7 +1082,7 @@ describe("real planner/runner declaration-aware graph propagation", () => {
   }
 
   posixIt(
-    "cuts off downstream typecheck and tsc builds on body-only edits while still catching runtime regressions and transitive type breaks",
+    "cuts off downstream typecheck and tsc builds on body-only edits while still catching runtime regressions",
     async () => {
       const ws = await createWorkspace()
 
@@ -1152,6 +1152,21 @@ describe("real planner/runner declaration-aware graph propagation", () => {
         "//packages/app:check": "hit",
         "//packages/app:test": "ran"
       })
+    },
+    30_000
+  )
+
+  posixIt(
+    "catches a transitive type break and skips every consumer of a producer that fails",
+    async () => {
+      const ws = await createWorkspace()
+      const cold = await ws.runTargets(["//packages/app:check"])
+      expect(cold.summary.ok).toBe(true)
+      expect(cold.status).toEqual({
+        "//packages/base:lib": "ran",
+        "//packages/mid:lib": "ran",
+        "//packages/app:check": "ran"
+      })
 
       // Transitive passthrough break: change Token.id from number to string in base.
       // mid/dist/esm/index.d.ts (`relay(t: Token): Token`) stays byte-identical, yet
@@ -1163,9 +1178,9 @@ describe("real planner/runner declaration-aware graph propagation", () => {
           "export function compute(x: number): number { return x + 1 }\n" +
           "export function makeToken(id: string): Token { return { id } }\n"
       )
-      const run4 = await ws.runTargets(["//packages/app:check"])
-      expect(run4.summary.ok).toBe(false)
-      expect(run4.status).toEqual({
+      const broken = await ws.runTargets(["//packages/app:check"])
+      expect(broken.summary.ok).toBe(false)
+      expect(broken.status).toEqual({
         "//packages/base:lib": "ran",
         "//packages/mid:lib": "ran",
         "//packages/app:check": "failed"
@@ -1177,9 +1192,9 @@ describe("real planner/runner declaration-aware graph propagation", () => {
         "packages/base/src/index.ts",
         "export function compute(x: number): number { return \"broken\" }\n"
       )
-      const run5 = await ws.runTargets(["//packages/app:check"])
-      expect(run5.summary.ok).toBe(false)
-      expect(run5.status).toEqual({
+      const failed = await ws.runTargets(["//packages/app:check"])
+      expect(failed.summary.ok).toBe(false)
+      expect(failed.status).toEqual({
         "//packages/base:lib": "failed",
         "//packages/mid:lib": "skipped",
         "//packages/app:check": "skipped"
@@ -1355,6 +1370,19 @@ describe("real planner/runner declaration-aware graph propagation", () => {
       expect(toctou.logs.join("\n")).toContain("a declaration boundary changed while it ran")
       const t2 = await toctou.runTargets(["//packages/app:check"])
       expect(t2.status["//packages/app:check"]).toBe("ran")
+
+      // 3. So does a boundary file that is no regular file any more, whatever it leads to.
+      const relinked = await createWorkspace()
+      const manifest = Path.join(relinked.root, "packages/mid/package.json")
+      const r1 = await relinked.runTargets(["//packages/app:check"], {
+        beforeTargetRun: (label) => {
+          if (label !== "//packages/app:check") return
+          NodeFs.renameSync(manifest, `${manifest}.kept`)
+          NodeFs.symlinkSync("package.json.kept", manifest)
+        }
+      })
+      expect(r1.summary.ok).toBe(true)
+      expect(relinked.logs.join("\n")).toContain("a declaration boundary changed while it ran")
     },
     45_000
   )

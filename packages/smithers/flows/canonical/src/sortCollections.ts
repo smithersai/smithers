@@ -470,9 +470,23 @@ const keepIntegrity = (source: object, copy: object): void => {
   else if (!Object.isExtensible(source)) Object.preventExtensions(copy)
 }
 
+type Unbox = (value: object) => unknown
+
+/** Reads the value of a boxed primitive, so its copy can be boxed again. */
+const unboxers: ReadonlyMap<NativeBrand | undefined, Unbox> = new Map<NativeBrand | undefined, Unbox>([
+  ["Number", (value) => Number.prototype.valueOf.call(value)],
+  ["String", (value) => String.prototype.valueOf.call(value)],
+  ["Boolean", (value) => Boolean.prototype.valueOf.call(value)],
+  ["BigInt", (value) => BigInt.prototype.valueOf.call(value)],
+  ["Symbol", (value) => Symbol.prototype.valueOf.call(value)]
+])
+
 const shellOf = (value: object, brand: NativeBrand | undefined): object => {
   const prototype = Object.getPrototypeOf(value)
-  const shell: object = brand === "Set"
+  const unbox = unboxers.get(brand)
+  const shell: object = unbox !== undefined
+    ? Object(unbox(value))
+    : brand === "Set"
     ? new Set()
     : brand === "Map"
     ? new Map()
@@ -515,6 +529,7 @@ const started = Symbol("started")
  *   and frozen, sealed or non-extensible state. State held in private class
  *   fields or internal slots is unreachable, so a class that keeps a
  *   collection there must encode it in a stable order itself.
+ * - A boxed primitive that holds a collection keeps its primitive value.
  * - It copies only what reaches a collection. Everything else, including any
  *   object a collection holds that holds none itself, keeps its reference.
  *   Cycles and shared references survive the copy.

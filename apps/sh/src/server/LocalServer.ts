@@ -17,7 +17,7 @@ import { HubTransportError } from "../protocol/Errors.ts"
 import type { SandboxStopReceipt } from "../../worker/SandboxStop.ts"
 import type { SandboxExecResponse, TerminalClientMessage, User } from "../protocol/Schemas.ts"
 import { TerminalInput } from "../protocol/TerminalInput.ts"
-import { type AuthConfig, authenticateRequest } from "../../worker/Auth.ts"
+import { type AuthConfig, authenticateRequest, maintainerLogins } from "../../worker/Auth.ts"
 import { repositoryAdmission } from "../../worker/RepositoryAdmission.ts"
 import {
   authorizeCitcSandboxRead,
@@ -152,20 +152,14 @@ export const startLocalServer = async (options: LocalServerOptions = {}) => {
   )))
   const ghClientId = options.auth?.githubClientId ?? process.env.GITHUB_CLIENT_ID
   const ghClientSecret = options.auth?.githubClientSecret ?? process.env.GITHUB_CLIENT_SECRET
+  const allowDevLogin = options.auth?.allowDevLogin ?? (process.env.AUTH_DEV_MODE === "true" && !ghClientId && !options.auth?.chatApi)
   const auth: AuthConfig = {
     ...(options.auth?.chatApi ? { chatApi: options.auth.chatApi } : {}),
     sessionSecret: options.auth?.sessionSecret ?? process.env.SESSION_SECRET ?? "local-dev-smithers-sh-secret",
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
-    maintainerLogins:
-      options.auth?.maintainerLogins ??
-      new Set(
-        (process.env.MAINTAINER_LOGINS ?? "will,williamcory,evmts,fucory")
-          .split(",")
-          .map((s) => s.trim().toLowerCase())
-          .filter(Boolean),
-      ),
-    allowDevLogin: options.auth?.allowDevLogin ?? (process.env.AUTH_DEV_MODE === "true" && !ghClientId && !options.auth?.chatApi),
+    maintainerLogins: options.auth?.maintainerLogins ?? maintainerLogins(process.env.MAINTAINER_LOGINS, allowDevLogin),
+    allowDevLogin,
   }
 
   // Catalog: ScopedProcess contains each local process tree and observes bounded

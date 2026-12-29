@@ -76,6 +76,13 @@ function* slices(bytes: Uint8Array) {
   }
 }
 
+/** One decoded step of the guest's output, in the order the guest wrote it. */
+interface Frame {
+  readonly data?: Uint8Array
+  readonly end?: true
+  readonly failure?: BridgeFailure
+}
+
 /**
  * Bounds each private frame before parsing; errors never carry its contents.
  *
@@ -90,16 +97,14 @@ export const output = <E, R>(
     const decoder = new TextDecoder()
     let pending = ""
     let ready = false
+    let frames: Array<Frame> = []
     return stdout.pipe(
       Stream.flatMap((chunk) => Stream.fromIterable(slices(chunk))),
       Stream.mapEffect((chunk) =>
         Effect.try({
           try: () => {
             pending += decoder.decode(chunk, { stream: true })
-            const frames: Array<{
-              readonly data?: Uint8Array
-              readonly end?: true
-            }> = []
+            frames = []
             for (;;) {
               const newline = pending.indexOf("\n")
               if (newline < 0) {
@@ -141,9 +146,13 @@ export const output = <E, R>(
             return frames
           },
           catch: (cause) => cause instanceof BridgeFailure ? cause : new BridgeFailure({ code: "invalid_frame" })
-        })
+        }).pipe(
+          // Frames decoded before the failure still go out, however the transport chunked them.
+          Effect.catch((failure) => Effect.succeed<Array<Frame>>([...frames, { failure }]))
+        )
       ),
       Stream.flatMap((frames) => Stream.fromIterable(frames)),
+      Stream.mapEffect((frame) => frame.failure === undefined ? Effect.succeed(frame) : Effect.fail(frame.failure)),
       // A complete stream terminates at its explicit ended frame below. Reaching
       // transport EOF first always means the guest protocol was interrupted.
       Stream.concat(Stream.fromEffect(Effect.fail(new BridgeFailure({ code: "incomplete_frame" })))),

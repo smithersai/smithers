@@ -10,6 +10,7 @@ import * as Positionals from "@smthrs/build-cli/Positionals"
 import * as Redaction from "@smthrs/journal/Redaction"
 import { type Context, Effect } from "effect"
 import { Cli } from "incur"
+import * as CliError from "../CliError.ts"
 import * as Delegate from "../Delegate.ts"
 import type { mount as mountCheckout } from "../internal/backend/Commands.ts"
 import { profileInvocation, withRegistryProject } from "../internal/Bootstrap.ts"
@@ -46,6 +47,75 @@ const checkoutInvocation = ([group, verb, ...tail]: ReadonlyArray<string>) =>
   tail.every((word) =>
     !word.startsWith("-") || /^(?:--(?:json|silent)|--(?:limit|change|format|audience)(?:=.*)?)$/.test(word)
   )
+
+const codeFlags: Readonly<Record<string, string>> = {
+  "-p": "print",
+  "--print": "print",
+  "-m": "model",
+  "--model": "model",
+  "--plugin": "plugin",
+  "-c": "continue",
+  "--continue": "continue",
+  "-r": "resume",
+  "--resume": "resume"
+}
+
+const quotePrompt = "Quote the whole prompt: smthrs --print \"<prompt>\""
+
+// `smthrs` with only these flags is `smthrs code` with them, once one of them
+// names a prompt, a model or a plugin. Each value is bound to its flag before
+// global options are parsed, so its text cannot change the invocation. Any
+// other word leaves the invocation to the command tree. A quoted sentence is a
+// forgotten `-p`: it is refused here, and never sent to a model.
+const codeArguments = (args: ReadonlyArray<string>): ReadonlyArray<string> | CliError.UsageError | undefined => {
+  // Beside nothing else, the word after `-p` is the prompt, whatever it starts with.
+  if (args.length === 2 && codeFlags[args[0]!] === "print") return ["code", "--print=" + args[1]]
+  const found = new Map<string, string>()
+  let sentence: string | undefined
+  let problem: string | undefined
+  for (let index = 0; index < args.length; index++) {
+    const word = args[index]!
+    if (!word.startsWith("-")) {
+      if (found.has("print")) {
+        problem ??= quotePrompt
+        continue
+      }
+      // A build label may hold a space, so it stays with the command tree.
+      if (sentence !== undefined || !/\S\s+\S/.test(word) || /^(?:\/\/|@|:)/.test(word)) return undefined
+      sentence = word
+      continue
+    }
+    const equals = word.startsWith("--") ? word.indexOf("=") : -1
+    const flag = equals < 0 ? word : word.slice(0, equals)
+    const name = Object.hasOwn(codeFlags, flag) ? codeFlags[flag] : undefined
+    if (name === undefined) return undefined
+    if (found.has(name)) problem ??= `Use --${name} once`
+    if (name === "continue" || name === "resume") {
+      if (equals >= 0) return undefined
+      found.set(name, `--${name}`)
+      continue
+    }
+    const next = args[index + 1]
+    if (equals < 0 && (next === undefined || next.startsWith("-"))) {
+      problem ??= name === "print"
+        ? "--print needs a prompt. Write --print=<prompt> for one that starts with a dash"
+        : `--${name} needs a value`
+      found.set(name, `--${name}`)
+      continue
+    }
+    if (equals < 0) index++
+    found.set(name, `--${name}=${equals < 0 ? next : word.slice(equals + 1)}`)
+  }
+  if (sentence !== undefined && found.has("print")) problem ??= quotePrompt
+  if (problem !== undefined) return new CliError.UsageError({ message: problem })
+  if (sentence !== undefined) {
+    // Help without copying a private message or arbitrary flag values into diagnostics.
+    const workspace = found.get("plugin") === "--plugin=workspace"
+    const command = "smthrs --print \"<prompt>\"" + (workspace ? " --plugin=workspace" : "")
+    return new CliError.UsageError({ message: `That is not a command. To ask Smithers, run: ${command}` })
+  }
+  return ["print", "model", "plugin"].some((name) => found.has(name)) ? ["code", ...found.values()] : undefined
+}
 
 // A person at a terminal who names no command means a coding session: `smthrs`
 // is `smthrs code`, and one lone session flag continues or resumes it. Beside
@@ -107,7 +177,9 @@ const runMain = async (
   let interrupted: number | undefined
   let status = 0
   let mcp = false
-  let argv = host.argv
+  const requested = codeArguments(host.argv)
+  const code = requested instanceof CliError.UsageError ? undefined : requested
+  let argv = code ?? host.argv
   // Only a host that supplies stdin can say whether it is a terminal.
   const stdin = host.stdin === undefined ? undefined : host.stdin.isTTY === true
   const exit = (code: number) => {
@@ -147,6 +219,7 @@ const runMain = async (
   signal.addEventListener("abort", onAbort, { once: true })
   if (signal.aborted) onAbort()
   try {
+    if (requested instanceof CliError.UsageError) throw requested
     const presentation = Audience.fromArguments(argv, {
       env: host.env,
       stdin,
@@ -154,7 +227,7 @@ const runMain = async (
       stderr: host.stderr.isTTY,
       mcp
     })
-    argv = sessionArguments(host, presentation)
+    argv = code ?? sessionArguments(host, presentation)
     const executable = host.env === process.env ? process.argv[1] : undefined
     const refusal = argv[0] === "flow" && argv[1] === "start"
       ? (await withRegistryProject(() => import("../internal/FlowProject.ts"), host.env, executable))

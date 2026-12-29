@@ -11,7 +11,7 @@ import * as Keys from "../src/keys.ts"
 
 const root = join(import.meta.dir, "..", "examples", "custom-ui")
 const stateRoot = mkdtempSync(join(tmpdir(), "tui-example-"))
-const host = Host.make({ cwd: root, environment: {}, approvals: "ask" })
+const host = Host.make({ plugin: "supervised", cwd: root, environment: {}, approvals: "ask" })
 const port = FlowControl.make({ cwd: root, environment: {}, stateRoot, approvals: host.approvals! })
 afterAll(async () => {
   await port.dispose()

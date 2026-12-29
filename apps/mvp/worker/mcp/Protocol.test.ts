@@ -16,6 +16,7 @@ import {
   MCP_TOKENS_ROUTE,
   repoMcpRoute,
 } from "../../src/features/mcp/contract.ts"
+import { captureLogs } from "../test/logLines.ts"
 import * as Api from "./Api.vibe"
 import {
   McpAuthService,
@@ -60,6 +61,7 @@ interface Options {
 }
 
 const open = (options: Options = {}) => {
+  const { layer: logger, lines } = captureLogs()
   const calls: Array<Call> = []
   const authenticated: Array<string | undefined> = []
   const oauth: Array<string> = []
@@ -103,6 +105,7 @@ const open = (options: Options = {}) => {
   const fetch = Api.make().fetch.pipe(
     Effect.provideService(McpAuthService, auth),
     Effect.provideService(McpToolRegistry, registry),
+    Effect.provide(logger),
   )
   const handler = HttpEffect.toWebHandler(fetch)
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -115,7 +118,7 @@ const open = (options: Options = {}) => {
     )
   const rpc = (method: string, params?: Record<string, unknown>, headers?: Record<string, string>, id: number = 1) =>
     post(MCP_ROUTE, { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) }, headers)
-  return { fetch, handler, post, rpc, calls, authenticated, oauth }
+  return { fetch, handler, post, rpc, calls, authenticated, oauth, lines }
 }
 
 const readJson = (response: Response) => response.json() as Promise<any>
@@ -186,6 +189,34 @@ describe("JSON-RPC lifecycle", () => {
 })
 
 describe("tools", () => {
+  test("each call leaves one line with its tool, role and outcome, and nothing the caller wrote", async () => {
+    const answers: Record<string, ReturnType<NonNullable<Options["tool"]>>> = {
+      issue_read: Effect.succeed({ content: [{ type: "text", text: "sentinel-answer" }] }),
+      issue_edit: Effect.succeed({ content: [{ type: "text", text: "sentinel-answer" }], isError: true }),
+      issue_close: Effect.fail(new McpToolError({ code: "forbidden", message: "sentinel-message" })),
+      issue_list: Effect.fail(new McpToolError({ code: "unavailable", message: "sentinel-message" })),
+      "Sentinel Tool!": Effect.succeed({ content: [] }),
+    }
+    const { lines, rpc } = open({ tool: ({ name }) => answers[name]! })
+    for (const name of Object.keys(answers)) {
+      await rpc("tools/call", { name, arguments: { body: "sentinel-argument" } }, bearer)
+    }
+    await rpc("tools/call", { name: MCP_BLOCKED_ACTS[0] }, bearer)
+    await rpc("tools/call", { name: "issue_read" })
+    const line = (level: string, tool: string, outcome: string, role = "maintainer") =>
+      ({ message: "mcp.tool", level, tool, role, outcome })
+    expect(lines.filter(({ message }) => message === "mcp.tool")).toEqual([
+      line("INFO", "issue_read", "ok"),
+      line("WARN", "issue_edit", "tool_error"),
+      line("WARN", "issue_close", "forbidden"),
+      line("ERROR", "issue_list", "unavailable"),
+      line("INFO", "other", "ok"),
+      line("WARN", MCP_BLOCKED_ACTS[0]!, "person_only"),
+      line("INFO", "issue_read", "ok", "anonymous"),
+    ])
+    expect(JSON.stringify(lines).toLowerCase()).not.toContain("sentinel")
+  })
+
   test("tools/list passes the principal and the repository-scoped default", async () => {
     const { post, rpc } = open()
     const global = await readJson(await rpc("tools/list", undefined, bearer))

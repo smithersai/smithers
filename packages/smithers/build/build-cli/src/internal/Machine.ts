@@ -188,9 +188,18 @@ const homeOf = (environment: Readonly<Record<string, string | undefined>>): stri
   return NodeOs.tmpdir()
 }
 
+/**
+ * Eight characters that stand for `text` in the path of a machine. A Unix
+ * socket path holds at most 107 bytes, and a program puts its own names after
+ * the machine's temporary directory: Chrome adds 41, and ends at start when
+ * they do not fit. Keep this in sync with `shortName` in Smithers
+ * CI's `Names.ts`.
+ */
+const shortName = (text: string): string =>
+  BigInt(`0x${createHash("sha256").update(text).digest("hex").slice(0, 16)}`).toString(36).padStart(13, "0").slice(-8)
+
 /** The directory inside `base`, named by the workspace's path, that holds the workspace's machines. */
-const forWorkspace = (base: string, root: string): string =>
-  NodePath.join(base, createHash("sha256").update(root).digest("hex").slice(0, 16))
+const forWorkspace = (base: string, root: string): string => NodePath.join(base, shortName(root))
 
 /**
  * Where the machines of the workspace at `root` are kept: one directory for
@@ -416,18 +425,20 @@ export type TurnFilesystem = Pick<typeof Fs, "mkdir" | "writeFile" | "rename" | 
   readonly readdir: (path: string) => Promise<Array<string>>
 }
 
+type OwnerProbe = (pid: number, signal: 0) => void
+
 const occupiedTurnErrors = new Set<string | undefined>(["ENOTEMPTY", "EEXIST"])
 const directoryUnlinkErrors = new Set<string | undefined>(["EISDIR", "EPERM"])
 
 /** Reap by the dead owner's unique marker name. A successor's marker has a different name. */
-const reapTurn = async (turn: string, fs: TurnFilesystem): Promise<void> => {
+const reapTurn = async (turn: string, fs: TurnFilesystem, probe: OwnerProbe): Promise<void> => {
   const entries = await fs.readdir(turn).catch(gone)
   for (const entry of entries ?? []) {
     if (!/^[1-9]\d*-[0-9a-f]{16}$/.test(entry)) {
       throw new UnrecognizedTurnOwner({ message: `unrecognized machine turn owner in ${turn}` })
     }
     try {
-      process.kill(Number(entry.split("-")[0]), 0)
+      probe(Number(entry.split("-")[0]), 0)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EPERM") continue
       if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error
@@ -453,7 +464,8 @@ const inTurn = async <A>(
   body: () => Promise<A>,
   signal?: AbortSignal,
   platform = process.platform,
-  fs: TurnFilesystem = Fs
+  fs: TurnFilesystem = Fs,
+  probe: OwnerProbe = process.kill
 ): Promise<A> => {
   if (platform === "win32" || path.startsWith("\0")) return body()
   if (platform === "linux") {
@@ -503,7 +515,7 @@ const inTurn = async <A>(
               throw error
             })
           }
-        } else if (occupiedTurnErrors.has(code)) await reapTurn(turn, fs)
+        } else if (occupiedTurnErrors.has(code)) await reapTurn(turn, fs, probe)
         else throw error
       }
       await nextTurn()
@@ -534,7 +546,8 @@ export const unstale = async (
   path: string,
   signal?: AbortSignal,
   platform = process.platform,
-  fs: TurnFilesystem = Fs
+  fs: TurnFilesystem = Fs,
+  probe: OwnerProbe = process.kill
 ): Promise<void> => {
   const reason = await inTurn(
     path,
@@ -545,7 +558,8 @@ export const unstale = async (
     },
     signal,
     platform,
-    fs
+    fs,
+    probe
   )
   if (reason !== undefined && reason.code !== "ECONNREFUSED") await nextTurn()
 }
@@ -621,12 +635,7 @@ const held = (server: Net.Server): Held => {
  * @since 1.0.0
  */
 export const named = (kept: string, root: string, name: string): Machine => {
-  // Keep this in sync with Summary.machinePaths. A long matrix name can exhaust the Unix socket
-  // path limit before a job even appends its socket filename to TMPDIR.
-  const readable = name.replaceAll(/[^A-Za-z0-9._-]+/g, "-")
-  const hash = createHash("sha256").update(name).digest("hex")
-  const leaf = readable.length <= 7 ? `${readable}-${hash.slice(0, 8)}` : hash.slice(0, 16)
-  const directory = NodePath.join(kept, leaf)
+  const directory = NodePath.join(kept, shortName(name))
   return {
     name,
     directory,
@@ -659,7 +668,8 @@ const under = (path: string, directory: string): boolean => path === directory |
 export const fresh = async (
   root: string,
   cacheDirectory: string,
-  git: Git = PackageTree.runGit
+  git: Git = PackageTree.runGit,
+  platform: NodeJS.Platform = process.platform
 ): Promise<Fresh | undefined> => {
   if (!NodeFs.existsSync(NodePath.join(root, ".git"))) return undefined
   const listed = await git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
@@ -671,7 +681,7 @@ export const fresh = async (
   for (const name of listed.split("\0")) {
     if (name === "" || under(name, cacheDirectory)) continue
     // A tracked file the working tree no longer holds is in no copy of it.
-    const path = process.platform === "win32" ? NodePath.join(root, name) : prefix + name
+    const path = platform === "win32" ? NodePath.join(root, name) : prefix + name
     const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
     if (stats === undefined) continue
     // A submodule is a directory git names as one entry: a fresh checkout holds it empty.
@@ -744,6 +754,10 @@ type Found =
  * the tree, an empty temporary directory, and a home that holds the template
  * and the links and nothing else. Any other path is the host's.
  *
+ * The copy's own repository ({@link make}) starts with no hooks, and with a
+ * configuration that holds no credential. A checkout has both on a CI
+ * runner: git puts sample hooks in it, and `actions/checkout` leaves a token.
+ *
  * @category resolution
  * @since 1.0.0
  */
@@ -756,7 +770,32 @@ export const unmade = (
   const { cacheDirectory, held, kept, root } = start
   const inWorkspace = (name: string): boolean =>
     held === undefined || name === "" || held.files.has(name) || held.directories.has(name) ||
-    under(name, cacheDirectory) || under(name, ".git")
+    under(name, cacheDirectory) || (under(name, ".git") && !(ownStore() && under(name, ".git/hooks")))
+  /** Whether a machine is given a repository of its own here: a working tree with a store beside its files. */
+  let storeHere: boolean | undefined
+  const ownStore = (): boolean => {
+    if (storeHere !== undefined) return storeHere
+    try {
+      storeHere = held !== undefined && io.lstat(NodePath.join(root, ".git")).isDirectory()
+    } catch {
+      storeHere = false
+    }
+    return storeHere
+  }
+  const objectDirectory = NodePath.join(root, ".git", "objects")
+  const configPath = NodePath.join(root, ".git", "config")
+  /** What the copy's configuration holds, where that is not what the checkout's does. */
+  const cleanConfig = (path: string): Buffer | undefined => {
+    if (path !== configPath || !ownStore()) return undefined
+    try {
+      const text = io.readFile(path).toString("utf8")
+      const clean = withoutCredentials(text)
+      return clean === text ? undefined : Buffer.from(clean)
+    } catch {
+      // Measured as any file that cannot be read.
+      return undefined
+    }
+  }
   const there = (path: string): boolean => {
     try {
       io.lstat(path)
@@ -798,6 +837,11 @@ export const unmade = (
     return copied === undefined ? undefined : { at: copied }
   }
   const find = (path: string): Found => {
+    // repository() makes an empty object store with two subdirectories.
+    // Loose objects live in the alternate store. New fanout directories there
+    // change the checkout's link count, never the machine's. A read of an
+    // individual object still has to match its recorded bytes.
+    if (path === objectDirectory && ownStore()) return { names: ["info", "pack"] }
     if (under(path, root)) return inWorkspace(path.slice(root.length + 1)) ? { at: path } : undefined
     if (!under(path, kept) || path === kept) return { at: path }
     const [, part, ...rest] = path.slice(kept.length + 1).split("/")
@@ -829,7 +873,11 @@ export const unmade = (
       const found = find(path)
       if (found === undefined) return "-"
       if ("names" in found) return "d"
-      return "link" in found ? `l:${found.link}` : measured(found.at)
+      if ("link" in found) return `l:${found.link}`
+      const config = cleanConfig(found.at)
+      return config === undefined
+        ? measured(found.at)
+        : ObservedReads.measure(found.at, { ...io, digest: undefined, readFile: () => config })
     },
     io: {
       ...io,
@@ -1114,9 +1162,10 @@ export const withoutCredentials = (config: string): string => {
  * (a commit, a tag, a changed configuration, a hook) stays in the copy.
  */
 const repository = async (root: string, tree: string, git: Git): Promise<void> => {
-  const dirs = (await git(root, ["rev-parse", "--absolute-git-dir", "--git-common-dir"])).trim().split(/\r?\n/)
-  const own = (dirs[0] ?? "").trim()
-  const common = NodePath.resolve(root, (dirs[1] ?? own).trim())
+  // Git answers each option on a line of its own.
+  const [own, shared] = (await git(root, ["rev-parse", "--absolute-git-dir", "--git-common-dir"]))
+    .trim().split(/\r?\n/) as [string, string]
+  const common = NodePath.resolve(root, shared)
   const store = NodePath.join(tree, ".git")
   for (const directory of ["objects/info", "objects/pack", "refs/heads", "refs/tags", "info"]) {
     await Fs.mkdir(NodePath.join(store, directory), { recursive: true })
@@ -1604,6 +1653,34 @@ export const own = (name: string): boolean => {
 }
 
 /**
+ * Why a file that sets up a machine's repository ({@link ObservedReads.setupName})
+ * is not kept for another machine, or `undefined` when it may be. A hook or a
+ * configuration that names a path of this machine would lead git on another
+ * one back here, and a configuration that holds a credential is written to no
+ * cache.
+ *
+ * @category resolution
+ * @since 1.0.0
+ */
+export const setupRefusal = (machine: Machine) => {
+  // A mounted tree is outside the machine's directory. A step names each as the kernel does.
+  const places = [machine.directory, machine.tree].flatMap((place) => {
+    try {
+      return [place, NodeFs.realpathSync(place)]
+    } catch {
+      // Not made yet: it has the one name.
+      return [place]
+    }
+  })
+  return (name: string, text: string): string | undefined =>
+    places.some((place) => text.includes(place))
+      ? `${name} names a path of its machine`
+      : name === ".git/config" && withoutCredentials(text) !== text
+      ? `${name} holds a credential, or includes another configuration`
+      : undefined
+}
+
+/**
  * The path on this host that a record's path names: one written from the
  * machine is under the machine's directory, and the directory the machine is
  * kept in is the one above it.
@@ -1617,6 +1694,49 @@ export const actual = (machine: Machine) => (path: string): string =>
     : path === holder
     ? NodePath.dirname(machine.directory)
     : path
+
+/**
+ * What a build puts beside its machines: another workspace's directory ({@link shortName}, or the sixteen characters
+ * it was named by before), the hold on one, and one set aside.
+ */
+const besideMachines = /^(?:[0-9a-z]{8}|[0-9a-f]{16})(?:\.lock|\.gone-[0-9]+-[0-9a-f]{8})?$/
+
+/**
+ * The directory in a machine's own that its job's keeper runs in, made when
+ * the machine's first target runs. No target is given its path.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const jobDirectory = "job"
+
+/**
+ * Reads whose listings leave out the names builds put in a machine's own
+ * directory, in the directory machines are kept in, `kept`, and in the one
+ * above it. A resolver that walks up from a job's checkout lists all three, as
+ * esbuild does for every bundle. The first holds the keeper's directory once a
+ * target ran ({@link jobDirectory}). The second holds a directory for each
+ * machine made so far, and none when a record is checked before any is. The
+ * third changes with every other build on the host. None says anything about
+ * the job, so a record that held them would never answer. Any other name there
+ * still counts.
+ *
+ * @category rendering
+ * @since 1.0.0
+ */
+export const unlisted = (kept: string, io: ObservedReads.Io = ObservedReads.defaultIo): ObservedReads.Io => {
+  const beside = NodePath.dirname(kept)
+  return {
+    ...io,
+    readdir: (path) => {
+      // Only a build writes in `kept`, which it empties before its first target ({@link prepare}).
+      if (path === kept) return []
+      const names = io.readdir(path)
+      if (path === beside) return names.filter((name) => !besideMachines.test(name))
+      return NodePath.dirname(path) === kept ? names.filter((name) => name !== jobDirectory) : names
+    }
+  }
+}
 
 /**
  * Reads that take each path through `place` first.
@@ -1642,7 +1762,7 @@ export const through = (
   },
   lstat: (path) => io.lstat(place(path)),
   readlink: (path) => io.readlink(place(path)),
-  readdir: (path) => io.readdir(place(path)),
+  readdir: (path) => unlisted(place(holder), io).readdir(place(path)),
   readFile: (path) => io.readFile(place(path)),
   head: (path, length) => io.head(place(path), length),
   // A file of any size, as the reads given digest one: never held whole where they do not hold it.

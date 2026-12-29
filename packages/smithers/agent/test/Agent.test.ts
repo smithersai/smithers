@@ -310,6 +310,7 @@ const withoutRunPolicies = <A, E, R>(body: Effect.Effect<A, E, R>): Effect.Effec
   )
 
 const collect = (options: {
+  readonly profile?: Agent.Options["profile"]
   readonly codeModeLanguage?: Agent.Options["codeModeLanguage"]
   readonly session?: string | undefined
   readonly maxFrames?: number | undefined
@@ -354,6 +355,7 @@ const collect = (options: {
       ...(options.fallbackSeats === undefined ? {} : { fallbackSeats: options.fallbackSeats }),
       ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
       ...(options.modelRetryPolicy === undefined ? {} : { modelRetryPolicy: options.modelRetryPolicy }),
+      profile: options.profile,
       codeModeLanguage: options.codeModeLanguage,
       prompt: "write the first file",
       system: ["You are running inside a smoke test."],
@@ -2442,7 +2444,9 @@ describe("Agent.run", () => {
           }))
       })
       const seat = await Effect.runPromise(resolver.resolve("reviewer"))
-      const outcome = await drive(collect({ seat, registry: registryOf([]), model, maxFrames: 5 }))
+      const outcome = await drive(
+        collect({ seat, registry: registryOf([]), model, maxFrames: 5, profile: "workspace" })
+      )
 
       expect(outcome._tag).toBe("completed")
       expect(seat.id).toBe("reviewer")
@@ -2501,6 +2505,7 @@ describe("Agent.run", () => {
         registry: registryOf(flows),
         model: recorded(requests),
         implementations: implementations([]),
+        profile: "workspace",
         checkpoints
       }))
       return requests[0] ?? ""

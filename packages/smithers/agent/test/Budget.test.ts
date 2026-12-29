@@ -892,7 +892,7 @@ const warnings = (entries: ReadonlyArray<{ readonly eventType: string; readonly 
   entries.filter((entry) => entry.eventType === Budget.budgetWarningEvent).map((entry) => entry.payload)
 
 describe("a budget on the durable engine", () => {
-  it("journals one warning per call it let through, naming what was spent", async () => {
+  it.each([false, true])("journals one warning per admitted call (completion judge enabled: %s)", async (judged) => {
     const calls: Array<string> = []
     const observed = await durable(
       Effect.gen(function*() {
@@ -902,7 +902,7 @@ describe("a budget on the durable engine", () => {
           isAlive: () => Effect.succeed(false)
         })
         const wiring = Layer.mergeAll(First.layer, Interpreter.layer(OneStep)).pipe(
-          Layer.provideMerge(AgentAction.layerHost(host)),
+          Layer.provideMerge(AgentAction.layerHost(judged ? { ...host, claimCap: 3 } : host)),
           Layer.provideMerge(seats(spending(600, [thinking, answering(`{"approved":true}`)], calls))),
           Layer.provideMerge(Layer.mergeAll(Agent.layer, Agent.layerDefaults, scriptedCompletionJudge)),
           Layer.provideMerge(Budget.layer({ tokens: { max: 1_000, onExceeded: "warn" } })),
@@ -922,8 +922,9 @@ describe("a budget on the durable engine", () => {
 
     expect(observed.value).toEqual({ approved: true })
     expect(calls).toHaveLength(2)
-    expect(observed.records).toHaveLength(2)
+    expect(observed.records).toHaveLength(judged ? 2 : 1)
     expect(observed.records[0]).toMatchObject({ scope: "tokens", used: 600, max: 1_000, next: 600 })
+    if (!judged) return
     // The completion judge's reading, let through past the spent ceiling, is
     // warned about too, at no projected cost (#3010).
     expect(observed.records[1]).toMatchObject({ scope: "tokens", used: 1_200, max: 1_000, next: 0 })
@@ -2562,12 +2563,15 @@ describe("a park budget", () => {
 })
 
 describe("an explicitly unbounded composition", () => {
-  it("accounts nothing and refuses nothing", async () => {
+  it("still accepts reservations and records no usage after resuming", async () => {
     const observed = await Effect.runPromise(
       Effect.gen(function*() {
         const budget = yield* Budget.current
         yield* budget.record("step-a", { totalTokens: 10_000 })
+        yield* budget.suspend
+        yield* budget.resume()
         return {
+          reservation: yield* Effect.scoped(budget.reserve("step-b")),
           verdict: yield* budget.check(undefined),
           usage: yield* budget.usage,
           run: yield* budget.usageOf("any-run")
@@ -2575,6 +2579,7 @@ describe("an explicitly unbounded composition", () => {
       }).pipe(Effect.provide(Budget.layerUnbounded()))
     )
 
+    expect(observed.reservation._tag).toBe("proceed")
     expect(observed.verdict._tag).toBe("proceed")
     expect(observed.usage).toEqual({ tokens: 0, calls: 0, largestCall: 0 })
     expect(observed.run).toEqual({ tokens: 0, calls: 0, largestCall: 0 })

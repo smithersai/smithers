@@ -660,6 +660,7 @@ export const make = (
         const args = inputs(input)
         if (!args.ok) return args
         const [props, state] = args.value
+        if (jsonLength(input.event) === undefined) return failed("invalid_input", "The view's event must be JSON")
         const reduced = invoke(realm, realm.reduce, input.module, [state, JSON.stringify(input.event)], stateBound)
         if (!reduced.ok) return reduced
         const next: unknown = JSON.parse(reduced.value)

@@ -97,6 +97,19 @@ const unitTests = Smithers.Vitest({
 }).provide(catalogCli, catalogTui, removedApp, removedTuiPages)
 
 /**
+ * The model catalog and host routes against the build system and the model host that consume them.
+ * A Node test beside the unit suite keeps those two out of the package's own dependency graph.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const workspaceContracts = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//packages/rpc/test/WorkspaceContracts.test.mjs")]),
+  srcs: [sources, Smithers.file("//packages/rpc/src/catalog/cuts.json")],
+  cache: false
+})
+
+/**
  * Incremental performance benchmarks for wire-contract codecs and guards.
  *
  * @since 1.0.0
@@ -283,7 +296,9 @@ const { importRules, jevRules } = SdkRules({
  */
 export const Package = Smithers.Package({
   targets: {
-    ...Smithers.Target.mergeAll({ bench, check, unitTests }).provide(...Object.values(workspaceSources)),
+    ...Smithers.Target.mergeAll({ bench, check, unitTests, workspaceContracts }).provide(
+      ...Object.values(workspaceSources)
+    ),
     lint,
     fmt,
     docs,

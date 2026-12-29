@@ -4,17 +4,25 @@
 #   curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
 #
 # Run it again to upgrade. End the command with `sh -s -- repair` or `sh -s -- uninstall` for those.
-# It writes only to ~/.smthrs, or to SMTHRS_INSTALL_DIR.
+# `sh -s -- setup` installs, then asks about your PATH and what to open. `sh -s -- start` installs and opens a session.
+# It writes only to ~/.smthrs, or to SMTHRS_INSTALL_DIR. Setup also adds a line to your shell profile if you answer y.
 #
 # Each Node and each release goes into a new directory, cli/<version>.<id> or node/<version>.<id>, that is never
 # changed once it works. Renaming one file, bin/smthrs, switches to it. Only then are older directories deleted, and
 # only those that hold this installer's mark.
 
 # The public pin names a release npm already serves, not the version in package.json.
-package=@smthrs/cli@1.0.0-rc.29
+package=@smthrs/cli@1.0.0-rc.30
 version=${package##*@}
 node_version=26.15.1
 entry=node_modules/@smthrs/cli/bin/smithers.mjs
+# What npm installs. The Claude Agent SDK brings its own copy of Claude Code, about 300 MB. Smithers only runs the one on
+# PATH, so an empty package takes its place on every platform. After an edit here, run lock-terminal.mjs beside this file.
+# Pin the tested Effect version even when npm offers a newer compatible peer.
+manifest='{"private":true,"dependencies":{"@smthrs/cli":"'$version'","effect":"4.1.1"},"overrides":{
+"@anthropic-ai/claude-agent-sdk-darwin-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-darwin-x64":"file:./unused",
+"@anthropic-ai/claude-agent-sdk-linux-arm64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-arm64-musl":"file:./unused",
+"@anthropic-ai/claude-agent-sdk-linux-x64":"file:./unused","@anthropic-ai/claude-agent-sdk-linux-x64-musl":"file:./unused"}}'
 url=https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh
 # In the install directory this file means the installer owns it. In a tree it is empty until the tree is ready to use.
 mark=.smthrs-terminal
@@ -123,7 +131,8 @@ install_cli() {
   if [ "$action" = install ]; then
     for release in "$root/cli/$version".*; do
       cli=$release/$entry
-      if ready "$release" && works "$cli"; then return; fi
+      # An older installation of the same CLI may have resolved different peers.
+      if ready "$release" && [ "$(cat "$release/package.json" 2>/dev/null)" = "$manifest" ] && works "$cli"; then return; fi
     done
   fi
   say "Installing $package from registry.npmjs.org"
@@ -131,8 +140,30 @@ install_cli() {
   for name in $(env | sed -n 's/^\([Nn][Pp][Mm]_[Cc][Oo][Nn][Ff][Ii][Gg]_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$name"; done
   new_tree cli "$version"
   release=$building cli=$building/$entry
+  mkdir "$release/unused"
+  say '{"name":"unused","version":"0.0.0"}' >"$release/unused/package.json"
+  say "$manifest" >"$release/package.json"
+  # The lockfile names every package by version and hash, and saves npm looking each one up. While the one on main is for
+  # another release, or cannot be read, npm resolves the packages itself.
+  verb=install
+  if curl --proto '=https' --tlsv1.2 -fsSL --max-time 30 -o "$release/package-lock.json" "${url%.sh}.lock.json" \
+    2>/dev/null && "$node" -e '
+      const { readFileSync } = require("node:fs")
+      const [file, manifest] = process.argv.slice(1)
+      const { packages } = JSON.parse(readFileSync(file, "utf8"))
+      for (const [name, version] of Object.entries(JSON.parse(manifest).dependencies)) {
+        if (packages[""].dependencies[name] !== version || packages["node_modules/" + name]?.version !== version) process.exit(1)
+      }
+    ' "$release/package-lock.json" "$manifest" 2>/dev/null; then
+    verb=ci
+  else
+    rm -f "$release/package-lock.json"
+  fi
   # npm starts through `env node`, so the chosen Node goes first on its PATH.
-  PATH="${node%/*}:$PATH" "${node%/*}/npm" install "$package" --prefix "$release" --global=false \
+  # npm compares file: overrides against the physical path of the working
+  # tree. A linked home must resolve to the same path as the lockfile root.
+  physical=$(cd "$release" && pwd -P)
+  PATH="${node%/*}:$PATH" "${node%/*}/npm" "$verb" --prefix "$physical" --global=false \
     --ignore-scripts --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error \
     --registry=https://registry.npmjs.org/ --cache "$release/.npm" \
     --userconfig "$release/.npm/user.npmrc" --globalconfig "$release/.npm/global.npmrc" ||
@@ -157,11 +188,20 @@ EOF
     if [ "$version" = 1.0.0-rc.29 ]; then
       cat <<'EOF'
 
-# 1.0.0-rc.29 prints help for a bare command, and exits when no model is connected. For a person at a terminal, open
-# the TUI, ask before actions, and offer the sign-ins this machine has. Nothing here reads or stores a key.
+# 1.0.0-rc.29 prints help for a bare command, has no `smthrs -c` or `smthrs -r`, and exits when no model is connected.
+# For a person at a terminal, open the TUI, ask before actions, and offer the sign-ins this machine has or a key for one
+# session. Nothing here stores a key.
 has() { command -v "$1" >/dev/null 2>&1; }
 is_set() { env | grep -Eq "^($1)=."; }
-start() { exec "$node" "$cli" tui --approve "$approve"; }
+start() { exec "$node" "$cli" tui --approve "$approve" ${session:+"$session"}; }
+
+# No arguments, or one lone session flag, as in later releases. Anything else runs as typed.
+opens_session() {
+  case "$# ${1-}" in
+    "0 " | "1 -c" | "1 --continue" | "1 -r" | "1 --resume") ;;
+    *) return 1 ;;
+  esac
+}
 
 person() {
   [ -t 0 ] && [ -t 1 ] && [ "${TERM-}" != dumb ] && [ "${SMITHERS_AUDIENCE-}" != agent ] &&
@@ -188,49 +228,87 @@ sign_in() {
   trap - INT
 }
 
+# Reads a key for one session with the echo off, and exports it as $1. $3 is how that provider's own keys start, so
+# another provider's key is not sent to it. Only a model call shows whether the provider accepts the key.
+take_key() {
+  modes=$(stty -g 2>/dev/null) && stty -echo 2>/dev/null ||
+    { note="This terminal cannot hide what you type. Set $1 in your shell, then start smthrs again."; return 1; }
+  trap 'stty "$modes"; printf "\n"; exit 130' INT
+  trap 'stty "$modes"; exit 143' HUP TERM
+  printf '\nThe key stays in memory for this session and is not saved. Each model call is billed to it.\n'
+  printf 'Commands the agent runs can read it. What you type stays hidden. Enter alone goes back.\n\n%s API key: ' "$2"
+  IFS= read -r key || key=
+  stty "$modes"
+  trap - INT HUP TERM
+  printf '\n'
+  case "$key" in
+    "") note="No key was used."; return 1 ;;
+    *[!A-Za-z0-9._-]*) ;;
+    sk-ant-*) if [ "$3" = sk-ant- ]; then export "$1=$key"; return; fi ;;
+    sk-or-*) ;;
+    "$3"*) export "$1=$key"; return ;;
+  esac
+  note="That is not an $2 API key, so it was not used."
+  return 1
+}
+
+offer() { n=$((n + 1)); printf '  %s  %s\n' "$n" "$1"; }
+
 connect() {
   note="No model is connected yet." device=
   # Over SSH the browser's reply to `codex login` cannot reach this machine.
   if [ -n "${SSH_CONNECTION-}" ]; then device=" --device-auth"; fi
   while :; do
-    one= two=
-    if codex_saved; then one="Use the ChatGPT login saved in Codex for this session"
-    elif has codex; then one="Sign in to ChatGPT and use it for this session (codex login$device)"; fi
-    if has claude; then two="Sign in to Claude (claude auth login)"; fi
+    n=0 chatgpt= claude= install=
     printf '\n%s\n\n' "$note"
-    if [ -n "$one" ]; then printf '  1  %s\n' "$one"; fi
-    if [ -n "$two" ]; then printf '  2  %s\n' "$two"; fi
-    if [ -n "$one$two" ]; then printf '  q  Quit\n\nOr do one of these, then start smthrs again:\n'
-    else printf 'Do one of these, then start smthrs again:\n'; fi
-    if [ -z "$one" ]; then printf '  Install Codex, to use ChatGPT: https://developers.openai.com/codex/cli\n'; fi
-    if [ -z "$two" ]; then printf '  Install Claude Code, to use Claude: https://code.claude.com\n'; fi
-    printf "  Set OPENAI_API_KEY, ANTHROPIC_API_KEY or another provider's key in your shell\n"
-    if [ -z "$one$two" ]; then exit 1; fi
+    if codex_saved; then offer "Use the ChatGPT login saved in Codex for this session"; chatgpt=$n
+    elif has codex; then offer "Sign in to ChatGPT and use it for this session (codex login$device)"; chatgpt=$n
+    else install="  ChatGPT  install Codex: https://developers.openai.com/codex/cli
+"; fi
+    if has claude; then offer "Sign in to Claude (claude auth login)"; claude=$n
+    else install="$install  Claude   install Claude Code: https://code.claude.com
+"; fi
+    offer "Use an OpenAI API key for this session; billed as API usage"; openai=$n
+    offer "Use an Anthropic API key for this session; billed as API usage"; anthropic=$n
+    printf '  q  Quit\n'
+    if [ -n "$install" ]; then printf '\nTo use a subscription, do this, then start smthrs again:\n%s' "$install"; fi
     printf '\n> '
     IFS= read -r answer || { printf '\n'; exit 0; }
-    if [ "$answer" = q ]; then exit 0
-    elif [ "$answer" = 1 ] && [ -n "$one" ]; then
-      codex_saved || sign_in codex login $device
-      if codex_saved; then
-        export SMITHERS_OPENAI_AUTH=chatgpt
-        printf '\nUsing ChatGPT for this session. To keep it, add this to your shell profile:\n'
-        printf '  export SMITHERS_OPENAI_AUTH=chatgpt\n'
-        start
-      fi
-    elif [ "$answer" = 2 ] && [ -n "$two" ]; then
-      sign_in claude auth login
-      if connected; then start; fi
-    else note="Type a number from the list, or q."; fi
+    case "$answer" in
+      "") note="Type a number from the list, or q." ;;
+      q) exit 0 ;;
+      "$chatgpt")
+        codex_saved || sign_in codex login $device
+        if codex_saved; then
+          export SMITHERS_OPENAI_AUTH=chatgpt
+          printf '\nUsing ChatGPT for this session. To keep it, add this to your shell profile:\n'
+          printf '  export SMITHERS_OPENAI_AUTH=chatgpt\n'
+          start
+        fi ;;
+      "$claude")
+        sign_in claude auth login
+        if connected; then start; fi ;;
+      "$openai") if take_key OPENAI_API_KEY OpenAI sk-; then start; fi ;;
+      "$anthropic") if take_key ANTHROPIC_API_KEY Anthropic sk-ant-; then start; fi ;;
+      *) note="Type a number from the list, or q." ;;
+    esac
   done
 }
 
-if [ $# -eq 0 ] && person; then
-  approve=ask
+# This release prints one answer only from `smthrs tui`. Nobody can approve an action there, so deny them all, whatever
+# the environment says. The prompt stays in one argument, so one that starts with a dash is not read as a flag.
+case "$# ${1-}" in
+  "2 -p" | "2 --print") exec "$node" "$cli" tui --approve deny "--print=$2" ;;
+  "1 --print="*) exec "$node" "$cli" tui --approve deny "$1" ;;
+esac
+
+if opens_session "$@" && person; then
+  approve=ask session=${1-}
   # The flag would override a stricter setting, so carry it over.
   if [ "${SMITHERS_TUI_APPROVE-}" = deny ]; then approve=deny; fi
   # A session needs stderr on the terminal, so read it only when this release is about to refuse.
   if connected || [ ! -t 2 ]; then start; fi
-  { said=$("$node" "$cli" tui --approve "$approve" 2>&1 >&3 3>&-); status=$?; } 3>&1
+  { said=$("$node" "$cli" tui --approve "$approve" ${session:+"$session"} 2>&1 >&3 3>&-); status=$?; } 3>&1
   case "$status $said" in
     "1 "*"No model is available."*) connect ;;
   esac
@@ -275,16 +353,150 @@ set_up() {
   say "Installed smthrs $version"
   say "  Command  $root/bin/smthrs"
   say "  Node     $node"
+}
+
+on_path() { [ "$(command -v smthrs)" = "$root/bin/smthrs" ]; }
+
+say_command() {
+  typed=smthrs
+  if ! on_path; then typed=$(quote "$root/bin/smthrs"); fi
   say ""
   say "From a project directory, run:"
-  if [ "$(command -v smthrs)" = "$root/bin/smthrs" ]; then
-    say "  smthrs"
-  else
-    say "  $(quote "$root/bin/smthrs")"
+  say "  $typed"
+  say "Add -c to continue the latest session there, or -r to pick one."
+}
+
+say_jj() {
+  if [ -z "${SMITHERS_JJ_PATH-}" ] && ! command -v jj >/dev/null 2>&1; then
+    say ""
+    say "Flows that edit files need jj, which is not on your PATH. Chat does not. To install it:"
+    say "  https://jj-vcs.github.io/jj/latest/install-and-setup/"
+  fi
+}
+
+# What install and start print. Nothing here asks a question.
+say_steps() {
+  say_command
+  if ! on_path; then
     say ""
     say "To type smthrs instead, run this or add it to your shell profile:"
-    say "  export PATH=$(quote "$root/bin"):\"\$PATH\""
+    say "  $path_line"
   fi
+  say_jj
+}
+
+# Setup asks questions, so it needs a person: a real terminal, and no CI or coding agent.
+person() {
+  [ -t 1 ] && [ -t 2 ] && ( : </dev/tty ) 2>/dev/null &&
+    [ "${TERM-}" != dumb ] && [ "${SMITHERS_AUDIENCE-}" != agent ] || return 1
+  for names in 'CI|CONTINUOUS_INTEGRATION|BUILD_NUMBER|GITHUB_ACTIONS|TF_BUILD|SMITHERS_DELEGATE_ACT|SMITHERS_INSIDE_RUN' \
+    'AGENT|CLAUDECODE|OPENCODE|CODEX_(CI|THREAD_ID|SESSION_ID)|GEMINI_CLI|CURSOR_AGENT|COPILOT_CLI' \
+    'CLINE_ACTIVE|ROO_ACTIVE|QWEN_CODE|PI_SESSION_ID|OPENCLAW_SHELL|GOOSE_TERMINAL|AMP_CURRENT_THREAD_ID'; do
+    if env | grep -Eq "^($names)=."; then return 1; fi
+  done
+}
+
+# Reads one line into $answer. The script itself may be on stdin. At the end of input there is nobody left to ask.
+ask() { IFS= read -r answer </dev/tty || { say ""; exit 0; }; }
+
+# Sets $profile to the file a new terminal reads. Fails when that is not known, or a line cannot be added to it safely.
+find_profile() {
+  shell=${SHELL-}
+  case "${shell##*/} $(uname -s)" in
+    "zsh "*) profile=${ZDOTDIR:-${HOME-}}/.zshrc ;;
+    # A macOS terminal starts a login shell, and bash then reads only the first of these.
+    "bash Darwin")
+      for name in .bash_profile .bash_login .profile; do
+        profile=${HOME-}/$name
+        if [ -e "$profile" ] || [ -L "$profile" ]; then break; fi
+        profile=${HOME-}/.bash_profile
+      done ;;
+    "bash "*) profile=${HOME-}/.bashrc ;;
+    *) return 1 ;;
+  esac
+  # PATH cannot hold a directory with a colon, and the line must stay one line.
+  case "$root" in *:* | *'
+'*) return 1 ;; esac
+  case "$profile" in /*) ;; *) return 1 ;; esac
+  # A linked profile usually belongs to a dotfiles repository, which is the person's to edit.
+  if [ -L "$profile" ]; then return 1; fi
+  if [ -e "$profile" ]; then
+    [ -f "$profile" ] && [ -r "$profile" ] && [ -w "$profile" ]
+  else
+    [ -d "${profile%/*}" ] && [ -w "${profile%/*}" ]
+  fi
+}
+
+offer_path() {
+  say ""
+  if ! find_profile; then
+    case "${SHELL-}" in
+      */fish)
+        say "To type smthrs in any directory, run this once in fish:"
+        say "  fish_add_path $(quote "$root/bin")" ;;
+      *)
+        say "Setup cannot safely edit your shell profile. To type smthrs in any directory, add this line to it:"
+        say "  $path_line" ;;
+    esac
+    return
+  fi
+  if grep -Fxq -e "$path_line" "$profile" 2>/dev/null; then
+    say "$profile already puts smthrs on your PATH. Open a new terminal to use it."
+    return
+  fi
+  say "To type smthrs in any directory, add this line to $profile:"
+  say "  $path_line"
+  other=$(command -v smthrs) || other=
+  if [ -n "$other" ]; then say "New terminals will then run it instead of $other."; fi
+  printf 'Add it now? [y/N] '
+  ask
+  case "$answer" in
+    y | Y | yes) ;;
+    *) say "Your profile is unchanged."; return ;;
+  esac
+  # The profile or login shell's choice of startup file may have changed while we waited.
+  chosen=$profile
+  if ! find_profile || [ "$chosen" != "$profile" ]; then
+    say "Your profile changed. No line added."
+    return
+  fi
+  # The first newline ends a last line that has none.
+  if printf '\n# Added by the smthrs installer\n%s\n' "$path_line" >>"$profile"; then
+    say "Added. Open a new terminal to type smthrs."
+  else
+    say "Could not write to $profile. Add the line yourself."
+  fi
+}
+
+# Asks what to open in the directory setup was run from. Smithers decides approvals, and keeps a stricter setting.
+offer_session() {
+  rule="asks before edits and commands"
+  if [ "${SMITHERS_TUI_APPROVE-}" = deny ]; then rule="edits and commands stay denied"; fi
+  say ""
+  say "Open Smithers in $(pwd)?"
+  say ""
+  say "  1  Work on this project: reads files, $rule"
+  # The public pin advances only after publication. Earlier commands have no chat-only plugin.
+  chat=yes
+  case "$version" in 1.0.0-rc.29 | 1.0.0-rc.30) chat=no ;; esac
+  if [ -n "${SMITHERS_BOX-}" ]; then chat=no; fi
+  if [ "$chat" = yes ]; then say "  2  Chat only: the model can't read files or run commands"; fi
+  say "  q  Finish"
+  while :; do
+    printf '\n> '
+    ask
+    case "$answer" in
+      1)
+        case "$version" in
+          1.0.0-rc.29) exec "$root/bin/smthrs" </dev/tty ;;
+          1.0.0-rc.30) exec "$root/bin/smthrs" code </dev/tty ;;
+          *) exec "$root/bin/smthrs" code --plugin workspace </dev/tty ;;
+        esac ;;
+      2) if [ "$chat" = yes ]; then exec "$root/bin/smthrs" </dev/tty; fi ;;
+      q) say_command; return ;;
+    esac
+    if [ "$chat" = yes ]; then say "Type 1, 2 or q."; else say "Type 1 or q."; fi
+  done
 }
 
 uninstall() {
@@ -310,10 +522,28 @@ main() {
   case "$root" in /*) ;; *) die "SMTHRS_INSTALL_DIR must be an absolute path to a directory for this install." ;; esac
   marker=$root/$mark
   lock=$root/.smthrs-lock
+  path_line="export PATH=$(quote "$root/bin"):\"\$PATH\""
   case "$action" in
-    install | repair) set_up ;;
+    setup)
+      [ "$#" = 1 ] && person ||
+        die "Use setup from an interactive terminal in your project, or omit setup to install only."
+      # As for start: the subshell keeps this directory and releases the lock before any question.
+      ( action=install; set_up )
+      say_jj
+      if ! on_path; then offer_path; fi
+      offer_session
+      ;;
+    start)
+      # Keep the installer in its own directory and release its lock before
+      # opening the user's project. Never hand the download pipe to the TUI.
+      [ "$#" = 1 ] && [ -t 1 ] && [ -t 2 ] && [ -z "${CI-}" ] && ( : </dev/tty ) 2>/dev/null ||
+        die "Use start from an interactive terminal in your project, or omit start to install only."
+      ( action=install; set_up; say_steps )
+      exec "$root/bin/smthrs" </dev/tty
+      ;;
+    install | repair) set_up; say_steps ;;
     uninstall) uninstall ;;
-    *) die "Unknown action: $action. Use install, repair or uninstall." ;;
+    *) die "Unknown action: $action. Use install, setup, start, repair or uninstall." ;;
   esac
 }
 

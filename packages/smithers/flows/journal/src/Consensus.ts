@@ -122,7 +122,7 @@ const staleAfterMs = Duration.toMillis(heartbeatStaleAfter)
  * any lease whose heartbeat is still inside the window. It is therefore
  * accepted from a claimant on any host, while the other two stay bound to the
  * host relation that makes them meaningful. `same-host-pid-dead` alone also
- * admits a steal inside the window; see {@link provesDeath}. The observation must carry the
+ * admits a steal or a recovery inside the window; see {@link provesDeath}. The observation must carry the
  * exact instant supplied to the consuming operation: `checkedAtMs` must equal
  * that operation's `nowMs`. A caller that probes at T and calls at T+1 is
  * refused and must build fresh evidence.
@@ -189,7 +189,7 @@ export const matchesEvidence = (
 
 /**
  * Whether evidence proves the owner gone, so a steal need not wait for its
- * lease to go stale.
+ * lease to go stale, and a recovery need not wait for its claim to.
  *
  * The lease stands in for a question a peer cannot ask directly: is the owner
  * still running? A `same-host-pid-dead` probe asks it. The claimant read its
@@ -197,7 +197,8 @@ export const matchesEvidence = (
  * process that does not exist renews no lease and writes nothing, so waiting
  * out `heartbeatStaleAfter` adds no safety. A run whose owner was killed with
  * `SIGKILL` is therefore reclaimed by the next process on the same host at
- * once.
+ * once. A claimant killed between its claim and its activation is the same
+ * case: it can never present its grant, so its claim is released at once.
  *
  * The evidence must still pass {@link matchesEvidence}, which binds the kind
  * to the same host. One more case is excluded here: an owner recorded with the
@@ -438,8 +439,9 @@ export class ConsensusError extends Schema.TaggedError<ConsensusError>()("@smthr
  * Given the claim's grant timestamp, `release` clears only that claim: an
  * owner that claimed its own stale run keeps its ownership when it drops the
  * claim.
- * `recover` clears a *third party's* stale claim after its claimant was proven
- * dead — the relocated `recoverClaim` mechanic. `guard` is the commit-time
+ * `recover` clears a *third party's* claim after its claimant was proven dead,
+ * once the claim is stale or at once when {@link provesDeath} holds — the
+ * relocated `recoverClaim` mechanic. `guard` is the commit-time
  * admission check (R3) `Journal.emitDurable`, `checkpoint`, and `compact`
  * join: it succeeds while the owner holds the run and fails with `fence_lost`
  * otherwise.
@@ -745,7 +747,9 @@ export const makeLocal: Effect.Effect<Service> = Effect.sync(() => {
         ) {
           return rejected("claim_changed")
         }
-        if (lease.claim.claimedAtMs >= nowMs - staleAfterMs) return rejected("claim_fresh")
+        if (!provesDeath(evidence, observer) && lease.claim.claimedAtMs >= nowMs - staleAfterMs) {
+          return rejected("claim_fresh")
+        }
         lease.claim = undefined
         prune(runId, lease)
         return recovered
@@ -791,6 +795,20 @@ export const layerLocal: Layer.Layer<Consensus> = Layer.effect(Consensus, makeLo
 const permitPollMinMs = 50
 
 /**
+ * Takes a free lease as its owner in one step: `claim` and `activate` stamped
+ * with one reading. Returns `false`, changing nothing, when the lease has an
+ * owner or a claim.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export type AcquireLease = (
+  key: string,
+  owner: OwnerId,
+  nowMs: number
+) => Effect.Effect<boolean, ConsensusError>
+
+/**
  * Shares the existing consensus lease lifecycle with named engine resources.
  * The reader is private to the strategy; resource leases never create runs.
  *
@@ -807,11 +825,14 @@ const permitPollMinMs = 50
  * A waiter polls the lease with exponential backoff capped at one heartbeat
  * interval. A release that fails after the work settled is logged, never
  * raised: the work's exit stands and the lease expires by staleness.
+ *
+ * A strategy that persists its leases supplies `acquire`, so an uncontended
+ * permit costs one write transaction to take instead of two.
  * @since 1.0.0
  * @category constructors
  */
 export const resourcePermit = <A, E, R>(
-  strategy: Omit<Service, "withPermit">,
+  strategy: Omit<Service, "withPermit"> & { readonly acquire?: AcquireLease | undefined },
   read: () => Effect.Effect<LocalLease | undefined, ConsensusError>,
   key: string,
   owner: OwnerId,
@@ -827,13 +848,35 @@ export const resourcePermit = <A, E, R>(
     // asked for, so a storage failure here is logged and the lease is left to
     // go stale, where a peer's liveness check recovers it. Dying instead
     // would replace a successful result with an untyped defect.
-    const release = strategy.release(key, owner).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("resource permit release failed; the lease expires by staleness", cause).pipe(
-          Effect.annotateLogs({ resource: key })
+    const bestEffort = (undo: Effect.Effect<void, ConsensusError>) =>
+      undo.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("resource permit release failed; the lease expires by staleness", cause).pipe(
+            Effect.annotateLogs({ resource: key })
+          )
         )
       )
-    )
+    const release = bestEffort(strategy.release(key, owner))
+    // A failed one-step acquisition may still have committed: the connection
+    // can drop before the acknowledgement. The grant stamp tells that lease
+    // from one another permit of the same owner took later. Permits that race
+    // for one key under one owner can share a stamp, so their caller admits
+    // them one at a time, as the engine does.
+    const releaseStamped = (stampMs: number) =>
+      Effect.gen(function*() {
+        const held = (yield* read())?.owner
+        if (held === undefined || held.grantedAtMs !== stampMs || !sameOwner(held.id, owner)) return
+        yield* strategy.release(key, owner)
+      }).pipe(bestEffort)
+    // The write that took the lease may itself have stalled. Leave time for the
+    // first pulse or release and reacquire before entering the body.
+    const confirm = (stampMs: number) =>
+      Effect.map(Clock.currentTimeMillis, (nowMs) => {
+        const age = nowMs - stampMs
+        if (age + Duration.toMillis(heartbeatInterval) >= Duration.toMillis(heartbeatWriteTolerance)) return false
+        confirmedAtMs = stampMs
+        return true
+      })
     const acquire = Effect.gen(function*() {
       // A waiter polls with capped exponential backoff: quick while the
       // holder is likely to finish soon, then no more often than the holder
@@ -845,7 +888,17 @@ export const resourcePermit = <A, E, R>(
           // every poll. Leave the writer available for its owner's heartbeat.
           const lease = yield* restore(read())
           const nowMs = yield* Clock.currentTimeMillis
-          let grant = lease?.owner === undefined && lease?.claim === undefined
+          const free = lease?.owner === undefined && lease?.claim === undefined
+          if (free && strategy.acquire !== undefined) {
+            const acquired = yield* strategy.acquire(key, owner, nowMs).pipe(
+              Effect.onError(() => releaseStamped(nowMs))
+            )
+            if (!acquired) return false
+            if (yield* confirm(nowMs)) return true
+            yield* strategy.release(key, owner)
+            return false
+          }
+          let grant = free
             ? yield* strategy.claim(key, owner, nowMs)
             : rejected("owner_held")
           if (grant._tag === "Rejected") {
@@ -854,7 +907,7 @@ export const resourcePermit = <A, E, R>(
               : { id: lease.claim.id, heartbeatAtMs: lease.claim.claimedAtMs }
             if (held === undefined) return false
             const expired = held.heartbeatAtMs < nowMs - staleAfterMs
-            const localPeer = lease?.claim === undefined && held.id.hostId === owner.hostId && held.id.pid !== owner.pid
+            const localPeer = held.id.hostId === owner.hostId && held.id.pid !== owner.pid
             if (
               (expired || localPeer) &&
               !(yield* restore(isAlive(held.id, { claimant: owner, heartbeatAtMs: held.heartbeatAtMs, nowMs })))
@@ -878,15 +931,7 @@ export const resourcePermit = <A, E, R>(
           const activated = yield* strategy.activate(key, owner, grant.grantedAtMs, activationMs).pipe(
             Effect.onError(() => release)
           )
-          if (activated._tag === "Activated") {
-            // Activation itself may have stalled. Leave time for the first
-            // pulse or release and reacquire before entering the body.
-            const age = (yield* Clock.currentTimeMillis) - activationMs
-            if (age + Duration.toMillis(heartbeatInterval) < Duration.toMillis(heartbeatWriteTolerance)) {
-              confirmedAtMs = activationMs
-              return true
-            }
-          }
+          if (activated._tag === "Activated" && (yield* confirm(activationMs))) return true
           yield* strategy.release(key, owner)
           return false
         }))

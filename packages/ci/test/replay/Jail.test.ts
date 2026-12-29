@@ -51,9 +51,9 @@ import {
 } from "../../src/replay/Confine.vibe"
 import {
   containerPrograms,
-  gitConfig,
   guardedPrograms,
   hooksDirectory,
+  jailedGitConfig,
   prePush,
   pushRefused
 } from "../../src/replay/Environment.ts"
@@ -237,6 +237,12 @@ describe.skipIf(!jailable)("a step in the jail", () => {
         // A version manager finds its versions under the step's own home.
         job("versions", `test "$(readlink "$HOME/.versions/tool")" = ${owner.tool}`),
         job("npm", `test "$(npm config get cache)" = "$HOME/.npm"`),
+        // What a hook manager asks before it installs, as Lefthook and pre-commit do from `prepare`: neither installs
+        // while `core.hooksPath` is set. Then it writes where the repository keeps its hooks.
+        job(
+          "hookmanager",
+          `! git config --global core.hooksPath && ! git config core.hooksPath && hooks="$(git rev-parse --git-path hooks)" && test "$hooks" = .git/hooks && mkdir -p "$hooks" && echo exit > "$hooks/pre-commit"`
+        ),
         job(
           "quiet",
           `test "$GIT_TERMINAL_PROMPT" = 0 && test -z "\${SSH_AUTH_SOCK+set}" && test -z "$(git config --get credential.helper)"`
@@ -257,7 +263,7 @@ describe.skipIf(!jailable)("a step in the jail", () => {
         job("agent", `cat ${owner.runtime}/agent`),
         job("outside", `: > ${outside}/written`),
         job("persons", `: > ${owner.home}/written`),
-        // `--no-verify` skips the hook, so only the jail is left to stop these.
+        // `--no-verify` skips a hook and not the rewrite. Only the jail is left to stop the push URL of a remote's own.
         job("explicit", `git push --no-verify file://${other} HEAD:refs/heads/pushed`),
         job(
           "added",
@@ -1007,7 +1013,7 @@ describe("confine", () => {
       expect(place.daemon).toEqual({})
       expect(readFileSync(join(place.hooks, "pre-push"), "utf8")).toBe(prePush)
       accessSync(join(place.hooks, "pre-push"), constants.X_OK)
-      expect(readFileSync(join(place.home, ".gitconfig"), "utf8")).toBe(gitConfig(place.hooks))
+      expect(readFileSync(join(place.home, ".gitconfig"), "utf8")).toBe(jailedGitConfig)
       // Where a version manager looks for its versions, under the step's own home.
       expect(readdirSync(place.home).sort()).toEqual([".gitconfig", ".versions"])
       expect(readlinkSync(join(place.home, ".versions", "tool"))).toBe(owner.tool)
@@ -1015,7 +1021,7 @@ describe("confine", () => {
       // What every job's home starts as: the hook, the configuration, and where the version manager looks.
       expect(place.template).toBe(join(work, "home", "template"))
       expect(existsSync(join(place.template, hooksDirectory))).toBe(false)
-      expect(readFileSync(join(place.template, ".gitconfig"), "utf8")).toBe(gitConfig(place.hooks))
+      expect(readFileSync(join(place.template, ".gitconfig"), "utf8")).toBe(jailedGitConfig)
       expect(readlinkSync(join(place.template, ".versions", "tool"))).toBe(owner.tool)
       expect(place.links).toEqual([{ path: ".versions/tool", target: owner.tool }])
       expect(place.jail).toEqual({

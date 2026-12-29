@@ -27,7 +27,7 @@ jobs:
       - name: "Validate GitHub Actions workflows"
         uses: "docker://rhysd/actionlint@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f"
         with:
-          "args": ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml .github/workflows/design.yml .github/workflows/product.yml .github/workflows/public-install.yml .github/workflows/uphill.yml .github/workflows/patterns-browser.yml"
+          "args": ".github/workflows/ci.yml .github/workflows/platform.yml .github/workflows/release.yml .github/workflows/release-auth.yml .github/workflows/npm-dist-tag.yml .github/workflows/distribution.yml .github/workflows/reliability.yml .github/workflows/native-windows.yml .github/workflows/drift.yml .github/workflows/recorder.yml .github/workflows/windows-confinement.yml .github/workflows/canary.yml .github/workflows/design.yml .github/workflows/product.yml .github/workflows/public-install.yml .github/workflows/uphill.yml .github/workflows/patterns-browser.yml .github/workflows/mvp-runner.yml"
       - name: "Install Go"
         uses: "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff"
         with:
@@ -292,7 +292,7 @@ jobs:
   "repository":
     name: "repository flows, apps and evals"
     runs-on: "ubuntu-latest"
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: "Start smthrs results"
         run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
@@ -511,6 +511,24 @@ jobs:
           "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
           "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
           "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "MVP app typecheck and lint"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//apps/mvp:typecheck' '//apps/mvp:lint' '//apps/mvp:failureLintTests' '//apps/mvp:workerIoLintTests' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "VibeLang app typecheck and tests"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//apps/vibelang:typecheck' '//apps/vibelang:test' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
       - name: "Project copy drift"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs lint '//:projectCopy' --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
@@ -579,6 +597,159 @@ jobs:
         uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
         with:
           "name": "smthrs-results-repository-0-${{ github.run_attempt }}"
+          "path": "${{ runner.temp }}/smthrs-results"
+          "if-no-files-found": "error"
+  "factory":
+    name: "coding factory and repository automation"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 60
+    steps:
+      - name: "Start smthrs results"
+        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
+        shell: "bash"
+      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+        with:
+          "persist-credentials": "false"
+      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
+      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
+        with:
+          "node-version-file": ".node-version"
+          "cache": "pnpm"
+      - name: "Install certified npm"
+        run: |
+          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = '11.16.0'
+        shell: "bash"
+      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        with:
+          "bun-version": "1.4.1"
+      - run: "pnpm install --frozen-lockfile --ignore-scripts"
+      - uses: "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6"
+      - name: "Install native smithers-jj-export"
+        run: |
+          case "$(uname -s)" in Linux|Darwin|MINGW*|MSYS*)
+            native_suffix=''
+            case "$(uname -s)" in MINGW*|MSYS*) native_suffix='.exe';; esac
+            rustup toolchain install '1.98.0' --profile minimal
+            cargo +1.98.0 build --locked -p 'smithers-ffi' --bin 'smithers-jj-export'
+            mkdir -p "$RUNNER_TEMP/smithers-native"
+            native_path="$RUNNER_TEMP/smithers-native/smithers-jj-export$native_suffix"
+            install -m 755 "target/debug/smithers-jj-export$native_suffix" "$native_path"
+            if [ "$native_suffix" = '.exe' ]; then native_path="$(cygpath -w "$native_path")"; fi
+            printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
+          esac
+        shell: "bash"
+      - name: "Install jj"
+        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
+        with:
+          "tool": "jj-cli@0.39.0"
+      - name: "Initialize colocated jj repository"
+        run: "jj git init --colocate"
+      - name: "Install ripgrep"
+        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
+        with:
+          "tool": "ripgrep@14.1.1"
+      - name: "Install system packages"
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+            fi
+          fi
+        shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium'
+        shell: "bash"
+      - name: "Coding factory and repository automation"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//.smithers/flows:automation' '//.smithers/flows:coding' '//.smithers/flows:codingConfigBun' '//.smithers/flows:codingHostBundle' '//.smithers/flows:codingNative' '//.smithers/flows:codingPolicy' '//.smithers/flows:codingRuntime' '//.smithers/flows:coverageSnapshotFormat' '//.smithers/flows:customerJourneyCli' '//.smithers/flows:customerOnboardingEval' '//.smithers/flows:exampleVerify' '//.smithers/flows:issueSweep' '//.smithers/flows:issueSweepRunner' '//.smithers/flows:issueSweepVm' '//.smithers/flows:issuesFileTree' '//.smithers/flows:landFarm' '//.smithers/flows:memory' '//.smithers/flows:provider' '//.smithers/flows:quality' '//.smithers/flows:recording' '//.smithers/flows:testCoverage' '//.smithers/flows:wiki' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Upload smthrs results"
+        if: always()
+        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+        with:
+          "name": "smthrs-results-factory-0-${{ github.run_attempt }}"
+          "path": "${{ runner.temp }}/smthrs-results"
+          "if-no-files-found": "error"
+  "sites":
+    name: "site and app suites"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 40
+    steps:
+      - name: "Start smthrs results"
+        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
+        shell: "bash"
+      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+        with:
+          "persist-credentials": "false"
+      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
+      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
+        with:
+          "node-version-file": ".node-version"
+          "cache": "pnpm"
+      - name: "Install certified npm"
+        run: |
+          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = '11.16.0'
+        shell: "bash"
+      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        with:
+          "bun-version": "1.4.1"
+      - run: "pnpm install --frozen-lockfile --ignore-scripts"
+      - name: "Install system packages"
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+            fi
+          fi
+        shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium'
+        shell: "bash"
+      - name: "Site and app suites"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//apps/sh:test' '//apps/sh:canaryCheck' '//apps/sh:openSourceTest' '//apps/ci-site:test' '//apps/factory-site:test' '//apps/bazel-site:links' '//apps/patterns-site:links' '//demos:test' '//demos:check' '//demos:lint' '//evals/authoring:validatorTest' '//:fuzz' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Upload smthrs results"
+        if: always()
+        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+        with:
+          "name": "smthrs-results-sites-0-${{ github.run_attempt }}"
           "path": "${{ runner.temp }}/smthrs-results"
           "if-no-files-found": "error"
   "scripts":

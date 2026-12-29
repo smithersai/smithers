@@ -15,6 +15,7 @@
  */
 import { Smithers as S } from "@smthrs/targets"
 import * as ExecSandbox from "@smthrs/targets/ExecSandbox"
+import * as Input from "@smthrs/targets/Input"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as NodeFs from "node:fs"
@@ -27,6 +28,7 @@ import {
   executeEffect,
   ExecutionServices,
   executionServicesLive,
+  failedTestDigest,
   protectedEntries,
   refusedByProtection
 } from "../src/internal/PackageRunner.ts"
@@ -335,6 +337,24 @@ describe("a failure the protection caused", () => {
     }
     expect(refusedByProtection({ ...failure, code: "exit_status", stdout: "", stderr: "EROFS" })).toBe(true)
     expect(refusedByProtection({ ...failure, code: "exit_status", stdout: "", stderr: "test failed" })).toBe(false)
+  })
+
+  it("finds what a failed test file held by its path in the package, among the files the plan read itself", () => {
+    const node = (packagePath: string) =>
+      ({
+        packagePath,
+        declaredInputs: [{
+          files: [
+            { path: "missing.test.ts" },
+            { path: `${packagePath}/linked.test.ts`, digest: "l", link: "elsewhere" },
+            { path: packagePath === "" ? "a.test.ts" : `${packagePath}/a.test.ts`, digest: "a" }
+          ]
+        }]
+      }) as unknown as Parameters<typeof failedTestDigest>[0]
+    const key = Input.digestText("a.test.ts")
+    expect(failedTestDigest(node("pkg"), key)).toBe("a")
+    expect(failedTestDigest(node(""), key)).toBe("a")
+    expect(failedTestDigest(node("pkg"), Input.digestText("linked.test.ts"))).toBeUndefined()
   })
 
   it("keeps passing test names out of the decision to retry with writable installations", () => {

@@ -26,7 +26,7 @@ brew install jj jq
 Install `@smthrs/cli` globally and check the `smthrs` binary version:
 
 ```bash
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 ```
 
@@ -46,7 +46,7 @@ To check for newer releases or upgrade:
 
 ```bash
 smthrs update                  # read-only check against npm next/latest tags (prefers next)
-npm install -g @smthrs/cli@1.0.0-rc.29  # install the documented preview
+npm install -g @smthrs/cli@1.0.0-rc.30  # install the documented preview
 ```
 
 ### Runtime dependencies
@@ -73,17 +73,17 @@ The shebang in `bin/smithers.mjs` pins **Node.js**, because the CLI's durable en
 
 ## The terminal UI
 
-`smthrs tui` opens the interactive terminal coding agent on Node 26.4+ (launched with `--experimental-ffi` for OpenTUI) or on Bun (`SMITHERS_BUN=/path/to/bun`). Launcher precedence: `SMITHERS_TUI_BIN` -> compiled binary -> Bun -> Node.
+The [guided installer](./terminal-install.md) includes the runtime. For npm installations, use Node.js 26.15.1 or later or set `SMITHERS_BUN` to a Bun executable. The CLI bundles the editor. Keep the package directory intact when moving an install.
 
-The CLI ships its native editor bundled (no Zig required); keep the Node package directory intact when relocating an install.
-
-```bash
-smthrs tui                       # open the TUI in the current directory
-smthrs tui ../repo -c            # resume the latest conversation in ../repo
-smthrs tui -m openai:gpt-6-sol   # select a specific chat model
-smthrs tui -p "Summarize README" # print one answer and exit
-smthrs tui --approve ask         # prompt before consequential calls
+```sh
+smthrs try                                       # practice offline
+smthrs code --plugin workspace                   # open the project and confirm edits
+smthrs code --plugin workspace -c                # continue work here
+smthrs code --plugin workspace -p "Explain math.js"
+smthrs -r                                        # choose a conversation
 ```
+
+On 1.0.0-rc.30, omit `--plugin workspace`. In newer builds, plain `smthrs` starts a sandbox. To make project files available to the agent, choose the workspace plugin each time. Print mode denies edits and shell commands by default. Use `/login` to connect a model or `/help` to explore. See [how to reuse a conversation](./save-as-flow.md).
 
 > **Linux `/tmp` mounted `noexec`?** Compiled builds load OpenTUI from `TMPDIR` and fail with `Operation not permitted` on `noexec` mounts (Alpine also needs `libstdc++`). Point `TMPDIR` at an executable directory and verify interactively (`--help` and `--print` do not load OpenTUI):
 > ```bash
@@ -99,7 +99,7 @@ Target commands (`smthrs targets`, `build`, `test`, `lint`, `ci`) evaluate `WORK
 Install locally in the workspace:
 
 ```bash
-npm install --save-dev @smthrs/cli@1.0.0-rc.29 @smthrs/targets@1.0.0-rc.29
+npm install --save-dev @smthrs/cli@1.0.0-rc.30 @smthrs/targets@1.0.0-rc.30
 npx smthrs init hello
 npx smthrs targets
 npx smthrs flow plan hello

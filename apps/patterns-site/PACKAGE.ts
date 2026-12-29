@@ -56,6 +56,7 @@ const links = Smithers.NodeTest({
     Smithers.file("//apps/patterns-site/links.test.mjs"),
     Smithers.file("//apps/patterns-site/flow.test.mjs"),
     Smithers.file("//apps/patterns-site/agent-diff.test.mjs"),
+    Smithers.file("//apps/patterns-site/code-merge.test.mjs"),
     Smithers.file("//apps/patterns-site/cache-evidence.test.mjs"),
     Smithers.file("//apps/patterns-site/cache-inspect.test.mjs"),
     Smithers.file("//apps/patterns-site/component.test.mjs"),

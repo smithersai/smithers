@@ -12,6 +12,8 @@ test("open the same recording from source or generator and keep a local path on 
       await expect(page.getByText("Recording", { exact: true })).toBeVisible()
       await page.getByText("Contribute from a fork").click()
       await expect(page.locator(".sh-repo-nav code")).toContainText("gh repo fork " + owner + "/" + repo + " --clone")
+      await expect(page.locator(".sh-repo-nav code")).toHaveCSS("font-family", /^GeistMono/)
+      await expect(page.locator(".sh-repo-nav code")).toHaveCSS("font-variant-ligatures", "none")
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     }
   }

@@ -17,6 +17,8 @@ import { useLayoutEffect, useRef } from "react";
  * `ChatComposer`'s do, with `@smthrs/ui`'s styles on the page.
  */
 export type CodeEditorProps = {
+  /** The open file's identity. Change it when switching documents to reset selection and Undo history. */
+  readonly fileId?: string;
   readonly value: string;
   /** The person changed the text: the new text, the text it was made on, and their selection after. */
   readonly onChange?: (value: string, edit: { readonly base: string; readonly selection: FieldSelection }) => void;
@@ -136,8 +138,15 @@ function fileText(text: string) {
   return { text, inEditor, selectionIn, apply };
 }
 
+const editorAttributes = (readOnly: boolean, label: string | undefined) => [
+  EditorState.readOnly.of(readOnly),
+  EditorView.editable.of(!readOnly),
+  EditorView.contentAttributes.of({ "aria-label": label ?? "Code", "aria-multiline": "true" }),
+];
+
 /** Edits a file's text in CodeMirror, together with `collaborators`. */
 export function CodeEditor({
+  fileId,
   value,
   onChange,
   onSelectionChange,
@@ -166,8 +175,7 @@ export function CodeEditor({
           keymap.of([...defaultKeymap, ...historyKeymap]),
           theme,
           carets,
-          access.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
-          EditorView.contentAttributes.of({ "aria-label": label ?? "Code", "aria-multiline": "true" }),
+          access.current.of(editorAttributes(readOnly, label)),
           EditorView.updateListener.of((update) => {
             const typed = update.docChanged && !update.transactions.some((transaction) => transaction.annotation(outside));
             if (typed) {
@@ -189,7 +197,7 @@ export function CodeEditor({
       editor.current = null;
       view.destroy();
     };
-  }, []);
+  }, [fileId]);
 
   useLayoutEffect(() => {
     const view = editor.current!;
@@ -216,10 +224,10 @@ export function CodeEditor({
           anchor: inEditor(person.anchor),
           head: inEditor(person.head),
         }))),
-        access.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+        access.current.reconfigure(editorAttributes(readOnly, label)),
       ],
     });
-  }, [value, collaborators, readOnly]);
+  }, [fileId, value, collaborators, readOnly, label]);
 
   return <div ref={host} data-slot="code-editor" className={className} />;
 }

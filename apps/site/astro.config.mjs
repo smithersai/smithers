@@ -7,6 +7,15 @@ import { appDocsAssets } from "./scripts/app-docs-integration.mjs"
 import sidebar from "./src/data/docs-sidebar.json" with { type: "json" }
 import project from "./src/data/project.json" with { type: "json" }
 
+// A wide table scrolls sideways on a phone. It takes keyboard focus only while it does.
+const scrollableTables = `const tables = new ResizeObserver(entries => {
+  for (const { target } of entries) {
+    if (target.scrollWidth > target.clientWidth) target.tabIndex = 0
+    else target.removeAttribute("tabindex")
+  }
+})
+document.querySelectorAll(".sl-markdown-content table").forEach(table => tables.observe(table))`
+
 /**
  * smithers.sh: the landing page at `/` (src/pages/index.astro), the demo
  * request page at `/demo`, and the Starlight documentation at `/docs/**` with
@@ -53,7 +62,15 @@ export default defineConfig({
       customCss: ["../../packages/smithers/ui/design/type.css", "./src/styles/starlight.css", "./src/styles/navigation.css"],
       head: [
         { tag: "meta", attrs: { property: "og:image", content: "https://smithers.sh/media/og.png" } },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Smithers documentation" } },
         { tag: "meta", attrs: { name: "twitter:image", content: "https://smithers.sh/media/og.png" } },
+        { tag: "meta", attrs: { name: "twitter:image:alt", content: "Smithers documentation" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
+        { tag: "meta", attrs: { name: "theme-color", media: "(prefers-color-scheme: light)", content: "#ffffff" } },
+        { tag: "meta", attrs: { name: "theme-color", media: "(prefers-color-scheme: dark)", content: "#141521" } },
+        { tag: "script", attrs: { type: "module" }, content: scrollableTables },
       ],
       expressiveCode: {
         styleOverrides: {

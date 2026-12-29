@@ -72,14 +72,17 @@ test.runIf(enabled)("a person can decline or approve a repository client on the 
         const page = await context.newPage()
         const verifier = randomBytes(32).toString("base64url")
         const challenge = createHash("sha256").update(verifier).digest("base64url")
-        for (const action of ["Cancel", "Authorize"]) {
+        const review = async state => {
           const query = new URLSearchParams({
-            response_type: "code", client_id, redirect_uri: callback, state: action, repo, resource,
+            response_type: "code", client_id, redirect_uri: callback, state, repo, resource,
             code_challenge: challenge, code_challenge_method: "S256", scope: "mcp:read",
           })
           await page.goto(config.authorization_endpoint + "?" + query)
           await see(page.getByRole("heading", { level: 1 })).toContainText("Local CLI")
           await see(page.getByRole("main")).toContainText(repo)
+        }
+        for (const action of ["Cancel", "Authorize"]) {
+          await review(action)
           const button = page.getByRole("button", { name: action, exact: true })
           if (action === "Cancel") await button.press("Enter")
           else await button.click()
@@ -105,6 +108,22 @@ test.runIf(enabled)("a person can decline or approve a repository client on the 
           expect(rpc.status()).toBe(200)
           expect((await rpc.json()).result.protocolVersion).toBe("2025-06-18")
         }
+
+        await page.setViewportSize({ width: 360, height: 640 })
+        await review("expired")
+        await context.clearCookies()
+        await page.keyboard.press("Tab")
+        await see(page.getByRole("link", { name: "Smithers", exact: true })).toBeFocused()
+        await page.keyboard.press("Tab")
+        await see(page.getByRole("button", { name: "Cancel" })).toBeFocused()
+        await page.keyboard.press("Tab")
+        await see(page.getByRole("button", { name: "Authorize" })).toBeFocused()
+        await page.keyboard.press("Enter")
+        const recovery = page.getByRole("link", { name: "Sign in with GitHub" })
+        await see(recovery).toBeFocused()
+        await see(recovery).toBeInViewport()
+        await see(recovery).toHaveAccessibleDescription("Sign in to authorize this agent")
+        await see(page.getByRole("button")).toHaveCount(0)
       } finally { await browser.close() }
     } finally { await server.close() }
   } finally { await runtime.dispose() }

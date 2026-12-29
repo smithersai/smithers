@@ -697,8 +697,8 @@ const stealRefusedSourceId = (
   }:${heartbeatAtMs}`
 
 /**
- * Asks the supplied probe about the owner of a fresh lease, when its
- * answer can prove that owner gone (#3897).
+ * Asks the supplied probe about the owner of a fresh lease, or the claimant
+ * of a fresh claim, when its answer can prove that process gone (#3897).
  *
  * A process killed with `SIGKILL` leaves its run `running` under a lease
  * that stays fresh for `heartbeatStaleAfter`, and a rerun of the same
@@ -1449,16 +1449,17 @@ const claimParked = (
   })
 
 /**
- * Releases another claimant's claim older than the lease, when the liveness
- * check gives that claimant up.
+ * Releases another claimant's claim, when the liveness check gives that
+ * claimant up.
  *
  * A process that died between `claim` and `activate` leaves its claim on a
  * parked or pending row, and every later claim loses to it: the run could
- * never be driven again. A claim older than the lease whose claimant is gone
- * is released first, by the same liveness rule a steal applies to a running
- * owner. A stale claim this owner holds is released without asking: an
- * earlier drive of this run left it, as a stale lease of this owner is in
- * {@link steal}.
+ * never be driven again. Such a claim is released first, by the same liveness
+ * rule a steal applies to a running owner: once it is older than the lease, or
+ * at once when {@link probeFreshOwner} proves its claimant gone. A stale claim
+ * this owner holds is released without asking: an earlier drive of this run
+ * left it, as a stale lease of this owner is in {@link steal}. A fresh one is
+ * kept, because that drive may still activate it.
  */
 const recoverDeadClaim = (
   driver: Driver,
@@ -1467,9 +1468,11 @@ const recoverDeadClaim = (
 ): Effect.Effect<RecoveredClaim | undefined> =>
   Effect.gen(function*() {
     if (row.claim === null || row.claimedAtMs === null) return undefined
-    if (!(row.claimedAtMs < nowMs - Duration.toMillis(Ownership.heartbeatStaleAfter))) return undefined
+    const claimFresh = row.claimedAtMs >= nowMs - Duration.toMillis(Ownership.heartbeatStaleAfter)
     const ownClaim = sameOwner(row.claim, driver.dependencies.owner)
-    if (
+    if (claimFresh) {
+      if ((yield* probeFreshOwner(driver, row.claim, row.claimedAtMs, nowMs)) !== "dead") return undefined
+    } else if (
       !ownClaim &&
       (yield* driver.isAlive(row.claim, {
         claimant: driver.dependencies.owner,

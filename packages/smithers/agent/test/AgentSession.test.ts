@@ -173,6 +173,14 @@ const roleDescriptor = new Descriptor.FlowDescriptor({
   path: "/flows/agents/role"
 })
 
+/** A prompt flow with an ordered seat list: a primary and two fallbacks. */
+const chainDescriptor = new Descriptor.FlowDescriptor({
+  ...agentDescriptor,
+  name: "agents/chain",
+  model: Option.some(["anthropic:first", "anthropic:second", "anthropic:third"]),
+  path: "/flows/agents/chain"
+})
+
 const descriptors = new Map([
   [agentDescriptor.name, agentDescriptor],
   [effortDescriptor.name, effortDescriptor],
@@ -180,7 +188,8 @@ const descriptors = new Map([
   [typedDescriptor.name, typedDescriptor],
   [seatlessDescriptor.name, seatlessDescriptor],
   [autoDescriptor.name, autoDescriptor],
-  [roleDescriptor.name, roleDescriptor]
+  [roleDescriptor.name, roleDescriptor],
+  [chainDescriptor.name, chainDescriptor]
 ])
 
 const registryService = Registry.makeNoop({
@@ -192,7 +201,8 @@ const registryService = Registry.makeNoop({
       typedDescriptor,
       seatlessDescriptor,
       autoDescriptor,
-      roleDescriptor
+      roleDescriptor,
+      chainDescriptor
     ]),
   visible: () => Effect.succeed([]),
   get: (name) =>
@@ -263,6 +273,13 @@ const memoryFlows: ReadonlyArray<ControlRuntime.MemoryFlow> = [
     flowId: "agents/role",
     executionDigest: Descriptor.executionDigest(roleDescriptor),
     description: "A prompt flow whose role its host routes.",
+    deployClass: false,
+    envelope: { capabilities: [], flows: [], budget: {} }
+  },
+  {
+    flowId: "agents/chain",
+    executionDigest: Descriptor.executionDigest(chainDescriptor),
+    description: "A prompt flow with fallback seats.",
     deployClass: false,
     envelope: { capabilities: [], flows: [], budget: {} }
   },
@@ -916,6 +933,31 @@ const unansweredAsk = () => {
   )
   return { answers, catalog, registration }
 }
+
+/**
+ * Waits in real time, as a durable clock does, for a run to reach one of
+ * `statuses`, and says which.
+ *
+ * The deadlines its cases set are wall-clock deadlines, so the wait is one
+ * too. Its bound is the case's own timeout, not a guess at the host's speed:
+ * a loaded host took 26 s to reach a park, and a run that the deadline ends
+ * first still has to settle before the case can read it.
+ */
+const awaitStatusFor = (
+  runtime: ControlRuntime.Service,
+  runId: string,
+  statuses: ReadonlyArray<ControlSchema.RunStatus>
+) =>
+  Effect.gen(function*() {
+    for (let attempt = 0; attempt < 2_500; attempt++) {
+      const status = (yield* runtime.getRun(runId)).status
+      if (statuses.includes(status)) return status
+      yield* Effect.sleep("20 millis")
+    }
+    return yield* Effect.die(
+      `run ${runId} never reached ${statuses.join(" or ")} (still ${(yield* runtime.getRun(runId)).status})`
+    )
+  })
 
 describe("AgentSession", () => {
   it("preserves refusal scope and leaves live seat selection out of durable ordinals", () => {
@@ -2839,31 +2881,6 @@ ctx.done(JSON.stringify(decision))`
     // measured there, admission took 7 s and reaching the park 26 s.
   }, 120_000)
 
-  /**
-   * Waits in real time, as a durable clock does, for a run to reach one of
-   * `statuses`, and says which.
-   *
-   * The deadlines below are wall-clock deadlines, so the wait is one too. Its
-   * bound is the case's own timeout, not a guess at the host's speed: the
-   * loaded host measured above took 26 s to reach a park, and a run that the
-   * deadline ends first still has to settle before the case can read it.
-   */
-  const awaitStatusFor = (
-    runtime: ControlRuntime.Service,
-    runId: string,
-    statuses: ReadonlyArray<ControlSchema.RunStatus>
-  ) =>
-    Effect.gen(function*() {
-      for (let attempt = 0; attempt < 2_500; attempt++) {
-        const status = (yield* runtime.getRun(runId)).status
-        if (statuses.includes(status)) return status
-        yield* Effect.sleep("20 millis")
-      }
-      return yield* Effect.die(
-        `run ${runId} never reached ${statuses.join(" or ")} (still ${(yield* runtime.getRun(runId)).status})`
-      )
-    })
-
   /** Launches `flowId` under an approved deadline of `deadline` milliseconds. */
   const launchWithDeadline = (flowId: string, input: unknown, deadline: number, key: string) =>
     Effect.gen(function*() {
@@ -3480,6 +3497,8 @@ interface Routed {
   readonly status?: ControlSchema.RunStatus
   /** Every seat id the host was asked to resolve, in order. */
   readonly resolved: ReadonlyArray<string>
+  /** Every seat id whose model was called, in order. */
+  readonly called: ReadonlyArray<string>
   readonly requests: ReadonlyArray<ModelRequest.ModelRequest>
   readonly trail: ReadonlyArray<JournalEvent.Entry>
 }
@@ -3506,20 +3525,42 @@ const routedRun = (options: {
   readonly accepted?: ((resolved: ReadonlyArray<string>) => Effect.Effect<void>) | undefined
   /** A host that refuses asks, whose run asks once and must not park. */
   readonly refusing?: boolean | undefined
+  /** The seats the host has no credential for. Read at each resolve. */
+  readonly missing?: ReadonlySet<string> | undefined
+  /** The provider's refusal of a seat's nth call, or none to answer it. */
+  readonly refuses?: ((id: string, call: number) => ModelError.ModelError | undefined) | undefined
+  /** The cells the model answers with, in place of `ctx.done` alone. */
+  readonly cells?: ReadonlyArray<string> | undefined
 }): Promise<Routed> =>
   Effect.runPromise(
     Effect.gen(function*() {
       const gate = yield* Deferred.make<void>()
       const resolved: Array<string> = []
       const captured: Array<Captured> = []
+      const called: Array<string> = []
       const model = scripted(
-        options.park === undefined && options.refusing !== true ? [`ctx.done("routed")`] : askThenDone,
+        options.cells ??
+          (options.park === undefined && options.refusing !== true ? [`ctx.done("routed")`] : askThenDone),
         captured
       )
+      const modelOf = (id: string) =>
+        Model.make({
+          stream: (request) =>
+            Stream.suspend(() => {
+              called.push(id)
+              const refusal = options.refuses?.(id, called.filter((seatId) => seatId === id).length)
+              return refusal === undefined ? model.stream(request) : Stream.fail(refusal)
+            })
+        })
       const resolve: SeatResolver.Service["resolve"] = (id) =>
         Effect.suspend(() => {
           resolved.push(id)
-          return seat(model)(id)
+          if (options.missing?.has(id) === true) {
+            return Effect.fail(new Seat.SeatUnresolved({ seat: id, message: `${id} has no credential` }))
+          }
+          return Effect.map(seat(modelOf(id))(id), (made) =>
+            // Seats that share a model share its refusals, so a chain names its own.
+            options.refuses === undefined ? made : Seat.make({ ...made, modelId: Seat.modelIdOf(id) }))
         })
       return yield* Effect.gen(function*() {
         const control = yield* Control.Control
@@ -3535,7 +3576,7 @@ const routedRun = (options: {
           idempotencyKey: `run:${options.flowId}`
         }))
         if (Exit.isFailure(launched)) {
-          return { refusal: Cause.squash(launched.cause), resolved, requests: [], trail: [] }
+          return { refusal: Cause.squash(launched.cause), resolved, called, requests: [], trail: [] }
         }
         const receipt = launched.value
         if (receipt._tag !== "Accepted" || receipt.runId === undefined) {
@@ -3554,6 +3595,7 @@ const routedRun = (options: {
         return {
           status: options.status,
           resolved,
+          called,
           requests: captured.map((entry) => entry.request),
           trail: page.entries
         }
@@ -3572,6 +3614,18 @@ const routedRun = (options: {
     }).pipe(Effect.scoped)
   )
 
+/** A refusal that spends one model and nothing else, so the run goes to its next seat. */
+const outOfCredit = new ModelError.ModelError({
+  code: "out_of_credit",
+  message: "the account is empty",
+  httpStatus: 402,
+  quotaScope: "model"
+})
+
+/** The settled failure of a run, as an operator reads it. */
+const failureOf = (trail: ReadonlyArray<JournalEvent.Entry>): string =>
+  JSON.stringify(trail.find((entry) => entry.eventType === "control.run.failed")?.payload)
+
 const seatRouted = (trail: ReadonlyArray<JournalEvent.Entry>) =>
   trail.filter((entry) => entry.eventType === "control.agent.seat-routed")
 
@@ -3580,6 +3634,109 @@ const routeSettled = (trail: ReadonlyArray<JournalEvent.Entry>) =>
     entry.eventType === "control.agent.decision-settled" &&
     (entry.payload as { readonly classifier?: unknown }).classifier === "seat/route"
   )
+
+describe("AgentSession ordered fallback seats", () => {
+  const chain = (
+    options: Omit<Parameters<typeof routedRun>[0], "flowId" | "judge">
+  ) => routedRun({ flowId: "agents/chain", judge: scriptedCompletionJudge, ...options })
+
+  it("launches and answers on its primary when no fallback can be resolved", async () => {
+    const run = await chain({
+      status: "completed",
+      missing: new Set(["anthropic:second", "anthropic:third"]),
+      refuses: () => undefined
+    })
+
+    expect(run.refusal).toBeUndefined()
+    // The launch checks the primary, and the run resolves it once more.
+    expect(run.resolved).toEqual(["anthropic:first", "anthropic:first"])
+    expect(run.called).toEqual(["anthropic:first"])
+  })
+
+  it("still refuses the launch when its primary cannot be resolved", async () => {
+    const run = await chain({ status: "failed", missing: new Set(["anthropic:first"]) })
+
+    expect(run.refusal).toBeInstanceOf(ControlError.LaunchFailed)
+    expect(run.refusal).toMatchObject({
+      message: "anthropic:first has no credential",
+      cause: { seat: "anthropic:first" }
+    })
+    expect(run.called).toEqual([])
+  })
+
+  it("skips a fallback it cannot resolve for the next one", async () => {
+    const run = await chain({
+      status: "completed",
+      missing: new Set(["anthropic:second"]),
+      refuses: (id) => id === "anthropic:first" ? outOfCredit : undefined
+    })
+
+    expect(run.called).toEqual(["anthropic:first", "anthropic:third"])
+    expect(run.resolved.slice(2)).toEqual(["anthropic:second", "anthropic:third"])
+  })
+
+  it("fails with the provider's refusal and names every fallback it could not resolve", async () => {
+    const run = await chain({
+      status: "failed",
+      missing: new Set(["anthropic:second", "anthropic:third"]),
+      refuses: () => outOfCredit
+    })
+
+    expect(run.called).toEqual(["anthropic:first"])
+    const failure = failureOf(run.trail)
+    expect(failure).toContain("the account is empty")
+    expect(failure).toContain("anthropic:second has no credential")
+    expect(failure).toContain("anthropic:third has no credential")
+  })
+
+  it("does not blame a fallback an earlier, answered call skipped", async () => {
+    const run = await chain({
+      status: "failed",
+      missing: new Set(["anthropic:second"]),
+      cells: [`console.log("frame one")`],
+      // The first frame overflows the primary and is answered by the third
+      // seat. The second frame's refusal is one no other seat could answer.
+      refuses: (id, call) =>
+        id !== "anthropic:first" ? undefined : new ModelError.ModelError(
+          call === 1
+            ? { code: "context_overflow", message: "too long", httpStatus: 400 }
+            : { code: "invalid_request", message: "the request is malformed", httpStatus: 400 }
+        )
+    })
+
+    expect(run.called).toEqual(["anthropic:first", "anthropic:third", "anthropic:first"])
+    expect(failureOf(run.trail)).toContain("the request is malformed")
+    expect(failureOf(run.trail)).not.toContain("unavailable fallback seats")
+  })
+
+  it("fails a resumed run whose answering fallback is gone, and buys no second answer", async () => {
+    const missing = new Set<string>()
+    const run = await chain({
+      status: "failed",
+      missing,
+      refuses: (id) => id === "anthropic:first" ? outOfCredit : undefined,
+      park: { beforeResume: () => void missing.add("anthropic:second") }
+    })
+
+    expect(run.called).toEqual(["anthropic:first", "anthropic:second"])
+    expect(failureOf(run.trail)).toContain("SeatUnresolved")
+    expect(failureOf(run.trail)).toContain("anthropic:second has no credential")
+  })
+
+  it("replays a skipped fallback as skipped, though it resolves by the resume", async () => {
+    const missing = new Set(["anthropic:second"])
+    const run = await chain({
+      status: "completed",
+      missing,
+      refuses: (id) => id === "anthropic:first" ? outOfCredit : undefined,
+      park: { beforeResume: () => void missing.clear() }
+    })
+
+    // The first frame is the third seat's on both passes; only the second
+    // frame, which nothing recorded yet, may ask the seat that came back.
+    expect(run.called).toEqual(["anthropic:first", "anthropic:third", "anthropic:second"])
+  })
+})
 
 describe("AgentSession on a host nobody answers", () => {
   it("refuses an ask in-frame with a typed failure, registers no approval, and never parks", async () => {
@@ -3866,6 +4023,94 @@ ctx.done("approved=" + decision.approved)`
     expect(typed("control.agent.model-settled")).toHaveLength(2)
     expect(new Set(trail.map((entry) => `${entry.sourceId}/${entry.sourceSeq}`)).size).toBe(trail.length)
   })
+
+  it("fails a resumed run whose child lost its answering fallback, and buys no second answer", {
+    timeout: 60_000
+  }, async () => {
+    const chained = new Descriptor.FlowDescriptor({
+      ...worker,
+      model: Option.some(["anthropic:child-first", "anthropic:child-second"])
+    })
+    const asked = { parent: [] as Array<ModelRequest.ModelRequest>, child: [] as Array<ModelRequest.ModelRequest> }
+    const answers = twoRuns({
+      parent: [
+        `const answer = await ctx.call("worker", { args: "in the log" })
+console.log("child said " + JSON.stringify(answer))`,
+        `ctx.done("carried on")`
+      ],
+      child: [`const saved = await ctx.call("note/save", { text: "from the child" })
+ctx.done("saved " + saved.saved)`]
+    }, asked)
+    const called: Array<string> = []
+    const missing = new Set<string>()
+    const notes: Array<string> = []
+    const run = await Effect.runPromise(
+      Effect.gen(function*() {
+        const gate = yield* Deferred.make<void>()
+        const toolStarted = yield* Deferred.make<void>()
+        return yield* Effect.gen(function*() {
+          const control = yield* Control.Control
+          const runtime = yield* ControlRuntime.ControlRuntime
+          const runs = yield* RunStore.RunStore
+          const journal = yield* Journal.Journal
+          const card = yield* control.plan({ flowId: "agents/notes", input: {} })
+          yield* control.approve(card.approval)
+          const receipt = yield* control.run({
+            _tag: "Plan",
+            planId: card.planId,
+            digest: card.digest,
+            envelope: card.envelope,
+            idempotencyKey: "run:lost-child-seat"
+          })
+          if (receipt._tag !== "Accepted" || receipt.runId === undefined) {
+            return yield* Effect.die("expected an accepted run")
+          }
+          const runId = receipt.runId
+          // The child's answer is recorded and its cell is inside the tool.
+          yield* Deferred.await(toolStarted)
+          yield* control.pause({ runId, idempotencyKey: "pause:lost-child-seat", reason: "lunch" })
+          missing.add("anthropic:child-second")
+          yield* Deferred.succeed(gate, void 0)
+          for (let attempt = 0; attempt < 2_000 && (yield* runs.get(runId)).owner !== null; attempt++) {
+            yield* Effect.sleep("1 millis")
+          }
+          yield* control.resume({ runId, idempotencyKey: "resume:lost-child-seat" })
+          const status = yield* awaitStatusFor(runtime, runId, ["completed", "failed"])
+          yield* journal.flush
+          const page = yield* journal.entries({ runId: JournalEvent.RunId.make(runId), limit: 10_000 })
+          return { status, trail: page.entries }
+        }).pipe(Effect.provide(stack({
+          resolve: (id) =>
+            missing.has(id)
+              ? Effect.fail(new Seat.SeatUnresolved({ seat: id, message: `${id} has no credential` }))
+              : Effect.map(
+                seat(Model.make({
+                  stream: (request) =>
+                    Stream.suspend(() => {
+                      called.push(id)
+                      return id === "anthropic:child-first" ? Stream.fail(outOfCredit) : answers.stream(request)
+                    })
+                }))(id),
+                (made) => Seat.make({ ...made, modelId: Seat.modelIdOf(id) })
+              ),
+          notes,
+          gate,
+          toolStarted,
+          registry: Registry.makeNoop({
+            ...registry,
+            visible: () => Effect.succeed([chained]),
+            getOption: (name) => name === chained.name ? Effect.succeed(Option.some(chained)) : registry.getOption(name)
+          }),
+          markdownChildren: true
+        })))
+      }).pipe(Effect.scoped)
+    )
+
+    expect(called).toEqual(["anthropic:test-model", "anthropic:child-first", "anthropic:child-second"])
+    expect(notes).toEqual([])
+    expect(failureOf(run.trail)).toContain("anthropic:child-second has no credential")
+    expect(failureOf(run.trail)).toContain("SeatUnresolved")
+  })
 })
 
 describe("AgentSession seat routing", () => {
@@ -3924,20 +4169,25 @@ describe("AgentSession seat routing", () => {
 
     expect(questions).toHaveLength(1)
     expect(questions[0]).not.toContain("phase")
-    expect(run.resolved).toEqual(["opus", "sol"])
+    expect(run.resolved).toEqual(["opus"])
     expect(run.resolved).not.toContain("coding/plan")
     expect(seatRouted(run.trail)[0]!.payload).toMatchObject({ seat: "opus", backups: ["sol"] })
   })
 
-  it("starts on the routed seat with its backups as the fallbacks", async () => {
+  it.each([
+    { name: "resolves only the routed seat when it answers", refused: false, seats: ["opus"] },
+    { name: "falls back to the routed backup when the seat is refused", refused: true, seats: ["opus", "sol"] }
+  ])("starts on the routed seat with its backups as the fallbacks: $name", async ({ refused, seats }) => {
     const run = await routedRun({
       flowId: "agents/auto",
       judge: routingJudge({ routed: 0 }),
       catalog: catalogOf(["opus", "sol", "luna"]),
-      status: "completed"
+      status: "completed",
+      refuses: (id) => refused && id === "opus" ? outOfCredit : undefined
     })
 
-    expect(run.resolved).toEqual(["opus", "sol"])
+    expect(run.resolved).toEqual(seats)
+    expect(run.called).toEqual(seats)
     expect(seatRouted(run.trail)[0]!.payload).toMatchObject({ seat: "opus", backups: ["sol"] })
   })
 
@@ -3949,7 +4199,7 @@ describe("AgentSession seat routing", () => {
       status: "completed"
     })
 
-    expect(run.resolved).toEqual(["fable", "sol"])
+    expect(run.resolved).toEqual(["fable"])
     const payload = seatRouted(run.trail)[0]!.payload
     expect(payload).toMatchObject({ seat: "fable", backups: ["sol"] })
     expect(payload).not.toHaveProperty("panel")

@@ -280,6 +280,7 @@ const test = Smithers.Shell.Test({
     Smithers.file("test/support/bin.ts"),
     Smithers.file("test/support/backend-fixture.ts"),
     Smithers.file("test/temporaryEnvironment.ts"),
+    Smithers.file("test/fixtures/await-host-release.ts"),
     Smithers.file("test/fixtures/cli-exit-observer.ts"),
     Smithers.file("test/fixtures/external-peer-scenario.ts"),
     Smithers.file("test/fixtures/native-control-external-peer.ts"),
@@ -352,7 +353,7 @@ const nativeSources = Smithers.Filegroup({
  */
 const docsSources = Smithers.Filegroup({
   srcs: [
-    Smithers.glob("src/**/*.ts"),
+    Smithers.glob("src/**/*.{ts,vibe}"),
     Smithers.file("README.md"),
     Smithers.file("package.json"),
     Smithers.glob("docs/*.md")
@@ -472,6 +473,8 @@ const cliInstall = Smithers.NodeTest({
   ]),
   srcs: [
     Smithers.file("//packages/smithers/scripts/install-terminal.sh"),
+    Smithers.file("//packages/smithers/scripts/install-terminal.lock.json"),
+    Smithers.file("//packages/smithers/scripts/lock-terminal.mjs"),
     Smithers.file("//packages/smithers/scripts/install-cli.mjs"),
     Smithers.file("//packages/smithers/scripts/build-cli.mjs")
   ]

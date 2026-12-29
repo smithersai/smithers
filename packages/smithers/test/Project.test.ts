@@ -9,11 +9,20 @@
  */
 import { Effect } from "effect"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as Project from "../src/Project.ts"
 
 const staged: Array<string> = []
@@ -30,6 +39,7 @@ const project = (...markers: ReadonlyArray<string>): string => {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   while (staged.length > 0) rmSync(staged.pop()!, { recursive: true, force: true })
 })
 
@@ -104,6 +114,29 @@ it("reads the wiki's decisions pages under .smithers/wiki/ as 1.0 state", () => 
   expect(Project.legacyState(both)).toEqual([])
   mkdirSync(join(both, ".smithers", "prompts"))
   expect(Project.legacyState(both)).toEqual([join(both, ".smithers")])
+})
+
+it.skipIf(process.platform === "win32")("never reads the person's own ~/.smithers as a 0.x project", () => {
+  // No repository between the project and the home directory, as in a folder a new person just made.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "smithers-home-")))
+  const link = `${home}-link`
+  symlinkSync(home, link)
+  staged.push(home, link)
+  const folder = join(home, "code", "hello")
+  mkdirSync(folder, { recursive: true })
+  mkdirSync(join(home, ".smithers", "tui", "sessions"), { recursive: true })
+
+  for (const named of [home, link]) {
+    vi.stubEnv("HOME", named)
+    expect(Project.legacyState(folder)).toEqual([])
+    expect(Project.legacyRoot(undefined, folder)).toBe(folder)
+  }
+
+  // A 0.x project below home, and a run database in home, are still found.
+  mkdirSync(join(home, "code", ".smithers", "workflows"), { recursive: true })
+  writeFileSync(join(home, "smithers.db"), "")
+  expect(Project.legacyState(folder)).toEqual([join(home, "code", ".smithers"), join(home, "smithers.db")])
+  expect(Project.legacyRoot(undefined, folder)).toBe(join(home, "code"))
 })
 
 describe("the project root", () => {

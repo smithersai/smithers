@@ -235,6 +235,39 @@ describe("ShardServer", () => {
       }
     }))
 
+  it.effect("reads a store whose methods use `this`", () =>
+    Effect.gen(function*() {
+      class ClassStore implements ShardServer.ShardStore {
+        private readonly inner = ShardServer.memoryStore()
+        atomic<A>(body: () => A): A {
+          return this.inner.atomic(body)
+        }
+        head() {
+          return this.inner.head()
+        }
+        setHead(head: ShardServer.Head) {
+          this.inner.setHead(head)
+        }
+        receipt(key: ShardProtocol.CommandKey) {
+          return this.inner.receipt(key)
+        }
+        putReceipt(key: ShardProtocol.CommandKey, receipt: ShardServer.Receipt) {
+          this.inner.putReceipt(key, receipt)
+        }
+        append(entry: ShardProtocol.Entry) {
+          this.inner.append(entry)
+        }
+        read(after: number, limit: number) {
+          return this.inner.read(after, limit)
+        }
+        dropThrough(seq: number) {
+          this.inner.dropThrough(seq)
+        }
+      }
+      const server = ShardServer.make({ shard, store: new ClassStore() })
+      expect(yield* server.snapshot(shard)).toEqual({ position: { shard, epoch: 0, seq: 0 }, state: null })
+    }))
+
   it.effect("refuses a request for another shard", () =>
     Effect.gen(function*() {
       const server = ShardServer.make({ shard })

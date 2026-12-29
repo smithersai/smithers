@@ -204,7 +204,8 @@ everyone.
 **What to change.** The owner of a failed activation should call `abandonClaim`,
 which is why the two-phase path releases its claim when activation loses. For a
 claimant that will not come back, `recoverClaim` clears the claim once it is
-older than `heartbeatStaleAfter` and evidence confirms the claimant is gone. A
+older than `heartbeatStaleAfter` and evidence confirms the claimant is gone.
+`same-host-pid-dead` evidence clears it at once. With any other evidence, a
 claim still inside the window reports `ClaimFresh`.
 
 ## Conflict from a replayed put

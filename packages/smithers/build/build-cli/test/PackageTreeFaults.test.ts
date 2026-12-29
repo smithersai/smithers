@@ -287,6 +287,23 @@ describe.skipIf(process.platform === "win32")("portal census", () => {
     }
   }
 
+  it("still records an outside link when jj has a Git store but no readable checkout", async () => {
+    const store = NodePath.join(base, "store")
+    ChildProcess.execFileSync("git", ["init", "--bare", "--quiet", store])
+    await writeFile(".jj/repo/store/git_target", store)
+    await Fs.writeFile(NodePath.join(outside, "note"), "original")
+    await Fs.symlink(outside, NodePath.join(root, "portal"))
+    const snapshot = await PackageTree.snapshotPortals(root, ".flows")
+    try {
+      expect(snapshot.portals.map((portal) => portal.link)).toEqual(["portal"])
+      await Fs.writeFile(NodePath.join(outside, "note"), "changed")
+      expect(await PackageTree.revertChangedPortals(snapshot)).toEqual(["portal/note"])
+      expect(await Fs.readFile(NodePath.join(outside, "note"), "utf8")).toBe("original")
+    } finally {
+      await PackageTree.releasePortals(snapshot)
+    }
+  })
+
   it("refuses a portal whose target crosses the entry cap, before and after the body runs", async () => {
     await fill(NodePath.join(outside, "big"), PackageTree.portalEntryCap + 1)
     await Fs.symlink(NodePath.join(outside, "big"), NodePath.join(root, "portal"))
@@ -538,6 +555,26 @@ describe.skipIf(process.platform === "win32")("materializeManifest publication",
       entries: manifest.entries.map((entry) => ({ ...entry, executable: true }))
     })
     expect((await Fs.stat(NodePath.join(root, "out/run.sh"))).mode & 0o777).toBe(0o755)
+  })
+
+  it("restores an executable entry beside a link with execute permission", async () => {
+    await writeFile("out/run.sh", "#!/bin/sh\n")
+    await Fs.chmod(NodePath.join(root, "out/run.sh"), 0o755)
+    await Fs.symlink("run.sh", NodePath.join(root, "out/start"))
+    const manifest = await captured({ "note.txt": "read me\n" })
+    await PackageTree.materializeManifest(root, ".flows", manifest)
+    expect((await Fs.stat(NodePath.join(root, "out/run.sh"))).mode & 0o777).toBe(0o755)
+    expect((await Fs.stat(NodePath.join(root, "out/note.txt"))).mode & 0o777).toBe(0o644)
+    expect(await Fs.readlink(NodePath.join(root, "out/start"))).toBe("run.sh")
+  })
+
+  it("reports the first of several copies that fail together", async () => {
+    const manifest = await captured({ "a.txt": "a\n", "b.txt": "b\n" })
+    const failures = ["EIO", "ENOSPC"]
+    const io: PackageTree.TreeIo = { ...Fs, copyFile: () => Promise.reject(errnoError(failures.shift()!)) }
+    await expect(PackageTree.materializeManifest(root, ".flows", manifest, io)).rejects.toMatchObject({ code: "EIO" })
+    expect(failures).toEqual([])
+    expect(await leftovers()).toEqual([])
   })
 
   it("tolerates a host that cannot sync the parent directory", async () => {

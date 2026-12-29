@@ -107,7 +107,7 @@
   position: sticky;
   top: 3.25rem;
   z-index: 10;
-  background: var(--surface, #fffefa);
+  background: var(--surface);
   border-radius: 10px 10px 0 0;
 }
 .branch-screen[data-workspace="true"] .sui-repo-file > .sui-repo-toolbar { top: 0; }

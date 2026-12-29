@@ -19,6 +19,7 @@ import {
   type Toolchain,
   treeOf
 } from "../contract/Inventory.vibe"
+import { carriedSetup, isJobSetup } from "../inventory/Setup.vibe"
 import { type Variant, variantsOf } from "./Expressions.vibe"
 
 /**
@@ -72,11 +73,11 @@ export const chooseToolchains = (inventory: Ci): Choice => {
   // choice, never the repository's: counting them would make a second run write a different workflow.
   // Versioned runtime actions belong to a particular job. Never import a pin from an
   // excluded job or install its tools on a runner shared with an unrelated job.
-  const scoped = new Set(inventory.toolchains.filter((tool) => {
-    const action = tool.action?.split("@")[0]?.toLowerCase()
-    return tool.source !== generatedWorkflow &&
-      (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")
-  }))
+  const scoped = new Set(
+    inventory.toolchains.filter((tool) =>
+      tool.source !== generatedWorkflow && tool.action !== undefined && isJobSetup(tool.action)
+    )
+  )
   const ordered = inventory.toolchains
     .filter((tool) => !scoped.has(tool))
     .filter((toolchain) => toolchain.source !== generatedWorkflow)
@@ -117,15 +118,36 @@ export const chooseToolchains = (inventory: Ci): Choice => {
   // off, even if its version comes from a different job or from build.zig.zon.
   const zig = own.filter((tool) => tool.name === "zig" && ownerOf(tool) !== undefined)
   const disabled = zig.some((tool) => tool.disableZigCache === true)
+  // Share an installation only when the jobs agree on the action pin and literal settings.
+  const setupOf = (name: string): Pick<Toolchain, "setup" | "with"> | "differs" | "per-job" | undefined => {
+    const steps = own.filter((tool) => tool.name === name && ownerOf(tool) !== undefined)
+    const [first] = steps
+    if (first?.action === undefined || carriedSetup(first.action)?.tool !== name) return undefined
+    const keys = new Map<string, string>()
+    for (const tool of steps) {
+      // A missing version asks for the action's default. It cannot share a version input with a pinned release.
+      const key = JSON.stringify([tool.action, tool.with ?? {}, tool.version !== undefined])
+      if (!tool.job || !tool.action || carriedSetup(tool.action)?.tool !== name || key.includes("${{")) return "differs"
+      const prior = keys.get(tool.job)
+      if (prior !== undefined && prior !== key) return "differs"
+      keys.set(tool.job, key)
+    }
+    if (new Set(keys.values()).size > 1) return "per-job"
+    return { setup: first.action, ...(first.with === undefined ? {} : { with: first.with }) }
+  }
+  const separate = new Set<string>()
   const repository = [...chosen.values()]
     .sort((left, right) => left.name < right.name ? -1 : 1)
     .map((toolchain): Toolchain => {
       const version = literalOf(toolchain) ?? fallbackOf(toolchain.name)
+      const setup = setupOf(toolchain.name)
+      if (setup === "per-job") separate.add(toolchain.name)
       return {
         name: toolchain.name,
         source: toolchain.source,
         ...(version === undefined ? {} : { version }),
-        ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {})
+        ...(toolchain.name === "zig" && disabled ? { disableZigCache: true } : {}),
+        ...(typeof setup === "string" ? {} : setup)
       }
     })
   const toolsOf = (job: Job, variant: Variant): ReadonlyArray<Toolchain> => {
@@ -134,17 +156,36 @@ export const chooseToolchains = (inventory: Ci): Choice => {
     const defaults = repository.filter((tool) => !local.some((other) => other.name === tool.name))
     return [...defaults.map((tool) => {
       const named = filledFor(job, tool.name, variant)
+      if (separate.has(tool.name)) {
+        const ownStep = named ?? byJob.get(job.id)?.find((entry) => entry.name === tool.name)
+        if (ownStep?.action === undefined) return tool
+        const version = filledOf(ownStep, variant)
+        return {
+          name: tool.name,
+          source: ownStep.source,
+          setup: ownStep.action,
+          ...(version === undefined ? {} : { version }),
+          ...(ownStep.with === undefined ? {} : { with: ownStep.with })
+        }
+      }
       return named === undefined ? tool : {
         ...tool,
         source: named.source,
         version: filledOf(named, variant) as string
       }
-    }), ...local.map((tool) =>
-      tool.version === undefined ? tool : { ...tool, version: expand(tool.version, variant) }
-    )]
+    }), ...local.map((tool) => ({
+      ...tool,
+      ...(tool.version === undefined ? {} : { version: expand(tool.version, variant) }),
+      ...(tool.with === undefined ? {} : {
+        with: Object.fromEntries(Object.entries(tool.with).map(([name, held]) => [name, expand(held, variant)]))
+      })
+    }))]
   }
 
-  const notes: Array<string> = []
+  const notes: Array<string> = repository.filter((tool) => setupOf(tool.name) === "differs").map((tool) =>
+    `${tool.name} is not installed by the generated workflow: its jobs set it up with inputs that differ or that ` +
+    `only the original workflow can fill in, so its steps run with what the runner has.`
+  )
   if (disabled && zig.some((tool) => !tool.disableZigCache)) {
     notes.push("Zig setup shares one cache setting across jobs. A job turned caching off, so it stays off for all.")
   }
@@ -165,7 +206,7 @@ export const chooseToolchains = (inventory: Ci): Choice => {
       continue
     }
     const variants = variantsOf(job)
-    if (variants.every((variant) => filledOf(toolchain, variant) === undefined)) {
+    if (!separate.has(name) && variants.every((variant) => filledOf(toolchain, variant) === undefined)) {
       notes.push(`${name}: ${job.id} sets it up with no version smithers-ci can read, so its steps run with ${runs}.`)
     }
     for (const variant of variants) {

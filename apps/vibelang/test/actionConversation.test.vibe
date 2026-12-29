@@ -1,0 +1,60 @@
+// A sandbox action runs in its host's conversation unless its input names another.
+import { expect, it } from "@effect/vitest"
+import { Actions } from "../src/actions/Actions.vibe"
+import { MockActions, type Principal } from "../src/actions/MockActions.vibe"
+import { ConversationRead, Factory } from "../src/core/Factory.vibe"
+
+const person = { id: "4", login: "rira", role: "contributor" }
+const snapshot = {
+  id: "box", generation: 1, sequence: 1, status: "running", role: "contributor",
+  allowance: 60, used: 0, remaining: 60, resetAt: 0, output: "",
+}
+
+/** Runs each command to its end and answers the conversation each sandbox call received. */
+effect function conversationsOf(principal: Principal, commands: ReadonlyArray<string>) {
+  const calls: Array<string> = []
+  const factory = {
+    mode: "mock",
+    accounts: { choose: () => Effect.succeed(person), current: () => Effect.succeed(person) },
+    startSandbox: (conversation: string) => Effect.sync(() => { calls.push(`start ${conversation}`); return snapshot }),
+    stopSandbox: (conversation: string) => Effect.sync(() => { calls.push(`stop ${conversation}`); return snapshot }),
+    sandboxCommand: (conversation: string) => Effect.sync(() => { calls.push(`run ${conversation}`); return "ok" }),
+  } as unknown as Factory.Shape
+  const reader = { read: () => Effect.die("unused") } as unknown as ConversationRead.Shape
+  const services = Layer.mergeAll(Layer.succeed(Factory, factory), Layer.succeed(ConversationRead, reader))
+  const actions = Context.get(try Layer.build(Layer.provide(MockActions(principal), services)), Actions)
+  for (const command of commands) {
+    const id = try actions.command(command)
+    try Stream.runDrain(Stream.takeUntil(actions.follow(id), (run) => run.state !== "queued" && run.state !== "running"))
+  }
+  return calls
+}
+
+const room: Principal = { role: "contributor", actor: "person", conversation: "room-7" }
+
+it.live("runs every sandbox command in the host's conversation", () => scoped(effect {
+  const calls = try conversationsOf(room, [
+    "/sandbox",
+    `/sandbox-stop {"generation":1}`,
+    `/sandbox-run {"command":"ls","generation":1}`,
+  ])
+  try Effect.try(() => expect(calls).toEqual(["start room-7", "stop room-7", "run room-7"]))
+}))
+
+it.live("keeps a conversation the input names", () => scoped(effect {
+  const calls = try conversationsOf(room, [
+    `/sandbox {"conversation":"other"}`,
+    `/sandbox-stop {"conversation":"other","generation":1}`,
+    `/sandbox-run {"conversation":"other","command":"ls","generation":1}`,
+  ])
+  try Effect.try(() => expect(calls).toEqual(["start other", "stop other", "run other"]))
+}))
+
+it.live("falls back to home when the host has no conversation", () => scoped(effect {
+  const calls = try conversationsOf({ role: "contributor", actor: "person" }, [
+    "/sandbox",
+    `/sandbox-stop {"generation":1}`,
+    `/sandbox-run {"command":"ls","generation":1}`,
+  ])
+  try Effect.try(() => expect(calls).toEqual(["start home", "stop home", "run home"]))
+}))

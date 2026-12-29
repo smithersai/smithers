@@ -201,22 +201,39 @@ export const startTerminalFrame = (frame: FrameWindow, modules: TerminalFrameMod
         // Links are found in the whole line row `y` is part of, so a URL that wraps is
         // offered whole, from any of its rows, and never as its first row alone.
         const { first, lines, rows, text } = wrappedLine(y);
+        // xterm compares occupied columns on the requested row. A link from
+        // another row can hide a real hit, so only map matches touching y.
+        const target = y - first - 1;
+        let from = 0;
+        for (let i = 0; i < target; i++) from += rows[i]!.length;
+        const to = from + (rows[target]?.length ?? 0);
+        const matches = linksIn(text).filter(({ start, url }) => start < to && start + url.length > from);
+
         // String offsets count UTF-16 units; xterm ranges count cells. A wide
         // character has a trailing width-zero cell, and a combining sequence
         // or surrogate pair can put several string units in a single cell.
+        // Matches arrive in order. Reuse one cursor across both endpoints
+        // of every match and skip whole rows using their translated lengths.
+        let row = 0;
+        let rowStart = 0;
+        let x = 0;
+        let nextOffset = 0;
+        let width = 0;
         const cell = (offset: number, end = false) => {
-          let row = 0;
-          while (row < rows.length - 1 && offset >= rows[row]!.length) offset -= rows[row++]!.length;
-          const line = lines[row]!;
-          let x = 0;
-          let value = line.getCell(x)!;
-          while (value.getWidth() === 0 || offset >= (value.getChars() || " ").length) {
-            if (value.getWidth() !== 0) offset -= (value.getChars() || " ").length;
-            value = line.getCell(++x)!;
+          while (row < rows.length - 1 && offset >= rowStart + rows[row]!.length) {
+            rowStart += rows[row++]!.length;
+            nextOffset = rowStart;
+            x = 0;
           }
-          return { x: x + (end ? value.getWidth() : 1), y: first + row + 1 };
+          const line = lines[row]!;
+          while (nextOffset <= offset) {
+            const value = line.getCell(x++)!;
+            width = value.getWidth();
+            if (width !== 0) nextOffset += (value.getChars() || " ").length;
+          }
+          return { x: end ? x + width - 1 : x, y: first + row + 1 };
         };
-        const links = linksIn(text).map(({ start, url }): ILink => ({
+        const links = matches.map(({ start, url }): ILink => ({
           range: { start: cell(start), end: cell(start + url.length - 1, true) },
           text: url,
           activate: follow,

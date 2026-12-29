@@ -11,7 +11,7 @@ head:
       href: /docs/reference/cli.md
 ---
 
-Install discovery for `smthrs` 1.0.0-rc.30, plus additional local commands, as their `--help` describes them.
+Install discovery for `smthrs` 1.0.0-rc.31, plus additional local commands, as their `--help` describes them.
 
 Other callable library commands stay outside install discovery. Use their explicit `--help`; see the [library command reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/README.md) and [CLI API](/docs/reference/api/cli/).
 
@@ -351,11 +351,12 @@ smthrs code [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -1473,11 +1474,12 @@ smthrs tui [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ### Smithers Agent
@@ -1497,6 +1499,7 @@ accept `--approve ask`.
 ```sh
 smthrs code
 smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --continue -p "Now add a test for it"
 smthrs code ./project --record
 ```
 
@@ -1506,7 +1509,7 @@ JSON without calling a model. Both commands support the same flags, including
 
 ### Token budgets
 
-`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--environment <name>` runs the TUI in a saved execution environment.
+`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--continue --print <prompt>` answers in the latest conversation, from the steps a killed or failed run had taken, and exits 1 when the directory has no conversation or another Smithers process has it open. A print run that uses all of its steps without finishing also exits 1. `--environment <name>` runs the TUI in a saved execution environment.
 
 | Setting | Default | Scope |
 | --- | --- | --- |

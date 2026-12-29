@@ -545,7 +545,7 @@ describe.skipIf(wasmBytes === undefined)("BrowserJj edge cases over flows_jj.was
         const jj = yield* jjFor(host)
         write(host, "a.txt", "alpha\n")
         yield* (jj.snapshot("base"))
-        fsModule.symlinkSync("repo/.jj", join(host, "link"))
+        fsModule.symlinkSync("repo/.jj", join(host, "link"), "dir")
 
         const refused = yield* flip(jj.workspaceAdd("sneak", "/link/sneak"))
         expect(refused.code).toBe("unknown")

@@ -42,6 +42,11 @@ old implementation are incompatible. Reconcile their outstanding alerts before
 initializing SQLite. No added library is needed (Node's built-in SQLite, existing
 canary state/transport modules).
 
+Using `--state-file` without `--notify` still queues transition alerts. Pending
+alerts keep the exit status at 1 after probes recover, unless
+`--advisory-exit-zero` is set. Text mode reports the pending count on stderr.
+JSON output includes it as `pendingAlertCount`.
+
 GitHub Actions serializes full runs without cancelling active runs. It restores
 the last trusted main run’s state artifact, including runs with failed probes,
 and uploads the updated database even when probes or notifications fail. Filtered

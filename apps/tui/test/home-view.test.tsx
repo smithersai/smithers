@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test"
 import { act } from "react"
 import * as View from "../src/view.tsx"
 
-const example = "Try: Where do I edit the startup code, and which test covers it?"
+const example = "Try: Write a function that groups anagrams and test a few cases."
 
 let setup: Awaited<ReturnType<typeof testRender>> | undefined
 afterEach(async () => {
@@ -46,6 +46,36 @@ for (
     expect(frame).toContain("? keys")
   })
 }
+
+const limits = "Sandbox: the model can't read files or run commands"
+const launch = "To code here: smthrs code --plugin workspace"
+
+for (const flows of [[], [{ name: "review", keys: ["alt+z"] }]]) {
+  test(`a sandbox names its limits and the launch that can code, with ${flows.length} flows`, async () => {
+    const lines = (await draw({ width: 80, height: 20 }, { flows, rows: 9, sandbox: true })).split("\n")
+      .map((line) => line.trim())
+    expect(lines).toContain("smithers")
+    expect(lines).toContain(limits)
+    expect(lines[lines.indexOf(limits) + 1]).toBe(launch)
+  })
+}
+
+test("the sandbox notice is absent with workspace tools and where it cannot show whole", async () => {
+  for (
+    const [size, props] of [
+      [{ width: 80, height: 24 }, { rows: 9 }],
+      [{ width: 80, height: 24 }, { rows: 9, sandbox: false }],
+      [{ width: 50, height: 24 }, { rows: 9, sandbox: true }],
+      [{ width: 80, height: 4 }, { rows: 0, sandbox: true }]
+    ] as const
+  ) {
+    const frame = await draw(size, { flows: [], ...props })
+    expect(frame).toContain("smithers")
+    expect(frame).not.toContain("Sandbox")
+    expect(frame).not.toContain("--plugin")
+    await act(async () => setup?.renderer.destroy())
+  }
+})
 
 test("declared flows replace the example, even when none of them fits", async () => {
   const flows = [{ name: "review", keys: ["alt+z"] }]

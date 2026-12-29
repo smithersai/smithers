@@ -482,7 +482,10 @@ describe("Cobuild session", () => {
 
     session.noteLeaseLost("//:a")
     session.noteLeaseLost("//:a")
-    session.noteLeaseLost("//:b")
+    expect(Cobuild.refusalOf("aborted")).toBe("cobuild aborted")
+    expect(Cobuild.refusalOf("failed")).toContain("failed on another runner")
+    expect(session.holds("//:c", { isOwned: () => true })).toBe(true)
+    expect(session.holds("//:b", { isOwned: () => false })).toBe(false)
 
     expect(logs).toEqual([
       "//:a  cobuild lease lost; remote publication skipped",

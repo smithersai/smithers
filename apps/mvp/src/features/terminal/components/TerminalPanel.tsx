@@ -2,6 +2,7 @@ import { Badge, Button, Card, EmptyState, LoadingBar, Skeleton } from "@smthrs/u
 import { useLiveQuery } from "@tanstack/react-db"
 import { Link, useParams } from "@tanstack/react-router"
 import { lazy, Suspense } from "react"
+import { useChat } from "../../../AppContext"
 import { useShownMode } from "../../theme/components/ThemeButton"
 import { OPEN_TERMINAL, panelViewOf, WAITING_FOR_SANDBOX } from "../view"
 import { useTerminal } from "./TerminalContext"
@@ -15,6 +16,7 @@ const LazyTerminalFrame = lazy(() => import("@smthrs/terminal-frame").then((m) =
 // (`../view.ts`).
 export function TerminalPanel({ canOpen, deploymentMember = true }: { readonly canOpen: boolean; readonly deploymentMember?: boolean }) {
   const { queries, actions } = useTerminal()
+  const { actions: chatActions } = useChat()
   const mode = useShownMode()
   const params = useParams({ strict: false })
   const { data: panel } = useLiveQuery(queries.panel)
@@ -66,6 +68,7 @@ export function TerminalPanel({ canOpen, deploymentMember = true }: { readonly c
               readOnly={screen.readOnly}
               stream={(write) => actions.attach(screen.terminalId, write)}
               onInput={actions.input}
+              onKey={() => chatActions.toggleComposer("shortcut")}
               onResize={actions.resize}
             />
           </Suspense>

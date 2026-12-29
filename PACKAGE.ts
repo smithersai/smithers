@@ -469,6 +469,28 @@ const repositorySteps = [
   // The maintainer site's suites; the revision suite reads jj history.
   { name: "Maintainer site", verb: Smithers.Verb.Ci, pattern: "//apps/maintainer-site/..." },
   { name: "Research app", verb: Smithers.Verb.Ci, pattern: "//apps/research/..." },
+  // The checks of apps/mvp that need no database. Its Vitest suite starts
+  // Postgres, PgBouncer and Electric with Docker Compose and stays outside CI.
+  {
+    name: "MVP app typecheck and lint",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/mvp:typecheck",
+    additionalPatterns: [
+      "//apps/mvp:lint",
+      "//apps/mvp:failureLintTests",
+      "//apps/mvp:workerIoLintTests"
+    ],
+    parallelism: 2
+  },
+  // Name the suites. A recursive pattern would add the two-hour proof
+  // mutations, the network fuzz run and the red landing check to this job.
+  {
+    name: "VibeLang app typecheck and tests",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/vibelang:typecheck",
+    additionalPatterns: ["//apps/vibelang:test"],
+    parallelism: 2
+  },
   { name: "Project copy drift", verb: Smithers.Verb.Lint, pattern: "//:projectCopy" },
   // smithers.sh: the landing page and the Starlight docs. `astro check`
   // and `astro build` over apps/site/src/content/docs.
@@ -617,6 +639,64 @@ const rustSteps = [
   { name: "Cargo test suite", verb: Smithers.Verb.Test, pattern: "//packages/smithers/flows/jj-wasm:cargoTest" }
 ]
 
+// The public sites, the apps and the tools beside them. Their suites read each
+// other's pages and sources, so none reuses a verdict. `test-reach.test.mjs` fails
+// on a test file no workflow runs: add its target here.
+const factorySteps = [
+  {
+    name: "Coding factory and repository automation",
+    verb: Smithers.Verb.Test,
+    pattern: "//.smithers/flows:automation",
+    additionalPatterns: [
+      "//.smithers/flows:coding",
+      "//.smithers/flows:codingConfigBun",
+      "//.smithers/flows:codingHostBundle",
+      "//.smithers/flows:codingNative",
+      "//.smithers/flows:codingPolicy",
+      "//.smithers/flows:codingRuntime",
+      "//.smithers/flows:coverageSnapshotFormat",
+      "//.smithers/flows:customerJourneyCli",
+      "//.smithers/flows:customerOnboardingEval",
+      "//.smithers/flows:exampleVerify",
+      "//.smithers/flows:issueSweep",
+      "//.smithers/flows:issueSweepRunner",
+      "//.smithers/flows:issueSweepVm",
+      "//.smithers/flows:issuesFileTree",
+      "//.smithers/flows:landFarm",
+      "//.smithers/flows:memory",
+      "//.smithers/flows:provider",
+      "//.smithers/flows:quality",
+      "//.smithers/flows:recording",
+      "//.smithers/flows:testCoverage",
+      "//.smithers/flows:wiki"
+    ],
+    parallelism: 2
+  }
+]
+
+const siteSteps = [
+  {
+    name: "Site and app suites",
+    verb: Smithers.Verb.Test,
+    pattern: "//apps/sh:test",
+    additionalPatterns: [
+      // Typechecks the whole app and its Workers.
+      "//apps/sh:canaryCheck",
+      "//apps/sh:openSourceTest",
+      "//apps/ci-site:test",
+      "//apps/factory-site:test",
+      "//apps/bazel-site:links",
+      "//apps/patterns-site:links",
+      "//demos:test",
+      "//demos:check",
+      "//demos:lint",
+      "//evals/authoring:validatorTest",
+      "//:fuzz"
+    ],
+    parallelism: 2
+  }
+]
+
 const rustFfiSteps = [
   { name: "Native FFI clippy and tests", verb: Smithers.Verb.Build, pattern: "//:nativeFfi" }
 ]
@@ -651,6 +731,9 @@ const driftJob = {
   // Cold declaration builds can exceed 20 minutes. Leave time for the
   // remaining hygiene and generation checks to report a per-commit verdict.
   timeoutMinutes: 35,
+  // Most commits leave most packages' declarations unchanged. Reuse what the
+  // last push to main measured; a target whose inputs changed still runs.
+  keepResults: true,
   // docs-sync loads a confined flow and needs the same native filesystem helper
   // as CI. It builds and installs as the runner user (decision 0127).
   toolchain: Smithers.CiToolchain.Needs({ runtimes: [node, bun], cargoBinaries: nativeFilesystem }),
@@ -712,6 +795,8 @@ const ci = Smithers.GithubCiGen({
   requiredJobs: [
     "test",
     "repository",
+    "factory",
+    "sites",
     "scripts",
     "docs",
     "apps-e2e",
@@ -762,7 +847,8 @@ const ci = Smithers.GithubCiGen({
             ".github/workflows/product.yml",
             ".github/workflows/public-install.yml",
             ".github/workflows/uphill.yml",
-            ".github/workflows/patterns-browser.yml"
+            ".github/workflows/patterns-browser.yml",
+            ".github/workflows/mvp-runner.yml"
           ]
         })
       }),
@@ -776,10 +862,28 @@ const ci = Smithers.GithubCiGen({
       name: "repository flows, apps and evals",
       runsOn: ubuntu,
       // Run 36691217680: these steps took ~24 min inside the workspace graph;
-      // leave room for the package builds they no longer share with it.
-      timeoutMinutes: 60,
+      // leave room for the package builds they no longer share with it, and
+      // for the MVP and VibeLang app checks, up to 25 min on a cold cache.
+      timeoutMinutes: 90,
       toolchain: deriveJobToolchain(repositorySteps, ciTools),
       steps: repositorySteps
+    },
+    {
+      id: "factory",
+      name: "coding factory and repository automation",
+      runsOn: ubuntu,
+      timeoutMinutes: 60,
+      toolchain: deriveJobToolchain(factorySteps, ciTools),
+      steps: factorySteps
+    },
+    {
+      // Beside the repository job, which already takes 50 minutes.
+      id: "sites",
+      name: "site and app suites",
+      runsOn: ubuntu,
+      timeoutMinutes: 40,
+      toolchain: deriveJobToolchain(siteSteps, ciTools),
+      steps: siteSteps
     },
     {
       id: "scripts",
@@ -983,6 +1087,20 @@ const jsdocRules = Smithers.NodeTest({
     Smithers.file("//eslint.jsdoc.js"),
     Smithers.file("//eslint.config.js")
   ]
+})
+
+/**
+ * The fuzz cases that span packages. They live outside every package, so `packages/testing` runs them with its
+ * dependencies and a config that maps each workspace package to its source. `pnpm fuzz` runs them for longer.
+ */
+const fuzz = Smithers.Vitest({
+  tests: [Smithers.glob("fuzz/**/*.fuzz.test.{ts,vibe}")],
+  sources: [Smithers.file("//packages/testing/package.json")],
+  config: Smithers.file("//packages/testing/vitest.fuzz.config.ts"),
+  environment: "node",
+  passWithNoTests: false,
+  cache: false,
+  cwd: "packages/testing"
 })
 
 /**
@@ -1243,6 +1361,7 @@ export const Package = Smithers.Package({
     factoryProjection,
     reviewDocsAgainstCode,
     jsdocRules,
+    fuzz,
     referenceHostHooks,
     verifyLean,
     jsdocTree,

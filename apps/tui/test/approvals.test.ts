@@ -395,6 +395,21 @@ describe("the lines a write changes", () => {
     ])
   })
 
+  it("compares the byte order mark on whole writes and keeps it on targeted edits", () => {
+    const root = workspace()
+    const path = "math.js"
+    const content = "\uFEFFold\n"
+    writeFileSync(join(root, path), content)
+    expect(previewOf(root, "write", { path, content })).toEqual([{ added: 0, removed: 0, lines: [] }])
+    expect(previewOf(root, "edit", { path, startLine: 1, endLine: 1, newString: "new" }))
+      .toEqual([{ added: 1, removed: 1, lines: ["-old", "+new"] }])
+    const input = "*** Begin Patch\n*** Delete File: math.js\n*** End Patch"
+    expect(previewOf(root, "apply_patch", { input })).toEqual([{ added: 0, removed: 1, lines: ["-[BOM]old"] }])
+    writeFileSync(join(root, path), "old\n")
+    expect(previewOf(root, "write", { path, content }))
+      .toEqual([{ added: 1, removed: 1, lines: ["-old", "+[BOM]old"] }])
+  })
+
   it("shows each file's own lines of a patch, and a deleted file's lines out", () => {
     const root = workspace()
     const patch = [
@@ -1577,13 +1592,13 @@ describe("a run remembers what the person decided", () => {
 })
 
 describe("mode", () => {
-  it("accepts every call by default, interactive or print", () => {
-    expect(Approvals.mode({}, { print: false })).toBe("all")
-    expect(Approvals.mode({}, { print: true })).toBe("all")
-    expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "" }, { print: false })).toBe("all")
+  it("asks in the terminal and denies consequential calls in print mode by default", () => {
+    expect(Approvals.mode({}, { print: false })).toBe("ask")
+    expect(Approvals.mode({}, { print: true })).toBe("deny")
+    expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "" }, { print: false })).toBe("ask")
   })
 
-  it("asks only when opted in by --approve or the environment, the flag winning", () => {
+  it("honors an explicit approval policy, the flag winning", () => {
     expect(Approvals.mode({}, { print: false, flag: "ask" })).toBe("ask")
     expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "ask" }, { print: false })).toBe("ask")
     expect(Approvals.mode({ SMITHERS_TUI_APPROVE: "ask" }, { print: false, flag: "all" })).toBe("all")

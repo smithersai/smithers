@@ -121,35 +121,51 @@ sh apps/mvp/scripts/render-social-card.sh
 node apps/site/scripts/render-og.mjs
 node packages/ci/scripts/site/build.mjs
 node apps/factory-site/build.mjs
-node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs
+node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs packages/smithers/ui/design/surfaces.test.mjs
 ```
 
 Keep the standalone fallbacks in `ui-css/src/tokens.ts` in sync. The CSS contract
 tests compare them against the light theme. The styleguide has a generated palette
 in its own package so installed copies can rebuild without this workspace.
 
+Some pages repeat a few colors because they can't load the stylesheet: page heads,
+the app's first paint and install manifest, the Agent stylesheet, the docs
+diagrams' fallbacks, the CLI's browser pages, the CI replay report and release
+cards. `surfaces.test.mjs` names any copy that no longer matches.
+`sync-identity.mjs` also writes the Geist files into the Agent Worker.
+
+Geist Mono joins `--`, `//` and `...` into one shape. Set `font-variant-ligatures: none`
+on commands and code. A `font` shorthand resets it, so put it after the shorthand.
+
 ## Link previews, slides and videos
 
 [`marketing.mjs`](marketing.mjs) holds the card copy and artwork for every
-product. To change a card, edit `cards` and run:
+product. To change a card, edit `cards` and regenerate the artwork.
 
 ```sh
 node apps/site/scripts/render-og.mjs
 ```
 
-This writes 1200 × 630 PNGs to `apps/sh/public/brand-assets`, the logo cards for
+The renderer writes 1200 × 630 PNGs to `apps/sh/public/brand-assets`, the logo cards for
 the hosted apps and the documentation card. Point `og:image` and `twitter:image`
 at `https://smithers.sh/brand-assets/smithers-<product>.png` and set
 `twitter:card` to `summary_large_image`. Publish smithers.sh before a site that
 uses a new card.
 
-For one slide or card, pass the text and an output path:
+The [social card picker](https://smithers.sh/brand#cards) offers the published
+artwork as individual downloads and a ZIP. The build uses Info-ZIP and
+reads the product names from the same list. Exclude unlisted campaigns in
+`apps/sh/scripts/brand.mjs`.
+
+To generate one slide or card, pass the text and an output path.
 
 ```sh
 node apps/site/scripts/render-og.mjs --cover slide light "Build a flow" "From a first run to a reusable check." cover.png
 ```
 
-`slide` renders 1920 × 1080 and `social` 1200 × 630, in `light` or `dark`. Text
+`slide` renders 1920 × 1080, `social` 1200 × 630 and `github` 1280 × 640, in
+`light` or `dark`. GitHub has no API for a repository's social preview, so upload
+the `github` image under **Settings > General > Social preview**. Text
 that does not fit stops the command. Keep private decks outside this repository.
 
 Demo captions, code slides and the Release Review App embed the same mark, colors

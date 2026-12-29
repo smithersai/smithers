@@ -50,6 +50,26 @@ describe("the lines of a trace a recorder still writes", () => {
     expect(ObservedReads.stepLength(file)).toBe(6)
   })
 
+  it("holds the mode of a directory of the checkout only where a record names one inside it", () => {
+    const record = (stats?: ObservedReads.Record["stats"]): ObservedReads.Record => ({
+      reads: [],
+      lists: [],
+      ...(stats === undefined ? {} : { stats })
+    })
+    expect(ObservedReads.holdsDirectoryModes(record())).toBe(false)
+    expect(ObservedReads.holdsDirectoryModes(record([["/usr", 0o755, -1], ["a.txt", 0o644, 1]]))).toBe(false)
+    expect(ObservedReads.holdsDirectoryModes(record([["src", 0o755, -1]]))).toBe(true)
+  })
+
+  it("end where strace has written them, and are every line of a trace smthrs-observe wrote", () => {
+    const file = Path.join(directory(), "trace")
+    NodeFs.writeFileSync(file, "9 one\n9 tw")
+    const strace = { tracer: "/usr/bin/strace" }
+    const supervised = { tracer: "/opt/smthrs-observe", supervisor: true } as const
+    expect([...ObservedReads.linesUntil(file, ObservedReads.stepEnd(strace, file))()]).toEqual(["9 one"])
+    expect([...ObservedReads.linesUntil(file, ObservedReads.stepEnd(supervised, file))()]).toEqual(["9 one", "9 tw"])
+  })
+
   it("waits past the status open until concurrent unfinished calls resume so ENOENT lookups are not cut off", () => {
     const root = directory()
     const file = Path.join(root, "trace")

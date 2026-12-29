@@ -1,0 +1,6 @@
+# Bun uses the configuration in the current directory. Both the provider
+# worker and the test runner load workspace packages with VibeLang sources.
+preload = ["vibelang/bun"]
+
+[test]
+preload = ["vibelang/bun"]

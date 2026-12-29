@@ -1,6 +1,6 @@
 // The same artifact as export. Never evaluate draft text or write it as markup.
-import { instructionChanges } from "./instruction-edit.mjs"
-import { exportTypeScript, instructionTemplate } from "./codegen.mjs"
+import { codeEdit } from "./instruction-edit.mjs"
+import { codeProblem, exportTypeScript, instructionTemplate, typeScriptFile, unmergedTypeScript } from "./codegen.mjs"
 import { executableProblem as problem } from "./flow.mjs"
 import { liveDefinition } from "./live.mjs"
 import { esc } from "./icons.mjs"
@@ -21,8 +21,7 @@ function highlight(text) {
 }
 
 const messages = {
-  instructions: "Edit only instruction or request strings. No code runs here. Download to keep other changes.",
-  unsupported: "Canvas only applies edits to instruction or request strings. Download flow.ts to keep other changes.",
+  instructions: "Instruction and request strings update the canvas. Other changes stay in flow.ts as custom code. No code runs here.",
   conflict: "The canvas changed. Download flow.ts or cancel to reload.",
   discard: "Discard your TypeScript edits?"
 }
@@ -32,7 +31,7 @@ function setupMenu(current, notify) {
   const menu = document.querySelector("#advanced")
   menu.querySelector("[data-source=download]").onclick = () => {
     const flow = current().resolved()
-    const issue = problem(flow)
+    const issue = problem(flow) || codeProblem(flow)
     if (issue) notify(issue)
     else download(exportTypeScript(flow), "flow.ts", "text/plain")
   }
@@ -50,7 +49,7 @@ export function sourceView(panel, notify, current, commit) {
   const copy = panel.querySelector("[data-source=copy]")
   const save = panel.querySelector("[data-source=save]")
   const wrap = panel.querySelector("[data-source=wrap]")
-  let source, status, line, base, initial
+  let source, status, line, base, initial, custom = [], cut = [], stuck = false
   const dirty = () => !raw.hidden && raw.value !== initial
   const contents = () => raw.hidden ? source : raw.value
   function editing(on) {
@@ -74,10 +73,10 @@ export function sourceView(panel, notify, current, commit) {
     const { flow } = current()
     if (dirty()) {
       if (JSON.stringify(flow) !== base) return fail(messages.conflict)
-      const changes = instructionChanges(flow, raw.value)
-      if (!changes) return fail(messages.unsupported)
+      let result
+      try { result = codeEdit(flow, raw.value) } catch (error) { return fail(error.message) }
       editing(false)
-      commit(changes)
+      commit(result)
     } else {
       editing(false)
       refresh(flow)
@@ -89,8 +88,18 @@ export function sourceView(panel, notify, current, commit) {
     base = JSON.stringify(flow)
     editing(true)
     raw.value = source
-    initial = raw.value
+    // A file that no longer fits is worth applying as it stands.
+    initial = stuck ? null : raw.value
     const { fields, parts } = instructionTemplate(flow)
+    // With custom code the generated offsets no longer apply. Start at that code.
+    if (flow.code) {
+      const [first = Math.max(1, cut[0] ?? 1)] = custom
+      const start = source.split("\n").slice(0, first - 1).reduce((size, row) => size + row.length + 1, 0)
+      const end = start + source.split("\n")[first - 1].length
+      raw.focus()
+      raw.setSelectionRange(start, end)
+      return showSelection(start, end)
+    }
     const index = Math.max(0, fields.findIndex(({ step }) => step === selected))
     let start = 0
     for (let i = 0; i < index; i++) start += parts[i].length + JSON.stringify(fields[i].text).length
@@ -98,11 +107,11 @@ export function sourceView(panel, notify, current, commit) {
     const end = start + JSON.stringify(fields[index].step.text.trim()).length - 2
     raw.focus()
     raw.setSelectionRange(start, end)
-    reveal(start, end)
+    showSelection(start, end)
   }
   // setSelectionRange does not scroll. Show the start of the selection, with
   // extra context before it only where the selection leaves room.
-  function reveal(start, end) {
+  function showSelection(start, end) {
     const { font, lineHeight, paddingLeft, paddingTop } = getComputedStyle(raw)
     const pen = document.createElement("canvas").getContext("2d")
     pen.font = font
@@ -128,9 +137,18 @@ export function sourceView(panel, notify, current, commit) {
   })
   function refresh(flow) {
     if (panel.hidden || !raw.hidden) return
-    const issue = problem(flow)
-    const next = issue ? "" : exportTypeScript(flow)
-    const label = issue || (liveDefinition(flow) ? "Implementation" : "Generated plan · Bind actions before running")
+    const issue = problem(flow), conflict = !issue && codeProblem(flow)
+    const file = issue ? { source: "", owned: [], cut: [] } : conflict ? unmergedTypeScript(flow) : typeScriptFile(flow)
+    const next = file.source
+    custom = file.owned
+    cut = file.cut
+    stuck = !!conflict
+    const edits = [
+      custom.length && `Custom code on ${custom.length} ${custom.length === 1 ? "line" : "lines"}`,
+      cut.length && `Generated lines removed in ${cut.length} ${cut.length === 1 ? "place" : "places"}`
+    ].filter(Boolean).join(" · ")
+    const label = issue || (conflict ? conflict + " Choose Edit code to fix it."
+      : liveDefinition(flow) ? "Implementation" : "Generated plan · " + (edits || "Bind actions before running"))
     edit.disabled = !!issue || current().flow !== flow || !instructionTemplate(flow).fields.length
     if (source === next && status === label) return
     source = next
@@ -140,8 +158,11 @@ export function sourceView(panel, notify, current, commit) {
     panel.querySelector(".source-status").textContent = label
     panel.querySelector(".source-size").textContent = issue ? "" : lines.length + " lines"
     save.disabled = copy.disabled = wrap.disabled = !!issue
+    const own = new Set(custom), gaps = new Set(cut.map(n => Math.max(1, n)))
+    const mark = n => own.has(n) ? ["custom", "Custom code. Canvas edits keep this line."]
+      : gaps.has(n) ? ["cut", "Generated lines were removed here."] : null
     code.innerHTML = lines.map((content, i) =>
-      `<span class="source-row"><button aria-label="Highlight line ${i + 1}" tabindex="-1" data-line="${i + 1}"></button><code>${content}</code></span>`
+      `<span class="source-row${mark(i + 1) ? " " + mark(i + 1)[0] : ""}"${mark(i + 1) ? ` title="${mark(i + 1)[1]}"` : ""}><button aria-label="Highlight line ${i + 1}" tabindex="-1" data-line="${i + 1}"></button><code>${content}</code></span>`
     ).join("")
     if (issue) code.textContent = "Return to Canvas to complete this flow. " + issue
   }
@@ -177,5 +198,5 @@ export function sourceView(panel, notify, current, commit) {
     target.querySelector("button").focus({ preventScroll: true })
     target.scrollIntoView({ block: "center", inline: "nearest" })
   }
-  return { accept, dirty, refresh, reveal, state: () => panel.hidden ? null : { file: "flow.ts", status, line } }
+  return { accept, dirty, refresh, reveal, state: () => panel.hidden ? null : { file: "flow.ts", status, line, ...(custom.length ? { customLines: custom } : {}), ...(cut.length ? { removedAfterLines: cut } : {}) } }
 }

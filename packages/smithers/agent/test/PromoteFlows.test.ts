@@ -93,8 +93,10 @@ const writeFlowEnvelope = PromoteFlows.writeFlowCapabilities.map((pattern) =>
 const promoteAndCall = async (capabilityEnvelope: ReadonlyArray<Capability.CapabilityPattern>) => {
   const platform = Layer.merge(AtomicFileSystem.layer, NodePath.layer)
   const cells = [
-    `await ctx.call("flows/write-flow", ${JSON.stringify(saved("weekly-digest"))}); console.log("saved")`,
-    `const discovered = Object.keys(ctx.flows); const result = await ctx.call("weekly-digest", { value: "digest ready" }); ctx.done({ discovered, result })`
+    `const result = await ctx.call("flows/write-flow", ${JSON.stringify(saved("weekly-digest"))})
+     if (result?.error) ctx.done(result.error)
+     else console.log("saved")`,
+    `const discovered = Object.keys(ctx.flows); const digest = await ctx.call("weekly-digest", { value: "digest ready" }); ctx.done({ discovered, result: digest })`
   ]
   const prompts: Array<string> = []
   const model = Model.make({
@@ -411,11 +413,16 @@ describe("flows/write-flow", () => {
   })
 
   it("refuses to save a flow when the run's envelope grants no flow writes", async () => {
-    const { events } = await promoteAndCall([])
+    const { events, prompts } = await promoteAndCall([])
 
-    expect(JSON.stringify(events)).toContain(
-      "Flow flows/write-flow needs fs:write:/.smithers/flows/**, which is outside this run's capability envelope."
-    )
+    expect(prompts).toHaveLength(1)
+    const answer = events.find((event) => event._tag === "resolved")?.message.content[0]
+    const refusal = JSON.parse(answer?.type === "text" ? answer.text : "null")
+    expect(refusal).toMatchObject({
+      code: "capability_refused",
+      message:
+        "Flow flows/write-flow needs fs:write:/.smithers/flows/**, which is outside this run's capability envelope."
+    })
   })
 
   it("declares the flow-file write it performs", () => {

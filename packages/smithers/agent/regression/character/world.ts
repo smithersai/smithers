@@ -27,7 +27,7 @@
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
-import { join, relative, resolve } from "node:path"
+import { join, relative, resolve, sep } from "node:path"
 import { parse as parseYaml } from "yaml"
 import { FlowBinding } from "../../harness/src/index.ts"
 import { suitePath } from "./suite.ts"
@@ -171,6 +171,9 @@ const walk = (dir: string): Array<string> =>
     })
     : []
 
+/** A file's name inside the world: relative to `root`, with `/` between segments on every host. */
+const worldPath = (root: string, file: string): string => relative(root, file).split(sep).join("/")
+
 /**
  * A case's changes to the world, applied in this order: `set` replaces
  * top-level keys; `remove` drops entries of top-level arrays by their `id` or
@@ -223,7 +226,7 @@ export const load = (dir: string, patch: Patch = {}, suiteRoot = dir): World => 
   const pages = new Map<string, Page>()
   for (const path of walk(join(dir, "wiki")).filter((file) => file.endsWith(".md"))) {
     const { body, meta } = frontmatter(readFileSync(path, "utf8"))
-    const slug = relative(join(dir, "wiki"), path).replace(/\.md$/, "")
+    const slug = worldPath(join(dir, "wiki"), path).replace(/\.md$/, "")
     pages.set(slug, {
       slug,
       title: String(meta.title ?? slug),
@@ -243,7 +246,7 @@ export const load = (dir: string, patch: Patch = {}, suiteRoot = dir): World => 
     })
   }
   const repo = walk(join(dir, "repo")).map((path) => ({
-    path: relative(join(dir, "repo"), path),
+    path: worldPath(join(dir, "repo"), path),
     text: readFileSync(path, "utf8")
   }))
   return { dir, data: data as unknown as WorldData, pages, repo }

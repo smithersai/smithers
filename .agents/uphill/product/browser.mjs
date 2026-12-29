@@ -8,6 +8,7 @@ import { chromium } from "playwright"
 const dir = process.argv[2]
 assert(dir, "Pass the directory containing product.html and product.json")
 const data = JSON.parse(readFileSync(join(dir, "product.json"), "utf8"))
+const total = data.report.categories.flatMap(c => c.metrics).length
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
   for (const [width, colorScheme] of [[1280, "light"], [390, "dark"], [320, "light"]]) {
@@ -20,7 +21,7 @@ try {
     const fits = async () => assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth), "Overflow at " + width)
     await fits()
     assert.equal(await page.getByRole("img").count(), 4)
-    assert.equal(await visible(), data.report.opportunities.length || 12)
+    assert.equal(await visible(), data.report.opportunities.length || total)
     await page.getByRole("button", { name: "Scoring" }).click()
     assert(await page.getByRole("dialog").isVisible())
     await page.keyboard.press("Escape")
@@ -35,12 +36,12 @@ try {
     assert(await row.getByText(/four-worker simulation/).isVisible())
     await fits()
     await page.getByRole("button", { name: "Clear filter" }).click()
-    assert.equal(await visible(), 12)
+    assert.equal(await visible(), total)
     // Check Chromium's computed names, including desktop-only hidden text.
     const session = await page.context().newCDPSession(page)
     const { nodes } = await session.send("Accessibility.getFullAXTree")
     const names = nodes.filter(n => n.role.value === "DisclosureTriangle").map(n => n.name.value)
-    assert.equal(names.length, 12)
+    assert.equal(names.length, total)
     for (const name of names) assert.match(name, /Measured\s*[\d.]+.*Target\s*[\d.]+.*Score\s*\d+/, name)
     await session.detach()
     await page.getByRole("button", { name: /Opportunities/ }).click()
@@ -54,7 +55,7 @@ try {
     }
     await compare(path)
     await page.getByText(/Measured values vs/).waitFor()
-    assert.equal(await page.getByText("Unchanged").count(), 12)
+    assert.equal(await page.getByText("Unchanged").count(), total)
     const previous = structuredClone(data)
     previous.report.categories[2].metrics[0].value *= 2
     const file = value => ({ name: "test.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) })

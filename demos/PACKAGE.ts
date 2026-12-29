@@ -355,7 +355,7 @@ const test = Smithers.NodeTest({
 
 const check = Smithers.Shell.Test({
   summary: "Typecheck demos/ harness, review-app, tests, and PACKAGE.ts.",
-  shell: "node_modules/.bin/tsc -p demos/tsconfig.json --noEmit",
+  shell: "node_modules/.bin/vibelang -p demos/tsconfig.json --noEmit",
   data: [harnessSources, reviewAppSources, testSources, ...configFiles],
   sandbox: "none"
 })

@@ -249,9 +249,12 @@ export const layer = (options: PostgresDatabaseOptions): Layer.Layer<SqlClient.S
   const scoped = (conn: Connection) => open(conn, conn.execute(scopeStatement, [schema], undefined))
   // `Dialect.readTransaction` on either client: one snapshot, no writer lock.
   const snapshot = (conn: Connection) => open(conn, conn.execute(scopeStatement, [schema], undefined), readBegin)
-  // `lock_timeout` in milliseconds; `0` is PostgreSQL's "no limit".
+  // `lock_timeout` in milliseconds; `0` is PostgreSQL's "no limit". The setting
+  // is a 32-bit integer, and a larger value fails every write.
   const lockTimeout = Duration.fromInputUnsafe(options.writerLockTimeout ?? defaultWriterLockTimeout)
-  const lockTimeoutMs = Duration.isFinite(lockTimeout) ? Math.max(1, Math.ceil(Duration.toMillis(lockTimeout))) : 0
+  const lockTimeoutMs = Duration.isFinite(lockTimeout)
+    ? Math.min(2_147_483_647, Math.max(1, Math.ceil(Duration.toMillis(lockTimeout))))
+    : 0
   const requestedAttempts = options.writerLockAttempts ?? defaultWriterLockAttempts
   const lockAttempts = Number.isSafeInteger(requestedAttempts) && requestedAttempts >= 1 ? requestedAttempts : 1
   // After the n-th wait that ran out: from half the timeout, doubling, at most

@@ -285,7 +285,8 @@ const readHook = async (path: string): Promise<{ bytes: Buffer; mode: number } |
     if (!prior.isFile()) throw new GitHookReadError({ message: `expected a regular hook at ${path}` })
     const handle = await Fs.open(
       path,
-      Fs.constants.O_RDONLY | (Fs.constants.O_NOFOLLOW ?? 0) | (Fs.constants.O_NONBLOCK ?? 0)
+      // Windows has neither of the last two; `|` takes an absent flag as 0.
+      Fs.constants.O_RDONLY | Fs.constants.O_NOFOLLOW | Fs.constants.O_NONBLOCK
     )
     try {
       const opened = await handle.stat()

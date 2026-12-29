@@ -486,8 +486,12 @@ const resolveCell = (file: string, resolve: boolean): string =>
       `if (read.ok === false) throw new Error(read.error?.message ?? "read failed");`,
       `const kept = [];`,
       `let diff = false;`,
+      `let inside = false;`,
       `for (const line of String(read.content ?? "").split("\\n")) {`,
-      `  if (/^(<{7}|>{7}|={7}|\\+{7}|-{7})/.test(line)) { diff = false; continue; }`,
+      `  if (/^<{7}/.test(line)) { inside = true; diff = false; continue; }`,
+      `  if (!inside) { kept.push(line); continue; }`,
+      `  if (/^>{7}/.test(line)) { inside = false; continue; }`,
+      `  if (/^(={7}|\\+{7}|-{7})/.test(line)) { diff = false; continue; }`,
       `  if (/^%{7}/.test(line)) { diff = true; continue; }`,
       `  if (diff && line.startsWith("-")) continue;`,
       `  kept.push(diff && (line.startsWith("+") || line.startsWith(" ")) ? line.slice(1) : line);`,
@@ -621,7 +625,7 @@ export const make = (options: Options = {}): BuiltinScript => {
         if ((found.fail === true || found.failOnce === true) && !writes.includes("JOURNEY.md")) {
           writes.push("JOURNEY.md")
         }
-        fileDirectives.set(file, found)
+        for (const written of writes) fileDirectives.set(written, found)
         const answer = payload?.answer ||
           (typeof payload?.input?.feedback === "string" ? payload.input.feedback : undefined)
         return done({

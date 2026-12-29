@@ -18,6 +18,6 @@
   .recovery-shell a { display:inline-flex; align-items:center; min-height:32px; min-width:32px; }
 }
 
-.root-skip { position: fixed; inset-block-start: 0.5rem; inset-inline-start: 0.5rem; z-index: 100; clip-path: inset(50%); white-space: nowrap; padding: 0.5rem; background: var(--bg, #fff); color: var(--brand); }
+.root-skip { position: fixed; inset-block-start: 0.5rem; inset-inline-start: 0.5rem; z-index: 100; clip-path: inset(50%); white-space: nowrap; padding: 0.5rem; background: var(--bg); color: var(--brand); }
 .root-skip:focus { clip-path: none; }
 .root-skip:focus-visible, .recovery-shell :focus-visible { outline: 2px solid var(--ring-border, currentColor); outline-offset: 2px; }

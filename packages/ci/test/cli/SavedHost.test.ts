@@ -5,7 +5,7 @@ import { setTimeout as wait } from "node:timers/promises"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import { parts } from "../../src/cli/parts.vibe"
-import { nodeHost as host, startWorker, workerLayout } from "../../src/cli/Saved.ts"
+import { compileAhead, nodeHost as host, startWorker, workerLayout } from "../../src/cli/Saved.ts"
 import { execute } from "../../src/cli/SavedFlow.vibe"
 import { deaf } from "../../src/cli/Signals.ts"
 import { writtenFiles } from "../../src/contract/Parts.vibe"
@@ -192,6 +192,53 @@ describe("the Node worker", () => {
       process.umask(mask)
       process.exitCode = code
     }
+  })
+
+  it("compiles the replay without becoming a worker", async () => {
+    const mask = process.umask()
+    const code = process.exitCode
+    await startWorker([...argv.slice(0, 2), "--compile"], {})
+    expect(process.umask()).toBe(mask)
+    expect(process.exitCode).toBe(code)
+  })
+
+  it("waits for the compiler, ends it with everything it started when the wait is abandoned, and starts none for a package", async () => {
+    const home = directory()
+    const entry = join(home, "compiler.mjs")
+    const pids = join(home, "pids")
+    writeFileSync(
+      entry,
+      `import { spawn } from "node:child_process"
+import { existsSync, writeFileSync } from "node:fs"
+const forever = "setInterval(() => {}, 1000)"
+if (existsSync(${JSON.stringify(pids)})) process.exit(7)
+const native = spawn(process.execPath, ["-e", forever], { stdio: "ignore" })
+writeFileSync(${JSON.stringify(pids)}, JSON.stringify([process.argv[2], process.pid, native.pid]))
+setInterval(() => {}, 1000)
+`
+    )
+    const compile = compileAhead(() => ["--no-warnings"], entry)
+    const abandoned = new AbortController()
+    const waiting = compile(abandoned.signal)
+    const started = (): Array<unknown> => {
+      try {
+        return JSON.parse(readFileSync(pids, "utf8"))
+      } catch {
+        return []
+      }
+    }
+    await expect.poll(started, { timeout: 30_000 }).toHaveLength(3)
+    const [flag, ...processes] = started()
+    expect(flag).toBe("--compile")
+    expect(processes.map((pid) => host.live(Number(pid)))).toEqual([true, true])
+    abandoned.abort()
+    await waiting
+    await expect.poll(() => processes.map((pid) => host.live(Number(pid))), { timeout: 5000 }).toEqual([false, false])
+    // This one exits 7 at once. The import that follows reports a failed compile, so the wait only has to end.
+    await compile(new AbortController().signal)
+    // A package holds compiled modules. An entry that cannot exist shows that nothing was started.
+    writeFileSync(pids, "[]")
+    await compileAhead(() => [], join(home, "absent.mjs"))(new AbortController().signal)
   })
 
   it("sends a detached worker failure only to its private error file", async () => {

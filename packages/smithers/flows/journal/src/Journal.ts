@@ -257,6 +257,12 @@ export const maxEntriesLimit = 10_000
  * reads the newest matching entries first; the default is `"asc"`. In either
  * order, `after` is an exclusive lower sequence bound, not a reverse cursor.
  *
+ * Optional `maxBytes` ends the page before the stored payloads and metadata it
+ * reads pass that many UTF-8 bytes. The first entry is always returned, so a
+ * page over an entry larger than the bound still moves the cursor. A page that
+ * ends on bytes reports `hasMore: true`. Without it, `limit` entries are read
+ * into memory whatever they weigh.
+ *
  * @category models
  * @since 0.1.0
  */
@@ -267,7 +273,8 @@ export const EntriesOptions = Schema.Struct({
   eventTypes: Schema.optionalKey(
     Schema.Array(Entry.fields.eventType).check(Schema.isMinLength(1), Schema.isMaxLength(64))
   ),
-  limit: Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(maxEntriesLimit))
+  limit: Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(maxEntriesLimit)),
+  maxBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)))
 })
 
 /**

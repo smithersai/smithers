@@ -48,6 +48,7 @@
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
+import { createServer } from "node:http"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { availableParallelism, loadavg, tmpdir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
@@ -117,7 +118,7 @@ const passed = (result, what) => {
 }
 
 const git = (cwd, ...args) => {
-  const result = spawnSync("git", ["-c", "user.name=Stranger", "-c", "user.email=stranger@example.test", ...args], { cwd, encoding: "utf8" })
+  const result = spawnSync("git", ["-c", "user.name=Stranger", "-c", "user.email=stranger@example.test", ...args], { cwd, env: environment, encoding: "utf8", timeout: commandLimitMs })
   assert.equal(result.status, 0, result.stderr)
 }
 
@@ -376,6 +377,55 @@ describe("a flow", () => {
     const started = smthrs(project, ["flow", "start", "echo", "--data", JSON.stringify({ value: "from the one file" }), "--wait", "--root", project, "--json"], { SMITHERS_BACKEND: "sqlite" })
     passed(started, "smthrs flow start echo --wait")
     assert.equal(readFileSync(executed, "utf8"), "from the one file")
+  })
+})
+
+describe("the terminal agent", () => {
+  // npm gives a stranger the newest Effect in the peer range, which can be later than the one this repository tests.
+  const [major, minor] = process.versions.node.split(".").map(Number)
+  const runs = major > 26 || (major === 26 && minor >= 4)
+
+  it("answers a prompt from a model with the packages npm resolved", { skip: runs ? false : "the terminal needs Node 26.4" }, async (t) => {
+    const project = join(root, "terminal")
+    mkdirSync(project)
+    git(root, "init", "-q", "-b", "main", project)
+    writeFileSync(join(project, "app.txt"), "one\n")
+    git(project, "add", "--all")
+    git(project, "commit", "-q", "-m", "one file")
+    const paths = []
+    const server = createServer((request, response) => {
+      paths.push(request.url)
+      request.resume().on("end", () => {
+        const chunk = (delta, finish) => `data: ${JSON.stringify({
+          id: "c", object: "chat.completion.chunk", created: 0, model: "m",
+          choices: [{ index: 0, delta, finish_reason: finish }],
+          ...(finish === null ? {} : { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })
+        })}\n\n`
+        response.writeHead(200, { "content-type": "text/event-stream" })
+        response.end(`${chunk({ role: "assistant", content: "```js\nctx.done(\"The model answered.\")\n```" }, null)}${chunk({}, "stop")}data: [DONE]\n\n`)
+      })
+    })
+    await new Promise((listening, reject) => {
+      server.once("error", reject)
+      server.listen(0, "127.0.0.1", listening)
+    })
+    try {
+      const result = await run(process.execPath, [shim, "tui", "--model", "openai:m", "--approve", "deny", "-p", "Say hello."], {
+        cwd: project,
+        env: {
+          ...environment,
+          OPENAI_API_KEY: "local",
+          SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.address().port}`
+        }
+      })
+      const effect = JSON.parse(readFileSync(join(consumer, "node_modules/effect/package.json"), "utf8")).version
+      t.diagnostic(`npm resolved effect ${effect}`)
+      assert.match(passed(result, `smthrs tui -p with effect ${effect}`), /The model answered\./)
+      assert.ok(paths.includes("/v1/chat/completions"))
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 })
 

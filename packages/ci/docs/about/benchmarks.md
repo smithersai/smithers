@@ -55,6 +55,31 @@ The SDK’s trusted worker reuses offline results. Keep credentialed and
 network-dependent checks running separately. Use release settings to build
 artifacts for publication.
 
+### With the default runner
+
+`smithers-ci setup --bun` moves the SDK from Turbo to the default runner. On
+December 28, 2026 we ran the SDK's workspace job on
+[165218f](https://github.com/TinyCloudLabs/js-sdk/tree/165218fdb09a7aef6ba8014ecfb011cb1c876158)
+both ways, with frozen installs. Each pair shared one container with 4 vCPUs,
+and each side started with empty caches. Turbo ran on Bun 1.3.14 and Node
+20.19.4. The migrated job ran on Bun 1.4.5 and Node 26.15.1.
+
+| Build and lint the workspace |   Turbo | Smithers |
+| ---------------------------- | ------: | -------: |
+| Pair 1, empty caches         | 642.4 s |  392.2 s |
+| Pair 1, nothing changed      |  38.8 s |  229.0 s |
+| Pair 2, empty caches         | 693.3 s |  358.9 s |
+| Pair 2, nothing changed      |  39.5 s |  231.1 s |
+
+Smithers builds and lints in one run, and Turbo in two. **Repeating the job on
+one machine is slower with Smithers.** Nothing confines these builds, so a
+build that another task waits for runs each time. The SDK's workflows keep no
+Turbo cache between runs, so its CI starts with empty caches.
+
+These runs came before a correction to the generated tasks, which now count
+each package's sources. One unpaired run with it took 322.7 s, then 183.4 s.
+On a slower container the first of those took 770.4 s.
+
 ## Warm local checks on WhatsABI
 
 Across five [WhatsABI pull requests](https://github.com/smithersai/smithers/tree/main/nix/whatsabi), a clean TypeScript build and offline Vitest run averaged **2,883 ms**. After warming the worker on each change’s parent, the same validation averaged **230 ms**. The ratio of total times across [15 pairs](https://github.com/smithersai/smithers/blob/main/nix/whatsabi/results.jsonl) was **12.56×**. Each pair compared all 122 output paths and hashes, test names and outcomes.

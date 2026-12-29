@@ -22,6 +22,51 @@ concurrency:
   group: reliability-${{ github.ref }}-${{ inputs.campaign || 'all' }}
   cancel-in-progress: false
 jobs:
+  coverage-campaign:
+    if: ${{ inputs.campaign != 'faults-linux' && inputs.campaign != 'faults-reference' }}
+    name: Check the coverage campaign and its source inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Install jj
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c
+        with:
+          tool: jj-cli@0.39.0
+      - run: jj git init --colocate
+      # These tests rewrite the inventory, so they need their own checkout. Starting at
+      # the root makes Node ignore the hidden .smithers directory and report an empty 100%.
+      - name: Verify coverage of the inventory, ledger, CLI and flow
+        working-directory: .smithers/flows/test/coverage-campaign
+        run: |
+          node --import=vibelang/register --test --test-concurrency=1 --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/campaign.info" \
+            --test-coverage-include=campaign.mjs --test-coverage-include=io.mjs \
+            --test-coverage-include=main.mjs --test-coverage-include=report.mjs \
+            --test-coverage-include=flow.ts \
+            --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 \
+            ./*.test.mjs
+          for source in campaign.mjs io.mjs main.mjs report.mjs flow.ts
+          do
+            grep -Fx "SF:$source" "$RUNNER_TEMP/campaign.info" || exit 1
+          done
+      - name: Preserve the measured sources
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: coverage-campaign
+          path: ${{ runner.temp }}/campaign.info
+          if-no-files-found: error
   benchmark-observations:
     if: ${{ inputs.campaign != 'faults-linux' && inputs.campaign != 'faults-reference' }}
     name: scheduler and journal counters, latency and retained resources

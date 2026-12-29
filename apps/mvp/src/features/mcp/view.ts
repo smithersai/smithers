@@ -124,17 +124,19 @@ export interface ConsentView {
   readonly roleLabel: string
   readonly allowed: ReadonlyArray<string>
   readonly blocked: ReadonlyArray<string>
-  /** Where the browser goes after the decision: the callback's host, or its scheme for a native client. */
+  /** The return host, including the scheme that opens a native client. */
   readonly returnsTo: string
   /** One sentence saying all of it. */
   readonly summary: string
 }
 
-/** Where `redirectUri` leads, short enough to read: its host, or its scheme when it has none. */
+/** Identify the receiving app without displaying the callback path or query. */
 const returnsToOf = (redirectUri: string): string => {
   try {
     const url = new URL(redirectUri)
-    return url.host === "" ? url.protocol : url.host
+    if (url.host === "") return url.protocol
+    if (url.protocol === "https:" || url.protocol === "http:") return url.host
+    return `${url.protocol}//${url.host}`
     // expected: a callback that isn't a URL is shown as it was sent
   } catch {
     return redirectUri

@@ -3,17 +3,24 @@ title: Run the Patterns Studio browser regressions on site changes
 status: done
 area: flows
 owner: Codex
-updated: 2026-12-27
+updated: 2026-12-28
 links:
   - ../../../../.github/workflows/patterns-browser.yml
   - ../../../patterns-site/menu-guide-browser.test.mjs
 ---
 
-The Patterns browser job checks canvas fit, creator themes and menu navigation
-on pull requests and pushes to main that change the site or its setup. It can
-also run on demand. The catalog link target stays independent of Chromium.
+Run every Patterns site and
+evaluation test on changes to the site or its setup. Each shard gets its
+own checkout and runs files serially because the menu suite writes a
+shared site bundle. The workflow also supports manual runs and keeps the
+separate Factory journey. Catalog links can be checked without Chromium.
 
-Run the three files serially. The menu suite writes the shared site bundle.
-Actionlint passed, and all 54 cases passed in Chromium with a fresh bundle
-from the workspace sources. The local run used Node 26.10.0 and focused
-dependencies. The workflow uses the repository's Node and pnpm pins.
+The three Linux runs passed all 771 cases with Chromium and the workspace
+toolchain. Run all shards locally with the same command the workflow uses.
+
+```sh
+for shard in 1 2 3
+do
+  node --test --test-concurrency=1 --test-shard="$shard/3" apps/patterns-site/*.test.mjs apps/patterns-site/evals/*.test.mjs || exit 1
+done
+```

@@ -7,7 +7,7 @@ import { isNoticeHotkey, isTypingTarget, NOTICE_GLYPHS, NOTICE_KEYS, NOTICE_WORD
 import { moveFocus } from "./roving";
 import { useToastClearance } from "./useToastClearance";
 
-/** What takes focus in each toast: its open button, else its action, else Hide. */
+/** What takes focus in each toast: its open button, else its action, else Hide, else its text for shortcut-only toasts. */
 const TOAST_FOCUS = '[data-slot="toast"] [data-toast-focus]';
 
 export type ToastStackProps = Omit<ComponentProps<"section">, "children"> & {
@@ -234,6 +234,7 @@ export function Toast({
     onHide === undefined ? null : NOTICE_KEYS.hide,
     onRead === undefined ? null : NOTICE_KEYS.read,
   ].filter((key) => key !== null).join(" ");
+  const focusText = onOpen === undefined && action === undefined && onHide === undefined && shortcuts !== "";
   const face = (
     <>
       {unread ? (
@@ -244,7 +245,12 @@ export function Toast({
       <span aria-hidden className="sui-toast-glyph">
         {NOTICE_GLYPHS[tone]}
       </span>
-      <span className="sui-toast-text">
+      <span
+        className="sui-toast-text"
+        data-toast-focus={focusText ? "" : undefined}
+        tabIndex={focusText ? 0 : undefined}
+        aria-keyshortcuts={focusText ? shortcuts : undefined}
+      >
         <b>{word === undefined ? NOTICE_WORDS[tone] : word}</b>
         {detail === undefined ? null : <> · {detail}</>}
       </span>

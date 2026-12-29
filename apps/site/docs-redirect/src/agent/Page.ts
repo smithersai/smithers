@@ -2,7 +2,10 @@ import { mark } from "./Mark"
 
 const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs"
 const repo = "https://github.com/smithersai/smithers"
-const install = "npx --yes smthrs@1.0.0-rc.29 tui --approve ask"
+// rc.29 fails every model call on Effect 4.2, which npm picks when nothing pins it. Later releases do not need the pin.
+const install = "npx -y -p smthrs@1.0.0-rc.29 -p effect@4.1.1 smthrs tui --approve ask"
+const setup = repo + "/blob/main/packages/smithers/docs/terminal-install.md"
+const task = "Run node --test repair.test.mjs. Fix only parse so empty fields and doubled quotes work. Rerun the tests and show the diff."
 const library = "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"
 
 const icon = (paths: string) =>
@@ -14,8 +17,8 @@ const check = icon('<path d="m4 13 5 5L20 6"/>')
 const reset = icon('<path d="M3 5v6h6M4 10a8 8 0 1 1 2 8"/>')
 const download = icon('<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>')
 const theme = icon('<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>')
-const command = (id: string, text: string, label: string) =>
-  `<div class="cmd"><code id="${id}">${text}</code><button aria-label="Copy ${label}" data-target="${id}">${copy}${check}</button></div>`
+const command = (id: string, text: string, label: string, status = "copyStatus") =>
+  `<div class="cmd"><code id="${id}">${text}</code><button aria-label="Copy ${label}" aria-describedby="${status}" data-target="${id}">${copy}${check}</button></div>`
 
 const demo = `
 <article class="workbench" aria-label="Interactive CSV repair">
@@ -63,7 +66,11 @@ export const html = `<!doctype html>
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://smithers.sh/brand-assets/smithers-agent.png">
 <meta name="twitter:image:alt" content="Smithers Agent">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b1c2b">
 <link rel="icon" type="image/svg+xml" href="/agent.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/Geist.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/agent.css">
 <script type="module" src="/agent.mjs"></script></head>
 <body><a class="skip" href="#main">Skip to the example</a>
@@ -85,7 +92,7 @@ export const html = `<!doctype html>
         </div>
         <div id="terminalPanel">
           ${command("start", install, "terminal command")}
-          <p>Run in your repo with Node 26.4+ and a configured model. <a href="#guide">Setup notes</a></p>
+          <p>Requires Node 26.4+ and a model. <a href="${setup}">Install and sign in ${out}</a></p>
         </div>
         <div id="sdkPanel" hidden>
           ${command("add", library, "SDK command")}
@@ -96,7 +103,7 @@ export const html = `<!doctype html>
     </div>
     <div class="example" id="example">
       ${demo}
-      <div class="caption"><span>Preset edits · Tests run in your browser</span><a download="import.test.mjs" href="/import.test.mjs">${download} Get tests</a></div>
+      <div class="caption"><span>Preset edits · Browser tests</span><a href="#guide">Try it locally ↓</a></div>
     </div>
   </section>
   <details class="walkthrough">
@@ -106,15 +113,20 @@ export const html = `<!doctype html>
     <p><a href="/import.test.mjs" download="import.test.mjs">Download the tests</a> and run <code>node --test import.test.mjs</code>. Set <code>REVISION=0</code> or <code>REVISION=1</code> to reproduce the earlier failures.</p>
   </details>
   <section id="guide" class="guide">
-    <div><h2>Take it to your repo.</h2>
-    <p>Start in the directory you want to change. The command above pins the release candidate and asks before consequential actions.</p></div>
+    <div class="practice">
+      <h2>Try the repair locally.</h2>
+      <p>Save the starter in an empty folder. It has the same two bugs as the example. All three tests run locally with Node, even without a model.</p>
+      <a class="starter" download="repair.test.mjs" href="/repair.test.mjs">${download} Download repair.test.mjs</a>
+    </div>
     <ol>
-      <li><h3>Choose a model</h3>
-        <p>Use <code>/model</code> to see available providers. For local workflows, install <code>jj</code> 0.39 or newer and <code>rg</code> for text search. <a href="${repo}/tree/main/apps/tui#quickstart">Setup guide ${out}</a></p></li>
-      <li><h3>Review the edit</h3>
-        <p>Ask for a failing test and a fix. Check each command before allowing it. It runs with your shell’s access. Open <kbd>Ctrl</kbd> + <kbd>O</kbd> for the exact program, output and timing.</p></li>
-      <li><h3>Come back to the change</h3>
-        <p>Use <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the conversation. To reopen a session later, run the same command with <code>--resume</code>. Check the diff again before undoing changes.</p></li>
+      <li><h3>Reproduce the failure</h3>
+        <p>In that folder, run <code>node --test repair.test.mjs</code>. Column order passes. Empty fields and doubled quotes fail.</p></li>
+      <li><h3>Give Smithers the task</h3>
+        <p>Start the <a href="#terminal">terminal</a> in the same folder with a <a href="${setup}">connected model</a>. Review each proposed command. It runs with your shell’s permissions.</p>
+        ${command("taskPrompt", task, "repair prompt", "promptStatus")}
+        <p id="promptStatus" role="status"></p></li>
+      <li><h3>Check the result</h3>
+        <p>Run the test again. Look for three passes. Use <kbd>Ctrl</kbd> + <kbd>O</kbd> to inspect calls and <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the diff. Add <code>--resume</code> to the terminal command to return later.</p></li>
     </ol>
   </section>
   <section class="guide">
@@ -136,6 +148,10 @@ export const text = `# Smithers Agent
 
 Start the terminal coding agent in a repository with Node 26.4+ and a configured model.
 ${install}
+
+[Install and sign in](${setup})
+[Practice file](https://agent.smithers.sh/repair.test.mjs) Save it in an empty folder. Two tests fail before the repair.
+${task}
 
 Use /model to choose a model, Ctrl+O to inspect calls, Ctrl+S to review and --resume to reopen.
 Approving a shell command allows it to use your local permissions.

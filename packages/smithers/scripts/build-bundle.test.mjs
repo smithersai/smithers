@@ -22,6 +22,7 @@ import { tmpdir } from "node:os"
 import nativePath, { dirname, join } from "node:path"
 import test from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { createContext, Script } from "node:vm"
 import vibelang from "vibelang-unplugin/esbuild"
 import { originFile, packageRoot, resolveFrom, resolveHooks } from "../bin/bundle-origin.mjs"
 import {
@@ -30,6 +31,7 @@ import {
   buildOwnedModules,
   buildOwnedPackages,
   buildPrinting,
+  compileModulesWithFile,
   dependencyChains,
   externalPackages,
   inliningRefusal,
@@ -371,6 +373,8 @@ test("the real program bundles into one file that imports only what its packages
     assert.deepEqual(readdirSync(outdir), ["bin.js"])
     const text = readFileSync(join(outdir, "bin.js"), "utf8")
     assert.doesNotMatch(text, /__SMTHRS_CHAINS__/)
+    assert.match(text, /= __esm\(\{\s*"[^"]+": \(function\(/)
+    assert.doesNotMatch(text, /= __(?:esm|commonJS)\(\{\s*"[^"]+"\(/)
     // A workspace file's imports are answered from this table.
     for (const specifier of ["effect", "effect/Schema", "@smthrs/targets", "@smthrs/flow", "@smthrs/agent", "@smthrs/evals", "@smthrs/registry/Prompt/jsx-runtime"]) {
       assert.ok(text.includes(`[${JSON.stringify(specifier)}, () => `), `${specifier} is not in the bundle's table`)
@@ -496,6 +500,52 @@ test("compact build output keeps diagnostic names and line breaks", async () => 
   const commands = await import(`data:text/javascript,${encodeURIComponent(code)}`)
   assert.equal(commands.checkTarget17.name, "checkTarget17")
   assert.equal(commands.checkTarget17(), "an input with  two spaces")
+})
+
+test("a module's body is compiled with the file and runs once, under its own name", async () => {
+  const files = {
+    entry: `globalThis.load = (name) => name === "esm" ? import("./lazy.js") : require("./old.cjs")`,
+    "./lazy.js": `globalThis.loads.push(new Error().stack.split("\\n")[1])
+      export const text = \`
+  }
+});\`
+      ${Array.from({ length: 200 }, (_, i) => `export const value${i} = [${i}, "module body"].join()`).join("\n")}`,
+    "./old.cjs": `exports.self = this === exports; module.exports.old = typeof require`
+  }
+  const { outputFiles } = await build({
+    stdin: { contents: files.entry },
+    bundle: true,
+    format: "cjs",
+    platform: "node",
+    write: false,
+    plugins: [{
+      name: "files",
+      setup: ({ onLoad, onResolve }) => {
+        onResolve({ filter: /^\.\// }, ({ path }) => ({ path, namespace: "files" }))
+        onLoad({ filter: /.*/, namespace: "files" }, ({ path }) => ({ contents: files[path] }))
+      }
+    }]
+  })
+  const lazy = outputFiles[0].text
+  const compiled = compileModulesWithFile(lazy)
+  // What Node keeps between starts is what V8 has compiled before anything
+  // runs. Read it first: V8 shares compiled code with later runs of one source.
+  const kept = (code) => new Script(code).createCachedData().length
+  const [before, after] = [kept(lazy), kept(compiled)]
+  assert.ok(after > before + files["./lazy.js"].length / 2, `${before} to ${after} bytes`)
+  const run = async (code) => {
+    const context = createContext({ loads: [] })
+    new Script(code).runInContext(context)
+    const [first, again, old] = [await context.load("esm"), await context.load("esm"), await context.load("cjs")]
+    assert.equal(first, again)
+    return { loads: context.loads.map((frame) => /files:\.\/lazy\.js/.test(frame)), text: first.text, last: first.value199, old: { ...old } }
+  }
+  assert.deepEqual(await run(compiled), await run(lazy))
+  assert.deepEqual((await run(compiled)).loads, [true])
+  assert.throws(() => compileModulesWithFile("const wrapped = other({})"), /helpers were renamed/)
+  assert.throws(() => compileModulesWithFile("const = 1"), SyntaxError)
+  // The compact bundle breaks lines anywhere JavaScript allows it.
+  assert.match(compileModulesWithFile("var m = __esm({\"m.js\"(){a.\nb instanceof C}})"), /"m\.js": \(function\(\)\{a\.\nb instanceof C\}\)/)
 })
 
 // Match a single emitted tuple. The printer can wrap a row or put many

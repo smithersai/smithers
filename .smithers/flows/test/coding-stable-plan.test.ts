@@ -10,12 +10,14 @@ import todo from "../todo/flow.ts"
 // identity that changes on every build, so a TODO that parked on a question
 // failed the moment it resumed. Every plan callback is Node.capture'd.
 
+const commitId = "a".repeat(40)
+const workspaceId = "00000000-0000-4000-8000-000000000001"
 const payload = {
   prompt: "Add a greeting to JOURNEY.md",
   feedback: "",
   maxRounds: 3,
   wiki: null,
-  base: { commitId: "a".repeat(40), ref: "refs/smithers/workspaces/w/sources/" + "a".repeat(40) }
+  base: { commitId, ref: `refs/smithers/workspaces/${workspaceId}/sources/${commitId}` }
 }
 
 /** The callback identities a graph's nodes carry, in node order. */

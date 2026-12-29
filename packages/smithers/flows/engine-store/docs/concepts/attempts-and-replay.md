@@ -137,8 +137,11 @@ leaves missing files absent instead of guessing which version to restore.
 
 ## The cache converges with the journal
 
-A crash can land between `attempts.finish` and `cache.put`. The restarted
-executor re-records the sealed completion, with fresh cache provenance, rather
+Without a shared artifact tier, the engine commits the cache row in the
+transaction that finishes the attempt. If the row fails to commit, the attempt
+still finishes. With a shared tier, the engine publishes the artifacts between
+the two writes, so a crash can land between `attempts.finish` and `cache.put`.
+In either case, the restarted executor re-records the sealed completion, with fresh cache provenance, rather
 than leaving the cache permanently behind the journal. If the row that was
 already recorded disagrees with what this run produced, that divergence is not
 resolved silently: it goes to the `Inconsistency` receiver, which is strict by

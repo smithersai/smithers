@@ -53,6 +53,21 @@ describe("CellTurn live tree epoch", () => {
     expect(await epochs("turn-1", "unchanged")).toEqual(await epochs("turn-2", "unchanged"))
   })
 
+  it("scopes only the named live reads while retaining the measured digest", async () => {
+    const { engine } = await run({
+      state: state("turn-1"),
+      flows: ["fs/read", "fs/list"].map((name) => descriptor(name, { capabilities: ["fs:read:**"] })),
+      frameScopedReads: ["fs/read"],
+      script: [emits(`await ctx.call("fs/list", {}); ${read}`)],
+      calls: [{ _tag: "Success", value: [] }, { _tag: "Success", value: "ok" }],
+      tree: "unchanged"
+    })
+    expect(engine.recorder.calls.map((call) => call.epoch)).toEqual([
+      { frames: 0, calls: 0, tree: "unchanged" },
+      { frames: 0, calls: 0, tree: "unchanged", session: "turn-1", frame: 0 }
+    ])
+  })
+
   it("keeps a reading of an unmeasured tree inside its own run", async () => {
     expect(await epochs("turn-1")).toEqual([{ frames: 0, calls: 0, session: "turn-1", frame: 0 }])
     expect(await epochs("turn-2")).toEqual([{ frames: 0, calls: 0, session: "turn-2", frame: 0 }])

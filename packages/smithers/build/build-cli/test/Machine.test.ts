@@ -65,7 +65,7 @@ describe("where machines are kept", () => {
   it("is the directory the variable names, else the user's state directory, by the workspace's path", () => {
     const named = Machine.holding("/work/repo", { [Machine.holdingVariable]: "/kept" })
     expect(Path.dirname(named)).toBe("/kept")
-    expect(Path.basename(named)).toMatch(/^[0-9a-f]{16}$/)
+    expect(Path.basename(named)).toMatch(/^[0-9a-z]{8}$/)
     expect(Machine.holding("/work/other", { [Machine.holdingVariable]: "/kept" })).not.toBe(named)
     expect(Path.dirname(Machine.holding("/work/repo", { XDG_STATE_HOME: "/state", HOME: "/home/me" })))
       .toBe("/state/smthrs/machines")
@@ -167,20 +167,34 @@ describe("where machines are kept", () => {
       home: Path.join(one.directory, "home"),
       tmp: Path.join(one.directory, "tmp")
     })
-    expect(Path.basename(one.directory)).toMatch(/^[0-9a-f]{16}$/)
+    expect(Path.basename(one.directory)).toMatch(/^[0-9a-z]{8}$/)
     // Two names that read alike once their marks are replaced are still two machines.
     expect(Machine.named("/kept", "/work/repo", "ci.yml/lint (node 22)").directory).not.toBe(one.directory)
   })
 
   posixIt("keeps long matrix jobs distinct with space for a socket in the temporary directory", () => {
-    const kept = "/tmp/smithers-ci-replay-123456/machines/ddc5e473a09bd156"
+    const kept = "/tmp/smithers-ci-replay-123456/machines/o3k907yu"
     const name = "package-manager-ci.yml:pnpm node-version=24 os=ubuntu-latest pnpm-version=10"
     const one = Machine.named(kept, "/work/repo", name)
     expect(one.name).toBe(name)
-    expect(one.tmp).toBe(`${kept}/2f7ac5e53a5789d8/tmp`)
+    expect(one.tmp).toBe(`${kept}/152u9l94/tmp`)
     expect(`${one.tmp}/fastify-server.socket`.length).toBeLessThan(104)
     expect(Machine.named(kept, "/work/repo", name + "0").directory).not.toBe(one.directory)
-    expect(Machine.named(kept, "/work/repo", "test").tmp).toMatch(/\/test-[0-9a-f]{8}\/tmp$/)
+    expect(Machine.named(kept, "/work/repo", "test").directory).not.toBe(one.directory)
+  })
+
+  posixIt("leaves Chrome room for its socket on a hosted runner and in a replay", () => {
+    // Chrome makes a directory of its own in TMPDIR for its socket, and ends at start, so no driver ever connects,
+    // when that path is longer than the 107 bytes a Unix socket path holds.
+    const socket = "com.google.Chrome.XXXXXX/SingletonSocket"
+    const bases = [
+      Machine.holding("/home/runner/work/react-toastify/react-toastify", { HOME: "/home/runner" }),
+      Machine.holding("/work/repo", { [Machine.holdingVariable]: "/tmp/smithers-ci-replay-123456/machines" })
+    ]
+    for (const kept of bases) {
+      const { tmp } = Machine.named(kept, "/work/repo", "build.yaml:build")
+      expect(Buffer.byteLength(Path.join(tmp, socket)), tmp).toBeLessThanOrEqual(107)
+    }
   })
 
   posixIt("is made empty before a build: what an earlier build left is removed", async () => {
@@ -611,16 +625,52 @@ describe("the hold on a workspace's machines", () => {
     expect(await Fs.readdir(turn)).toEqual(["unknown-owner"])
   })
 
-  unprivilegedIt("keeps a turn when the operating system denies checking its owner", async () => {
-    const base = await directory("denied-owner")
+  // Observe two actual directory reads instead of relying on a timer to fire
+  // after the OS probe. A busy worker can otherwise stop before the first read.
+  const expectRetainedOwner = async (pid: number, probe?: (pid: number, signal: 0) => void) => {
+    const base = await directory("retained-owner")
     const path = Path.join(base, "lock")
-    const live = "1-0000000000000001"
+    const live = `${pid}-0000000000000001`
     const turn = `${path}.turn`
     await write(turn, live, "")
-    await expect(Machine.unstale(path, AbortSignal.timeout(250), "darwin")).rejects.toMatchObject({
-      name: "TimeoutError"
-    })
+    const stop = new AbortController()
+    let reads = 0
+    await expect(Machine.unstale(path, stop.signal, "darwin", {
+      ...Fs,
+      readdir: async (directory) => {
+        const entries = await Fs.readdir(directory)
+        expect(entries).toEqual([live])
+        if (++reads === 2) stop.abort()
+        return entries
+      }
+    }, probe)).rejects.toMatchObject({ name: "AbortError" })
+    expect(reads).toBe(2)
     expect(await Fs.readdir(turn)).toEqual([live])
+  }
+
+  posixIt("retains an owner that cannot be signalled, even in a private PID namespace", async () => {
+    // PID 1 may belong to this user inside a container. Exercise a denied signal
+    // independently of the real system-owner check below.
+    const probes: Array<number> = []
+    await expectRetainedOwner(process.pid, (pid, signal) => {
+      expect(signal).toBe(0)
+      probes.push(pid)
+      throw Object.assign(new Error("operation not permitted"), { code: "EPERM" })
+    })
+    expect(probes).toEqual([process.pid, process.pid])
+  })
+
+  unprivilegedIt("keeps a system turn even when the operating system denies checking its owner", async () => {
+    await expectRetainedOwner(1)
+  })
+
+  posixIt("keeps a turn held by another live build under the same uid", async () => {
+    const child = await otherHold(Path.join(await lockDirectory(), "other"))
+    try {
+      await expectRetainedOwner(child.pid!)
+    } finally {
+      await killed(child)
+    }
   })
 
   linuxIt("propagates an invalid system PID and keeps its turn marker", async () => {
@@ -868,6 +918,13 @@ describe("a fresh checkout", () => {
     expect(held!.files.has("link")).toBe(true)
   })
 
+  posixIt("joins each name to the root as Windows spells a path", async () => {
+    const root = await checkout()
+    const held = await Machine.fresh(root, ".flows", async () => "src/a.txt\0gone.txt\0", "win32")
+    expect(sorted(held!.files)).toEqual(["src/a.txt"])
+    expect(sorted(held!.directories)).toEqual(["src"])
+  })
+
   posixIt("honors both repository-local and configured exclude files", async () => {
     const root = await checkout()
     const excludes = Path.join(await directory("excludes"), "ignore")
@@ -979,6 +1036,7 @@ describe("the host as a machine that is not made yet would find it", () => {
     expect(measured(Path.join(root, ".flows"))).toBe("d")
     expect(measured(Path.join(root, ".git"))).toBe("d")
     expect(measured(Path.join(root, ".git/HEAD"))).toMatch(/^f:/)
+    expect(measured(Path.join(root, ".git/config"))).toBe(ObservedReads.measure(Path.join(root, ".git/config")))
     // Anything else of the host is as it is.
     expect(measured("/")).toBe("d")
     expect(measured(kept)).toBe("d")
@@ -990,6 +1048,94 @@ describe("the host as a machine that is not made yet would find it", () => {
     expect(ObservedReads.listing(root, [], io)).toBe(
       ObservedReads.listing(root, ["node_modules", "out"], ObservedReads.defaultIo)
     )
+  })
+
+  // `git init` puts sample hooks in a checkout, and `actions/checkout` leaves the job's token in its configuration.
+  posixIt("has a repository's setup as a machine is given it: no hooks, and no credential", async () => {
+    const root = await checkout()
+    const kept = await directory("kept")
+    await Fs.mkdir(Path.join(root, ".git/hooks"), { recursive: true })
+    await Fs.writeFile(Path.join(root, ".git/hooks/pre-commit.sample"), "#!/bin/sh\n")
+    await Fs.appendFile(
+      Path.join(root, ".git/config"),
+      "[http \"https://github.com/\"]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n"
+    )
+    const held = await Machine.fresh(root, ".flows")
+    const view = Machine.unmade({ root, cacheDirectory: ".flows", held, kept })
+    const machine = await Machine.make({
+      root,
+      cacheDirectory: ".flows",
+      held,
+      kept,
+      machine: Machine.named(kept, root, "job")
+    })
+    for (const name of [".git/config", ".git/hooks", ".git/hooks/pre-commit.sample", ".git/HEAD", ".git/index"]) {
+      expect([name, view.measured(Path.join(root, name))])
+        .toEqual([name, ObservedReads.measure(Path.join(machine.tree, name))])
+    }
+    const objects = Path.join(root, ".git/objects")
+    const fresh = Path.join(machine.tree, ".git/objects")
+    // A new commit can add loose object directories. Git sees the machine's
+    // own store when it locates the repository to run git config.
+    await Fs.mkdir(Path.join(objects, "aa"), { recursive: true })
+    expect((await Fs.readdir(fresh)).sort()).toEqual(["info", "pack"])
+    expect(view.io.readdir(objects)).toEqual(["info", "pack"])
+    expect(ObservedReads.dirLinks(objects, [], view.io)).toBe(4)
+    expect(view.io.readdir(Path.join(root, ".git"))).not.toContain("hooks")
+    expect(() => view.io.lstat(Path.join(root, ".git/hooks"))).toThrow("ENOENT")
+    // Without a fresh checkout's names the whole workspace is copied, its store with it.
+    const whole = Machine.unmade({ root, cacheDirectory: ".flows", held: undefined, kept })
+    expect(whole.io.readdir(objects)).toContain("aa")
+    expect(whole.measured(Path.join(root, ".git/hooks"))).toBe("d")
+    expect(whole.measured(Path.join(root, ".git/config")))
+      .toBe(ObservedReads.measure(Path.join(root, ".git/config")))
+  })
+
+  posixIt("measures a configuration it cannot read as any file, and finds no hooks beside no store", async () => {
+    const root = await directory("bare")
+    await write(root, "a.txt", "a\n")
+    const held = { files: new Set(["a.txt"]), directories: new Set<string>() }
+    const start = { root, cacheDirectory: ".flows", held, kept: await directory("kept") }
+    expect(Machine.unmade(start).measured(Path.join(root, ".git/hooks"))).toBe("-")
+    await write(root, ".git/config", "[http]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n")
+    const config = Path.join(root, ".git/config")
+    const whole = ObservedReads.measure(config)
+    expect(Machine.unmade(start).measured(config)).not.toBe(whole)
+    const unreadable: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      readFile: () => {
+        throw Object.assign(new Error("EACCES"), { code: "EACCES" })
+      }
+    }
+    expect(Machine.unmade(start, undefined, unreadable).measured(config)).toBe(whole)
+  })
+
+  it("keeps no setup of a repository that leads back to its machine or holds a credential", () => {
+    const machine = Machine.named("/var/machines", "/w", "job")
+    const why = Machine.setupRefusal(machine)
+    expect(why(".git/config", "[core]\n\thooksPath = .husky/_\n")).toBeUndefined()
+    expect(why(".git/hooks/pre-commit", "#!/bin/sh\nnpx lint-staged\n")).toBeUndefined()
+    expect(why(".git/config", `[core]\n\thooksPath = ${machine.tree}/.githooks\n`)).toContain("names a path")
+    expect(why(".git/hooks/pre-commit", `${machine.home}/.bin/hook`)).toContain("names a path")
+    expect(why(".git/config", "[http]\n\textraheader = AUTHORIZATION: basic c2VjcmV0\n")).toContain("credential")
+    expect(why(".git/config", "[include]\n\tpath = ../other\n")).toContain("another configuration")
+    // A mounted workspace keeps the machine's tree outside its directory.
+    const mounted = Machine.setupRefusal({ ...machine, tree: "/run/lease/w" })
+    expect(mounted(".git/hooks/pre-commit", "exec /run/lease/w/.venv/bin/python\n")).toContain("names a path")
+    expect(mounted(".git/hooks/pre-commit", `${machine.home}/.bin/hook`)).toContain("names a path")
+  })
+
+  posixIt("keeps no setup of a repository that names its machine as the kernel does", async () => {
+    const real = await Fs.realpath(await directory("real"))
+    const link = Path.join(await directory("link"), "machines")
+    await Fs.symlink(real, link)
+    const machine = Machine.named(link, "/w", "job")
+    await Fs.mkdir(machine.tree, { recursive: true })
+    const why = Machine.setupRefusal(machine)
+    for (const place of [machine.tree, await Fs.realpath(machine.tree)]) {
+      expect(why(".git/config", `[core]\n\thooksPath = ${place}/.githooks\n`)).toContain("names a path")
+    }
+    expect(why(".git/config", "[core]\n\thooksPath = .githooks\n")).toBeUndefined()
   })
 
   posixIt("has every machine's three directories, with an empty home and an empty temporary directory", async () => {

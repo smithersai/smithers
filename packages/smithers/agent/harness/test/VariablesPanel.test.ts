@@ -61,6 +61,23 @@ describe("VariablesPanel.render", () => {
     expect(rendered).toContain("- fresh (string, 3 chars) — new this frame")
   })
 
+  it("lists only what an earlier panel in the window does not", () => {
+    const first = VariablesPanel.stamp([], [binding("kept", "number", "1"), binding("moving", "number", "1")], 0)
+    const second = VariablesPanel.stamp(first, [
+      binding("kept", "number", "1"),
+      binding("moving", "array", "2 items"),
+      binding("fresh", "string", "3 chars")
+    ], 1)
+    expect(VariablesPanel.render({ ledger: second, frame: 1, since: 1 })).toBe(
+      "Your realm holds 3 names. Bound or changed since the last list:\n" +
+        "- moving (array, 2 items) — changed this frame\n" +
+        "- fresh (string, 3 chars) — new this frame"
+    )
+    expect(VariablesPanel.render({ ledger: second, frame: 2, since: 2 }))
+      .toBe("Your realm holds 3 names, none bound or changed since the last list.")
+    expect(VariablesPanel.render({ ledger: first.slice(0, 1), frame: 1, since: 1 })).toContain("holds 1 name,")
+  })
+
   it("says one frame ago in the singular", () => {
     const ledger = VariablesPanel.stamp([], [binding("aged", "number", "1")], 0)
     expect(VariablesPanel.render({ ledger, frame: 1 })).toContain("bound at frame 0, 1 frame ago")

@@ -19,6 +19,14 @@ test("Bazel follows the OS and Starlight follows the reader", async t => {
       return [...document.fonts].filter(face => face.status === "loaded").map(face => face.family)
     })
     assert.deepEqual(fonts.sort(), ["Geist", "GeistMono"])
+    // Geist Mono joins "//..." into one shape. Labels must show every character.
+    assert.deepEqual(await page.evaluate(() => Array.from(document.querySelectorAll("body *"))
+      .filter(node => Array.from(node.childNodes).some(child => child.nodeType === 3 && /--|\/\/|\.\.\./.test(child.data)))
+      .filter(node => {
+        const style = getComputedStyle(node)
+        return style.fontFamily.startsWith("GeistMono") && style.fontVariantLigatures !== "none"
+      })
+      .map(node => node.textContent)), [])
     const action = await page.locator(".nav .manual").evaluate(a => getComputedStyle(a).backgroundColor)
     assert.equal(action, "rgb(255, 220, 61)")
     for (const width of [320, 768, 1280]) {
@@ -63,6 +71,10 @@ test("chapter links and copy actions work for each example, even without clipboa
     const button = example.getByRole("button", { name: /^Copy / })
     const pre = example.locator("pre")
     const text = await pre.textContent()
+    // Long lines scroll on a phone, so the keyboard has to reach them.
+    await pre.focus()
+    await page.keyboard.press("ArrowRight")
+    await page.waitForFunction(node => node.scrollLeft > 0, await pre.elementHandle())
     await button.click()
     assert.match(await example.getByRole("status").textContent(), /^Copied /)
     const copied = await page.evaluate(() => window.copied)

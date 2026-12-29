@@ -179,6 +179,9 @@ describe("child repository queries", () => {
     const child = await host.ready()
     child.send!({ stream: "stdout", text: "a".repeat(3 * 1024 * 1024) })
     expect((await pending).refusal).toContain("output exceeds 1048576 bytes")
+    // Whether the pipe still holds a chunk after the kill is up to the host, so one is delivered here.
+    child.stdout!.emit("data", Buffer.from("late"))
+    expect((await pending).refusal).toContain("output exceeds 1048576 bytes")
     await host.closes[0]
     expect(child.signalCode).toBe("SIGKILL")
   })

@@ -2,7 +2,7 @@
 
 Not filed. Will's rule (2026-10-19): agents never send bug reports. This is the
 draft, kept with the package that works around it
-(`src/ElectricCollection.ts`, `attempt`).
+(`src/internal/Request.ts`, `attempt`).
 
 ## Versions
 

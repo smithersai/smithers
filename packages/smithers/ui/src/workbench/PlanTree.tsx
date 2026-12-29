@@ -126,7 +126,7 @@ export function PlanTree({
               className="sui-card"
               style={{
                 padding: "10px 12px",
-                outline: selected ? "2px solid var(--brand, #0f766e)" : undefined,
+                outline: selected ? "2px solid var(--brand, #4438bc)" : undefined,
               }}
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
@@ -175,7 +175,7 @@ export function PlanTree({
                           fontSize: "11px",
                           padding: "1px 6px",
                           borderRadius: "4px",
-                          background: "var(--surface-2, #efeae0)",
+                          background: "var(--surface-2, #f1f2f8)",
                         }}
                       >
                         {web ? <a href={href} target="_blank" rel="noopener noreferrer">{src}</a> : src}
@@ -190,7 +190,7 @@ export function PlanTree({
                   data-slot="plan-tree-assumptions"
                   style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "4px" }}
                 >
-                  <span style={{ fontSize: "11px", color: "var(--text-muted, #665f54)" }}>
+                  <span style={{ fontSize: "11px", color: "var(--text-muted, #595f72)" }}>
                     Assumptions {verifiedCount}/{totalAssumptions}
                   </span>
                   {node.assumptions!.map((assumption) => (

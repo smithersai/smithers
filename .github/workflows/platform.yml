@@ -167,19 +167,6 @@ jobs:
           tar -xJf "$file" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
         shell: "bash"
-      - name: "Enable the containerd image store"
-        run: |
-          if command -v docker >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
-            current='{}'
-            if [ -f /etc/docker/daemon.json ]; then current="$(cat /etc/docker/daemon.json)"; fi
-            merged="$(printf '%s\n' "$current" | jq --argjson mirrors '["https://mirror.gcr.io"]' '.features["containerd-snapshotter"] = true | (.["registry-mirrors"] // []) as $have | .["registry-mirrors"] = $have + ($mirrors - $have)')"
-            if [ "$(printf '%s\n' "$current" | jq -cS .)" != "$(printf '%s\n' "$merged" | jq -cS .)" ]; then
-              printf '%s\n' "$merged" | sudo tee /etc/docker/daemon.json >/dev/null
-              sudo systemctl restart docker
-            fi
-            docker info --format 'docker storage driver: {{.Driver}}; registry mirrors: {{.RegistryConfig.Mirrors}}'
-          fi
-        shell: "bash"
       - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
       - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
         with:
@@ -210,7 +197,6 @@ jobs:
           esac
         shell: "bash"
       - name: "Install system packages"
-        id: setup
         run: |
           if command -v apt-get >/dev/null 2>&1; then
             SECONDS=0
@@ -227,9 +213,15 @@ jobs:
             fi
           fi
         shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium'
+        shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testNative' '//packages/effect-electric:*' '//packages/effect-tanstack-db:*' '//packages/smithers/agent/chain:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/build:*' '//packages/smithers/mcp:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/ci:testNative' '//packages/effect-code-storage:*' '//packages/smithers/agent/chain:*' '//packages/smithers/flows/core:*' '//packages/smithers/gateway:*' '//packages/smithers/mcp:*' '//packages/smithers/ui/ui-css:*' '//packages/smithers/ui/ui-styleguide:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -329,7 +321,7 @@ jobs:
             sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
             echo "APT index refresh took ${SECONDS}s"
             SECONDS=0
-            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
             echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -337,16 +329,6 @@ jobs:
             if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
               sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
             fi
-          elif [ "$RUNNER_OS" = Windows ]; then
-            choco install ffmpeg --yes --no-progress
-            ffmpeg -version
-            ffprobe -version
-          elif [ "$RUNNER_OS" = macOS ]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet ffmpeg-full
-            media_bin="$(brew --prefix ffmpeg-full)/bin"
-            "$media_bin/ffmpeg" -version
-            "$media_bin/ffprobe" -version
-            echo "$media_bin" >> "$GITHUB_PATH"
           fi
         shell: "bash"
       - name: "Install PostgreSQL"
@@ -381,7 +363,7 @@ jobs:
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testRest' '//packages/smithers/agent/registry:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/ui/views:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/ci:launcherBuild' '//packages/ci:testRest' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/app-state:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/platform-bun:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -514,35 +496,6 @@ jobs:
             fi
           fi
         shell: "bash"
-      - name: "Install PostgreSQL"
-        run: |
-          case "$(uname -s)" in
-            Linux)
-              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-              echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
-              ;;
-            Darwin)
-              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet 'postgresql@18'
-              pg_bin="$(brew --prefix 'postgresql@18')/bin" path_entry="$pg_bin" floor=18
-              ;;
-            MINGW*|MSYS*)
-              pg_bin="$(cygpath -u "${PGBIN:?the runner image names no PostgreSQL in PGBIN}")" path_entry="$PGBIN" floor=17
-              ;;
-            *) echo "no PostgreSQL install for $(uname -s)" >&2; exit 1 ;;
-          esac
-          version="$("$pg_bin/initdb" --version)"
-          major="${version#*) }"
-          major="${major%%[!0-9]*}"
-          if [ -z "$major" ] || [ "$major" -lt "$floor" ]; then
-            echo "$version is not PostgreSQL $floor or later" >&2
-            exit 1
-          fi
-          echo "$version"
-          printf '%s\n' "$path_entry" >> "$GITHUB_PATH"
-        shell: "bash"
       - name: "Install Playwright browsers"
         id: setup
         run: |
@@ -551,7 +504,7 @@ jobs:
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:launcherBuild' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' '//packages/smithers/ui/repo-view:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/ci:circular' '//packages/rpc:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/regression:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' '//packages/smithers/ui/repo-view:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -664,7 +617,7 @@ jobs:
             sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
             echo "APT index refresh took ${SECONDS}s"
             SECONDS=0
-            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'ffmpeg' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
             echo "APT package installation took ${SECONDS}s"
             if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
               sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -672,9 +625,20 @@ jobs:
             if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
               sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
             fi
+          elif [ "$RUNNER_OS" = Windows ]; then
+            choco install ffmpeg --yes --no-progress
+            ffmpeg -version
+            ffprobe -version
+          elif [ "$RUNNER_OS" = macOS ]; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet ffmpeg-full
+            media_bin="$(brew --prefix ffmpeg-full)/bin"
+            "$media_bin/ffmpeg" -version
+            "$media_bin/ffprobe" -version
+            echo "$media_bin" >> "$GITHUB_PATH"
           fi
         shell: "bash"
       - name: "Install PostgreSQL"
+        id: setup
         run: |
           case "$(uname -s)" in
             Linux)
@@ -703,15 +667,9 @@ jobs:
           echo "$version"
           printf '%s\n' "$path_entry" >> "$GITHUB_PATH"
         shell: "bash"
-      - name: "Install Playwright browsers"
-        id: setup
-        run: |
-          cd 'packages/smithers/ui'
-          pnpm exec playwright install --with-deps 'chromium'
-        shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testReplay' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/model:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/migrate:*' '//packages/smithers/ui/terminal-frame:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/ci:testReplay' '//packages/errors:*' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/build/infra:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/migrate:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -727,254 +685,6 @@ jobs:
           "if-no-files-found": "error"
   "packages-platform-6":
     name: "package suites 6/9 (${{ matrix.os }})"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ["macos-latest", "windows-latest"]
-        include:
-          - os: "macos-latest"
-            advisory: true
-          - os: "windows-latest"
-            advisory: true
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    continue-on-error: ${{ matrix.advisory }}
-    steps:
-      - name: "Start smthrs results"
-        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
-        shell: "bash"
-      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
-        with:
-          "persist-credentials": "false"
-      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
-      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
-        with:
-          "node-version-file": ".node-version"
-          "cache": "pnpm"
-      - name: "Install certified npm"
-        run: |
-          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
-          test "$(npm --version)" = '11.16.0'
-        shell: "bash"
-      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
-        with:
-          "bun-version": "1.4.1"
-      - run: "pnpm install --frozen-lockfile --ignore-scripts"
-      - uses: "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6"
-      - name: "Install native smithers-jj-export"
-        run: |
-          case "$(uname -s)" in Linux|Darwin|MINGW*|MSYS*)
-            native_suffix=''
-            case "$(uname -s)" in MINGW*|MSYS*) native_suffix='.exe';; esac
-            rustup toolchain install '1.98.0' --profile minimal
-            cargo +1.98.0 build --locked -p 'smithers-ffi' --bin 'smithers-jj-export'
-            mkdir -p "$RUNNER_TEMP/smithers-native"
-            native_path="$RUNNER_TEMP/smithers-native/smithers-jj-export$native_suffix"
-            install -m 755 "target/debug/smithers-jj-export$native_suffix" "$native_path"
-            if [ "$native_suffix" = '.exe' ]; then native_path="$(cygpath -w "$native_path")"; fi
-            printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
-          esac
-        shell: "bash"
-      - name: "Install jj"
-        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
-        with:
-          "tool": "jj-cli@0.39.0"
-      - name: "Initialize colocated jj repository"
-        run: "jj git init --colocate"
-      - name: "Install system packages"
-        run: |
-          if command -v apt-get >/dev/null 2>&1; then
-            SECONDS=0
-            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-            echo "APT index refresh took ${SECONDS}s"
-            SECONDS=0
-            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-            echo "APT package installation took ${SECONDS}s"
-            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            fi
-            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
-              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
-            fi
-          fi
-        shell: "bash"
-      - name: "Install PostgreSQL"
-        run: |
-          case "$(uname -s)" in
-            Linux)
-              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-              echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
-              ;;
-            Darwin)
-              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet 'postgresql@18'
-              pg_bin="$(brew --prefix 'postgresql@18')/bin" path_entry="$pg_bin" floor=18
-              ;;
-            MINGW*|MSYS*)
-              pg_bin="$(cygpath -u "${PGBIN:?the runner image names no PostgreSQL in PGBIN}")" path_entry="$PGBIN" floor=17
-              ;;
-            *) echo "no PostgreSQL install for $(uname -s)" >&2; exit 1 ;;
-          esac
-          version="$("$pg_bin/initdb" --version)"
-          major="${version#*) }"
-          major="${major%%[!0-9]*}"
-          if [ -z "$major" ] || [ "$major" -lt "$floor" ]; then
-            echo "$version is not PostgreSQL $floor or later" >&2
-            exit 1
-          fi
-          echo "$version"
-          printf '%s\n' "$path_entry" >> "$GITHUB_PATH"
-        shell: "bash"
-      - name: "Install Playwright browsers"
-        id: setup
-        run: |
-          cd 'packages/smithers/ui'
-          pnpm exec playwright install --with-deps 'chromium'
-        shell: "bash"
-      - name: "Package test targets"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/effect-code-storage:*' '//packages/errors:*' '//packages/smithers/build/infra:*' '//packages/smithers/control:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/ui/ui-styleguide:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Upload smthrs results"
-        if: always()
-        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
-        with:
-          "name": "smthrs-results-packages-platform-6-${{ strategy.job-index }}-${{ github.run_attempt }}"
-          "path": "${{ runner.temp }}/smthrs-results"
-          "if-no-files-found": "error"
-  "packages-platform-7":
-    name: "package suites 7/9 (${{ matrix.os }})"
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ["macos-latest", "windows-latest"]
-        include:
-          - os: "macos-latest"
-            advisory: true
-          - os: "windows-latest"
-            advisory: true
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    continue-on-error: ${{ matrix.advisory }}
-    steps:
-      - name: "Start smthrs results"
-        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
-        shell: "bash"
-      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
-        with:
-          "persist-credentials": "false"
-      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
-      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
-        with:
-          "node-version-file": ".node-version"
-          "cache": "pnpm"
-      - name: "Install certified npm"
-        run: |
-          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
-          test "$(npm --version)" = '11.16.0'
-        shell: "bash"
-      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
-        with:
-          "bun-version": "1.4.1"
-      - run: "pnpm install --frozen-lockfile --ignore-scripts"
-      - uses: "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6"
-      - name: "Install native smithers-jj-export"
-        run: |
-          case "$(uname -s)" in Linux|Darwin|MINGW*|MSYS*)
-            native_suffix=''
-            case "$(uname -s)" in MINGW*|MSYS*) native_suffix='.exe';; esac
-            rustup toolchain install '1.98.0' --profile minimal
-            cargo +1.98.0 build --locked -p 'smithers-ffi' --bin 'smithers-jj-export'
-            mkdir -p "$RUNNER_TEMP/smithers-native"
-            native_path="$RUNNER_TEMP/smithers-native/smithers-jj-export$native_suffix"
-            install -m 755 "target/debug/smithers-jj-export$native_suffix" "$native_path"
-            if [ "$native_suffix" = '.exe' ]; then native_path="$(cygpath -w "$native_path")"; fi
-            printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
-          esac
-        shell: "bash"
-      - name: "Install jj"
-        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
-        with:
-          "tool": "jj-cli@0.39.0"
-      - name: "Initialize colocated jj repository"
-        run: "jj git init --colocate"
-      - name: "Install system packages"
-        run: |
-          if command -v apt-get >/dev/null 2>&1; then
-            SECONDS=0
-            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-            echo "APT index refresh took ${SECONDS}s"
-            SECONDS=0
-            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-            echo "APT package installation took ${SECONDS}s"
-            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            fi
-            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
-              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
-            fi
-          fi
-        shell: "bash"
-      - name: "Install PostgreSQL"
-        run: |
-          case "$(uname -s)" in
-            Linux)
-              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
-              echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
-              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
-              pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
-              ;;
-            Darwin)
-              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet 'postgresql@18'
-              pg_bin="$(brew --prefix 'postgresql@18')/bin" path_entry="$pg_bin" floor=18
-              ;;
-            MINGW*|MSYS*)
-              pg_bin="$(cygpath -u "${PGBIN:?the runner image names no PostgreSQL in PGBIN}")" path_entry="$PGBIN" floor=17
-              ;;
-            *) echo "no PostgreSQL install for $(uname -s)" >&2; exit 1 ;;
-          esac
-          version="$("$pg_bin/initdb" --version)"
-          major="${version#*) }"
-          major="${major%%[!0-9]*}"
-          if [ -z "$major" ] || [ "$major" -lt "$floor" ]; then
-            echo "$version is not PostgreSQL $floor or later" >&2
-            exit 1
-          fi
-          echo "$version"
-          printf '%s\n' "$path_entry" >> "$GITHUB_PATH"
-        shell: "bash"
-      - name: "Install Playwright browsers"
-        id: setup
-        run: |
-          cd 'packages/smithers/ui'
-          pnpm exec playwright install --with-deps 'chromium' 'webkit'
-        shell: "bash"
-      - name: "Package test targets"
-        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:circular' '//packages/fuzz:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/app-state:*' '//packages/smithers/build/targets:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/ui/ui-css:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
-        shell: "bash"
-        env:
-          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
-          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
-          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
-          "MSYS2_ARG_CONV_EXCL": "//"
-      - name: "Upload smthrs results"
-        if: always()
-        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
-        with:
-          "name": "smthrs-results-packages-platform-7-${{ strategy.job-index }}-${{ github.run_attempt }}"
-          "path": "${{ runner.temp }}/smthrs-results"
-          "if-no-files-found": "error"
-  "packages-platform-8":
-    name: "package suites 8/9 (${{ matrix.os }})"
     strategy:
       fail-fast: false
       matrix:
@@ -1096,7 +806,256 @@ jobs:
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/rpc:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/gateway:*' '//packages/smithers/notifications:*' '//packages/smithers/ui:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/effect-electric:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/control:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/ui/terminal-frame:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Upload smthrs results"
+        if: always()
+        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+        with:
+          "name": "smthrs-results-packages-platform-6-${{ strategy.job-index }}-${{ github.run_attempt }}"
+          "path": "${{ runner.temp }}/smthrs-results"
+          "if-no-files-found": "error"
+  "packages-platform-7":
+    name: "package suites 7/9 (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["macos-latest", "windows-latest"]
+        include:
+          - os: "macos-latest"
+            advisory: true
+          - os: "windows-latest"
+            advisory: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.advisory }}
+    steps:
+      - name: "Start smthrs results"
+        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
+        shell: "bash"
+      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+        with:
+          "persist-credentials": "false"
+      - name: "Enable the containerd image store"
+        run: |
+          if command -v docker >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+            current='{}'
+            if [ -f /etc/docker/daemon.json ]; then current="$(cat /etc/docker/daemon.json)"; fi
+            merged="$(printf '%s\n' "$current" | jq --argjson mirrors '["https://mirror.gcr.io"]' '.features["containerd-snapshotter"] = true | (.["registry-mirrors"] // []) as $have | .["registry-mirrors"] = $have + ($mirrors - $have)')"
+            if [ "$(printf '%s\n' "$current" | jq -cS .)" != "$(printf '%s\n' "$merged" | jq -cS .)" ]; then
+              printf '%s\n' "$merged" | sudo tee /etc/docker/daemon.json >/dev/null
+              sudo systemctl restart docker
+            fi
+            docker info --format 'docker storage driver: {{.Driver}}; registry mirrors: {{.RegistryConfig.Mirrors}}'
+          fi
+        shell: "bash"
+      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
+      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
+        with:
+          "node-version-file": ".node-version"
+          "cache": "pnpm"
+      - name: "Install certified npm"
+        run: |
+          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = '11.16.0'
+        shell: "bash"
+      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        with:
+          "bun-version": "1.4.1"
+      - run: "pnpm install --frozen-lockfile --ignore-scripts"
+      - uses: "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6"
+      - name: "Install native smithers-jj-export"
+        run: |
+          case "$(uname -s)" in Linux|Darwin|MINGW*|MSYS*)
+            native_suffix=''
+            case "$(uname -s)" in MINGW*|MSYS*) native_suffix='.exe';; esac
+            rustup toolchain install '1.98.0' --profile minimal
+            cargo +1.98.0 build --locked -p 'smithers-ffi' --bin 'smithers-jj-export'
+            mkdir -p "$RUNNER_TEMP/smithers-native"
+            native_path="$RUNNER_TEMP/smithers-native/smithers-jj-export$native_suffix"
+            install -m 755 "target/debug/smithers-jj-export$native_suffix" "$native_path"
+            if [ "$native_suffix" = '.exe' ]; then native_path="$(cygpath -w "$native_path")"; fi
+            printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
+          esac
+        shell: "bash"
+      - name: "Install jj"
+        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
+        with:
+          "tool": "jj-cli@0.39.0"
+      - name: "Initialize colocated jj repository"
+        run: "jj git init --colocate"
+      - name: "Install system packages"
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+            fi
+          fi
+        shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium' 'webkit'
+        shell: "bash"
+      - name: "Package test targets"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//packages/smithers/agent/registry:*' '//packages/smithers/build/targets:*' '//packages/smithers/build:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/ui/views:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        shell: "bash"
+        env:
+          "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
+          "SMITHERS_CACHE_READ_TOKEN": "${{ secrets.SMITHERS_CACHE_READ_TOKEN }}"
+          "SMITHERS_CACHE_NAMESPACE": "${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || '' }}"
+          "MSYS2_ARG_CONV_EXCL": "//"
+      - name: "Upload smthrs results"
+        if: always()
+        uses: "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+        with:
+          "name": "smthrs-results-packages-platform-7-${{ strategy.job-index }}-${{ github.run_attempt }}"
+          "path": "${{ runner.temp }}/smthrs-results"
+          "if-no-files-found": "error"
+  "packages-platform-8":
+    name: "package suites 8/9 (${{ matrix.os }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["macos-latest", "windows-latest"]
+        include:
+          - os: "macos-latest"
+            advisory: true
+          - os: "windows-latest"
+            advisory: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.advisory }}
+    steps:
+      - name: "Start smthrs results"
+        run: "mkdir -p \"$RUNNER_TEMP/smthrs-results\" && printf '%s\\n' '{\"version\":1,\"results\":[]}' > \"$RUNNER_TEMP/smthrs-results/attempt.json\""
+        shell: "bash"
+      - uses: "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+        with:
+          "persist-credentials": "false"
+      - name: "Enable the containerd image store"
+        run: |
+          if command -v docker >/dev/null 2>&1 && [ "$(uname -s)" = Linux ]; then
+            current='{}'
+            if [ -f /etc/docker/daemon.json ]; then current="$(cat /etc/docker/daemon.json)"; fi
+            merged="$(printf '%s\n' "$current" | jq --argjson mirrors '["https://mirror.gcr.io"]' '.features["containerd-snapshotter"] = true | (.["registry-mirrors"] // []) as $have | .["registry-mirrors"] = $have + ($mirrors - $have)')"
+            if [ "$(printf '%s\n' "$current" | jq -cS .)" != "$(printf '%s\n' "$merged" | jq -cS .)" ]; then
+              printf '%s\n' "$merged" | sudo tee /etc/docker/daemon.json >/dev/null
+              sudo systemctl restart docker
+            fi
+            docker info --format 'docker storage driver: {{.Driver}}; registry mirrors: {{.RegistryConfig.Mirrors}}'
+          fi
+        shell: "bash"
+      - uses: "pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86"
+      - uses: "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"
+        with:
+          "node-version-file": ".node-version"
+          "cache": "pnpm"
+      - name: "Install certified npm"
+        run: |
+          npm install --global 'npm@11.16.0' --ignore-scripts --no-audit --no-fund
+          test "$(npm --version)" = '11.16.0'
+        shell: "bash"
+      - uses: "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        with:
+          "bun-version": "1.4.1"
+      - run: "pnpm install --frozen-lockfile --ignore-scripts"
+      - uses: "Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6"
+      - name: "Install native smithers-jj-export"
+        run: |
+          case "$(uname -s)" in Linux|Darwin|MINGW*|MSYS*)
+            native_suffix=''
+            case "$(uname -s)" in MINGW*|MSYS*) native_suffix='.exe';; esac
+            rustup toolchain install '1.98.0' --profile minimal
+            cargo +1.98.0 build --locked -p 'smithers-ffi' --bin 'smithers-jj-export'
+            mkdir -p "$RUNNER_TEMP/smithers-native"
+            native_path="$RUNNER_TEMP/smithers-native/smithers-jj-export$native_suffix"
+            install -m 755 "target/debug/smithers-jj-export$native_suffix" "$native_path"
+            if [ "$native_suffix" = '.exe' ]; then native_path="$(cygpath -w "$native_path")"; fi
+            printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
+          esac
+        shell: "bash"
+      - name: "Install jj"
+        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
+        with:
+          "tool": "jj-cli@0.39.0"
+      - name: "Initialize colocated jj repository"
+        run: "jj git init --colocate"
+      - name: "Install ripgrep"
+        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
+        with:
+          "tool": "ripgrep@14.1.1"
+      - name: "Install system packages"
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            SECONDS=0
+            sudo apt-get update -qq -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT index refresh took ${SECONDS}s"
+            SECONDS=0
+            sudo apt-get install -y -qq --no-install-recommends 'bubblewrap' 'strace' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+            echo "APT package installation took ${SECONDS}s"
+            if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            fi
+            if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then
+              sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+            fi
+          fi
+        shell: "bash"
+      - name: "Install PostgreSQL"
+        run: |
+          case "$(uname -s)" in
+            Linux)
+              sudo apt-get install -y -qq --no-install-recommends postgresql-common -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+              sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+              echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf >/dev/null
+              sudo apt-get install -y -qq --no-install-recommends 'postgresql-18' -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=3
+              pg_bin=/usr/lib/postgresql/18/bin path_entry="$pg_bin" floor=18
+              ;;
+            Darwin)
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet 'postgresql@18'
+              pg_bin="$(brew --prefix 'postgresql@18')/bin" path_entry="$pg_bin" floor=18
+              ;;
+            MINGW*|MSYS*)
+              pg_bin="$(cygpath -u "${PGBIN:?the runner image names no PostgreSQL in PGBIN}")" path_entry="$PGBIN" floor=17
+              ;;
+            *) echo "no PostgreSQL install for $(uname -s)" >&2; exit 1 ;;
+          esac
+          version="$("$pg_bin/initdb" --version)"
+          major="${version#*) }"
+          major="${major%%[!0-9]*}"
+          if [ -z "$major" ] || [ "$major" -lt "$floor" ]; then
+            echo "$version is not PostgreSQL $floor or later" >&2
+            exit 1
+          fi
+          echo "$version"
+          printf '%s\n' "$path_entry" >> "$GITHUB_PATH"
+        shell: "bash"
+      - name: "Install Playwright browsers"
+        id: setup
+        run: |
+          cd 'packages/smithers/ui'
+          pnpm exec playwright install --with-deps 'chromium'
+        shell: "bash"
+      - name: "Package test targets"
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
+        run: "pnpm exec smthrs test '//packages/effect-tanstack-db:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent/model:*' '//packages/smithers/agent/std:*' '//packages/smithers/agent:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/notifications:*' '//packages/smithers/ui:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"
@@ -1206,10 +1165,6 @@ jobs:
           "tool": "jj-cli@0.39.0"
       - name: "Initialize colocated jj repository"
         run: "jj git init --colocate"
-      - name: "Install ripgrep"
-        uses: "taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c"
-        with:
-          "tool": "ripgrep@14.1.1"
       - name: "Install system packages"
         run: |
           if command -v apt-get >/dev/null 2>&1; then
@@ -1259,7 +1214,7 @@ jobs:
         shell: "bash"
       - name: "Package test targets"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
-        run: "pnpm exec smthrs test '//packages/ci:testCli' '//packages/repo-targets:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/std:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
+        run: "pnpm exec smthrs test '//packages/ci:testCli' '//packages/fuzz:*' '//packages/repo-targets:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --results-file \"$RUNNER_TEMP/smthrs-results/$GITHUB_ACTION.json\" --skip-other-hosts --verbose"
         shell: "bash"
         env:
           "SMITHERS_CACHE_URL": "${{ secrets.SMITHERS_CACHE_URL }}"

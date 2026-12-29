@@ -33,6 +33,11 @@ test("Starlight uses the shared Paper tokens in each theme", () => {
   assert.equal(paperTokens.light.surface, paper.light.surface)
 })
 
+test("commands in prose and diagrams keep every character apart", () => {
+  const css = readFileSync(new URL("../src/styles/starlight.css", import.meta.url), "utf8")
+  assert.match(css, /\.sl-markdown-content :is\(code, svg text\) \{ font-variant-ligatures: none; \}/)
+})
+
 test("Node provider example labels its private model host before importing it", () => {
   const docs = readFileSync(new URL("../../../packages/smithers/flows/platform-node/docs/api.md", import.meta.url), "utf8")
   assert.match(docs, /`@smthrs\/model-host` package is workspace-private/)

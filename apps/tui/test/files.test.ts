@@ -194,6 +194,36 @@ it("lists the same exact names from rg outside a repository", async () => {
   }
 }, 15_000)
 
+it("offers visible files in a new folder without Git or ripgrep and respects ignore boundaries", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tui-plain-"))
+  const cwd = join(root, "sample")
+  const saved = process.env.PATH
+  try {
+    mkdirSync(cwd)
+    mkdirSync(join(cwd, "nested"))
+    writeFileSync(join(cwd, "nested", "inside.js"), "")
+    writeFileSync(join(cwd, ".env"), "")
+    writeFileSync(join(cwd, "math.js"), "")
+    symlinkSync("math.js", join(cwd, "alias.js"))
+    writeFileSync(join(root, ".gitignore"), "math.js\n")
+    process.env.PATH = root
+    const files = await Files.list(cwd)
+    expect(files).toEqual(["math.js"])
+    expect(Complete.complete("@m", 2, { models: [], files: () => files })?.items[0]?.insert).toBe("@math.js ")
+    for (const marker of [".git", ".jj", ".ignore", ".rgignore"]) {
+      writeFileSync(join(root, marker), "math.js\n")
+      expect(await Files.list(cwd)).toEqual([])
+      rmSync(join(root, marker))
+    }
+    // An installed ripgrep that found nothing still gets the final word.
+    writeFileSync(join(root, "rg"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+    expect(await Files.list(cwd)).toEqual([])
+  } finally {
+    process.env.PATH = saved
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 it("drops names that are not UTF-8 and repeated unmerged entries", () => {
   const stdout = Buffer.concat([Buffer.from("a.ts\0"), Buffer.from([0x62, 0xff, 0x00]), Buffer.from("a.ts\0café\0")])
   expect(Files.parse(stdout)).toEqual(["a.ts", "café"])

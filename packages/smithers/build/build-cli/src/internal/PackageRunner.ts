@@ -70,6 +70,7 @@ import * as StampExec from "../StampExec.ts"
 import { runTarget } from "../TargetExecution.ts"
 import * as Workspace from "../Workspace.ts"
 import * as ApprovalBridge from "./ApprovalBridge.ts"
+import * as ArchiveSections from "./ArchiveSections.ts"
 import * as CacheEvidence from "./CacheEvidence.ts"
 import * as Cobuild from "./Cobuild.ts"
 import * as DigestIndexFile from "./DigestIndexFile.ts"
@@ -109,13 +110,14 @@ import * as Path from "./Path.ts"
 import * as PathTools from "./PathTools.ts"
 import * as PeerCache from "./PeerCache.ts"
 import * as RecordStore from "./RecordStore.ts"
+import * as RerunReason from "./RerunReason.ts"
 import * as RulePolicy from "./RulePolicy.ts"
 import * as NativeRules from "./rules/NativeRules.ts"
 import * as RunPinned from "./RunPinned.ts"
 import * as SfsObserved from "./SfsObserved.ts"
 import { byCodeUnit, posix, sha256Hex } from "./Text.ts"
 import * as TreeGate from "./TreeGate.ts"
-import { isWithinDir } from "./TsDeclarationBoundary.ts"
+import * as TsDeclarationEligibility from "./TsDeclarationEligibility.ts"
 import * as TsDeclarationSurface from "./TsDeclarationSurface.ts"
 
 /** Promise-only I/O must settle its cleanup before its Effect releases ownership. */
@@ -166,6 +168,10 @@ export interface ExecutionServices {
   readonly replanner: typeof replanner
   /** Whether this build itself runs with no new privileges, as inside another program's jail. */
   readonly noNewPrivileges: () => boolean
+  /** Directory shared by unjailed commands, where another machine can see a file they leave behind. */
+  readonly sharedTmp: string
+  /** The program that ends what a step of a job left running, or nothing where the host has none. */
+  readonly reaper: () => string | undefined
   /** The free space and the size of the disk that holds a path, or nothing where the host does not say. */
   readonly diskSpace: (path: string) => Promise<FullDisk.Space | undefined>
   /** Optional SFS CoW workspace service override for opt-in `SMTHRS_SFS=auto|required|shadow` builds. */
@@ -196,14 +202,16 @@ export const executionServicesLive: ExecutionServices = {
   sandboxHost: () => ExecSandbox.host(),
   writeProtection: (host) => ExecSandbox.writeProtectionRefusal(host),
   observer: (host) =>
-    ObservedReads.observer({
+    ObservedReads.cacheObserver({
       ...host,
       supervisor: ObservedReads.supervisorPath(),
       unsupervised: ObservedReads.unsupervised()
     }),
   replanner,
   // Asked only where a recorder ran, which is Linux, where every process has the file.
+  sharedTmp: Machine.sharedTmp,
   noNewPrivileges: () => /^NoNewPrivs:\s*1$/m.test(NodeFs.readFileSync("/proc/self/status", "utf8")),
+  reaper: () => ObservedReads.reaperPath(),
   diskSpace: FullDisk.spaceOf
 }
 
@@ -278,8 +286,38 @@ export const currentExecutableDigest = async (
  */
 const treeValues: ReadonlySet<string> = new Set(["Filegroup", "Cargo.AppSet", "Go.Packages", "ImportClosure"])
 
+/** Rules whose result is the files they made: a hit puts those back. */
+const restoredRules: ReadonlySet<string> = new Set(["Shell.Build", "Foundry.Build", "Npm.Pack", "Go.Binary"])
+
+/** Rules whose stored result is only that they passed. */
+const answeredRules: ReadonlySet<string> = new Set([
+  "Cargo.Build",
+  "Cargo.Doc",
+  "Cargo.Test",
+  "Cargo.Nextest",
+  "Cargo.Clippy",
+  "Cargo.Deny",
+  "Cargo.Fmt",
+  "Size.Budgets",
+  "Markdown.CodeBlocks",
+  "Api.Compat",
+  "Go.Test",
+  "Go.Fuzz",
+  "Foundry.Fmt",
+  "Test",
+  "Generate"
+])
+
 /** Rules whose green target ran no process and wrote nothing: the tree values, and the groups of other targets. */
 const writesNothing: ReadonlySet<string> = new Set([...treeValues, "Suite", "Alias"])
+
+/**
+ * Whether the target reads nothing another left in the tree: a group of others, also one whose whole command is the
+ * shell's `:`, which is how a build names several builds and checks at once.
+ */
+const readsNoTree = (node: PackageNode): boolean =>
+  writesNothing.has(node.rule) ||
+  (node.rule === "Shell.Build" && node.argv?.length === 3 && node.argv[1] === "-c" && node.argv[2] === ":")
 
 /** Whether `path` is `directory` or a path under it; the workspace root holds every path. */
 const within = (path: string, directory: string): boolean =>
@@ -479,7 +517,6 @@ export const sandboxRequest = (
     for (const file of input.files) addRow(file)
   }
   for (const path of node.readSet) reads.add(path)
-  const declDepLabelSet = new Set(node.declarationDepLabels ?? [])
   const seen = new Set<string>()
   const stack: Array<string> = []
   for (const depLabel of node.dependencies) {
@@ -499,26 +536,6 @@ export const sandboxRequest = (
     if (dependency === undefined) continue
     for (const path of dependency.outDirs) reads.add(path)
     for (const path of dependency.outFiles) reads.add(path)
-    if (
-      promotedManifestReads === undefined &&
-      scratchRoot !== undefined &&
-      declDepLabelSet.size > 0 &&
-      (dependency.rule === "DtsBuild" || dependency.rule === "TsBuild")
-    ) {
-      const depAttrs = typeof dependency.attrs === "object" && dependency.attrs !== null
-        ? dependency.attrs as { readonly cwd?: unknown }
-        : undefined
-      const pkgDir = typeof depAttrs?.cwd === "string"
-        ? Input.resolvePath("", depAttrs.cwd)
-        : dependency.packagePath
-      const manifestRel = pkgDir === "" ? "package.json" : `${pkgDir}/package.json`
-      try {
-        const st = NodeFs.lstatSync(NodePath.join(scratchRoot, ...manifestRel.split("/")))
-        if (!st.isSymbolicLink() && st.isFile()) reads.add(manifestRel)
-      } catch {
-        // Absent or unreadable manifest is never granted.
-      }
-    }
     if (dependency.lane?.kind === "cargo") { for (const path of dependency.lane.outFiles) reads.add(path) }
     // A Filegroup has no outputs: its files are what a consumer reads through
     // it, so they join the read set as if the consumer had declared them.
@@ -723,9 +740,16 @@ export const refusedByProtection = (failure: unknown): boolean => {
   return protectionComplaint.test(output)
 }
 
-// Use only the planner's snapshot. Never read or resolve a path printed by a test.
-const failedTestDigest = (node: PackageNode, key: string): string | undefined => {
-  const prefix = node.packagePath === "" ? "" : node.packagePath + "/"
+/**
+ * What the file a failed run named held, where `node` declares one whose path
+ * in its package has the digest `key`. It uses only the planner's snapshot:
+ * a path a test printed is never read or resolved.
+ *
+ * @category internal
+ * @since 1.0.0
+ */
+export const failedTestDigest = (node: PackageNode, key: string): string | undefined => {
+  const prefix = node.packagePath === "" ? "" : `${node.packagePath}/`
   for (const input of node.declaredInputs) {
     for (const file of input.files) {
       if (file.digest === undefined || file.link !== undefined || !file.path.startsWith(prefix)) continue
@@ -775,7 +799,7 @@ export const groupDeclarations = (
  * @since 1.0.0
  */
 export const dependencyOutputPaths = (
-  node: PackageNode,
+  node: Pick<PackageNode, "dependencies">,
   nodes: ReadonlyMap<string, PackageNode>
 ): ReadonlyArray<string> => {
   const paths = new Set<string>()
@@ -1003,6 +1027,12 @@ const executeWith = (
     // A child repository runs this CLI over its own declarations; it inherits
     // the same scrubbed environment, never the parent's cache credentials.
     const hostEnvironment = options.environment ?? process.env
+    const hostPath = hostEnvironment["PATH"] ?? ""
+    /** The CLI's own output, where a child repository's tools write their live view. */
+    const terminals = {
+      stdout: options.stdout ?? Reporter.terminalOf(process.stdout),
+      stderr: options.stderr ?? Reporter.terminalOf(process.stderr)
+    }
     const cobuildSettings = yield* Cobuild.Services
     const cobuild = Cobuild.openSession({
       workspaceRoot: root,
@@ -1029,7 +1059,7 @@ const executeWith = (
           telemetry: {
             enabled: true,
             onEvent: (event) => {
-              if (event.kind === "degraded") peerUnavailable = true
+              peerUnavailable ||= event.kind === "degraded"
             }
           }
         }),
@@ -1070,7 +1100,7 @@ const executeWith = (
       }
     }
     const slowTests = new Map<string, { readonly key: string; readonly ms: number }>()
-    /** Label → what a stored result's run read that is no longer the same, where that is why the target ran again. */
+    /** Label → what differs from the last result of a target, where that is why it ran again. */
     const unreusedReasons = new Map<string, string>()
     /** Why each green result that was not stored was not, one entry a result. */
     const notStoredReasons: Array<string> = []
@@ -1126,11 +1156,6 @@ const executeWith = (
     // Opt-in private CoW SFS machine workspaces (`SMTHRS_SFS=auto|required|shadow`).
     // Default (`off` / unset) leaves native machine checkouts untouched.
     const sfsMode = parseSfsMode(hostEnvironment["SMTHRS_SFS"])
-    const needsSfs = sfsMode !== "off" && machinesKept !== undefined
-    const sfsScope = needsSfs ? yield* Scope.make() : undefined
-    if (sfsScope !== undefined) {
-      yield* Effect.addFinalizer(() => Scope.close(sfsScope, Exit.void))
-    }
     const realRoot = (() => {
       try {
         return NodeFs.realpathSync(root)
@@ -1141,10 +1166,12 @@ const executeWith = (
     const resolvedCacheDir = NodePath.resolve(realRoot, cacheDirectory)
     const cacheRel = posix(NodePath.relative(realRoot, resolvedCacheDir))
     const sfsExcludes = [".jj", ...(cacheRel && !cacheRel.startsWith("../") ? [cacheRel] : [])]
-    const sfsWorkspaceService: SfsWorkspace.SfsWorkspaceService | undefined = !needsSfs
-      ? undefined
-      : services.sfsWorkspace ??
-        (yield* Scope.provide(sfsScope!)(
+    /** What leases the machines their trees, and the scope that holds the leases; nothing where the build makes none. */
+    const sfs = sfsMode === "off" || machinesKept === undefined ? undefined : yield* Effect.gen(function*() {
+      const scope = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+      const service: SfsWorkspace.SfsWorkspaceService = services.sfsWorkspace ??
+        (yield* Scope.provide(scope)(
           (yield* Effect.promise(() => import("@smthrs/platform-node/NodeSfsWorkspace"))).make({
             defaultMode: sfsMode,
             environment: hostEnvironment,
@@ -1154,18 +1181,21 @@ const executeWith = (
             mountRoot: hostEnvironment["SMTHRS_SFS_MOUNT_ROOT"]
           })
         ))
+      return { scope, service }
+    })
+    /** Fails a build that requires SFS; any other says why it has none, and its machines get native checkouts. */
+    const withoutSfs = (what: string) => (cause: unknown): undefined => {
+      if (sfsMode === "required") throw cause
+      log(
+        `smthrs: ${what} (${Diagnostic.describe(cause)}); ` +
+          "falling back to native machine checkout [backend=clone-fallback]"
+      )
+      return undefined
+    }
     let sfsSnapshotPromise: Promise<SfsWorkspace.SnapshotRef | undefined> | undefined
-    const sfsSnapshotOf = (): Promise<SfsWorkspace.SnapshotRef | undefined> =>
+    const sfsSnapshotOf = (service: SfsWorkspace.SfsWorkspaceService): Promise<SfsWorkspace.SnapshotRef | undefined> =>
       sfsSnapshotPromise ??= (async () => {
-        if (sfsWorkspaceService === undefined) return undefined
-        const doc = await Effect.runPromise(sfsWorkspaceService.doctor()).catch((cause) => {
-          if (sfsMode === "required") throw cause
-          log(
-            `smthrs: sfs doctor unavailable (${Diagnostic.describe(cause)}); ` +
-              "falling back to native machine checkout [backend=clone-fallback]"
-          )
-          return undefined
-        })
+        const doc = await Effect.runPromise(service.doctor()).catch(withoutSfs("sfs doctor unavailable"))
         if (doc === undefined) return undefined
         if (doc.recommendedBackend === "clone-fallback" && sfsMode !== "required") {
           log(
@@ -1174,28 +1204,18 @@ const executeWith = (
           )
           return undefined
         }
-        try {
-          const start = await startOf()
+        return startOf().then(async (start) => {
           if (start.held === undefined) {
-            return await Effect.runPromise(
-              sfsWorkspaceService.pinLocalSnapshot({ sourceDir: realRoot, exclude: sfsExcludes })
-            )
+            return await Effect.runPromise(service.pinLocalSnapshot({ sourceDir: realRoot, exclude: sfsExcludes }))
           }
           const tree = await Fs.mkdtemp(NodePath.join(start.kept, ".sfs-base-"))
           try {
             await Machine.stageFresh(start.root, tree, start.held)
-            return await Effect.runPromise(sfsWorkspaceService.pinLocalSnapshot({ sourceDir: tree }))
+            return await Effect.runPromise(service.pinLocalSnapshot({ sourceDir: tree }))
           } finally {
             await Fs.rm(tree, { recursive: true, force: true })
           }
-        } catch (cause) {
-          if (sfsMode === "required") throw cause
-          log(
-            `smthrs: sfs snapshot pin failed (${Diagnostic.describe(cause)}); ` +
-              "falling back to native machine checkout [backend=clone-fallback]"
-          )
-          return undefined
-        }
+        }).catch(withoutSfs("sfs snapshot pin failed"))
       })()
     /** The machines made so far, by name, and the ones being made. */
     const madeMachines = new Map<string, Machine.Machine>()
@@ -1205,7 +1225,8 @@ const executeWith = (
     const keptForWorkflow = (node: PackageNode): boolean =>
       node.machine !== undefined && !("problem" in wantedMachines) && wantedMachines.has(node.machine)
     let machineStart: Promise<Machine.Start> | undefined
-    let linkFailure: { readonly cause: unknown } | undefined
+    /** What a machine's home links to, or why the host could not say, once it was asked. */
+    let homeLinks: (() => Machine.Start["links"]) | undefined
     /** What every machine of this build starts from, asked of git and of the host once. */
     const startOf = (deferLinks = false): Promise<Machine.Start> =>
       machineStart ??= (async () => {
@@ -1217,18 +1238,21 @@ const executeWith = (
         const start = { root: real, cacheDirectory, held, kept: machinesKept!, homeTemplate }
         const resolve = () => Machine.homeLinks(ExecSandbox.toolchain(path, real, host).privateLinks)
         if (!deferLinks || homeTemplate !== undefined) return { ...start, links: resolve() }
-        let links: Machine.Start["links"]
+        const asked = () => {
+          try {
+            const links = resolve()
+            return () => links
+          } catch (cause) {
+            return () => {
+              throw cause
+            }
+          }
+        }
         return {
           ...start,
           // A version manager's home is put where its shims look for it under the machine's home.
           get links() {
-            try {
-              return links ??= resolve()
-            } catch (cause) {
-              // A file probe may treat a failed measurement as absence. Fail the request in that case too.
-              linkFailure = { cause }
-              throw cause
-            }
+            return (homeLinks ??= asked())()
           }
         }
       })()
@@ -1242,30 +1266,19 @@ const executeWith = (
         const made = parts.begin(node.label, "machine")
         const making = startOf()
           .then(async (start) => {
-            let sfsLease: SfsWorkspace.Lease | undefined
-            if (sfsWorkspaceService !== undefined && sfsScope !== undefined) {
-              const snapshot = await sfsSnapshotOf()
-              if (snapshot !== undefined) {
-                const acquireEffect = sfsWorkspaceService.acquireLease({
+            const snapshot = sfs === undefined ? undefined : await sfsSnapshotOf(sfs.service)
+            const sfsLease = snapshot === undefined
+              ? undefined
+              : await Effect.runPromise(
+                Scope.provide(sfs!.scope)(sfs!.service.acquireLease({
                   idempotencyKey: `machine:${serviceInvocationId}:${name}`,
                   snapshotId: snapshot.snapshotId,
-
                   writable: true,
                   ephemeral: true,
                   observed: sfsMode === "shadow",
                   mode: sfsMode
-                })
-                try {
-                  sfsLease = await Effect.runPromise(Scope.provide(sfsScope)(acquireEffect))
-                } catch (cause) {
-                  if (sfsMode === "required") throw cause
-                  log(
-                    `smthrs: machine ${name} sfs lease failed (${Diagnostic.describe(cause)}); ` +
-                      "falling back to native checkout [backend=clone-fallback]"
-                  )
-                }
-              }
-            }
+                }))
+              ).catch(withoutSfs(`machine ${name} sfs lease failed`))
             return Machine.make({
               ...start,
               machine: Machine.named(start.kept, start.root, name),
@@ -1322,7 +1335,7 @@ const executeWith = (
      * What a target of `machine` still finds under `/tmp` beside the machine's temporary directory: the entries
      * that hold the workspace, the cache directory, the machine, the tools on its `PATH` and this Node.
      */
-    const sightOf = (machine: Machine.Machine, path: string | undefined): ReadonlyArray<string> => {
+    const sightOf = (machine: Machine.Machine, path: string): ReadonlyArray<string> => {
       const real = NodeFs.realpathSync(root)
       return Machine.inSight([
         real,
@@ -1330,7 +1343,7 @@ const executeWith = (
         machine.directory,
         machine.tree,
         process.execPath,
-        ...(path ?? "").split(NodePath.delimiter)
+        ...path.split(NodePath.delimiter)
       ])
     }
     /** The machine a target runs on, once it is made. */
@@ -1369,11 +1382,11 @@ const executeWith = (
       const started = machineJobs.get(machine.name)
       if (started !== undefined) return started
       const starting = (async (): Promise<MachineJob | undefined> => {
-        const directory = NodePath.join(machine.directory, "job")
+        const directory = NodePath.join(machine.directory, Machine.jobDirectory)
         await Fs.mkdir(directory, { recursive: true })
         const argv = JobKeeper.namespaced(
           bwrap,
-          Machine.tmpBinds(machine, sightOf(machine, hostEnvironment["PATH"]), recorderFile),
+          Machine.tmpBinds(machine, sightOf(machine, hostPath), recorderFile),
           JobKeeper.keeper(process.execPath)
         )
         // Its input stays open while this process lives: however this process ends, the job ends with it.
@@ -1454,8 +1467,8 @@ const executeWith = (
       const made = madeMachines.get(name)
       if (made === undefined) return
       madeMachines.delete(name)
-      if (made.sfsLease !== undefined && sfsWorkspaceService !== undefined) {
-        await Effect.runPromise(sfsWorkspaceService.releaseLease(made.sfsLease).pipe(Effect.ignore))
+      if (made.sfsLease !== undefined) {
+        await Effect.runPromise(sfs!.service.releaseLease(made.sfsLease).pipe(Effect.ignore))
       }
       await Machine.discard(made.directory)
     }
@@ -1522,26 +1535,6 @@ const executeWith = (
       for (const [depLabel, unit] of active) reads.set(depLabel, unit.boundaryFiles)
       return reads
     }
-    const producerPackageDirOf = (node: PackageNode): string => {
-      const attrs = typeof node.attrs === "object" && node.attrs !== null
-        ? node.attrs as { readonly cwd?: unknown }
-        : undefined
-      if (typeof attrs?.cwd === "string") return Input.resolvePath("", attrs.cwd)
-      return node.packagePath
-    }
-    const producerOutputDirsOf = (node: PackageNode): ReadonlyArray<string> =>
-      node.declaredOutputs !== undefined
-        ? node.declaredOutputs.paths.map((path) => Input.resolvePath(node.declaredOutputs!.cwd, path))
-        : node.outDirs
-    const regularManifestRel = (pkgDir: string): string | undefined => {
-      const manifestRel = pkgDir === "" ? "package.json" : `${pkgDir}/package.json`
-      try {
-        const st = NodeFs.lstatSync(NodePath.join(root, ...manifestRel.split("/")))
-        return !st.isSymbolicLink() && st.isFile() ? manifestRel : undefined
-      } catch {
-        return undefined
-      }
-    }
     const promotedManifestReadsFor = (node: PackageNode): ReadonlyArray<string> | undefined => {
       if ((node.declarationDepLabels?.length ?? 0) === 0) return undefined
       const active = activeDeclarationBoundaries.get(node.label)
@@ -1552,74 +1545,33 @@ const executeWith = (
         const depLabel = stack.pop()!
         if (seen.has(depLabel)) continue
         seen.add(depLabel)
-        const dependency = byLabel.get(depLabel) ?? planned.nodes.get(depLabel)
-        if (dependency === undefined) continue
-        if (dependency.rule === "DtsBuild" || dependency.rule === "TsBuild") {
-          const manifestRel = regularManifestRel(producerPackageDirOf(dependency))
-          if (manifestRel !== undefined) manifests.add(manifestRel)
-        }
+        // The work list holds every dependency of a target in it.
+        const dependency = byLabel.get(depLabel)!
+        const manifest = TsDeclarationEligibility.producerManifest(root, dependency)
+        if (manifest !== undefined) manifests.add(manifest)
         for (const next of dependency.dependencies) stack.push(next)
       }
       return manifests.size === 0 ? undefined : [...manifests].sort(byCodeUnit)
     }
-    const consumerTsconfigOf = (node: PackageNode): string | undefined => {
-      const attrs = typeof node.attrs === "object" && node.attrs !== null
-        ? node.attrs as { readonly tsconfig?: unknown }
-        : undefined
-      const tsconfig = attrs?.tsconfig
-      if (typeof tsconfig !== "object" || tsconfig === null) return undefined
-      const declared = node.declaredInputs.find((input) => input.declaration === tsconfig)
-      const firstFile = declared?.files[0]?.path
-      if (firstFile !== undefined) return firstFile
-      const rawPath = (tsconfig as { readonly path?: unknown }).path
-      return typeof rawPath === "string" ? Input.resolvePath(node.packagePath, rawPath) : undefined
-    }
-    const isIsolatedInternalDep = (startLabel: string, producerDir: string): boolean => {
-      const seen = new Set<string>()
-      const stack: Array<string> = [startLabel]
-      while (stack.length > 0) {
-        const currentLabel = stack.pop()!
-        if (seen.has(currentLabel)) continue
-        seen.add(currentLabel)
-        const dep = byLabel.get(currentLabel) ?? planned.nodes.get(currentLabel)
-        if (dep === undefined || dep.rule !== "Filegroup") return false
-        if (dep.outDirs.length > 0 || dep.outFiles.length > 0) return false
-        for (const input of dep.declaredInputs) {
-          if (input.declaration._tag === "GitDiff") return false
-          for (const file of input.files) {
-            if (file.link !== undefined || !isWithinDir(file.path, producerDir)) return false
-          }
-        }
-        for (const next of dep.dependencies) stack.push(next)
-      }
-      return true
-    }
     const recordDeclarationUnit = (node: PackageNode, proven: boolean): void => {
-      const outDirs = producerOutputDirsOf(node)
+      const outDirs = TsDeclarationEligibility.producerOutputDirsOf(node)
       if ((node.rule !== "DtsBuild" && node.rule !== "TsBuild") || outDirs.length === 0) return
-      const attrs = typeof node.attrs === "object" && node.attrs !== null
-        ? node.attrs as { readonly tool?: { readonly name?: unknown } }
-        : undefined
-      if (attrs?.tool?.name !== "tsc") return
-      const packageDir = producerPackageDirOf(node)
-      const unclosed = (reason: string): TsDeclarationSurface.ClosedDeclarationUnit => ({
-        format: TsDeclarationSurface.declarationSurfaceFormat,
-        digest: reason,
-        closed: false,
-        reason,
-        fileCount: 0,
-        files: [],
-        boundaryFiles: [],
-        transitiveProducerLabels: [node.label],
-        producerScopes: [],
-        missingDeclarationForJs: []
-      })
-      if (unkeyed.has(node.label)) {
-        declarationUnits.set(node.label, unclosed("producer-unkeyed"))
-        return
-      }
-      if (!proven) {
-        declarationUnits.set(node.label, unclosed("producer-unproven"))
+      if ((node.attrs as { readonly tool?: { readonly name?: unknown } }).tool?.name !== "tsc") return
+      const packageDir = TsDeclarationEligibility.packageDirOf(node.attrs, node.packagePath)
+      if (!proven || unkeyed.has(node.label)) {
+        const reason = "producer-unproven"
+        declarationUnits.set(node.label, {
+          format: TsDeclarationSurface.declarationSurfaceFormat,
+          digest: reason,
+          closed: false,
+          reason,
+          fileCount: 0,
+          files: [],
+          boundaryFiles: [],
+          transitiveProducerLabels: [node.label],
+          producerScopes: [],
+          missingDeclarationForJs: []
+        })
         return
       }
       const active = activeDeclarationBoundaries.get(node.label)
@@ -1627,10 +1579,12 @@ const executeWith = (
         (depLabel) => {
           const unit = active?.get(depLabel)
           if (unit !== undefined) return { label: depLabel, unit }
-          return { label: depLabel, isolatedInternalOnly: isIsolatedInternalDep(depLabel, packageDir) }
+          return {
+            label: depLabel,
+            isolatedInternalOnly: TsDeclarationEligibility.isIsolatedInternalFilegroup(depLabel, packageDir, byLabel)
+          }
         }
       )
-      const manifestRel = packageDir === "" ? "package.json" : `${packageDir}/package.json`
       declarationUnits.set(
         node.label,
         TsDeclarationSurface.digestClosedDeclarationUnit({
@@ -1638,8 +1592,8 @@ const executeWith = (
           label: node.label,
           packageDir,
           outDirs,
-          manifestRel,
-          producerTsconfigRel: consumerTsconfigOf(node),
+          manifestRel: NodePath.posix.join(packageDir, "package.json"),
+          producerTsconfigRel: TsDeclarationEligibility.tsconfigRelOf(node.attrs, node.declaredInputs),
           mode: node.rule === "DtsBuild" ? "dts-only" : "tsc-emit",
           upstreamDependencies
         })
@@ -1776,16 +1730,15 @@ const executeWith = (
         const first = tools.length === 0
           ? []
           : [yield* joined(() => PathTools.directory(parent, node.keyPreview.slice(0, 16), tools))]
-        const host = (options.environment ?? process.env)["PATH"] ?? ""
-        const last = yield* joined(() => PathTools.undeclared(parent, host, tools.map((tool) => tool.name)))
+        const last = yield* joined(() => PathTools.undeclared(parent, hostPath, tools.map((tool) => tool.name)))
         return (path: string) => [...first, path, last].filter((entry) => entry !== "").join(NodePath.delimiter)
       })
 
     const prepareSeals = (sandbox: ExecSandbox.Request, workspaceRoot: string) => {
       // A file output opens its parent. A read-only bind under a wider
       // writable mount needs an existing directory on the host.
-      const writable = [...sandbox.writes, ...(sandbox.writeFiles ?? []).map((path) => NodePath.posix.dirname(path))]
-      const sealed = (sandbox.readOnly ?? []).filter((path) =>
+      const writable = [...sandbox.writes, ...sandbox.writeFiles!.map((path) => NodePath.posix.dirname(path))]
+      const sealed = sandbox.readOnly!.filter((path) =>
         writable.some((ancestor) => ancestor === "." || within(path, ancestor))
       )
       return joined(() =>
@@ -1924,7 +1877,7 @@ const executeWith = (
         const leftFile = job === undefined ? undefined : NodePath.join(job.directory, `left-${++leftFiles}.json`)
         // A step of a job whose programs nothing keeps ends with what it left running, however that detached.
         const plain = onIts && job === undefined
-          ? [...ObservedReads.reaped(started, ObservedReads.reaperPath())] as [string, ...Array<string>]
+          ? [...ObservedReads.reaped(started, services.reaper())] as [string, ...Array<string>]
           : started
         const payload: Exec.Payload = {
           cwd: node.cwd,
@@ -1936,7 +1889,7 @@ const executeWith = (
               bwrap,
               machine!,
               plain,
-              sightOf(machine!, resolved.env["PATH"] ?? hostEnvironment["PATH"]),
+              sightOf(machine!, resolved.env["PATH"] ?? hostPath),
               recorderFile
             ),
           env: ownsGoBuild
@@ -1957,10 +1910,7 @@ const executeWith = (
           node.observed === undefined
         const write = (stream: "stdout" | "stderr", text: string) => {
           if (!repositoryChild) return reporter.toolOutput(node.label, stream, text)
-          const pipe = stream === "stdout"
-            ? options.stdout ?? Reporter.terminalOf(process.stdout)
-            : options.stderr ?? Reporter.terminalOf(process.stderr)
-          pipe.write(text)
+          terminals[stream].write(text)
         }
         if (shellTest) shellFailures.delete(node.label)
         let failure: string | undefined
@@ -1983,7 +1933,7 @@ const executeWith = (
             (path) => joined(() => GoCache.releaseLease(path)).pipe(Effect.orDie)
           )
           : Effect.void
-        const sweeps = onIts && job === undefined && ObservedReads.reaperPath() === undefined
+        const sweeps = onIts && job === undefined && services.reaper() === undefined
         const before = sweeps ? yield* joined(() => JobKeeper.processes()) : undefined
         if (before !== undefined && endsWithStep) {
           sweeping++
@@ -2207,7 +2157,7 @@ const executeWith = (
       // on a machine, only the targets of that machine see.
       const waiting = proven ? undefined : [...dependentsOf(whole.label)].find((label) => {
         const other = byLabel.get(label)!
-        return !writesNothing.has(other.rule) && (whole.machine === undefined || whole.machine === other.machine)
+        return !readsNoTree(other) && (whole.machine === undefined || whole.machine === other.machine)
       })
       unproven.set(whole.label, waiting)
       if (waiting !== undefined) {
@@ -2232,28 +2182,54 @@ const executeWith = (
      */
     const executionStarts = new Map<string, number>()
 
+    /** What a run that proves its reads is confined by, or why no run of `node` can prove them here. */
+    const proving = (node: PackageNode): { readonly scratch: ExecSandbox.Request } | {
+      readonly reason: string
+      readonly detail?: string
+      /** What the host lacks, where no evidence rule can prove its reads on it. */
+      readonly host?: string
+    } => {
+      // A target body resolves its package manager from this process's
+      // search path. A host that planned under another one fingerprinted
+      // programs this run may not start, so its result proves nothing
+      // about the key it would be stored under.
+      if (node.nixEnvironment === undefined && hostEnvironment["PATH"] !== process.env["PATH"]) {
+        return { reason: "its run's search path is not the one it was planned under" }
+      }
+      // Evidence needs the run to see exactly the keyed entries of each
+      // installed tree. A tree that is a link, or holds a link out of the
+      // workspace, can only be granted whole, tool scratch and all.
+      const whole = (node.installedTrees ?? []).find((directory) => installedEntries(root, directory) === undefined)
+      if (whole !== undefined) {
+        return {
+          reason: "an installed tree is a link or links out of the workspace",
+          detail: `: ${whole}; a run cannot be shown only the entries its key measures`
+        }
+      }
+      const scratch = sandboxRequest(
+        node,
+        planned.nodes,
+        index.workspace,
+        cacheDirectory,
+        [],
+        root,
+        boundaryReadsMapFor(node.label),
+        promotedManifestReadsFor(node)
+      )
+      // An evidence node never opts out of confinement, so the host either
+      // has a mechanism with a scratch layer or says what it lacks. Without
+      // the layer a confined run still reads a tool's own state inside an
+      // installed tree, which no key covers.
+      const selected = ExecSandbox.select(scratch, services.sandboxHost())
+      return ExecSandbox.isUnenforceable(selected)
+        ? { reason: "this host cannot confine a run to its declared inputs", host: selected.message }
+        : { scratch }
+    }
+
     const isRemotelyPublishable = (node: PackageNode): boolean => {
       if (node.evidence !== undefined) {
-        // Match the early unproven paths in runWithEvidence. A failure on either
-        // path says nothing about what a run under the declared key would do.
-        if (
-          node.nixEnvironment === undefined && options.environment !== undefined &&
-          options.environment["PATH"] !== process.env["PATH"]
-        ) return false
-        if ((node.installedTrees ?? []).some((directory) => installedEntries(root, directory) === undefined)) {
-          return false
-        }
-        const scratch = sandboxRequest(
-          node,
-          planned.nodes,
-          index.workspace,
-          cacheDirectory,
-          [],
-          root,
-          boundaryReadsMapFor(node.label),
-          promotedManifestReadsFor(node)
-        )
-        return !ExecSandbox.isUnenforceable(ExecSandbox.select(scratch, services.sandboxHost()))
+        // A run that cannot prove its reads says nothing about what a run under the declared key would do.
+        return "scratch" in proving(node)
       }
       return ExecSandbox.enforceable(
         sandboxRequest(
@@ -2281,9 +2257,8 @@ const executeWith = (
         // legacy entries written under the old unobserved fallback).
         let expectedObservedRecorder: string | undefined
         if (node.observed !== undefined) {
-          if (key !== node.observed.key) return undefined
           const host = (observing ??= services.observer(services.sandboxHost()))
-          if ("reason" in host) return undefined
+          if (key !== node.observed.key || "reason" in host) return undefined
           expectedObservedRecorder = observedRecorderId(host)
         } else if (heldBack(node) !== undefined) {
           return undefined
@@ -2302,15 +2277,15 @@ const executeWith = (
             target: node.rule,
             label: node.label,
             outputsPresent: declared === undefined || node.evidence !== undefined ? undefined : async (entry) => {
-              if (!entry.exitOk || entry.target !== node.rule || entry.label !== node.label) return false
-              const stored = decodeTargetOutputs(entry.output)
-              if (stored === undefined) return false
-              const decoded = Executor.decodeCacheOutput(stored.result)
-              if (!("value" in decoded)) return false
-              const value = Target.metadata(node.declaration).decodeSuccess(decoded.value)
-              if (value === undefined || await verifyOutputs(root, declared, value, { cacheDirectory, signal })) {
-                return false
-              }
+              // Whether the entry is this target's own is checked below, as for every other answer.
+              const decoded = Executor.decodeCacheOutput(decodeTargetOutputs(entry.output)?.result)
+              const value = "value" in decoded
+                ? Target.metadata(node.declaration).decodeSuccess(decoded.value)
+                : undefined
+              if (
+                value === undefined ||
+                (await verifyOutputs(root, declared, value, { cacheDirectory, signal })) !== undefined
+              ) return false
               verified = entry
               return true
             }
@@ -2328,6 +2303,55 @@ const executeWith = (
         return { output: cached.output, verified: verified === cached }
       })
 
+    /** Each file `node` reads, with the members of each group of files it reads through. */
+    const sourcesOf = (node: PackageNode): ReturnType<RerunReason.Measured["sources"]> => {
+      const groups = new Set<string>()
+      const files = [...node.declaredInputs]
+      const waiting = [...node.dependencies]
+      for (let label = waiting.pop(); label !== undefined; label = waiting.pop()) {
+        const group = byLabel.get(label)
+        if (group === undefined || group.rule !== "Filegroup" || groups.has(label)) continue
+        groups.add(label)
+        files.push(...group.declaredInputs)
+        waiting.push(...group.dependencies)
+      }
+      return { files: files.flatMap((input) => input.files).filter((file) => !writesItself(node, file.path)), groups }
+    }
+    const measuredInputs = (node: PackageNode): RerunReason.Measured => ({
+      label: node.label,
+      key: node.keyPreview,
+      keyMaterial: node.keyMaterial,
+      sources: () => sourcesOf(node)
+    })
+
+    /**
+     * An observed target says what its run read that changed, and a group of
+     * files is named by the targets that read it, so neither is asked here.
+     */
+    const explained = (node: PackageNode): boolean => node.observed === undefined && node.rule !== "Filegroup"
+
+    /** Says which input a target with an earlier result runs again for. The words are a courtesy: no failure to find them stops a run. */
+    const explainMiss = (node: PackageNode): Effect.Effect<void, unknown> =>
+      Effect.gen(function*() {
+        if (
+          !readCache || !node.cacheable || !explained(node) || heldBack(node) !== undefined ||
+          unreusedReasons.has(node.label)
+        ) return
+        const why = yield* joined(() => RerunReason.explain(root, cacheDirectory, measuredInputs(node)))
+        if (why === undefined) return
+        unreusedReasons.set(node.label, why)
+        // A shard has no row of its own: the suite it was cut from carries its reason.
+        const suite = node.label.slice(0, node.label.lastIndexOf("#"))
+        if (byLabel.has(suite) && !unreusedReasons.has(suite)) unreusedReasons.set(suite, why)
+        log(`${node.label}  runs again: ${why}`)
+      })
+
+    /** Keeps what a stored or replayed result was made from, for the next miss to be compared with. */
+    const rememberInputs = (node: PackageNode): Effect.Effect<void, unknown> =>
+      explained(node)
+        ? joined(() => RerunReason.remember(root, cacheDirectory, measuredInputs(node)).catch(() => undefined))
+        : Effect.void
+
     const cacheGet = (
       node: PackageNode,
       key: string = node.keyPreview
@@ -2336,7 +2360,10 @@ const executeWith = (
         // A run this invocation holds the cobuild decision for already looked, and started then.
         if (activeCobuilds.has(node.label)) return undefined
         const found = yield* cacheLookup(node, key)
-        if (found === undefined) executionStarts.set(node.label, performance.now())
+        if (found === undefined) {
+          yield* explainMiss(node)
+          executionStarts.set(node.label, performance.now())
+        } else yield* rememberInputs(node)
         return found
       })
 
@@ -2521,18 +2548,19 @@ const executeWith = (
       Effect.gen(function*() {
         if (!node.cacheable) return
         // Measured before the checks and the lease renewal below, which are not the target's work.
-        const startedAt = executionStarts.get(node.label)
-        const executedMs = startedAt === undefined ? 0 : performance.now() - startedAt
+        // Dispatch, or the lookup of a shard, wrote down when the target began.
+        const executedMs = Math.max(Number.EPSILON, performance.now() - executionStarts.get(node.label)!)
         // A test, type-check or lint result is reusable only as the product of
         // a run confined to what its key covers.
         if (node.evidence !== undefined && (!evidenced || CacheEvidence.decode(output) === undefined)) return
         // An observed target must only store sealed observed records under its own observed key,
         // and never write a plain declared-input entry under `node.keyPreview`.
-        if (node.observed !== undefined) {
-          if (key !== node.observed.key) return
-          if (observing === undefined || "reason" in observing) return
-          if (!RecordStore.isSealed(output, observedRecorderId(observing))) return
-        }
+        if (
+          node.observed !== undefined && !(
+            key === node.observed.key && observing !== undefined && !("reason" in observing) &&
+            RecordStore.isSealed(output, observedRecorderId(observing))
+          )
+        ) return
         // A tool that replaces itself while running must not publish a result
         // under the identity observed before it ran.
         yield* verifyExecutables(node)
@@ -2560,12 +2588,8 @@ const executeWith = (
           ? {
             id: active.lease.cobuildId,
             owner: active.lease.owner,
-            isCurrent: () => {
-              if (options.signal?.aborted || stoppedBy !== undefined) return false
-              const current = active.lease!.isOwned()
-              if (!current) cobuild.noteLeaseLost(node.label)
-              return current
-            },
+            isCurrent: () =>
+              options.signal?.aborted !== true && stoppedBy === undefined && cobuild.holds(node.label, active.lease!),
             onPublish: (published: boolean) => {
               if (published) active.remotePublished = true
             }
@@ -2582,7 +2606,7 @@ const executeWith = (
             storedAt: new Date().toISOString()
           }, {
             shared,
-            ...(executedMs > 0 ? { executionDurationMs: executedMs } : {}),
+            executionDurationMs: executedMs,
             ...(putCobuild === undefined ? {} : { cobuild: putCobuild })
           }).then(() => {
             stored = true
@@ -2595,6 +2619,7 @@ const executeWith = (
             if (cobuildTracked && stored) active.localStored = true
           }))
         )
+        if (stored) yield* rememberInputs(node)
       })
 
     /**
@@ -2606,45 +2631,23 @@ const executeWith = (
      */
     const dependencyReads = (node: PackageNode): Effect.Effect<ReadonlyArray<readonly [string, string]>, unknown> =>
       joined(async () => {
-        const active = activeDeclarationBoundaries.get(node.label)
-        const declLabels = node.declarationDepLabels ?? []
-        if ((active === undefined || active.size === 0) && declLabels.length === 0) {
-          return dependencyOutputPaths(node, planned.nodes).map((path) =>
-            [path, InstalledTree.measure(NodePath.join(root, ...path.split("/")))] as const
-          )
-        }
-        const runtimePaths = new Set<string>()
-        const seen = new Set<string>()
-        const stack = node.dependencies.filter((depLabel) => !active?.has(depLabel))
-        while (stack.length > 0) {
-          const depLabel = stack.pop()!
-          if (seen.has(depLabel)) continue
-          seen.add(depLabel)
-          const dependency = byLabel.get(depLabel) ?? planned.nodes.get(depLabel)
-          if (dependency === undefined) continue
-          for (const path of dependency.outDirs) runtimePaths.add(path)
-          for (const path of dependency.outFiles) runtimePaths.add(path)
-          if (declLabels.length > 0 && (dependency.rule === "DtsBuild" || dependency.rule === "TsBuild")) {
-            const manifestRel = regularManifestRel(producerPackageDirOf(dependency))
-            if (manifestRel !== undefined) runtimePaths.add(manifestRel)
-          }
-          if (dependency.lane?.kind === "cargo") { for (const path of dependency.lane.outFiles) runtimePaths.add(path) }
-          stack.push(...dependency.dependencies)
-        }
-        const rows: Array<readonly [string, string]> = []
-        for (const path of [...runtimePaths].sort(byCodeUnit)) {
-          rows.push([path, InstalledTree.measure(NodePath.join(root, ...path.split("/")))] as const)
-        }
-        if (active !== undefined) {
-          for (const depLabel of [...active.keys()].sort(byCodeUnit)) {
-            const measured = TsDeclarationSurface.measureBoundaryFiles(root, active.get(depLabel)!)
-            rows.push(
-              [
-                `dts-unit:${depLabel}`,
-                measured.ok ? `dts-unit:${measured.digest}` : `dts-unit-invalid:${measured.reason}`
-              ] as const
-            )
-          }
+        const active: ReadonlyMap<string, TsDeclarationSurface.ClosedDeclarationUnit> =
+          activeDeclarationBoundaries.get(node.label) ?? new Map()
+        const runtime = node.dependencies.filter((label) => !active.has(label))
+        const paths = new Set([
+          ...dependencyOutputPaths({ dependencies: runtime }, byLabel),
+          ...promotedManifestReadsFor(node) ?? []
+        ])
+        const rows = [...paths].map((path): readonly [string, string] => [
+          path,
+          InstalledTree.measure(NodePath.join(root, ...path.split("/")))
+        ])
+        for (const [label, unit] of active) {
+          const measured = TsDeclarationSurface.measureBoundaryFiles(root, unit)
+          rows.push([
+            `dts-unit:${label}`,
+            measured.ok ? `dts-unit:${measured.digest}` : `dts-unit-invalid:${measured.reason}`
+          ])
         }
         return rows.sort((left, right) => byCodeUnit(left[0], right[0]))
       })
@@ -2734,52 +2737,20 @@ const executeWith = (
           Effect.suspend(() => runDeclared(node, run, live)),
           (exit) => ({ exit, evidenced: false })
         )
-        // A target body resolves its package manager from this process's
-        // search path. A host that planned under another one fingerprinted
-        // programs this run may not start, so its result proves nothing
-        // about the key it would be stored under.
-        if (
-          node.nixEnvironment === undefined && options.environment !== undefined &&
-          options.environment["PATH"] !== process.env["PATH"]
-        ) {
-          unstored(node, "its run's search path is not the one it was planned under")
-          return yield* unproven
-        }
-        // Evidence needs the run to see exactly the keyed entries of each
-        // installed tree. A tree that is a link, or holds a link out of the
-        // workspace, can only be granted whole, tool scratch and all.
-        const whole = (node.installedTrees ?? []).find((directory) => installedEntries(root, directory) === undefined)
-        if (whole !== undefined) {
-          unstored(
-            node,
-            "an installed tree is a link or links out of the workspace",
-            `: ${whole}; a run cannot be shown only the entries its key measures`
-          )
-          return yield* unproven
-        }
-        const scratch = sandboxRequest(
-          node,
-          planned.nodes,
-          index.workspace,
-          cacheDirectory,
-          [],
-          root,
-          boundaryReadsMapFor(node.label),
-          promotedManifestReadsFor(node)
-        )
-        // An evidence node never opts out of confinement, so the host either
-        // has a mechanism with a scratch layer or says what it lacks. Without
-        // the layer a confined run still reads a tool's own state inside an
-        // installed tree, which no key covers.
-        const unprovable = ExecSandbox.select(scratch, services.sandboxHost())
-        if (ExecSandbox.isUnenforceable(unprovable)) {
+        const proof = proving(node)
+        if (!("scratch" in proof)) {
+          if (proof.host === undefined) {
+            unstored(node, proof.reason, proof.detail)
+            return yield* unproven
+          }
           if (!unprovableNoted) {
             unprovableNoted = true
-            log(`smthrs: test, type-check and lint results are not cached on this host: ${unprovable.message}`)
+            log(`smthrs: test, type-check and lint results are not cached on this host: ${proof.host}`)
           }
-          unstoredReasons.set(node.label, "this host cannot confine a run to its declared inputs")
+          unstoredReasons.set(node.label, proof.reason)
           return yield* unproven
         }
+        const { scratch } = proof
         yield* prepareSeals(scratch, root)
         if (node.evidence.mode === "declared") {
           const exit = yield* run(scratch, live)
@@ -2997,9 +2968,7 @@ const executeWith = (
         const declared = node.declaredOutputs
         if (declared === undefined) return true
         const measured = () =>
-          verifyTargetOutputs(node, validated.value).pipe(
-            Effect.matchCause({ onFailure: () => false, onSuccess: (problem) => problem === undefined })
-          )
+          Effect.map(verifyTargetOutputs(node, validated.value), (problem) => problem === undefined)
         if (yield* measured()) return true
         if (stored === undefined) return false
         const paths = declaredOutputPaths(declared)
@@ -3018,13 +2987,15 @@ const executeWith = (
       })
 
     const cachedStreamLimit = 64 * 1024
+    const retainsStreams = (node: PackageNode): boolean => node.rule === "Shell.Test" || node.rule === "Foundry.Test"
 
     /** Captures bounded, redacted process output for cache replay (e.g. test/benchmark summaries). */
     const cachedStreamsOf = (
       node: PackageNode,
-      result: Exec.Result | undefined
+      result: Exec.Result
     ): { readonly stdout?: string; readonly stderr?: string } => {
-      if (result === undefined) return {}
+      // A build's output is its files. Only what a test printed is shown again when its result answers.
+      if (!retainsStreams(node)) return {}
       const redact = OutputStream.redactor({ ...(options.environment ?? process.env), ...node.env }, credentialNames)
       const clip = (text: string): string => {
         const clean = redact(text)
@@ -3040,8 +3011,7 @@ const executeWith = (
 
     /** Replays cached process output through the live observer seam so cache hits remain inspectable. */
     const replayCachedStreams = (node: PackageNode, output: unknown): void => {
-      if (typeof output !== "object" || output === null) return
-      const record = output as { readonly stdout?: unknown; readonly stderr?: unknown }
+      const record = Object(output) as { readonly stdout?: unknown; readonly stderr?: unknown }
       const stdout = typeof record.stdout === "string" ? record.stdout : ""
       const stderr = typeof record.stderr === "string" ? record.stderr : ""
       if (stdout === "" && stderr === "") return
@@ -3049,10 +3019,7 @@ const executeWith = (
       const repositoryChild = ambient["SMTHRS_REPO_CHILD"] === "1"
       const observer = OutputStream.make({
         write: repositoryChild
-          ? (stream, text) =>
-            (stream === "stdout" ?
-              options.stdout ?? Reporter.terminalOf(process.stdout) :
-              options.stderr ?? Reporter.terminalOf(process.stderr)).write(text)
+          ? (stream, text) => terminals[stream].write(text)
           : (stream, text) => reporter.toolOutput(node.label, stream, text),
         environment: { ...ambient, ...node.env },
         sensitiveNames: credentialNames
@@ -3268,10 +3235,7 @@ const executeWith = (
     ): Outcome => benchmarks === undefined || benchmarks.length === 0 ? { status } : { status, benchmarks }
     const benchRowsOf = (node: PackageNode, output: unknown): ReadonlyArray<BenchReport.BenchmarkRow> | undefined => {
       if (node.rule !== "VitestBench" && node.rule !== "NodeBench" && !node.kinds.includes("bench")) return undefined
-      const stdout = BenchReport.stdoutOf(output)
-      if (stdout === undefined) return undefined
-      const parsed = BenchReport.parse(stdout)
-      return parsed.length > 0 ? parsed : undefined
+      return BenchReport.rowsOf(output)
     }
 
     /**
@@ -3754,9 +3718,8 @@ const executeWith = (
           return spawned.ok ? green("ran") : fail(spawned.error)
         }
         const cached = yield* cacheGet(node)
-        const retainStreams = node.rule === "Shell.Test" || node.rule === "Foundry.Test"
         if (cached !== undefined && (yield* restoreBuild(node, cached.output))) {
-          if (retainStreams) replayCachedStreams(node, cached.output)
+          if (retainsStreams(node)) replayCachedStreams(node, cached.output)
           return green("hit")
         }
         if (node.overlays.length === 0) {
@@ -3768,7 +3731,7 @@ const executeWith = (
             root,
             true,
             true,
-            retainStreams ? cachedStreamsOf(node, spawned.result) : {}
+            cachedStreamsOf(node, spawned.result)
           )
           return green("ran")
         }
@@ -3787,7 +3750,7 @@ const executeWith = (
             }
             const spawned = yield* timed(node.label, "step", spawnNode(node, scratch))
             if (!spawned.ok) return spawned
-            if (retainStreams) streams = cachedStreamsOf(node, spawned.result)
+            streams = cachedStreamsOf(node, spawned.result)
             output = yield* captureBuild(node, node.keyPreview, scratch, false)
             return { ok: true as const }
           }), [...node.outDirs, ...node.outFiles])
@@ -3814,8 +3777,10 @@ const executeWith = (
       done?: string
     ): Effect.Effect<ExecOutcome, unknown> =>
       node.machine === undefined
-        ? runWithOverlays(node, (treeRoot) =>
-          spawnNode(node, treeRoot, argv, undefined, false, traced, heard, unjailed, done))
+        ? runWithOverlays(
+          node,
+          (treeRoot) => spawnNode(node, treeRoot, argv, undefined, false, traced, heard, unjailed, done)
+        )
         : Effect.flatMap(
           onMachine(node),
           (machine) => {
@@ -3888,19 +3853,16 @@ const executeWith = (
         const machine = machineOf(node)
         if (machine !== undefined && hostEnvironment[Machine.ownTmpVariable] === "required") {
           const other = [...hostTmpLeft].flatMap(([owner, names]) =>
-            owner === machine.name ? [] : names.flatMap((name) => {
-              const path = NodePath.join(Machine.sharedTmp, name)
-              return NodeFs.existsSync(path) ? [[owner, path] as const] : []
-            })
-          )[0]
+            owner === machine.name ? [] : names.map((name) => [owner, NodePath.join(services.sharedTmp, name)] as const)
+          ).find(([, path]) => NodeFs.existsSync(path))
           if (other !== undefined) {
             return fail(`${node.label}: ${why}, and machine ${other[0]} left ${other[1]} in this build: ${back}`)
           }
         }
-        const before = new Set(NodeFs.readdirSync(Machine.sharedTmp))
+        const before = new Set(NodeFs.readdirSync(services.sharedTmp))
         log(`${node.label}  ${why}; it runs again without the jail`)
         const plain = yield* timed(node.label, "step", spawnConsumer(node, undefined, undefined, undefined, true))
-        const added = NodeFs.readdirSync(Machine.sharedTmp).filter((name) => !before.has(name))
+        const added = NodeFs.readdirSync(services.sharedTmp).filter((name) => !before.has(name))
         if (machine !== undefined && added.length > 0) {
           hostTmpLeft.set(machine.name, [...(hostTmpLeft.get(machine.name) ?? []), ...added])
         }
@@ -4016,16 +3978,16 @@ const executeWith = (
       node: PackageNode
     ): {
       readonly measured: (path: string) => string
-      readonly io: ObservedReads.Io | undefined
+      readonly io: ObservedReads.Io
       readonly place: (path: string) => string
     } => {
-      if (node.machine === undefined) return { measured: stateOf, io: undefined, place: (path) => path }
+      if (node.machine === undefined) return { measured: stateOf, io: hostIo(), place: (path) => path }
       const made = machineOf(node)
       const place = Machine.actual(made ?? Machine.named(machinesKept!, NodeFs.realpathSync(root), node.machine))
       const measured = made === undefined ? unmade!.measured : stateOf
       return {
         measured: (path) => measured(place(path)),
-        io: Machine.through(place, made === undefined ? unmade!.io : undefined),
+        io: Machine.through(place, made === undefined ? unmade!.io : hostIo()),
         place
       }
     }
@@ -4045,7 +4007,7 @@ const executeWith = (
       const found = new Map<string, string>()
       const measurePreimage = (raw: string): void => {
         const path = raw.startsWith("/") ? raw : NodePath.join(real, raw)
-        const state = seen.measured(path)
+        const state = ObservedReads.foundAs(path, seen.measured, seen.io)
         // Keep absence too: an open with O_CREAT followed by a lookup cannot by itself
         // distinguish a new file from an existing input. Never infer absence from Git.
         found.set(seen.place(path), state)
@@ -4104,6 +4066,55 @@ const executeWith = (
     const keptPath = (real: string, path: string): string =>
       path === real ? "." : path.startsWith(`${real}/`) ? path.slice(real.length + 1) : path
     const fromKept = (real: string, name: string): string => name.startsWith("/") ? name : NodePath.join(real, name)
+    const manifests = new Map<string, Promise<ObservedManifest.Manifest | undefined>>()
+    /** The manifest of what a record's run left, or `undefined` where none is kept or the store cannot say. */
+    const manifestOf = async (
+      node: PackageNode,
+      record: ObservedReads.Record
+    ): Promise<ObservedManifest.Manifest | undefined> => {
+      const wrote = record.kept
+      if (wrote?.manifest === undefined) return undefined
+      const { archive, gone, manifest } = wrote
+      const machine = node.machine !== undefined
+      const temp = temporary()
+      const key = [manifest.digest, archive, machine ? "1" : "0", ...gone].join("\0")
+      if (!manifests.has(key)) {
+        manifests.set(
+          key,
+          ObservedManifest.read(recordStore, manifest, {
+            archive,
+            gone,
+            allowPath: (name) => ObservedReads.keptName(name, temp, machine) || (machine && Machine.own(name))
+          })
+        )
+      }
+      return manifests.get(key)
+    }
+    /**
+     * How many names each file put back from an archive had when its step left it, and the change time of the last
+     * file put back with it, on the file system's clock. A recorded run starts later on that clock
+     * ({@link ObservedReads.markStart}).
+     */
+    const namesLeft = new Map<string, readonly [links: number, untilMs: number]>()
+    /**
+     * The host's reads, with the link count its step left for a file put back from an archive. pnpm links each file
+     * it installs to its store, and an archive holds only the name in the tree: the count on disk is then one no
+     * run of the job ever saw. A file linked, replaced or written since has a later change time and its own count.
+     */
+    const withNamesLeft = (path: string, stats: NodeFs.Stats): NodeFs.Stats => {
+      const left = namesLeft.get(path)
+      if (left !== undefined && stats.isFile() && stats.ctimeMs <= left[1]) stats.nlink = left[0]
+      return stats
+    }
+    const asLeft: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      lstat: (path) => withNamesLeft(path, ObservedReads.defaultIo.lstat(path))
+    }
+    ObservedReads.withoutError.set(asLeft.lstat, (path) => {
+      const stats = NodeFs.lstatSync(path, { throwIfNoEntry: false })
+      return stats === undefined ? undefined : withNamesLeft(path, stats)
+    })
+    const hostIo = (): ObservedReads.Io => namesLeft.size === 0 ? ObservedReads.defaultIo : asLeft
     /**
      * Why what a record's run left cannot be put back, or `undefined` when it can: its kept files are there, and
      * what the run left outside the workspace is still as it left it.
@@ -4171,7 +4182,7 @@ const executeWith = (
         const written = machine === undefined ? (path: string): string => path : Machine.neutral(machine)
         const temp = temporary()
         const allowPath = (name: string): boolean =>
-          ObservedReads.keptName(name, temp) || (machine !== undefined && Machine.own(name))
+          ObservedReads.keptName(name, temp, machine !== undefined) || (machine !== undefined && Machine.own(name))
         const resolveHostPath = (name: string): string =>
           fromKept(real, machine === undefined ? name : Machine.actual(machine)(name))
         const omitted = observation.omitted === undefined
@@ -4201,19 +4212,25 @@ const executeWith = (
             .map((name) => `${place === "machine" ? name.slice(Machine.anchor.length + 1) : name}\0`)
             .join("")
         const ofMachine = names("machine")
+        // Many files stand in sections, which are unpacked at once.
+        const arranged = ArchiveSections.arrange(
+          left.keep.filter((name) => placed(name) === "inside"),
+          (name) => NodeFs.lstatSync(resolveHostPath(name), { throwIfNoEntry: false })
+        )
+        const listed = {
+          made: [...observation.made].map((path) => keptPath(real, written(path))),
+          touched: [...observation.touched].map((path) => keptPath(real, written(path))),
+          ...(ofMachine === "" ? {} : { machine: true })
+        }
         yield* joined(async () => {
           await Fs.mkdir(keptDirectory, { recursive: true })
-          await Fs.writeFile(`${stem}.inside`, names("inside"))
+          await Fs.writeFile(
+            `${stem}.inside`,
+            arranged === undefined ? names("inside") : arranged.names.map((name) => `${name}\0`).join("")
+          )
           await Fs.writeFile(`${stem}.beside`, names("beside"))
           await Fs.writeFile(`${stem}.machine`, ofMachine)
-          await Fs.writeFile(
-            `${stem}.json`,
-            JSON.stringify({
-              made: [...observation.made].map((path) => keptPath(real, written(path))),
-              touched: [...observation.touched].map((path) => keptPath(real, written(path))),
-              ...(ofMachine === "" ? {} : { machine: true })
-            })
-          )
+          await Fs.writeFile(`${stem}.json`, JSON.stringify(listed))
         })
         // Paths in the workspace are kept from its root, so another checkout puts them back in its own.
         const archived = yield* spawnNode(node, root, [
@@ -4221,7 +4238,8 @@ const executeWith = (
           "-c",
           // The format that holds a file's time to the nanosecond: two files written within one second keep
           // their order when they are put back.
-          "\"$1\" --format=posix -C \"$3\" --no-recursion --null -T \"$2.inside\" -cf \"$2.part\" && " +
+          "\"$1\" --format=posix -C \"$3\" --no-recursion --null -T \"$2.inside\" " +
+          `${arranged === undefined ? "" : "-vR "}-cf "$2.part" > "$2.index" && ` +
           "{ [ ! -s \"$2.beside\" ] || \"$1\" --format=posix -P --no-recursion --null -T \"$2.beside\" -rf \"$2.part\"; } && " +
           "{ [ -z \"$4\" ] || \"$1\" --format=posix -C \"$4\" --no-recursion --null -T \"$2.machine\" " +
           "-cf \"$2.machine.tar\"; } && " +
@@ -4232,11 +4250,18 @@ const executeWith = (
           real,
           ofMachine === "" ? "" : machine!.directory
         ])
-        yield* joined(() =>
-          Promise.all(
-            [".inside", ".beside", ".machine", ".part"].map((suffix) => Fs.rm(`${stem}${suffix}`, { force: true }))
+        yield* joined(async () => {
+          // Without the starts of its sections the archive is unpacked from its start, as it can always be.
+          const starts = archived.ok && arranged !== undefined
+            ? ArchiveSections.starts(arranged, await Fs.readFile(`${stem}.index`, "utf8"))
+            : undefined
+          if (starts !== undefined) await Fs.writeFile(`${stem}.json`, JSON.stringify({ ...listed, starts }))
+          await Promise.all(
+            [".inside", ".beside", ".machine", ".part", ".index"].map((suffix) =>
+              Fs.rm(`${stem}${suffix}`, { force: true })
+            )
           )
-        )
+        })
         if (!archived.ok) {
           yield* joined(() =>
             Promise.all([".json", ".machine.tar"].map((suffix) => Fs.rm(`${stem}${suffix}`, { force: true })))
@@ -4244,13 +4269,7 @@ const executeWith = (
           log(`${node.label}  what it left could not be kept; it runs again when a step after it runs`)
           return record
         }
-        const manifest = captured === undefined
-          ? undefined
-          : yield* joined(async () =>
-            captured.verifyStable()
-              ? ObservedManifest.write(recordStore, captured.draft).catch(() => undefined)
-              : undefined
-          )
+        const manifest = yield* joined(() => ObservedManifest.keep(recordStore, captured))
         return {
           ...record,
           kept: {
@@ -4344,6 +4363,7 @@ const executeWith = (
               readonly made: ReadonlyArray<string>
               readonly touched: ReadonlyArray<string>
               readonly machine?: true
+              readonly starts?: unknown
             }
             // A machine records even its workspace writes relative to its own directory. Compare them
             // using the spelling in the archive, relative to the checkout. Home and temp stay absolute.
@@ -4369,6 +4389,7 @@ const executeWith = (
               : ""
             return {
               single,
+              starts: ArchiveSections.startsOf(data.starts, NodeFs.statSync(`${stem}.tar`).size),
               made: new Set(data.made.map((name) => found(fromKept(real, name)))),
               touched: new Set(data.touched.map((name) => found(fromKept(real, name)))),
               machine: data.machine === true,
@@ -4381,31 +4402,37 @@ const executeWith = (
             return undefined
           }
         })
-        if (paths === undefined) return false
+        if (paths === undefined || (paths.machine && machine === undefined)) return false
         // A small set of workspace files often has exactly the names the step touched. Check the actual
         // listing byte for byte against those already checked names before extracting in the same supervised
         // process. A directory suffix, an extra entry or no cmp leaves the listing for the usual checks.
         const expected = paths.expected.length <= 4096 ? paths.expected : ""
         const beforeList = BigInt(Date.now() + 1) * 1_000_000n
-        const listed = yield* spawnNode(node, root, [
-          "/bin/sh",
-          "-c",
-          "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
-          "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
-          "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
-          "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
-          "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
-          "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
-          "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
-          "else printf '\\n' >> \"$2.names\"; fi",
-          "sh",
-          tar,
-          stem,
-          real,
-          expected,
-          paths.single,
-          paths.single === "" ? "" : machine!.directory
-        ])
+        const listed = yield* spawnNode(
+          node,
+          root,
+          paths.starts !== undefined ?
+            ["/bin/sh", "-c", ArchiveSections.listing, "sh", tar, stem, ...paths.starts.map(String)] :
+            [
+              "/bin/sh",
+              "-c",
+              "\"$1\" -tf \"$2.tar\" > \"$2.names\" && " +
+              "{ [ ! -e \"$2.machine.tar\" ] || \"$1\" -tf \"$2.machine.tar\" > \"$2.machine.names\"; } && " +
+              "if [ -n \"$4\" ] && [ -x /usr/bin/cmp ] && printf '%s' \"$4\" | /usr/bin/cmp -s - \"$2.names\"; then " +
+              "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+              "elif [ -n \"$5\" ] && [ ! -s \"$2.names\" ] && [ -e \"$2.machine.tar\" ] && " +
+              "[ -x /usr/bin/cmp ] && printf '%s' \"$5\" | /usr/bin/cmp -s - \"$2.machine.names\"; then " +
+              "\"$1\" -C \"$6\" -xpf \"$2.machine.tar\" --delay-directory-restore && printf '\\000' >> \"$2.names\"; " +
+              "else printf '\\n' >> \"$2.names\"; fi",
+              "sh",
+              tar,
+              stem,
+              real,
+              expected,
+              paths.single,
+              paths.single === "" ? "" : machine!.directory
+            ]
+        )
         const wrote = yield* joined(async () => {
           try {
             if (!listed.ok) return undefined
@@ -4418,20 +4445,16 @@ const executeWith = (
             const names = namesIn(restored ? expected : listing)
             // The files of the machine's home and temporary directory, named from the machine. They are there
             // when the run left any, and only a machine has them.
-            const ofMachine = paths.machine !== true
-              ? []
-              : namesIn(await Fs.readFile(`${stem}.machine.names`, "utf8")).map((name) => `${Machine.anchor}/${name}`)
-            if (ofMachine.length > 0 && machine === undefined) return undefined
-            if (
-              restored && paths.single !== "" &&
-              (ofMachine.length !== 1 || ofMachine[0] + "\n" !== Machine.anchor + "/" + paths.single)
-            ) return undefined
+            const ofMachine = paths.machine
+              ? namesIn(await Fs.readFile(`${stem}.machine.names`, "utf8")).map((name) => `${Machine.anchor}/${name}`)
+              : []
             // Nothing is put back outside the workspace, the temporary directory and the machine's own two,
             // whatever an archive holds.
             if (
               !ofMachine.every(Machine.own) ||
               ![...names, ...gone].every((name) =>
-                ObservedReads.keptName(name, temporary()) || (machine !== undefined && Machine.own(name))
+                ObservedReads.keptName(name, temporary(), machine !== undefined) ||
+                (machine !== undefined && Machine.own(name))
               )
             ) return undefined
             for (const name of gone) {
@@ -4459,40 +4482,46 @@ const executeWith = (
           }
         })
         if (wrote === undefined) return false
+        // Read while the archives are unpacked: it takes as long as a fifth of that, and is asked for below.
+        void Promise.allSettled([manifestOf(node, stored)])
         // Whatever is there now was written before this millisecond ends.
         const began = wrote.restored ? beforeList : BigInt(Date.now() + 1) * 1_000_000n
         if (!wrote.restored) {
           const unpacked = yield* spawnNode(node, root, [
             "/bin/sh",
             "-c",
-            "\"$1\" -C \"$3\" -xpPf \"$2.tar\" --delay-directory-restore && " +
-            "{ [ -z \"$4\" ] || \"$1\" -C \"$4\" -xpf \"$2.machine.tar\" --delay-directory-restore; }",
+            ArchiveSections.unpacking,
             "sh",
             tar,
             stem,
             real,
-            wrote.machine ? machine!.directory : ""
+            wrote.machine ? machine!.directory : "",
+            ...(paths.starts ?? [0]).map(String)
           ])
           if (!unpacked.ok) return false
         }
         // The files are put back as if the step had just run: newer than the checkout and than what the steps
         // before it left, and in the order the step wrote them. An archive holds the times of the run it is from.
-        const timed = yield* joined(async () => {
-          try {
-            const now = BigInt(Date.now()) * 1_000_000n
-            const held = wrote.unpacked.flatMap((path) => {
-              const stats = NodeFs.lstatSync(path, { bigint: true, throwIfNoEntry: false })
-              return stats === undefined ? [] : [[path, stats.mtimeNs] as const]
-            })
-            const times = ObservedReads.putBackTimes(held.map(([, time]) => time), began, now)
-            const seconds = (time: bigint): number => Number(time) / 1e9
-            held.forEach(([path], index) => NodeFs.lutimesSync(path, seconds(now), seconds(times[index]!)))
-            return true
-          } catch {
-            return false
-          }
-        })
-        if (!timed) return false
+        const timed = yield* Effect.exit(joined(async () => {
+          const now = BigInt(Date.now()) * 1_000_000n
+          const held = wrote.unpacked.flatMap((path) => {
+            // tar lists a name outside ASCII escaped, which names no file.
+            const stats = NodeFs.lstatSync(path, { bigint: true, throwIfNoEntry: false })
+            return stats === undefined ? [] : [[path, stats.mtimeNs] as const]
+          })
+          const times = ObservedReads.putBackTimes(held.map(([, time]) => time), began, now)
+          const seconds = (time: bigint): number => Number(time) / 1e9
+          held.forEach(([path], index) => NodeFs.lutimesSync(path, seconds(now), seconds(times[index]!)))
+          const last = held.slice(-1)
+          return Math.max(0, ...last.map(([path]) => NodeFs.lstatSync(path).ctimeMs))
+        }))
+        if (Exit.isFailure(timed)) return false
+        const manifest = yield* joined(() => manifestOf(node, stored))
+        for (const [name, [, links]] of manifest?.stats ?? []) {
+          const path = found(fromKept(real, name))
+          if (links > 1) namesLeft.set(path, [links, timed.value])
+          else namesLeft.delete(path)
+        }
         wroteHere.set(node.label, { label: node.label, id: stored.id!, made: wrote.made, touched: wrote.touched })
         // The tree holds other files than the plan measured: a target that waits for this one is measured again.
         wroteBy.set(node.label, ++writes)
@@ -4584,21 +4613,19 @@ const executeWith = (
           false,
           `${traceFile}.status`
         )
-        const cut = host.supervisor === true ? undefined : ObservedReads.stepLength(traceFile)
+        const cut = ObservedReads.stepEnd(host, traceFile)
         // What it wrote is the answered run's again: a step after it reads those files as that run's.
         const id = runningBy.get(producer.label)!.id!
         const startedMs = (yield* joined(() => Fs.stat(traceFile))).ctimeMs
         const mounts = Machine.mountsOf(
           NodeFs.realpathSync(machine.tmp),
-          sightOf(machine, hostEnvironment["PATH"]),
+          sightOf(machine, hostPath),
           recorderFile
         )
         const seen = yield* joined(async () =>
           ObservedReads.observe(
             ObservedReads.read(
-              host.supervisor === true
-                ? ObservedReads.linesOf(traceFile)
-                : ObservedReads.wholeLinesOf(traceFile, 0, cut),
+              ObservedReads.linesUntil(traceFile, cut),
               NodePath.resolve(machine.tree, producer.cwd),
               producer.observed!.quiet
             ),
@@ -4655,86 +4682,53 @@ const executeWith = (
         // machine would start with: a fresh checkout, an empty home and an empty temporary directory.
         const whole = kept.size === planned.workList.length && !("problem" in wantedMachines) &&
           wantedMachines.size === 0
-        const start = machinesKept === undefined ? undefined : yield* joined(() => startOf(whole))
-        if (start !== undefined) {
+        let start: Machine.Start | undefined
+        if (machinesKept !== undefined) {
+          start = yield* joined(() => startOf(whole))
           unmade = Machine.unmade(start, stateOf)
           commitFiles = start.held?.files
         }
-        /** A dependency that runs nothing, as a group of files does, holds nobody back. */
-        const still = (label: string): boolean => kept.has(label) || byLabel.get(label)?.rule === "Filegroup"
-        const manifestCache = new Map<string, ObservedManifest.Manifest | undefined>()
-        const loadManifest = async (
+        // A group of files runs nothing itself, so it holds a target back only by what it holds: a target after a
+        // group waits for each step the group reaches.
+        const isGroup = (label: string): boolean => byLabel.get(label)?.rule === "Filegroup"
+        const waitsFor = new Map(candidates.map((node) => {
+          const reached = new Set(node.dependencies)
+          for (const label of reached) {
+            if (isGroup(label)) { for (const inner of byLabel.get(label)!.dependencies) reached.add(inner) }
+          }
+          return [node.label, [...reached].filter((label) => !isGroup(label))] as const
+        }))
+        /** What a recorded step left, as its manifest lists it; nothing where the store cannot say. */
+        const leftIn = async (
           node: PackageNode,
           record: ObservedReads.Record
-        ): Promise<ObservedManifest.Manifest | undefined> => {
-          const ref = record.kept?.manifest
-          if (ref === undefined || record.kept === undefined) return undefined
-          const machine = node.machine !== undefined
-          const temp = temporary()
-          const cacheKey = [
-            ref.digest,
-            record.kept.archive,
-            machine ? "1" : "0",
-            ...record.kept.gone
-          ].join("\0")
-          if (manifestCache.has(cacheKey)) return manifestCache.get(cacheKey)
-          const loaded = await ObservedManifest.read(recordStore, ref, {
-            archive: record.kept.archive,
-            gone: record.kept.gone,
-            allowPath: (name) => ObservedReads.keptName(name, temp) || (machine && Machine.own(name))
-          })
-          manifestCache.set(cacheKey, loaded)
-          return loaded
-        }
+        ): Promise<ObservedManifest.Manifest | undefined> =>
+          record.left === true ? manifestOf(node, record) : ObservedManifest.empty(record.id!)
         const overlayFor = async (node: PackageNode): Promise<ObservedOverlay.Overlay | undefined> => {
           const before = dependenciesOf(node.label)
           const upstream = inOrder.filter((earlier) =>
             before.has(earlier.label) && together(earlier, node) && !writesNothing.has(earlier.rule)
           )
           if (upstream.length === 0) return undefined
-          const layers: Array<ObservedOverlay.Layer> = []
-          const previousByRecord = new Map<string, ObservedManifest.Manifest>()
+          const layers: Array<ObservedOverlay.Layer | undefined> = []
+          const previousByRecord = new Map<string, ObservedManifest.Manifest | undefined>()
           for (const producer of upstream) {
-            const ids = kept.get(producer.label)
-            const stored = records.get(producer.label)
-            if (ids === undefined || ids.size === 0 || stored === undefined) return undefined
-            const holding = stored.filter((record) => ids.has(record.id!))
-            if (holding.length === 0) return undefined
-            let agreedKey: string | undefined
-            let agreedLayer: ObservedOverlay.Layer | undefined
-            for (const record of holding) {
-              if (record.running === true) return undefined
-              if (record.left !== true) {
-                const key = "empty"
-                if (agreedKey !== undefined && agreedKey !== key) return undefined
-                agreedKey = key
-                agreedLayer = {
-                  label: producer.label,
-                  ids,
-                  manifest: ObservedManifest.empty(record.id!)
-                }
+            // A step waits for every step before it, so none of them has to run once this is asked.
+            const ids = kept.get(producer.label)!
+            const left = new Map<string, ObservedManifest.Manifest>()
+            for (const record of records.get(producer.label)!) {
+              const manifest = await leftIn(producer, record)
+              if (!ids.has(record.id!)) {
+                previousByRecord.set(`${producer.label}\0${record.id!}`, manifest)
                 continue
               }
-              if (record.kept?.manifest === undefined) return undefined
-              if (!ObservedReads.outsideHolds(record, seenBy(producer).measured)) return undefined
-              const manifest = await loadManifest(producer, record)
-              if (manifest === undefined) return undefined
-              const key = record.kept.manifest.digest
-              if (agreedKey !== undefined && agreedKey !== key) return undefined
-              agreedKey = key
-              agreedLayer = { label: producer.label, ids, manifest }
+              if (
+                manifest === undefined || record.running === true ||
+                (record.left === true && !ObservedReads.outsideHolds(record, seenBy(producer).measured))
+              ) return undefined
+              left.set(record.left === true ? record.kept!.manifest!.digest : "empty", manifest)
             }
-            if (agreedLayer === undefined) return undefined
-            layers.push(agreedLayer)
-            for (const record of stored) {
-              if (ids.has(record.id!)) continue
-              if (record.left !== true) {
-                previousByRecord.set(`${producer.label}\0${record.id!}`, ObservedManifest.empty(record.id!))
-              } else if (record.kept?.manifest !== undefined) {
-                const manifest = await loadManifest(producer, record)
-                if (manifest !== undefined) previousByRecord.set(`${producer.label}\0${record.id!}`, manifest)
-              }
-            }
+            layers.push(ObservedOverlay.layerOf(producer.label, ids, left))
           }
           return ObservedOverlay.composeOverlay(layers, previousByRecord)
         }
@@ -4744,7 +4738,7 @@ const executeWith = (
             const before = kept.get(node.label)
             if (before === undefined) continue
             const seen = seenBy(node)
-            const holding = !node.dependencies.every(still)
+            const holding = !waitsFor.get(node.label)!.every((label) => kept.has(label))
               ? []
               : yield* joined(async () => {
                 const overlay = await overlayFor(node)
@@ -4752,8 +4746,7 @@ const executeWith = (
                   before.has(record.id!) &&
                   // A mounted SFS snapshot can have different directory modes from the fallback
                   // checkout. Check such observations on the actual machine once its backend is known.
-                  !(needsSfs && node.machine !== undefined &&
-                    record.stats?.some(([path, , links]) => links === -1 && !NodePath.isAbsolute(path))) &&
+                  !(sfs !== undefined && node.machine !== undefined && ObservedReads.holdsDirectoryModes(record)) &&
                   ObservedReads.changed(
                       record,
                       real,
@@ -4797,10 +4790,10 @@ const executeWith = (
           )
           if (running !== undefined) runningBy.set(node.label, running)
         }
-        if (linkFailure !== undefined) return yield* Effect.fail(linkFailure.cause)
         // Freeze the shared home before any scheduled command can change the host. Only skip the
         // PATH scan when the whole request was answered without inspecting or retaining a home.
-        if (whole && start !== undefined && kept.size !== planned.workList.length) {
+        // Where the home was looked at, a file probe may have taken a failure for absence: it fails the request here.
+        if (whole && start !== undefined && (homeLinks !== undefined || kept.size !== planned.workList.length)) {
           yield* joined(async () => start.links)
         }
         return kept
@@ -4836,12 +4829,13 @@ const executeWith = (
       return {
         variables: {
           values: observed.variables,
-          text: (node.argv ?? []).join("\n"),
+          text: node.argv!.join("\n"),
           shown,
           readAsData: observed.readAsData,
           byValue: observed.byValue
         },
         root: realPlace,
+        io: machine === undefined ? hostIo() : Machine.unlisted(NodePath.dirname(machine.directory), hostIo()),
         held: commitHolds,
         ignore: [
           ...ObservedReads.ignored(
@@ -4859,12 +4853,22 @@ const executeWith = (
         // since it was measured.
         outside: stateOf,
         found,
+        apart: machine === undefined ||
+            inOrder.some(({ label, machine }) =>
+              machine === node.machine && (leftRunning.has(label) || runningBy.has(label))
+            )
+          ? []
+          : [realPlace, NodeFs.realpathSync(machine.home), NodeFs.realpathSync(machine.tmp)],
         ...(realRoot === undefined || hasUntrackedBefore
           ? {}
           : {
             before: (path: string): string | undefined => {
               if (path.startsWith(`${realPlace}/`)) {
-                return stateOf(NodePath.join(realRoot, path.slice(realPlace.length + 1)))
+                const name = path.slice(realPlace.length + 1)
+                const here = NodePath.join(realRoot, name)
+                // The machine's repository starts without the checkout's hooks and credentials, and its records
+                // are held against that.
+                return name.startsWith(".git/") ? unmade?.measured(here) : stateOf(here)
               }
               if (
                 realMachineHome !== undefined && realHomeTemplate !== undefined &&
@@ -4878,6 +4882,7 @@ const executeWith = (
         // What a run left in its machine's home or temporary directory is the machine's, wherever machines are kept:
         // it is kept with what the run left in the tree, and put back on the next machine.
         temporary: machine === undefined ? temporary() : [...temporary(), machine.home, machine.tmp],
+        ownStore: machine === undefined ? undefined : Machine.setupRefusal(machine),
         mounts,
         // In the order they ran or would have run: the last to write a path is the one it came from.
         producers: inOrder.flatMap((earlier) => {
@@ -5083,7 +5088,7 @@ const executeWith = (
             )
           )
           // strace writes on into the trace while what the step left runs: the step's own lines end here.
-          cut = following && host.supervisor !== true ? ObservedReads.stepLength(traceFile) : undefined
+          cut = following ? ObservedReads.stepEnd(host, traceFile) : undefined
           left = following ? leftRunning.get(node.label) ?? [] : []
           // smthrs-observe writes its last line once every process of the run has ended. Without it the recorder
           // stopped first, and the step's file calls failed for want of it: neither its verdict nor its reads say
@@ -5109,9 +5114,7 @@ const executeWith = (
           )
           const inside = new Set(servedTraces.flatMap((trace) => [...trace.bound]))
           // strace writes on into the trace while what the step left runs: the step's own lines end at `cut`.
-          const ownLines = following && host.supervisor !== true
-            ? ObservedReads.wholeLinesOf(traceFile, 0, cut)
-            : ObservedReads.linesOf(traceFile)
+          const ownLines = ObservedReads.linesUntil(traceFile, cut)
           const parsed = yield* timed(
             node.label,
             "reads",
@@ -5201,7 +5204,7 @@ const executeWith = (
               ? []
               : Machine.mountsOf(
                 NodeFs.realpathSync(machine.tmp),
-                sightOf(machine, hostEnvironment["PATH"]),
+                sightOf(machine, hostPath),
                 recorderFile
               )
           const read = Exit.isFailure(parsed) ? Exit.failCause(parsed.cause) : yield* timed(
@@ -5251,13 +5254,8 @@ const executeWith = (
           )
           // Non-authoritative SFS shadow comparison: never affects cache eligibility,
           // seal authority, or cache keys — logs only diagnostic divergence vs. kernel recorder.
-          if (
-            sfsMode === "shadow" &&
-            machine?.sfsLease !== undefined &&
-            machine.sfsLease.observed &&
-            sfsWorkspaceService !== undefined
-          ) {
-            const shadowExit = yield* Effect.exit(sfsWorkspaceService.readJournal(machine.sfsLease))
+          if (machine?.sfsLease?.observed === true) {
+            const shadowExit = yield* Effect.exit(sfs!.service.readJournal(machine.sfsLease))
             if (Exit.isSuccess(shadowExit)) {
               const comparison = SfsObserved.compareShadowEvidence(record, shadowExit.value)
               log(SfsObserved.formatComparisonLine(node.label, comparison))
@@ -5901,8 +5899,7 @@ const executeWith = (
         }
         // The entry answers only while every dependency output its
         // run could read still measures as it did then.
-        const entry = CacheEvidence.decode(cached.output)
-        if (entry === undefined) return undefined
+        const entry = CacheEvidence.decode(cached.output)!
         const reads = yield* dependencyReads(node)
         const boundaryBroken = reads.some(([, digest]) => digest.startsWith("dts-unit-invalid:"))
         if (!boundaryBroken && JSON.stringify(entry.reads) === JSON.stringify(reads)) {
@@ -5926,61 +5923,24 @@ const executeWith = (
 
     const tryVerifiedHit = (node: PackageNode): Effect.Effect<Outcome | undefined, unknown> =>
       Effect.gen(function*() {
-        // Observed targets never answer through plain declared-input cache hits.
-        if (node.observed !== undefined) return undefined
-        // Evidence-bearing targets must always pass CacheEvidence decoding and dependency-read verification.
-        if (node.evidence !== undefined) return yield* tryDefaultTargetHit(node)
+        // Cobuild coordinates no observed target ({@link Cobuild.isEligibleNode}): only its records answer it.
         const native = NativeRules.get(node.rule)
-        if (native !== undefined) {
-          const cached = yield* cacheGet(node)
-          if (cached === undefined) return undefined
-          if (native.cache === "artifacts") {
-            return (yield* restoreBuild(node, cached.output)) ? green("hit") : undefined
-          }
-          return green("hit")
+        const restores = native === undefined ? restoredRules.has(node.rule) : native.cache === "artifacts"
+        const streams = node.rule === "Shell.Test" || node.rule === "Foundry.Test"
+        // Evidence-bearing targets must always pass CacheEvidence decoding and dependency-read verification.
+        if (
+          node.evidence !== undefined ||
+          (native === undefined && !restores && !streams && !answeredRules.has(node.rule))
+        ) {
+          return yield* tryDefaultTargetHit(node)
         }
-        switch (node.rule) {
-          case "Shell.Build":
-          case "Foundry.Build": {
-            const cached = yield* cacheGet(node)
-            return cached !== undefined && (yield* restoreBuild(node, cached.output)) ? green("hit") : undefined
-          }
-          case "Shell.Test":
-          case "Foundry.Test": {
-            const cached = yield* cacheGet(node)
-            if (cached === undefined) return undefined
-            if (node.rule === "Shell.Test" && (node.outFiles.length > 0 || node.outDirs.length > 0)) {
-              if (!(yield* restoreBuild(node, cached.output))) return undefined
-            }
-            replayCachedStreams(node, cached.output)
-            return green("hit")
-          }
-          case "Npm.Pack":
-          case "Go.Binary": {
-            const cached = yield* cacheGet(node)
-            return cached !== undefined && (yield* restoreBuild(node, cached.output)) ? green("hit") : undefined
-          }
-          case "Cargo.Build":
-          case "Cargo.Doc":
-          case "Cargo.Test":
-          case "Cargo.Nextest":
-          case "Cargo.Clippy":
-          case "Cargo.Deny":
-          case "Cargo.Fmt":
-          case "Size.Budgets":
-          case "Markdown.CodeBlocks":
-          case "Api.Compat":
-          case "Go.Test":
-          case "Go.Fuzz":
-          case "Foundry.Fmt":
-          case "Test":
-          case "Generate": {
-            const cached = yield* cacheGet(node)
-            return cached === undefined ? undefined : green("hit")
-          }
-          default:
-            return yield* tryDefaultTargetHit(node)
-        }
+        const cached = yield* cacheGet(node)
+        if (cached === undefined) return undefined
+        const outputs = restores ||
+          (node.rule === "Shell.Test" && (node.outFiles.length > 0 || node.outDirs.length > 0))
+        if (outputs && !(yield* restoreBuild(node, cached.output))) return undefined
+        if (streams) replayCachedStreams(node, cached.output)
+        return green("hit")
       })
 
     /**
@@ -6017,25 +5977,13 @@ const executeWith = (
             yield* verifyExecutables(node)
             const declarationDepSet = new Set(node.declarationDepLabels ?? [])
             const plannedDepKeys = new Map<string, string>()
-            const rawPlannedDeps = (node.keyMaterial.inputs as Readonly<Record<string, unknown>>)["dependencies"]
-            if (Array.isArray(rawPlannedDeps)) {
-              for (const row of rawPlannedDeps) {
-                if (
-                  typeof row === "object" && row !== null &&
-                  typeof (row as { readonly label?: unknown }).label === "string" &&
-                  typeof (row as { readonly key?: unknown }).key === "string"
-                ) {
-                  plannedDepKeys.set(
-                    (row as { readonly label: string }).label,
-                    (row as { readonly key: string }).key
-                  )
-                }
-              }
+            const plannedInputs = node.keyMaterial.inputs as {
+              readonly dependencies: ReadonlyArray<{ readonly label: string; readonly key: string }>
             }
+            for (const row of plannedInputs.dependencies) plannedDepKeys.set(row.label, row.key)
             const settledDependencies = node.dependencies.flatMap((label) => {
               if (declarationDepSet.has(label)) return []
-              const dependency = byLabel.get(label)
-              if (dependency === undefined) return []
+              const dependency = byLabel.get(label)!
               const key = runtimeKeyFor(label)
               const baseline = plannedDepKeys.get(label) ?? dependency.runtimeKeyPreview ?? dependency.keyPreview
               return key !== undefined && key !== baseline
@@ -6086,67 +6034,17 @@ const executeWith = (
             // always retains full upstream runtime propagation for downstream
             // non-declaration consumers.
             if (declarationDepSet.size > 0 && node.keyTemplate !== undefined) {
-              const runtimeDepLabels = new Set<string>()
-              const exposedPaths = new Set<string>()
-              const exposedDirs = new Set<string>()
-              const exposedLinks: Array<{ readonly path: string; readonly target: string }> = []
-              const addExposedInput = (file: Input.FileDigest): void => {
-                if (file.link !== undefined) exposedLinks.push({ path: file.path, target: file.link })
-                else exposedPaths.add(file.path)
-              }
-              for (const input of node.declaredInputs) {
-                for (const file of input.files) addExposedInput(file)
-              }
-              for (const path of node.readSet) {
-                try {
-                  if (NodeFs.lstatSync(NodePath.join(root, ...path.split("/"))).isDirectory()) exposedDirs.add(path)
-                  else exposedPaths.add(path)
-                } catch {
-                  exposedPaths.add(path)
-                }
-              }
-              for (const overlay of node.overlays) exposedPaths.add(overlay.path)
-              const addRuntimeSubgraph = (startLabels: ReadonlyArray<string>): void => {
-                const stack = [...startLabels]
-                while (stack.length > 0) {
-                  const depLabel = stack.pop()!
-                  if (runtimeDepLabels.has(depLabel)) continue
-                  runtimeDepLabels.add(depLabel)
-                  const dep = byLabel.get(depLabel)
-                  if (dep === undefined) continue
-                  for (const dir of dep.outDirs) exposedDirs.add(dir)
-                  for (const file of dep.outFiles) exposedPaths.add(file)
-                  if (dep.declaredOutputs !== undefined) {
-                    for (const out of declaredOutputPaths(dep.declaredOutputs)) exposedDirs.add(out)
-                  }
-                  if (dep.lane?.kind === "cargo") {
-                    for (const file of dep.lane.outFiles) exposedPaths.add(file)
-                  }
-                  if (dep.rule === "Filegroup") {
-                    for (const input of dep.declaredInputs) {
-                      if (input.declaration._tag === "GitDiff") continue
-                      for (const file of input.files) addExposedInput(file)
-                    }
-                  }
-                  if (dep.rule === "Go.Packages") {
-                    for (const path of dep.readSet) exposedPaths.add(path)
-                  }
-                  for (const next of dep.dependencies) stack.push(next)
-                }
-              }
-              addRuntimeSubgraph(node.dependencies.filter((depLabel) => !declarationDepSet.has(depLabel)))
-              const consumerTsconfigRel = consumerTsconfigOf(node)
+              const exposure = TsDeclarationEligibility.makeExposure(byLabel)
+              exposure.consumer(root, node)
+              exposure.runtime(node.dependencies.filter((depLabel) => !declarationDepSet.has(depLabel)))
+              const consumerTsconfigRel = TsDeclarationEligibility.tsconfigRelOf(node.attrs, node.declaredInputs)
               const actionResolved: Record<string, string> = {}
               const runtimeResolved: Record<string, string> = {}
               const active = new Map<string, TsDeclarationSurface.ClosedDeclarationUnit>()
-              const declLabels = node.declarationDepLabels ?? []
-              const remaining = new Set<string>(declLabels)
-              for (const declLabel of declLabels) {
-                const producer = byLabel.get(declLabel)
-                const runtimeKey = runtimeKeyFor(declLabel) ??
-                  producer?.runtimeKeyPreview ??
-                  producer?.keyPreview ??
-                  "missing"
+              const remaining = new Set(declarationDepSet)
+              for (const declLabel of declarationDepSet) {
+                const producer = byLabel.get(declLabel)!
+                const runtimeKey = runtimeKeyFor(declLabel) ?? producer.runtimeKeyPreview ?? producer.keyPreview
                 runtimeResolved[declLabel] = runtimeKey
                 actionResolved[declLabel] = runtimeKey
               }
@@ -6156,24 +6054,22 @@ const executeWith = (
               let changed = true
               while (changed) {
                 changed = false
-                const consumerExposedPaths = [...exposedPaths]
-                const consumerExposedDirs = [...exposedDirs]
+                const consumerExposedPaths = [...exposure.paths]
+                const consumerExposedDirs = [...exposure.directories]
                 for (const declLabel of [...remaining]) {
-                  const unit = declarationUnits.get(declLabel)
-                  const verdict = unit === undefined
-                    ? { ok: false as const, reason: "missing-declaration-unit" }
-                    : TsDeclarationSurface.verifyConsumerDeclarationBoundary({
-                      workspaceRoot: root,
-                      consumerTsconfigRel,
-                      consumerExposedPaths,
-                      consumerExposedDirs,
-                      consumerExposedLinks: exposedLinks,
-                      runtimeDepLabels,
-                      unit
-                    })
+                  const verdict = TsDeclarationSurface.verifyConsumerDeclarationBoundary({
+                    workspaceRoot: root,
+                    consumerTsconfigRel,
+                    consumerExposedPaths,
+                    consumerExposedDirs,
+                    consumerExposedLinks: exposure.links,
+                    runtimeDepLabels: exposure.runtimeDepLabels,
+                    // The plan narrows only to compiler producers, and each records its unit when it settles green.
+                    unit: declarationUnits.get(declLabel)!
+                  })
                   if (!verdict.ok) {
                     remaining.delete(declLabel)
-                    addRuntimeSubgraph([declLabel])
+                    exposure.runtime([declLabel])
                     changed = true
                   }
                 }
@@ -6211,49 +6107,18 @@ const executeWith = (
                   preparedNativeExecute = native.prepare(node, { root, signal: undefined, nodes: planned.nodes })
                 }
               }
-              const savePrepared = (): void => {
-                preparedDeferred.set(node.label, {
-                  node,
-                  remotelyPublishable,
-                  ...(preparedNativeExecute === undefined ? {} : { nativeExecute: preparedNativeExecute })
-                })
+              const waited = (waitedMs: number | undefined): void => {
+                if (waitedMs !== undefined && waitedMs > 0) parts.spend(node.label, "cobuildWait", waitedMs)
               }
               const phase = cobuild.phase(node.label, node.keyPreview)
-              let runDecision: Extract<Cobuild.EnterDecision, { readonly _tag: "run" }>
-              if (typeof phase === "object") {
+              // Probe the cache before entering only on the initial attempt; busy polls
+              // ask the coordinator first so active waits do not hammer `/ac/<key>`.
+              const firstHit = phase === "fresh" ? yield* tryVerifiedHit(node) : undefined
+              if (firstHit !== undefined) return firstHit
+              const entered: Cobuild.EnterDecision = typeof phase === "object"
                 // Already saw `finished`: skip another cobuild RPC and only re-probe the cache.
-                if (options.signal?.aborted || stoppedBy !== undefined) {
-                  cobuild.clearWait(node.label)
-                  return fail("cobuild aborted")
-                }
-                const afterHit = yield* tryVerifiedHit(node)
-                if (afterHit !== undefined) {
-                  const waitedMs = cobuild.noteWaitedHit(node.label)
-                  if (waitedMs !== undefined && waitedMs > 0) parts.spend(node.label, "cobuildWait", waitedMs)
-                  return afterHit
-                }
-                const retry = cobuild.onFinishedWithoutHit({
-                  label: node.label,
-                  mode: phase.mode,
-                  timeoutMs: node.timeoutMs
-                })
-                if (retry._tag === "defer") {
-                  savePrepared()
-                  return { status: "deferred" as const, retryAfterMs: retry.retryAfterMs }
-                }
-                runDecision = retry as Extract<Cobuild.EnterDecision, { readonly _tag: "run" }>
-              } else {
-                // Probe the cache before entering only on the initial attempt; busy polls
-                // ask the coordinator first so active waits do not hammer `/ac/<key>`.
-                if (phase === "fresh") {
-                  const initialHit = yield* tryVerifiedHit(node)
-                  if (initialHit !== undefined) {
-                    const waitedMs = cobuild.noteWaitedHit(node.label)
-                    if (waitedMs !== undefined && waitedMs > 0) parts.spend(node.label, "cobuildWait", waitedMs)
-                    return initialHit
-                  }
-                }
-                const entered = yield* joined((signal) =>
+                ? { _tag: "finished", mode: phase.mode, waitedMs: 0 }
+                : yield* joined((signal) =>
                   cobuild.enter({
                     label: node.label,
                     key: node.keyPreview,
@@ -6265,53 +6130,35 @@ const executeWith = (
                     return decision
                   })
                 )
-                if (entered._tag === "aborted") {
-                  cobuild.clearWait(node.label)
-                  return fail("cobuild aborted")
-                }
-                if (entered._tag === "defer") {
-                  savePrepared()
-                  return { status: "deferred" as const, retryAfterMs: entered.retryAfterMs }
-                }
-                if (entered._tag === "failed") {
-                  if (entered.waitedMs > 0) parts.spend(node.label, "cobuildWait", entered.waitedMs)
-                  return fail("cobuild attempt failed on another runner (retry with a new SMITHERS_COBUILD_CONTEXT)")
-                }
-                if (entered._tag === "finished") {
-                  const afterHit = yield* tryVerifiedHit(node)
-                  if (afterHit !== undefined) {
-                    const waitedMs = cobuild.noteWaitedHit(node.label)
-                    if (waitedMs !== undefined && waitedMs > 0) parts.spend(node.label, "cobuildWait", waitedMs)
-                    return afterHit
-                  }
-                  const retry = cobuild.onFinishedWithoutHit({
-                    label: node.label,
-                    mode: entered.mode,
-                    timeoutMs: node.timeoutMs
-                  })
-                  if (retry._tag === "defer") {
-                    savePrepared()
-                    return { status: "deferred" as const, retryAfterMs: retry.retryAfterMs }
-                  }
-                  runDecision = retry as Extract<Cobuild.EnterDecision, { readonly _tag: "run" }>
-                } else {
-                  // A target that waited on another runner before taking over or failing open
-                  // checks the cache once before executing in case a result landed meanwhile.
-                  if (phase === "waiting") {
-                    const postWaitHit = yield* tryVerifiedHit(node)
-                    if (postWaitHit !== undefined) {
-                      const waitedMs = cobuild.noteWaitedHit(node.label)
-                      if (waitedMs !== undefined && waitedMs > 0) parts.spend(node.label, "cobuildWait", waitedMs)
-                      return postWaitHit
-                    }
-                    cobuild.clearWait(node.label)
-                  }
-                  runDecision = entered
+              if (entered._tag === "aborted" || entered._tag === "failed") {
+                waited(entered.waitedMs)
+                return fail(Cobuild.refusalOf(entered._tag))
+              }
+              // A target that waited on another runner before taking over or failing open
+              // checks the cache once before executing in case a result landed meanwhile.
+              if (entered._tag === "finished" || (entered._tag === "run" && phase === "waiting")) {
+                const hit = yield* tryVerifiedHit(node)
+                if (hit !== undefined) {
+                  waited(cobuild.noteWaitedHit(node.label))
+                  return hit
                 }
               }
+              const decision = entered._tag === "finished"
+                ? cobuild.onFinishedWithoutHit({ label: node.label, mode: entered.mode, timeoutMs: node.timeoutMs })
+                : entered
+              if (decision._tag === "defer") {
+                preparedDeferred.set(node.label, {
+                  node,
+                  remotelyPublishable,
+                  nativeExecute: preparedNativeExecute
+                })
+                return { status: "deferred" as const, retryAfterMs: decision.retryAfterMs }
+              }
+              cobuild.clearWait(node.label)
+              const runDecision = decision as Extract<Cobuild.EnterDecision, { readonly _tag: "run" }>
               // Deferred polls skipped executable verification; re-check once before running.
               if (prepared !== undefined) yield* verifyExecutables(node)
-              if (runDecision.waitedMs > 0) parts.spend(node.label, "cobuildWait", runDecision.waitedMs)
+              waited(runDecision.waitedMs)
               cobuildRun = {
                 key: node.keyPreview,
                 lease: runDecision.lease,
@@ -6574,7 +6421,7 @@ const executeWith = (
                     kind: "shell-test-shard",
                     shard,
                     total: node.shards,
-                    ...cachedStreamsOf(shardNode, spawned.result)
+                    ...cachedStreamsOf(shardNode, spawned.result!)
                   })
                 }
                 return green(allHit ? "hit" : "ran")
@@ -6586,7 +6433,7 @@ const executeWith = (
               }
               const spawned = yield* timed(node.label, "step", spawnConsumer(node))
               if (!spawned.ok) return fail(spawned.error)
-              yield* cachePut(node, { kind: "shell-test", ...cachedStreamsOf(node, spawned.result) })
+              yield* cachePut(node, { kind: "shell-test", ...cachedStreamsOf(node, spawned.result!) })
               return green("ran")
             }
             case "Shell.Run": {
@@ -7519,25 +7366,14 @@ const executeWith = (
               if (cobuildRun === undefined || outcome.status === "deferred") return
               const lease = cobuildRun.lease
               if (lease === undefined) return
-              if (outcome.status === "ran") {
-                const published = lease.kind === "remote" ? cobuildRun.remotePublished : cobuildRun.localStored
-                if (published && lease.isOwned()) {
-                  yield* Effect.promise(() => lease.finish())
-                } else {
-                  yield* Effect.promise(() => lease.abandon())
-                }
-              } else if (outcome.status === "failed") {
-                if (
-                  cobuild?.scope !== "domain" && !options.signal?.aborted &&
-                  stoppedBy === undefined && lease.isOwned()
-                ) {
-                  yield* Effect.promise(() => lease.fail())
-                } else {
-                  yield* Effect.promise(() => lease.abandon())
-                }
-              } else {
-                yield* Effect.promise(() => lease.abandon())
-              }
+              const published = lease.kind === "remote" ? cobuildRun.remotePublished : cobuildRun.localStored
+              const settle = outcome.status === "ran" && published && lease.isOwned()
+                ? lease.finish
+                : outcome.status === "failed" && cobuild?.scope !== "domain" && !options.signal?.aborted &&
+                    stoppedBy === undefined && lease.isOwned()
+                ? lease.fail
+                : lease.abandon
+              yield* Effect.promise(() => settle())
               cobuildSettled = true
             }).pipe(Effect.uninterruptible)
           ),
@@ -7658,18 +7494,17 @@ const executeWith = (
         const prepared = preparedDeferred.get(node.label)
         if (prepared !== undefined) {
           let keepPrepared = false
-          return yield* (prepared.node.serviceDeps.length > 0
-            ? underServices(prepared.node, dispatch(prepared.node, prepared))
-            : dispatch(prepared.node, prepared)).pipe(
-              Effect.tap((outcome) =>
-                Effect.sync(() => {
-                  keepPrepared = outcome.status === "deferred"
-                })
-              ),
-              Effect.ensuring(Effect.sync(() => {
-                if (!keepPrepared) preparedDeferred.delete(node.label)
-              }))
-            )
+          // Cobuild never shares a target that needs a service, so a prepared one starts none.
+          return yield* dispatch(prepared.node, prepared).pipe(
+            Effect.tap((outcome) =>
+              Effect.sync(() => {
+                keepPrepared = outcome.status === "deferred"
+              })
+            ),
+            Effect.ensuring(Effect.sync(() => {
+              if (!keepPrepared) preparedDeferred.delete(node.label)
+            }))
+          )
         }
         // A red gate is a refusal with the gate report attached; a red data or
         // plain dependency skips the consumer; an independent skip fails it. A suite aggregates its members
@@ -7829,7 +7664,8 @@ const executeWith = (
           ...discarded,
           ...(slowestTest === undefined ? {} : { slowestTest }),
           ...(rightsLost.has(label) ? { rights: rightsLost.get(label) } : {}),
-          ...(unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
+          // Another runner can store the result after the first look missed: then the target is reused after all.
+          ...(outcome.status !== "hit" && unreusedReasons.has(label) ? { notReused: unreusedReasons.get(label) } : {}),
           ...(parts.of(label) === undefined ? {} : { parts: parts.of(label) }),
           ...(outcome.benchmarks === undefined ? {} : { benchmarks: outcome.benchmarks })
         })
@@ -7915,7 +7751,9 @@ const executeWith = (
       uploaded: stats.bytes.uploaded,
       remoteMs: Math.round(stats.activeRemoteWallTimeMs)
     }
-    if (peerCache) log(`smthrs: peer cache ${peerCache.remoteHits} remote hits, ${peerCache.published} published`)
+    if (peerCache !== undefined) {log(
+        `smthrs: peer cache ${peerCache.remoteHits} remote hits, ${peerCache.published} published`
+      )}
     const summary: Executor.Summary = {
       ...(peerCache === undefined ? {} : { peerCache }),
       verb: options.verb,

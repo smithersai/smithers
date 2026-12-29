@@ -103,7 +103,7 @@ const TEACHING = "smithers/agent/harness/src/internal/cellPrompt.ts"
 /**
  * Sandbox output is model-visible cell data, not host telemetry (OBS-1/OBS-5).
  * df649523 added explicit failure branches to the editing example. Pin their
- * exact text: adding a host call still fails the executable-source guard.
+ * exact text, including the follow-up revision example. A host call still fails the executable-source guard.
  */
 const TEACHING_LINES = [
   "console.log(found.ok === false ? found.error.message : hit === undefined ? \"No matches\" : region.ok === false ? region.error.message : region.content)",
@@ -111,7 +111,9 @@ const TEACHING_LINES = [
   "    if (before.ok === false) console.log(before.error.message)",
   "    else if (after.ok === false) console.log(after.error.message)",
   "      console.log(applied.hunk, before.exitCode, after.exitCode, after.stdout)",
-  "console.log(found.ok === false ? found.error.message : judged.ok === false ? judged.error.message : { count: files.length, kept, uncertain })"
+  "console.log(found.ok === false ? found.error.message : judged.ok === false ? judged.error.message : { count: files.length, kept, uncertain })",
+  "  if (result.ok === false) console.log(result.error.message)",
+  "  else console.log(result.exitCode, result.stdout.slice(-600), result.stderr.slice(-600))"
 ]
 
 /**

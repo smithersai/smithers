@@ -264,6 +264,19 @@ describe("BrowserJj over the fake ABI module", () => {
       }
     }))
 
+  it.effect("reports an unparsable init response as a malformed ABI response", () =>
+    Effect.gen(function*() {
+      const uninitialized = {
+        ...slice,
+        statSync: (): fs.Stats => {
+          throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+        }
+      }
+      const error = yield* flip({ wasm: fakeFlowsJjWasm({ response: "not json" }), fs: uninitialized }, (jj) =>
+        jj.snapshot())
+      expect(error.message).toBe("jj snapshot: malformed ABI response: not json")
+    }))
+
   it.effect("fails an operation whose ok payload is missing its field", () =>
     Effect.gen(function*() {
       const empty = fakeFlowsJjWasm({ response: "{\"ok\":{}}" })

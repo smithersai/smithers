@@ -23,31 +23,50 @@
 
 The Smithers terminal coding agent uses the cell harness to show how it reached an answer. You can inspect the program behind a turn before deciding which edits to keep.
 
-The agent has no tools. Each model turn writes a JavaScript cell that calls
-flows through `ctx.call`. The TUI shows what each cell did, one row per flow
-call, then the result, ending `ctrl+o program · 11s`; Ctrl+O reveals the
-program in place: its code, arguments, printed output and timing. Keys and
-commands follow [pi](https://github.com/badlogic/pi-mono) where the cell
-harness has the same idea.
+By default, the model writes JavaScript in a sandbox. Variables survive
+between cells. Each request keeps the task, your corrections and the most
+recent cell with its output or error. The agent finishes with `ctx.done(answer)`.
+Press Ctrl+O to inspect the program, output, calls and timing.
+
+## Optional plugins
+
+| Launch                            | What the model can do                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `smthrs code`                     | Compute in the sandbox with no filesystem, shell or project instructions       |
+| `smthrs code --plugin workspace`  | Read project instructions, inspect files and request edits and shell commands  |
+| `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
+
+The sandbox home screen names these limits and the workspace launch command
+when the terminal has room.
+
+The workspace plugin uses the same short cell loop. Both plugins ask before
+consequential actions interactively and deny them in print mode by default.
+`--approve all` explicitly allows those actions for an enabled plugin.
+Choosing an approval policy alone grants no tools. A configured `--box` or
+`SMITHERS_BOX` enables workspace tools on that box.
 
 ## Quickstart
 
-From a checkout with workspace dependencies installed, run `bun run tui`. With a model configured, ask it to summarize this README. Press Ctrl+O after the turn to inspect the program.
+From a checkout with workspace dependencies installed, run `bun run tui`. With a model configured, ask it to compute the first ten squares. Press Ctrl+O after the turn to inspect the program.
 
 ```sh
 bun run tui [directory]          # from the repository root
+bun run tui --plugin workspace   # allow workspace tools
 bun run tui --help              # command-line options
 bun run tui -c                   # continue the latest conversation here
 bun run tui -r                   # pick a conversation
 bun run tui -p "prompt"          # print one answer and exit
+bun run tui -c -p "and tests?"   # continue the latest conversation and print the answer
 bun run tui --record             # latest saved conversation and its workers as JSON
 bun run tui --model openai:gpt-6.1-sol
 ```
 
-At a terminal, `smthrs` with no command starts `smthrs code`, which asks before
-consequential calls. `smthrs -c` continues the latest conversation and
+At a terminal, `smthrs` with no command starts `smthrs code`, which starts in the sandbox. `smthrs -c` continues the latest conversation and
 `smthrs -r` picks one. A pipe, CI or an agent harness gets the command help
-instead. These shortcuts are not in the published CLI yet.
+instead. For one answer, `smthrs -p "Compute 6 * 7"` works in a terminal or
+a script and denies edits and shell commands. Add `-m provider:model` to select a model. For a
+file question, use `smthrs --plugin workspace -p "Explain math.js"`. The [terminal installer](../../packages/smithers/docs/terminal-install.md)
+also provides these shortcuts for the published CLI.
 
 After a successful turn, type [`/save-flow`](../../packages/smithers/docs/save-as-flow.md)
 to choose your instructions, choose what changes between runs and review
@@ -98,10 +117,11 @@ opens. With no provider CLI installed it reads:
   1  Use an OpenAI API key for this session; billed as API usage
   2  Use an Anthropic API key for this session; billed as API usage
   3  Watch a practice repair; no account needed
-  4  Check again
+  4  Look around first; connect a model later with /connect
+  5  Check again
   q  Quit
 
-Start with 1, or 3 if you have no account.
+Press Enter to look around without a model, or choose a number.
 ```
 
 Choose a key provider and paste the key: the TUI opens in the same terminal,
@@ -123,6 +143,13 @@ menu, export `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` before you start Smithers.
 They do not receive a ChatGPT login chosen at the menu either: export
 `SMITHERS_OPENAI_AUTH=chatgpt` first.
 A flow run you resume in a later session needs the key again, typed or exported.
+
+Press Enter at the menu to look around without a model. Shell commands
+(`!cmd`), files, keys, `/` commands and saved conversations work.
+Type `/connect` or `/login` to return to setup. An empty `/model` names
+`/login` and the provider keys you can set. If you write a message
+first, pressing Enter opens setup and keeps the text in memory. When you
+return to the conversation, review the draft and press Enter to send it. A flow or worker that needs a model can't run until then.
 
 The menu also lists what each sign-in still needs, runs a practice repair that
 needs no account, and checks again when asked. When Codex or Claude Code is installed
@@ -158,30 +185,58 @@ quota refusal. Every surface names a model as the picker does.
 Print mode (`-p`) runs the prompt as one
 worker on the worker seat, or `--model`: it can delegate and wait like any
 worker, and an ask that reaches the person fails, since nobody is at the
-terminal. A failure prints its headline and what to do, such as the key to set,
-which the interactive card keeps under Ctrl+O.
+terminal. It has no screen, so its workers are not offered `ui.publish`. A failure prints its headline and what to do, such as the key to set,
+which the interactive card keeps under Ctrl+O. When Smithers cannot name the
+cause, it also prints the path of `tui.log`, which holds the full error.
+A run that uses all 40 frames without completing its task fails and exits 1; it
+does not print a partial answer as if it had finished.
+
+Print mode saves its conversation like an interactive one. `-c -p "…"` continues
+the latest conversation in the directory, whether it was printed or interactive,
+and exits 1 when there is none. A run that was killed or failed is continued from
+the steps it had taken. Opening a printed conversation with `-c` alone shows its
+answers and workers, and never restarts a print run that was killed.
+While another Smithers process has the conversation open, `-c -p` exits 1 and
+changes nothing. A terminal does not open one that a print run is still writing.
+
+In a repository, each supervised worker starts with the names of its files: the working
+directory's own, then those of each directory that fits whole, 60 at most.
+Outside a repository, or for an agent that may not read files, nothing is listed.
+A supervised worker on the local checkout checks files again after each
+model response. This includes files in build directories such as `target/`
+that the workspace change summary skips.
 
 With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
 An explicit `--approve` takes precedence. In a saved record, a positive
 `workersWithoutHistory` counts failed workers with no readable history file.
 Inspect their failures before assuming the record covers every action.
 
-The original `smthrs tui` entry runs edits, shell commands and network calls without asking by default. `--approve ask`
+With a workspace plugin, `--approve ask`
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
 them. The flag wins over the variable, and `-p` cannot `ask`. Under `ask`, an
 edit's row shows the lines it changes and a command reads `? run <command>`.
-Each run remembers its answers: `y` allows that identical request again, `n`
-denies the change for the rest of the run through edit, write, apply_patch and
-any shell command that names the file or declares a write covering it, and `a`
-allows every edit (except to `.git` or `.jj`) or every command for the rest of
-the run. After a file denial, every other command asks again, even under `a`.
-A command that declares `mode: "hermetic"` with `writes: []` runs unasked
-while the run has denied nothing when it is exactly `git status`, `git diff`,
-`git log`, `git show`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc` or `grep`, with
-only plain paths inside the repository and a few listed options: no quotes,
-expansion, pipes, redirection or chaining. Git commands ask again once `a`
-allows anything. Interpreters and test runners always ask. Every turn is told
-whether the repository uses jj or git.
+Each run remembers its answers. `y` allows that same request again. For file
+edits, `a` covers the rest of the workspace except `.git` and `.jj`. It does
+not extend to another run or a file outside the workspace.
+
+The preview shows a UTF-8 byte order mark as `[BOM]`. For example, replacing
+a file with the same text minus its mark shows one removed line and one added
+line. Targeted edits preserve the existing mark.
+
+Use `n` to refuse a file change for the rest of the run. The refusal covers
+edits, writes, patches and commands that can change the file by naming it or
+declaring a write that covers it. Other commands ask again even after `a` or
+a previous `y`, with one exception for declared reads.
+
+A local command declared with `mode: "hermetic"` and `writes: []` can still
+read a file whose change you refused. The allowed programs are `git status`,
+`git diff`, `git log`, `git show`, `ls`, `pwd`, `cat`, `head`, `tail`, `wc` and
+`grep`. Use plain paths inside the repository and supported options. You can
+join listed reads with `&&` or `;`. Quotes, expansion, pipes and redirection
+require approval. Refusing a command ends automatic approval for declared
+reads in that run. Git reads also ask once `a` grants permission in any run.
+Interpreters and test runners always ask. Every turn is told whether the
+repository uses jj or git.
 
 `--box owner/repo/workspace-id` (or `SMITHERS_BOX`) runs every worker's
 filesystem and shell flows in that Smithers Cloud workspace, over its SSH
@@ -194,6 +249,21 @@ SSH, or Cloud execution environment. Native tools, login, sessions, and files
 use that environment's home and directory. Sign in with
 `smthrs environment exec NAME --terminal -- claude auth login` or
 `smthrs environment exec NAME --terminal -- codex login`.
+
+### One remote project
+
+In a source build, use an SSH alias that already works with batch authentication and a verified host key. Install Smithers and connect your model on the remote machine first.
+
+```sh
+smthrs code --environment ssh://builder/home/me/project
+smthrs code --environment ssh://builder/home/me/project -c
+```
+
+The path is absolute. Quote spaces or use `%20`. An optional username goes before `@`. Configure ports in SSH. The terminal does not save a profile or forward the local model login or SSH agent. The remote shell looks for `smthrs` on its path, then in `~/.smthrs/bin`. It needs a compatible terminal for the requested flags. A host key error stops the session. Verify the host with its owner before reconnecting.
+
+For a one-off device the default is to ask before actions and to deny actions in print mode. An explicit approval flag takes precedence. Choose either the device address or a separate directory or cloud box.
+
+### Budgets
 
 Spend caps are tripwires for runaway loops, not cost control. Each chat turn
 and each worker stops before a model call's estimated total would pass **200M
@@ -245,8 +315,8 @@ agent tab's do; pasting returns to it.
 | Ctrl+C                                                | Clear the editor; twice within 500 ms to exit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Ctrl+D                                                | Exit when the editor is empty                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Up, Down                                              | Prompt history                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `/`                                                   | Commands: Up/Down choose, Tab inserts, Enter runs, Esc closes the menu                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `@`                                                   | Mention a file (`git ls-files`, else `rg --files`), fuzzy-matched                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `/`                                                   | Up/Down choose, Tab inserts, Enter runs a command without arguments or inserts one that needs an argument, Esc closes the menu                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `@`                                                   | Mention a file (`git ls-files`, else `rg --files`, else visible files in a plain folder), fuzzy-matched                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Ctrl+K                                                | Search: commands, actions that apply now beside their keys (undo, diff, stop, resume, steer, a monitor's stop, custom views, Run Claude Code…, Run Codex…), and files; `/` commands, `text:` file text (rg, `text:/re/` for a regex), `conversation:` resumes, `tab:` opens a worker, `?` lists prefixes. Enter inserts `@path` or `@path:line`, or runs or opens the item. Replaces the editor's Ctrl+K (delete to line end); Ctrl+U and Ctrl+W remain                                                                                                                                                                                                                          |
 | Ctrl+L                                                | Model dialog; type to filter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Ctrl+P, Shift+Ctrl+P                                  | Next, previous model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -290,7 +360,7 @@ jump to its start/end.
 `/model [query]`, `/new`, `/resume`, `/conversation`, `/compact`,
 `/name <name>`, `/copy`, `/summary`, `/save-flow`, `/chat`, `/filter`,
 `/grep [text]`, `/smithers`, `/flows`, `/flow <name> [json|key=value|prompt]`,
-`/quit`, `/exit`. After `/model` and `/flow`
+`/connect`, `/login`, `/help`, `/quit`, `/exit`. After `/model` and `/flow`
 the menu completes the argument, and the `/` menu lists the directory's flows.
 An unknown command keeps its line in the composer and names the nearest
 command (`Unknown command /flwo. Try /flow.`). Stopping, resuming and steering
@@ -353,17 +423,27 @@ the raw error and stack.
 
 ## Context and sessions
 
-Each turn is told the working directory, instruction files (the first of
+With either plugin, a turn receives the working directory, instruction files (the first of
 `AGENTS.override.md`, `AGENTS.md`, `CLAUDE.md` in every directory from the
 repository root down, or the working directory alone outside a repository,
 after `~/.smithers/agent/AGENTS.md`), and the conversation so far. A judged
 worker leaves out each instruction chunk Jev is at least 90% sure its request does
 not need; the coordinator sees every file whole.
+The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation restores completed exchanges. It does not reissue an interrupted command.
+
+When `--continue` restores an unfinished turn, Code Mode sends the last cell
+and its output. With `--plugin workspace` it sends the last two. The journal
+keeps the earlier steps. The supervised plugin retains its longer recap.
+
 Sessions are owner-only JSONL under `~/.smithers/tui/sessions/<cwd>--<hash>/`
 (`SMITHERS_TUI_SESSION_DIR` overrides). A torn last line is dropped; a file
 damaged earlier is renamed `.damaged` and left out of the list. Credential
 shapes in prompts, shell output and flow calls are saved as `[REDACTED]`; file
 patches keep their bytes so undo can apply them.
+
+`/resume` lists each conversation by its name, else its first message, else its
+first `/flow` line, else `Untitled conversation`. It redacts credential shapes
+again, so a file from an older build does not show one.
 
 Long cwd slugs are bounded to the filesystem's filename limit; the full path
 still determines the hash. Existing session folders remain readable.
@@ -406,9 +486,13 @@ and Enter undoes the checked ones; Space unchecks one. In an agent tab these
 are **Alt+V** and **Alt+U**. Files a shell command
 wrote undo from the call's captured receipt; a named write another worker made
 during that command stays out of it, even one that reached its file through a
-symlink. A file changed since the run, a path outside the working directory
-(directly or through a symlink), and a binary or large change are listed
-unchecked with the reason; the other files still undo.
+symlink. Files with conflicting edits, paths outside the working directory
+(including symlinks that lead outside) and binary or large changes appear
+unchecked with a reason. A file with only a permission change stays unchecked
+and reads `permissions only`. The other files still undo.
+Undo matches line endings exactly. If a later edit changes the final newline
+of a matched line, the checklist shows `changed since`. Unrelated lines outside
+the matched section stay intact.
 Undo preserves a UTF-8 byte order mark and restores permissions after deletion
 or a combined text and permission change. A later permission change blocks
 that restoration. If rollback fails, the warning names the affected files.
@@ -456,7 +540,7 @@ adds live worker rows to that view. Documents are schema-validated, capped at 1 
 and persisted in the session. The host renders them; generated code is never
 loaded into the UI process.
 
-The chat coordinator has `ui.publish`, `agent.delegate`, `tab.read`,
+With `--plugin supervised` the chat coordinator has `ui.publish`, `agent.delegate`, `tab.read`,
 `tab.list`, and `tab.retry`, and answers one-hop questions about the code in
 Chat with `read`, `grep` and `ls`. They refuse paths outside the workspace;
 anything that writes or runs a command goes to a worker. Workers also have `agent.delegate`, `agent.wait({ids})`,
@@ -782,6 +866,10 @@ Every refusal is a code and one line:
 When editing TUI JSX, write rendered edge spaces as `{" "}`. The pinned dprint
 TypeScript plugin drops literal spaces beside expressions such as
 `<span>{mark} </span>`; see [dprint/dprint-plugin-typescript#476](https://github.com/dprint/dprint-plugin-typescript/issues/476).
+
+## Startup
+
+The Node terminal can reuse compiled JavaScript in a private temporary directory between launches. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it. This cache stores code only. The agent still reads the project and checks the current inputs on each run. Help and record inspection skip this initialization.
 
 ## Performance tracing
 

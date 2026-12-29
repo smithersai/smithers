@@ -171,21 +171,26 @@ through any injected [`Consensus`](#consensus).
 
 ### Options and models
 
-| Export              | Shape                                                                                                                                                                                                                  |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OverflowPolicy`    | `"reject" \| "drop-newest" \| "drop-oldest"`                                                                                                                                                                           |
-| `StreamOptions`     | `{ runId, afterSequence? }`                                                                                                                                                                                            |
-| `EntriesOptions`    | `{ runId, after?, eventTypes?, order?, limit }`, `limit` in `1..maxEntriesLimit`; optional nonempty list of up to 64 exact types is filtered before pagination. Cursors stay canonical; compaction checks still apply. |
-| `EntriesPage`       | `{ entries: ReadonlyArray<Entry>, hasMore: boolean }`                                                                                                                                                                  |
-| `CheckpointOptions` | `{ runId, seq, state }`                                                                                                                                                                                                |
-| `Checkpoint`        | `{ runId, seq, state, createdAtMs, compactedAtMs }`, the last null until a compaction truncated below it                                                                                                               |
-| `CompactOptions`    | `{ runId, upTo? }`, defaulting to the run's latest checkpoint                                                                                                                                                          |
-| `Compacted`         | `{ runId, checkpointSeq, deleted }`, `deleted: 0` for a retried compaction                                                                                                                                             |
-| `maxEntriesLimit`   | `10_000`, the largest page `entries` reads                                                                                                                                                                             |
+| Export              | Shape                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OverflowPolicy`    | `"reject" \| "drop-newest" \| "drop-oldest"`                                                                                                                                                                                      |
+| `StreamOptions`     | `{ runId, afterSequence? }`                                                                                                                                                                                                       |
+| `EntriesOptions`    | `{ runId, after?, eventTypes?, order?, limit, maxBytes? }`, `limit` in `1..maxEntriesLimit`; optional nonempty list of up to 64 exact types is filtered before pagination. Cursors stay canonical; compaction checks still apply. |
+| `EntriesPage`       | `{ entries: ReadonlyArray<Entry>, hasMore: boolean }`                                                                                                                                                                             |
+| `CheckpointOptions` | `{ runId, seq, state }`                                                                                                                                                                                                           |
+| `Checkpoint`        | `{ runId, seq, state, createdAtMs, compactedAtMs }`, the last null until a compaction truncated below it                                                                                                                          |
+| `CompactOptions`    | `{ runId, upTo? }`, defaulting to the run's latest checkpoint                                                                                                                                                                     |
+| `Compacted`         | `{ runId, checkpointSeq, deleted }`, `deleted: 0` for a retried compaction                                                                                                                                                        |
+| `maxEntriesLimit`   | `10_000`, the largest page `entries` reads                                                                                                                                                                                        |
 
 `entries({ runId, order: "desc", limit: 1 })` reads the newest entry.
 The default `order` is `"asc"`. Both orders keep `after` as an exclusive
 lower sequence bound, so it selects a suffix rather than a reverse paging cursor.
+
+`limit` counts entries, and each may be up to `maxEntryBytes`. Pass `maxBytes`
+to end a page before the stored payloads and metadata it loads pass that many
+UTF-8 bytes. The first entry is always returned, however large, so the cursor
+moves, and a page that ends on bytes reports `hasMore: true`.
 
 ### Constructors and layers
 
@@ -362,6 +367,7 @@ prefer `SqlConsensus` wherever a database is present.
 `Service.withPermit(key, owner, isAlive, effect)` holds a named resource through
 claim, activation, supervised execution and release. SQL strategies share the
 permit across processes; local strategies share it within their instance.
+`SqlConsensus` takes a free lease and returns it in one write transaction each.
 Waiters retry admission with exponential backoff, from 50 ms up to one
 heartbeat interval, and then execute their effect. Heartbeats renew once
 per second, each renewal bounded by one second. A `Lost` renewal interrupts work
@@ -378,6 +384,11 @@ as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
 namespace with run IDs; callers must reserve their prefix.
+
+`resourcePermit` builds `withPermit` for a custom strategy. Give the strategy an
+`acquire` of type `AcquireLease` to take a free lease in one step. `acquire`
+returns `false`, and changes nothing, when the lease has an owner or a claim.
+Without it, a free lease costs a `claim` and an `activate`.
 
 ## SqlConsensus
 

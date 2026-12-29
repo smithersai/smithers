@@ -1,5 +1,6 @@
 /** The disk under a replay: the floor it leaves free, the watch that keeps jobs to it, and the real readers. */
 import * as Deferred from "effect/Deferred"
+import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Ref from "effect/Ref"
@@ -19,7 +20,16 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { DiskSpace, type DiskWatch, diskWatch, floorOf, stoppedLine, waitingLine } from "../../src/replay/Disk.vibe"
+import {
+  DiskSpace,
+  type DiskWatch,
+  diskWatch,
+  floorOf,
+  grownBy,
+  restAfter,
+  stoppedLine,
+  waitingLine
+} from "../../src/replay/Disk.vibe"
 import { gigabyte, heldUnder, sizeOf, spaceOf } from "../../src/replay/DiskSpace.ts"
 import { openPinnedPath } from "../../src/replay/PinnedFile.ts"
 import { setDisk } from "./SmallDisk.vibe"
@@ -257,6 +267,71 @@ describe("a watch of the disk", () => {
         return yield* watch.most
       }))
     expect(most).toBe(gb(7))
+  })
+
+  it("rests for twenty times a walk, no less than a tick and no more than a minute", () => {
+    const rests = [0, 50, 100, 1_000, 3_000, 90_000].map((walk) => Duration.toMillis(restAfter(walk, "2 seconds")))
+    expect(rests).toEqual([2_000, 2_000, 2_000, 20_000, 60_000, 60_000])
+  })
+
+  // A walk of five machines with an install each took longer than the two seconds between two of them, so the replay
+  // read file after file for as long as the steps it timed ran.
+  it("rests between two walks of the folder for many times as long as a walk takes", async () => {
+    let walks = 0
+    const most = await Effect.runPromise(
+      Effect.scoped(Effect.gen(function*() {
+        const watch = yield* diskWatch("/replay", "/replay/machines", () => Effect.void, tick)
+        yield* Effect.sleep("700 millis")
+        expect(walks).toBe(1)
+        return yield* watch.most
+      })).pipe(Effect.provideService(DiskSpace, {
+        space: () => Effect.succeed({ free: gb(20), total: gb(100) }),
+        held: () => Effect.as(Effect.sleep("50 millis"), gb(++walks))
+      }))
+    )
+    // The size is asked for once more when the replay ends.
+    expect(most).toBe(gb(2))
+  })
+
+  it("walks the folder in its rest when much of the disk was taken since, so it says the most it held", async () => {
+    expect([0, gb(1), gb(6)].map(grownBy)).toEqual([gb(0.1), gb(0.1), gb(0.6)])
+    let free = gb(20)
+    let walks = 0
+    const most = await Effect.runPromise(
+      Effect.scoped(Effect.gen(function*() {
+        const watch = yield* diskWatch("/replay", "/replay/machines", () => Effect.void, tick)
+        yield* Effect.sleep("300 millis")
+        expect(walks).toBe(1)
+        // Another job takes 6 GB, and leaves nothing of it.
+        free = gb(14)
+        yield* Effect.sleep("300 millis")
+        free = gb(20)
+        expect(walks).toBe(2)
+        return yield* watch.most
+      })).pipe(Effect.provideService(DiskSpace, {
+        space: () => Effect.sync(() => ({ free, total: gb(100) })),
+        held: () =>
+          Effect.as(Effect.sync(() => void walks++).pipe(Effect.andThen(Effect.sleep("50 millis"))), gb(20) - free)
+      }))
+    )
+    expect(most).toBe(gb(6))
+  })
+
+  it("waits twice as long as a walk took before the next, however fast something else fills the disk", async () => {
+    let free = gb(90)
+    let walks = 0
+    await Effect.runPromise(
+      Effect.scoped(Effect.gen(function*() {
+        yield* diskWatch("/replay", "/replay/machines", () => Effect.void, tick)
+        yield* Effect.sleep("650 millis")
+      })).pipe(Effect.provideService(DiskSpace, {
+        space: () => Effect.sync(() => ({ free: free -= gb(0.2), total: gb(100) })),
+        held: () => Effect.as(Effect.andThen(Effect.sync(() => void walks++), Effect.sleep("100 millis")), gb(1))
+      }))
+    )
+    // One at a time every 300 ms: at 10, 310 and 610 ms at the soonest.
+    expect(walks).toBeGreaterThan(1)
+    expect(walks).toBeLessThan(4)
   })
 
   it("holds a job while the disk is under the floor and another runs, and starts it when space comes back", async () => {

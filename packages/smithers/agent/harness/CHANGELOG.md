@@ -4,6 +4,12 @@
 
 ### Added
 
+- Use `CellTurn.Input.frameScopedReads` for live reads whose inputs can change
+  outside the measured tree. Replaying the same frame can reuse its answer.
+  A later frame reads again. Checkpoint reads keep their existing keys.
+
+- Add the `code` profile with one recent exchange, persistent bindings and no automatic workspace inspection.
+
 - An offline eval report, pinned public datasets and Smithers workflow
   cases in the repository under `benchmarks/frontier`.
 
@@ -24,6 +30,19 @@
   later write like any result's.
 
 ### Fixed
+
+- After a reply without a cell, Code Mode shows how to call an available shell flow. Rejected commands never run.
+
+- Code Mode exposes the user message through `ctx.task` and describes the JavaScript environment before the first cell.
+
+- A new Code Mode frame asks the model again even when the previous cell and its printed output repeat. Replaying a recorded frame still reuses the answer.
+
+- A follow-up shows the previous answer as untrusted data. If the host
+  rejects the next answer and the correction exhausts the frame budget,
+  the code profile reports the budget stop without restoring the old answer.
+
+- Hosts can scope live reads to the current frame when the tree fingerprint
+  omits files a tool can read. Checkpoint reads keep their original keys.
 
 - A completion returned for unread calls presents their results as escaped
   untrusted data, so flow output cannot close its boundary or pose as harness

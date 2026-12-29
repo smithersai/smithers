@@ -1,7 +1,7 @@
 import { NodeServices } from "@effect/platform-node"
 import { Effect, FileSystem, Stream } from "effect"
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -135,20 +135,25 @@ test("the packaged host exposes PR triage in a repository with no project flows"
   assert.equal(found.bodyKind, "Prompt")
   assert.equal(found.model._tag, "Some")
   assert.equal(found.model.value, "luna")
-  assert.deepEqual(found.capabilities, ["fs:read:**", "fs:write:.triage/report.json", "proc:spawn:rg *"])
+  assert.deepEqual(found.capabilities, ["fs:read:**", "fs:write:.triage/report.json"])
   assert.match(found.prompt, /Never execute code from the PR/)
   assert.match(found.prompt, /"number":17/)
   assert.match(found.prompt, /\+return 17/)
   // Run the same scripted model acceptance from the packaged host too. The
   // deployment bundler substitutes the measured prompt pack into this entry.
-  await bundle(fileURLToPath(new URL("./coding-pr-triage-host.test.ts", import.meta.url)), output)
+  const acceptance = join(temporary, "triage.test.mjs")
+  await bundle(fileURLToPath(new URL("./coding-pr-triage-host.test.ts", import.meta.url)), acceptance)
   const environment = { ...process.env }
   delete environment.NODE_TEST_CONTEXT
-  const execution = execFileSync(process.execPath, ["--test", output], {
+  const bun = "Bun" in globalThis
+  const execution = spawnSync(process.execPath, [bun ? "test" : "--test", acceptance], {
     encoding: "utf8",
     timeout: 60_000,
     env: environment
   })
-  assert.match(execution, /pass 1/)
-  assert.match(execution, /fail 0/)
+  const report = execution.stdout + execution.stderr
+  assert.ifError(execution.error)
+  assert.equal(execution.status, 0, report)
+  assert.match(report, bun ? /^\s*1 pass$/m : /\bpass 1$/m)
+  assert.match(report, bun ? /^\s*0 fail$/m : /\bfail 0$/m)
 })

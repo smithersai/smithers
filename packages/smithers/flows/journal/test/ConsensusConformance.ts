@@ -441,9 +441,9 @@ export const conformance = (
             "run-recover",
             ownerA,
             0,
-            ownerC,
+            ownerB,
             staleAfterMs,
-            evidence(ownerA, ownerC, staleAfterMs)
+            evidence(ownerA, ownerB, staleAfterMs)
           )
         ).toEqual({ _tag: "Rejected", reason: "claim_fresh" })
         expect(
@@ -454,6 +454,39 @@ export const conformance = (
           _tag: "Claimed",
           grantedAtMs: nowMs
         })
+      })))
+
+    it.effect("recovers a fresh claim only from a proven-dead different pid on this host", () =>
+      withStack(Effect.gen(function*() {
+        const consensus = yield* Consensus
+        const samePid = { ...ownerA, nonce: "another-incarnation" }
+        yield* consensus.claim("run-fresh-claim", ownerA, 0)
+        for (const observer of [ownerB, samePid]) {
+          expect(
+            yield* consensus.recover("run-fresh-claim", ownerA, 0, observer, 0, evidence(ownerA, observer, 0))
+          ).toEqual({ _tag: "Rejected", reason: "claim_fresh" })
+        }
+        expect(
+          yield* consensus.recover("run-fresh-claim", ownerA, 0, ownerC, 0, evidence(ownerA, ownerC, 0))
+        ).toEqual({ _tag: "Recovered" })
+        // The dead claimant's grant is spent, whoever presents it.
+        expect((yield* consensus.activate("run-fresh-claim", ownerA, 0, 0))._tag).toBe("Lost")
+      })))
+
+    it.effect("takes a resource at once from a claimant that died before activating", () =>
+      withStack(Effect.gen(function*() {
+        const consensus = yield* Consensus
+        yield* consensus.claim("dead-claim", ownerA, yield* Clock.currentTimeMillis)
+        const contender = yield* Effect.forkScoped(
+          consensus.withPermit("dead-claim", ownerC, () => Effect.succeed(false), Effect.succeed("recovered"))
+        )
+        // The permit polls, so the clock moves, but by far less than the lease.
+        for (let turn = 0; turn < 100 && contender.pollUnsafe() === undefined; turn++) {
+          yield* TestClock.adjust("50 millis")
+          yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)))
+        }
+        expect(contender.pollUnsafe()).toBeDefined()
+        expect(yield* Fiber.join(contender)).toBe("recovered")
       })))
 
     it.effect("guards fenced journal writes: appends, checkpoints, and compactions (R3)", () =>

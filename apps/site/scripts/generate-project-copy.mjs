@@ -83,15 +83,21 @@ Smithers runs coding-agent backpressure as a typed **flow** on [Effect 4](https:
 
 ## Start in your terminal
 
-On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project. The installer downloads and checks Node.js if needed.
 
 \`\`\`sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 \`\`\`
 
-Open your project and run \`~/.smthrs/bin/smthrs\`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
+
+Omit \`-s -- setup\` to install only. If you skipped the PATH change, use \`~/.smthrs/bin/smthrs\` in place of \`smthrs\`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+If you have no model connected, choose a login or enter a key for this session. To practice without an account, run \`smthrs try\`. To reuse a conversation, type [\`/save-flow\`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) in the terminal.
 
 ### With npm and an existing login
+
+If you already installed Smithers with guided setup, skip the npm install command below.
 
 Run a coding agent in a repository you already have. You need Node.js ${terminal.node} or later and a model login.
 
@@ -111,20 +117,7 @@ Ask for something you can check:
 ${terminal.task}
 \`\`\`
 
-The agent edits files and runs commands without asking. Start with \`${terminal.start} --approve ask\` to confirm each one.
-
-### Unreleased: start with \`smthrs\`
-
-These commands are not in the published CLI yet. Install a [source checkout](./CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set \`export SMITHERS_BUN="$(command -v bun)"\` with Bun installed. From your project directory, use \`node /path/to/smithers/packages/smithers/bin/smithers.mjs\` in place of \`smthrs\`.
-
-\`\`\`bash
-smthrs      # open the agent, which asks before edits and most commands
-smthrs -c   # continue the latest conversation in this directory
-\`\`\`
-
-If no model is connected, \`smthrs\` offers to sign you in through Codex or Claude Code in the same terminal, when you have that tool installed. You can also enter an OpenAI or Anthropic key for this session. To try it without an account, choose the practice repair.
-
-After the task finishes, type [\`/save-flow\`](./packages/smithers/docs/save-as-flow.md) to reuse your instructions. Pick the parts that change, such as a filename and a test command. You can keep their original values as defaults.
+To request confirmation explicitly, start with \`${terminal.start} --approve ask\`. Add \`-c\` to continue your last conversation or \`-r\` to choose one.
 
 ## Change a flow and keep the work
 

@@ -5,7 +5,7 @@ deploy instructions live in `../README.md`).
 
 - `worker.ts` — the entry point and fetch router: permissive CORS,
   `POST /api/bugs` with a 256KB body cap, `POST /api/demo-requests` with a
-  16KB cap, and admin-only `GET /api/bugs/:id`.
+  36KB cap, and admin-only `GET /api/bugs/:id`.
   `createBugWorker(deps)` exists so tests can inject a clock; the default
   export uses `Date.now`.
 - `publicBaseUrl.ts` — the origin returned in a stored report receipt.

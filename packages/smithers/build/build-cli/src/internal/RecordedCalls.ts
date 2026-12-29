@@ -198,6 +198,16 @@ export const openFlags: ReadonlyArray<string> = [
   "O_TMPFILE"
 ]
 
+/**
+ * What `smthrs-observe` writes after the flags of an open that makes its file when nothing is there (`O_CREAT`
+ * without `O_EXCL`), where it saw nothing at the name as the open began. No flag of the kernel: strace never writes
+ * it.
+ *
+ * @category calls
+ * @since 1.0.0
+ */
+export const foundNothing = "ABSENT"
+
 /** The `RESOLVE_*` flags of `openat2` a walk follows exactly.
  *
  * @category calls
@@ -428,7 +438,8 @@ export const byNumber: ReadonlyMap<number, Call> = new Map(
 /**
  * Why a call's flags are not followed exactly, as strace prints them: the
  * first name its row does not list (strace prints a bit it has no name for as
- * `0x8000 /* AT_??? *\/`); `undefined` when every one is followed.
+ * `0x8000 /* AT_??? *\/`); `undefined` when every one is followed. {@link foundNothing} is accepted with the flags
+ * of an open.
  *
  * @category calls
  * @since 1.0.0
@@ -439,7 +450,7 @@ export const unfollowed = (call: Call, text: string): string | undefined => {
   if (known === undefined) answered.set(call, known = new Map())
   // A trace repeats a few spellings of a call's flags hundreds of thousands of times: each is answered once.
   if (known.has(text)) return known.get(text)
-  const names = new Set(["0", ...call.follows])
+  const names = new Set(["0", ...call.follows, ...(call.follows === openFlags ? [foundNothing] : [])])
   let answer: string | undefined
   for (const part of text.split("|")) {
     const flag = part.replace(/\/\*.*\*\//s, "").trim()

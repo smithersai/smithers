@@ -497,7 +497,7 @@ describe("approvals", () => {
     await tui.until((screen) => !asking.test(screen) && idle(screen), 5_000, "dropped approval")
   }, 120_000)
 
-  it("print mode never hangs: it runs every call by default and denies when told", () => {
+  it("print mode respects the explicit workspace approval policy", () => {
     const run = (approve: string | undefined, args: ReadonlyArray<string> = []) => {
       const cwd = repository()
       const originalMath = readFileSync(join(cwd, "math.js"), "utf8")
@@ -512,14 +512,22 @@ describe("approvals", () => {
       }
       if (approve !== undefined) env.SMITHERS_TUI_APPROVE = approve
       const started = Date.now()
-      const result = spawnSync("bun", [join(app, "src", "main.tsx"), cwd, "-p", prompt, ...args], {
+      const result = spawnSync("bun", [
+        join(app, "src", "main.tsx"),
+        cwd,
+        "--plugin",
+        "supervised",
+        "-p",
+        prompt,
+        ...args
+      ], {
         env,
         encoding: "utf8",
         timeout: 150_000
       })
       return { ...result, ms: Date.now() - started, originalMath, math: readFileSync(join(cwd, "math.js"), "utf8") }
     }
-    const allowed = run(undefined)
+    const allowed = run("all")
     expect(allowed.signal).toBeNull()
     expect(allowed.status).toBe(0)
     expect(allowed.stdout).toContain("Fixed")
@@ -527,13 +535,12 @@ describe("approvals", () => {
     expect(allowed.math).toContain("a + b")
     const denied = run(undefined, ["--approve", "deny"])
     expect(denied.signal).toBeNull()
-    expect(denied.status).toBe(0)
-    expect(denied.stdout).toBe(
-      "The frame budget of 40 is exhausted. The run stops here; the last transition was a request to continue.\n"
-    )
-    expect(denied.stdout).not.toMatch(/fixed/i)
+    // Nothing was fixed, so the run fails: a script must not read a spent budget as an answer.
+    expect(denied.status).toBe(1)
+    expect(denied.stdout).toBe("")
     expect(denied.stderr).toBe(
-      "denied bash; SMITHERS_TUI_APPROVE=all allows\ndenied edit; SMITHERS_TUI_APPROVE=all allows\n"
+      "denied bash; SMITHERS_TUI_APPROVE=all allows\ndenied edit; SMITHERS_TUI_APPROVE=all allows\n" +
+        "Worker ran out of frames\nIt stopped without an answer.\n"
     )
     expect(denied.math).toBe(denied.originalMath)
     const refused = run("ask")

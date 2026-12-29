@@ -219,7 +219,7 @@ body.pricing {
 .pricing summary { padding-block: 18px; font-size: 18px; cursor: pointer; transition: color .15s; }
 .pricing summary::marker, .pricing summary:hover { color: var(--accent); }
 .pricing details[open] summary { color: var(--accent); }
-.pricing code { font: .92em var(--font-mono); padding: 1px 5px; background: var(--tint); color: var(--ink); }
+.pricing code { font: .92em var(--font-mono); font-variant-ligatures: none; padding: 1px 5px; background: var(--tint); color: var(--ink); }
 .pricing footer a { padding-block: 6px; }
 .pricing details p { padding-bottom: 20px; max-width: 76ch; }
 

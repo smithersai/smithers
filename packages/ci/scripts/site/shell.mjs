@@ -1,6 +1,7 @@
 import { tokens } from "./theme.ts"
 // Public sites use the same Effect UI server renderer, wordmark and self-hosted fonts.
 import { Html, HtmlServer } from "@effect/ui/html"
+export { Markdown, MarkdownParser } from "@effect/ui/html"
 import { paperTokens } from "@smthrs/ui/design"
 import { Effect, Schema } from "effect"
 import { readFileSync } from "node:fs"
@@ -16,14 +17,26 @@ const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").rep
 const card = "https://smithers.sh/brand-assets/smithers-ci.png"
 const cardAlt = "Smithers CI · Reuse passing checks across pull requests and agent runs."
 
-export function siteHead(title, description, path) {
-  const name = escape(title.startsWith("Smithers CI") ? title : "Smithers CI · " + title)
-  const url = "https://ci.smithers.sh" + path
-  return `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
+/** The home screen icon and browser toolbar colors every product site shares. */
+export const deviceHead = `<link rel="apple-touch-icon" href="https://smithers.sh/apple-touch-icon.png">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="${paperTokens.light.paper}">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${paperTokens.dark.paper}">
-<meta name="description" content="${escape(description)}">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="${paperTokens.dark.paper}">`
+
+export function siteHead(title, description, path) {
+  const name = title.startsWith("Smithers CI") ? title : "Smithers CI · " + title
+  const url = "https://ci.smithers.sh" + path
+  return `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(asset("symbol.svg"))}">
+${deviceHead}
+${previewHead(name, description, url, card, cardAlt)}`
+}
+
+export function previewHead(title, description, canonical, image, alt) {
+  const name = escape(title)
+  const url = escape(canonical)
+  const card = escape(image)
+  const cardAlt = escape(alt)
+  return `<meta name="description" content="${escape(description)}">
 <meta property="og:title" content="${name}">
 <meta property="og:description" content="${escape(description)}">
 <meta property="og:type" content="website">
@@ -39,11 +52,13 @@ export function siteHead(title, description, path) {
 <title>${name}</title>`
 }
 
-export const typography = () => "/* " + asset("fonts/OFL.txt") + " */\n" +
-  ["Geist", "GeistMono"].map(family => {
-    const file = join(import.meta.dirname, "fonts", family + ".woff2")
-    return "@font-face{font-family:" + family + ";font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64," +
-      readFileSync(file).toString("base64") + ") format('woff2')}"
+export const fontFamilies = ["Geist", "GeistMono"]
+/** The fonts are in the page itself, or in `directory` when one is given. */
+export const typography = directory => "/* " + asset("fonts/OFL.txt") + " */\n" +
+  fontFamilies.map(family => {
+    const url = directory ? directory + "/" + family + ".woff2"
+      : "data:font/woff2;base64," + readFileSync(join(import.meta.dirname, "fonts", family + ".woff2")).toString("base64")
+    return `@font-face{font-family:${family};font-weight:100 900;font-display:${directory ? "optional" : "swap"};src:url(${url}) format('woff2')}`
   }).join("\n")
 
 export async function renderView(name, view) {

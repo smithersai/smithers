@@ -31,8 +31,9 @@ The [site Worker](../../worker/index.ts) sends the two discovery paths to ChatAp
 ## Authorization
 
 OAuth 2.1 uses the authorization code grant with PKCE `S256`. The client discovers the server, registers its redirect
-URI through DCR and opens the browser. Consent shows the client, repository, scopes and effective role. A code is
-bound to the client, redirect URI and PKCE challenge and expires after five minutes.
+URI through DCR and opens the browser. Consent shows the client, repository, scopes, effective role and return host.
+For native clients, the return label includes the scheme that opens the app, such as `cursor://callback`.
+A code is bound to the client, redirect URI and PKCE challenge and expires after five minutes.
 
 The client sends `Authorization: Bearer sma_…`. Tokens are opaque (`sma_` followed by 64 hex digits), stored as SHA-256
 digests and expire after 30 days by default. The token carries `mcp:read` and, when granted, `mcp:write`. A
@@ -98,7 +99,8 @@ route and status in the `attach.request` log and span and the
 
 ChatApi records `mcp.request` logs and spans with the route, outcome and status. Its counters are
 `smithers_mcp_requests` (route, outcome), `smithers_mcp_tool_calls` (tool, role, outcome) and `smithers_mcp_oauth`
-(step, outcome). The shared person-only guard records `auth.person_only` and counts
+(step, outcome). Each tool call also writes one `mcp.tool` line, and each one-time token minted or redeemed one
+`mcp.one_time_auth` line. The shared person-only guard records `auth.person_only` and counts
 `smithers_person_only_refusals` by act and caller kind. Tokens, authorization codes, PKCE verifiers, GitHub credentials
 and tool payloads stay out of logs, traces and metrics.
 

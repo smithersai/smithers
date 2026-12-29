@@ -6,10 +6,11 @@
  * :root, colors only via the tokens bridge or color-mix(in srgb, ...).
  */
 import { tokens as t } from "../tokens.ts";
+import { focusBorderAndShadow, focusRing as fieldFocus } from "../focusRing.ts";
 
 export const APPROVALS_CHECKPOINTS_CSS_ID = "approvals-checkpoints";
 
-const focusRing = `outline:none; border-color:${t.ringBorder}; box-shadow:0 0 0 3px ${t.ring};`;
+const focusRing = `outline:none; ${focusBorderAndShadow}`;
 
 export const approvalsCss = `
 .sui-confirm { min-width:0; display:grid; align-content:start; gap:8px; padding:12px 14px; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; font-size:13px; }
@@ -46,8 +47,8 @@ export const approvalsCss = `
 .sui-approval-resource-kind { flex:none; padding:2px 6px; border:1px solid ${t.border}; border-radius:${t.radiusFull}; background:${t.surface2}; font-size:10px; text-transform:uppercase; letter-spacing:.05em; }
 .sui-approval-note { min-width:0; display:grid; gap:4px; }
 .sui-approval-note-label { font-size:12px; font-weight:650; color:${t.mutedForeground}; }
-.sui-approval-note-input { min-width:0; width:100%; min-height:56px; padding:6px 8px; border:1px solid ${t.input}; border-radius:${t.radiusControl}; background:${t.card}; color:${t.foreground}; font:inherit; font-size:13px; resize:vertical; }
-.sui-approval-note-input:focus-visible { ${focusRing} }
+.sui-approval-note-input { min-width:0; width:100%; min-height:56px; padding:6px 8px; border:1px solid ${t.textFaint}; border-radius:${t.radiusControl}; background:${t.card}; color:${t.foreground}; font:inherit; font-size:13px; resize:vertical; }
+.sui-approval-note-input:focus-visible { ${fieldFocus} }
 .sui-approval-note-input[readonly] { background:${t.surface2}; color:${t.mutedForeground}; }
 
 .sui-checkpoint { min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 10px; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.card}; color:${t.cardForeground}; font-size:13px; }

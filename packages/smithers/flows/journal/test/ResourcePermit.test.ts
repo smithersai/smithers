@@ -333,6 +333,165 @@ for (const outcome of ["lost", "failed"] as const) {
     }))
 }
 
+it.effect("takes and releases an uncontended SQL resource in one transaction each", () =>
+  Effect.gen(function*() {
+    const client = yield* SqlClient.SqlClient
+    const writer = yield* DurableWriter.DurableWriter
+    let writes = 0
+    const service = yield* SqlConsensus.make.pipe(Effect.provideService(DurableWriter.DurableWriter, {
+      write: (body, options) => Effect.suspend(() => (writes++, writer.write(body, options)))
+    }))
+    const leases = Effect.map(
+      client<{ owner_nonce: string; claim_nonce: string | null; granted_at_ms: unknown; heartbeat_at_ms: unknown }>`
+        SELECT owner_nonce, claim_nonce, granted_at_ms, heartbeat_at_ms FROM flows_consensus_leases
+      `,
+      (rows) =>
+        rows.map((row) => [row.owner_nonce, row.claim_nonce, Number(row.granted_at_ms), Number(row.heartbeat_at_ms)])
+    )
+    yield* TestClock.setTime(7)
+    yield* service.withPermit(
+      "resource",
+      owner,
+      alive,
+      Effect.gen(function*() {
+        expect(writes).toBe(1)
+        expect(yield* leases).toEqual([[owner.nonce, null, 7, 7]])
+      })
+    )
+    expect(writes).toBe(2)
+    expect(yield* leases).toEqual([])
+    // A guard on its own is a read. Beside a write, it joins that transaction.
+    yield* service.claim("guarded", owner, 7)
+    yield* service.activate("guarded", owner, 7, 7)
+    writes = 0
+    yield* service.guard("guarded", owner)
+    expect((yield* Effect.flip(service.guard("guarded", other))).code).toBe("fence_lost")
+    expect(writes).toBe(0)
+    yield* writer.write(service.guard("guarded", owner), { partition: "guarded" })
+    expect(writes).toBe(1)
+    yield* service.release("guarded", owner)
+    // A row with neither owner nor claim reads as free, so it must be takeable.
+    yield* client`INSERT INTO flows_consensus_leases (run_id) VALUES ('resource')`
+    expect(yield* service.withPermit("resource", owner, alive, Effect.succeed("entered"))).toBe("entered")
+    expect(yield* leases).toEqual([])
+  }).pipe(Effect.provide(Layer.provideMerge(Migrations.layer, TestDatabase.layer))))
+
+it.effect("an owner's release leaves a pending takeover's claim standing", () =>
+  Effect.gen(function*() {
+    const service = yield* SqlConsensus.make
+    yield* service.claim("taken", owner, 0)
+    yield* service.activate("taken", owner, 0, 0)
+    const stolen = yield* service.steal("taken", other, 1, {
+      expectedOwner: owner,
+      checkedAtMs: 1,
+      kind: "same-host-pid-dead"
+    })
+    expect(stolen).toEqual({ _tag: "Claimed", grantedAtMs: 1 })
+    yield* service.release("taken", owner)
+    expect((yield* Effect.flip(service.guard("taken", owner))).code).toBe("fence_lost")
+    expect((yield* service.activate("taken", other, 1, 2))._tag).toBe("Activated")
+    // A former owner's release changes nothing for the owner that replaced it.
+    yield* service.release("taken", owner)
+    yield* service.guard("taken", other)
+  }).pipe(Effect.provide(Layer.provideMerge(Migrations.layer, TestDatabase.layer))))
+
+it.effect("releases and reacquires a lease whose one-step acquisition stalled past its budget", () =>
+  Effect.gen(function*() {
+    const local = yield* Consensus.makeLocal
+    const stamps: Array<number> = []
+    const started = yield* Deferred.make<void>()
+    const resume = yield* Deferred.make<void>()
+    const acquire: Consensus.AcquireLease = (key, claimant, nowMs) =>
+      Effect.gen(function*() {
+        yield* local.claim(key, claimant, nowMs)
+        yield* local.activate(key, claimant, nowMs, nowMs)
+        if (stamps.push(nowMs) === 1) {
+          yield* Deferred.succeed(started, undefined)
+          yield* Deferred.await(resume)
+        }
+        return true
+      })
+    const work = yield* Consensus.resourcePermit(
+      { ...local, acquire },
+      () => Effect.succeed(undefined),
+      "slow",
+      owner,
+      alive,
+      local.guard("slow", owner).pipe(Effect.as("entered"))
+    ).pipe(Effect.forkChild)
+    yield* Deferred.await(started)
+    yield* TestClock.adjust("31 seconds")
+    yield* Deferred.succeed(resume, undefined)
+    yield* TestClock.adjust("100 millis")
+    expect(yield* Fiber.join(work)).toBe("entered")
+    expect(stamps[0]).toBe(0)
+    expect(stamps[1]).toBeGreaterThanOrEqual(31_000)
+    expect((yield* Effect.flip(local.guard("slow", owner))).code).toBe("fence_lost")
+  }))
+
+it.effect("frees a one-step lease whose commit was never acknowledged", () =>
+  Effect.gen(function*() {
+    const local = yield* Consensus.makeLocal
+    const lost = new Consensus.ConsensusError({ code: "persistence_failed", message: "connection dropped" })
+    // `stamp` is what the row says after the failure: this attempt's own
+    // grant, or one a second permit of the same owner took later.
+    const failAfterCommit = (key: string, stamp: number) => {
+      const held = { owner: { id: owner, grantedAtMs: stamp, heartbeatAtMs: stamp }, claim: undefined }
+      let committed = false
+      return Consensus.resourcePermit(
+        {
+          ...local,
+          acquire: (_key, claimant, nowMs) =>
+            local.claim(key, claimant, nowMs).pipe(
+              Effect.andThen(local.activate(key, claimant, nowMs, nowMs)),
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  committed = true
+                })
+              ),
+              Effect.andThen(Effect.fail(lost))
+            )
+        },
+        () => Effect.sync(() => (committed ? held : undefined)),
+        key,
+        owner,
+        alive,
+        Effect.die("the body must not run")
+      )
+    }
+
+    expect(yield* Effect.flip(failAfterCommit("mine", 0))).toBe(lost)
+    expect((yield* Effect.flip(local.guard("mine", owner))).code).toBe("fence_lost")
+
+    expect(yield* Effect.flip(failAfterCommit("sibling", 1))).toBe(lost)
+    yield* local.guard("sibling", owner)
+  }))
+
+it.effect("waits when a strategy without one-step acquisition loses the claim it read as free", () =>
+  Effect.gen(function*() {
+    const service = yield* Consensus.Consensus
+    let claims = 0
+    const work = yield* Consensus.resourcePermit(
+      {
+        ...service,
+        claim: (key, claimant, nowMs) => {
+          claims += 1
+          return claims === 1
+            ? Effect.succeed({ _tag: "Rejected", reason: "already_claimed" })
+            : service.claim(key, claimant, nowMs)
+        }
+      },
+      () => Effect.succeed(undefined),
+      "raced",
+      owner,
+      dead,
+      Effect.succeed("entered")
+    ).pipe(Effect.forkChild({ startImmediately: true }))
+    yield* TestClock.adjust("50 millis")
+    expect(yield* Fiber.join(work)).toBe("entered")
+    expect(claims).toBe(2)
+  }).pipe(Effect.provide(Consensus.layerLocal)))
+
 it.effect("waits when a peer wins the SQL claim after an empty lease read", () =>
   Effect.gen(function*() {
     const service = yield* SqlConsensus.make

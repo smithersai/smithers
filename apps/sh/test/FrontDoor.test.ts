@@ -36,7 +36,7 @@ describe("index.html for crawlers and link previews", () => {
     expect(root).toContain(REPO_PROMPT)
     expect(root).toContain(`href="${CI_URL}"`)
     expect(PROJECTS.map(item => item.name)).toEqual(["Smithers CI", "Smithers Flows", "VibeLang", "Smithers Agents", "Smithers Factory", "Open Source"])
-    expect(root.match(/class="landing-project"/g)).toHaveLength(6)
+    expect(root.match(/class="landing-project"/g)).toHaveLength(PROJECTS.length)
     expect(root.split('href="' + CI_URL + '"')).toHaveLength(3)
     for (const { name, href, description } of PROJECTS) {
       expect(root).toContain(`href="${href}"`)

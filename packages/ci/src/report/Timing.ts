@@ -148,10 +148,10 @@ const describe = ({ decision, reason, next, wallSavedMs, workSavedMs, cpuSavedMs
     "insufficient-evidence": "Keep CI unchanged for now · insufficient evidence",
     trial: "Try normal mode alongside CI"
   }[decision]
-  const means = wallSavedMs === undefined ? [] : [[
+  const means = wallSavedMs === undefined || workSavedMs === undefined ? [] : [[
     "Mean per commit",
     `elapsed ${delta(wallSavedMs)}`,
-    `summed target time ${delta(workSavedMs!)}`,
+    `summed target time ${delta(workSavedMs)}`,
     ...(cpuSavedMs === undefined ? [] : [`CPU time ${delta(cpuSavedMs)}`])
   ].join(" · ")]
   return [title, ...means, reason, next, "Keep every required check enabled."]

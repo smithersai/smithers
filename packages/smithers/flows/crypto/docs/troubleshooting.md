@@ -158,9 +158,9 @@ randomness.
 **Symptom.** A synchronous call takes noticeably long on a large buffer.
 
 **Cause.** `digestSync` runs the compression function in JavaScript on the
-calling thread, and the API is one-shot, so the input and its snapshot are
+calling thread, and it is one-shot, so the input and its snapshot are
 both in memory.
 
 **Fix.** Use `digest` with a platform host, which hands the work to the host
-binding. There is no streaming entry point; if you cannot hold the whole input
-in memory, hash it outside this package.
+binding. If you cannot hold the whole input in memory, hash it in chunks with
+[`digestStream`](./api.md#digeststream).

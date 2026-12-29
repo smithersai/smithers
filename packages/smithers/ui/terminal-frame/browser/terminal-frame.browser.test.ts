@@ -186,6 +186,35 @@ describe("terminal-frame browser probes", () => {
       await page.close();
     }, 60_000);
 
+    test("hovering a later link after blank cells on a wrapped row keeps its own target", async () => {
+      // Place the second link on a continuation row after a wide glyph and a blank.
+      const initial = await open({ readOnly: false });
+      const cols = (await log(initial.page)).sizes.at(-1)![0];
+      await initial.page.close();
+      const earlier = "http://x.test/";
+      const later = "https://t.test/foo";
+      const lines = output + earlier.padEnd(cols) + "界 " + later + "\r\n";
+      const { frame, page } = await open({ readOnly: false, output: lines });
+      try {
+        const row = frame.locator(".xterm-rows > div", { hasText: later });
+        const box = (await row.boundingBox())!;
+        const move = (col: number) => page.mouse.move(box.x + (col - 0.5) * box.width / cols, box.y + box.height / 2);
+        const pointer = () => frame.evaluate(() => document.querySelector(".xterm-screen.xterm-cursor-pointer") !== null);
+        await move(6);
+        await until(pointer);
+        await move(2);
+        await until(async () => !(await pointer()));
+        await move(6);
+        await until(pointer);
+        await page.mouse.down();
+        await page.mouse.up();
+        await logged(page, "window.log.links.length === 1");
+        expect((await log(page)).links).toEqual([{ url: later, active: true }]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
     test("the last URL cell after wide text remains clickable", async () => {
       const url = "https://example.test/wide";
       const { frame, page } = await open({ readOnly: false, output: output + `你好 ${url}\r\n` });

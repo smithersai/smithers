@@ -1,7 +1,9 @@
 import * as Exec from "@smthrs/targets/Exec"
 import * as LlmLint from "@smthrs/targets/LlmLint"
+import { measureOutputs } from "@smthrs/targets/ToolBuild"
 import { Effect } from "effect"
 import * as Fs from "node:fs/promises"
+import * as Os from "node:os"
 import * as Path from "node:path"
 import { describe, expect, it } from "vitest"
 import { executeEffect, ExecutionServices, executionServicesLive } from "../src/internal/PackageRunner.ts"
@@ -20,6 +22,52 @@ const command = Target.make("StoredVoid", {
 export const Package = S.Package({ targets: { command } })`
 
 describe("declared result cache validation", () => {
+  it("answers from the files still in the workspace before it asks the store for them", async () => {
+    // The result names its product by content, as a build's does.
+    const product = await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-product-"))
+    await Fs.writeFile(Path.join(product, "product.txt"), "product")
+    const measured = await measureOutputs(product, ".", ["product.txt"])
+    await Fs.rm(product, { recursive: true })
+    const { root, options, plan } = await fixture(
+      voidOutput.replace(
+        "Schema.Undefined",
+        "Schema.Struct({ outputs: Schema.Array(Schema.Struct({" +
+          " path: Schema.String, fileCount: Schema.Number, contentDigest: Schema.String })) })"
+      ).replace("() => undefined)", `() => (${JSON.stringify(measured)}))`),
+      { "product.txt": "product" }
+    )
+    const answers: Array<ReadonlyArray<boolean>> = []
+    const run = () =>
+      Effect.runPromise(
+        executeEffect(plan, options).pipe(Effect.provideService(ExecutionServices, {
+          ...executionServicesLive,
+          cache: (settings) =>
+            Effect.map(executionServicesLive.cache(settings), (store) => ({
+              ...store,
+              get: async (key, request) => {
+                const entry = await store.get(key, request)
+                const present = request?.outputsPresent
+                if (entry !== null && present !== undefined) {
+                  answers.push([
+                    await present({ ...entry, output: null }),
+                    await present({ ...entry, output: { ...entry.output as object, result: { not: "a result" } } }),
+                    await present(entry)
+                  ])
+                }
+                return entry
+              }
+            }))
+        }))
+      )
+    const said = async () => (await run()).results.map((result) => result.error ?? result.status)
+    expect(await said()).toEqual(["ran"])
+    expect(await said()).toEqual(["hit"])
+    await Fs.rm(Path.join(root, "product.txt"))
+    expect(await said()).toEqual(["hit"])
+    expect(await Fs.readFile(Path.join(root, "product.txt"), "utf8")).toBe("product")
+    expect(answers).toEqual([[false, false, true], [false, false, false]])
+  })
+
   it.each(
     [
       "null",

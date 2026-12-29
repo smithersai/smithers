@@ -113,8 +113,15 @@ export const toolErrorResult = (error: McpToolError) => ({
   isError: true,
 })
 
-const countTool = (tool: string, principal: Option.Option<McpPrincipal>, outcome: string) =>
-  Metric.update(Metric.withAttributes(Metrics.toolCalls, { tool: toolLabel(tool), role: roleLabel(principal), outcome }), 1)
+/** Counts one tool call and writes its `mcp.tool` line. */
+const recordTool = (tool: string, principal: Option.Option<McpPrincipal>, outcome: string) => {
+  const fields = { tool: toolLabel(tool), role: roleLabel(principal), outcome }
+  return Effect.andThen(
+    Metric.update(Metric.withAttributes(Metrics.toolCalls, fields), 1),
+    logWithLevel(outcome === "ok" ? "Info" : outcome === "unavailable" ? "Error" : "Warn")("mcp.tool")
+      |> annotateLogs(%, fields),
+  )
+}
 
 effect function callTool(
   id: Id,
@@ -132,7 +139,7 @@ effect function callTool(
     return rpcError(id, JSON_RPC.invalidParams, "params.arguments must be an object", { code: "invalid_params" })
   }
   if (isBlockedAct(name)) {
-    try countTool(name, message.principal, "person_only")
+    try recordTool(name, message.principal, "person_only")
     return rpcError(id, JSON_RPC.invalidParams, "This action is person-only and never available to agents", {
       code: "person_only",
     })
@@ -145,11 +152,11 @@ effect function callTool(
     origin,
   }))
   if (called._tag === "Success") {
-    try countTool(name, message.principal, called.success.isError === true ? "tool_error" : "ok")
+    try recordTool(name, message.principal, called.success.isError === true ? "tool_error" : "ok")
     return result(id, called.success)
   }
   const error = called.failure
-  try countTool(name, message.principal, error.code)
+  try recordTool(name, message.principal, error.code)
   try annotateCurrentSpan({ "mcp.tool.error": error.code })
   // Unauthenticated: a 401 with the RFC 9728 challenge, so the client starts OAuth instead of showing an error.
   if (error.code === "authentication" && Option.isNone(message.principal)) {

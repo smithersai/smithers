@@ -31,7 +31,12 @@ describe("runtime views", () => {
       await successfulAnswer(started)
       await tui.type("/summary")
       await tui.press(key.enter)
-      await tui.until((screen) => screen.includes("Asked:"), 5_000, "summary")
+      // A turn that changed files leads with its change record; only a turn that did not says "Asked:".
+      await tui.until(
+        (screen) => /1 file · exit 0 · .*node check\.mjs fails\./.test(screen),
+        5_000,
+        "summary"
+      )
       // Summary opens with the composer focused; Tab gives its rows the keys (#3682).
       await tui.press(key.tab)
       await tui.until((screen) => screen.includes("enter Expand row"), 5_000, "summary rows")
@@ -71,7 +76,11 @@ describe("runtime views", () => {
     await successfulAnswer(started)
     await started.tui.type("/summary")
     await started.tui.press(key.enter)
-    await started.tui.until((screen) => screen.includes("Asked:"), 5_000, "summary")
+    await started.tui.until(
+      (screen) => /1 file · exit 0 · .*node check\.mjs fails\./.test(screen),
+      5_000,
+      "summary"
+    )
     // Summary opens with the composer focused; Tab gives its rows the keys (#3682).
     await started.tui.press(key.tab)
     await started.tui.until((screen) => screen.includes("u Undo"), 5_000, "summary rows")
@@ -168,7 +177,7 @@ console.log("reverted");`,
     await successfulAnswer(started, "reverted")
     await tui.type("/summary")
     await tui.press(key.enter)
-    await tui.until((screen) => screen.includes("Asked:"), 5_000, "summary")
+    await tui.until((screen) => /1 file · checks not run · Try a \+ b/.test(screen), 5_000, "summary")
     await tui.press(key.tab)
     await tui.until((screen) => screen.includes("u Undo"), 5_000, "summary rows")
     for (let step = 0; step < 8 && !/› .*Updated math\.js/.test(tui.screen()); step++) {
@@ -215,8 +224,21 @@ console.log("reverted");`,
     await tui.type("u")
     await tui.until((screen) => screen.includes("Stop running work first"), 5_000, "busy")
     await tui.press(key.escape)
+    // A bare Escape followed by s can read as Alt+s until Chat has the keys.
+    await tui.until(
+      (screen) => screen.includes("esc Interrupt") && screen.includes("enter Steer"),
+      5_000,
+      "working composer after Escape"
+    )
     await tui.type("still usable")
     await tui.until((screen) => /┃\s+still usable/.test(screen), 5_000, "usable composer")
+
+    // CSI-u encodes Escape unambiguously, even in one PTY write with text.
+    await tui.press(key.ctrlS)
+    await tui.press(key.tab)
+    await tui.until((screen) => screen.includes("enter Expand row"), 5_000, "rows with a draft")
+    await tui.press("\x1b[27u!")
+    await tui.until((screen) => /┃\s+still usable!/.test(screen), 5_000, "draft after Escape and text together")
   }, 60_000)
 
   it("keeps the undo across a restart", async () => {
@@ -521,7 +543,7 @@ console.log("reverted");`,
     const launch = async (resume: boolean) => {
       const tui = await openTerminal({
         cwd,
-        command: `${bunCommand} ${join(app, "src", "main.tsx")} ${cwd} ${resume ? "-c" : ""}`,
+        command: `${bunCommand} ${join(app, "src", "main.tsx")} ${cwd} --plugin supervised ${resume ? "-c" : ""}`,
         env: {
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",

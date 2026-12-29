@@ -40,6 +40,7 @@ import { unwrapVendoredAction } from "../contract/Inventory.vibe"
 import { parseYaml } from "./Actions.vibe"
 import { resolveStaticEnvExpression, setupCache } from "./SetupCache.vibe"
 import { numericVersion } from "./Toolchains.vibe"
+import { isLiteralSecret } from "./Secrets.vibe"
 import { actionInputs, asScalar, isRecord } from "./Values.vibe"
 
 /**
@@ -50,10 +51,10 @@ import { actionInputs, asScalar, isRecord } from "./Values.vibe"
  * @since 0.1.0
  */
 export interface SetupTool {
-  phpComposer?: true
-  phpCoverageNone?: true
   readonly name: string
   readonly version?: string
+  /** The literal inputs, besides the versions, that a reviewed setup action was given. */
+  readonly with?: Readonly<Record<string, string>>
 }
 
 /**
@@ -82,17 +83,71 @@ const refs = new Map([
 ])
 
 const otp = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){0,3}$/
-const axis = /^\$\{\{[ \t]*matrix\.[A-Za-z_][A-Za-z0-9_-]*[ \t]*\}\}$/
+// "Contexts reference: matrix context": a value may be a mapping, so `matrix.pair.otp` names one of its members.
+const axis = /^\$\{\{[ \t]*matrix(?:\.[A-Za-z_][A-Za-z0-9_-]*){1,4}[ \t]*\}\}$/
+// Both actions document `8.x` and `26.x` as the newest release of that series.
+const series = /^(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){0,2}\.x$/
 const runtimeVersion = (tool: string, text: string): boolean => {
-  if (tool === "php") return numericVersion.test(text) && text.includes(".")
+  if (tool === "php") return (numericVersion.test(text) && text.includes(".")) || /^[1-9]\.x$/.test(text)
+  if (series.test(text)) return true
   if (tool === "beam") return otp.test(text)
   return tool === "elixir" && numericVersion.test(text.replace(/-otp-(?:0|[1-9]\d{0,5})$/, ""))
 }
 
+// Literal lists only: a name or a setting never holds an expression, a quote or a shell character.
+const phpList = /^[A-Za-z0-9_:][\w.:^@/=~-]*(?:[ \t]*,[ \t]*[A-Za-z0-9_:][\w.:^@/=~-]*)*$/
+const phpOptions: ReadonlyMap<string, RegExp> = new Map([
+  ["coverage", /^(?:none|xdebug[23]?|pcov)$/],
+  ["extensions", phpList],
+  ["ini-file", /^(?:production|development|none)$/],
+  ["ini-values", phpList],
+  ["tools", phpList]
+])
+const beamOptions: ReadonlyMap<string, RegExp> = new Map([
+  ["gleam-version", numericVersion],
+  ["rebar3-version", numericVersion],
+  ["version-type", /^(?:loose|strict)$/]
+])
+
+/** The literal inputs left in `args`, in name order, or `undefined` when one is not a reviewed option. */
+const literalOptions = (
+  args: ReadonlyMap<string, string>,
+  options: ReadonlyMap<string, RegExp>
+): Readonly<Record<string, string>> | undefined => {
+  const given = [...args].sort(([left], [right]) => left < right ? -1 : 1)
+  return given.every(([name, held]) => held.length <= 1_000 && options.get(name)?.test(held))
+    ? Object.fromEntries(given)
+    : undefined
+}
+
+/**
+ * True when a setup step asks for something a replay cannot find by looking for the tool: a PHP extension, a
+ * coverage driver, a `php.ini` setting, or another tool installed beside it. The generated workflow gives the
+ * original action the same inputs. A local replay leaves the job out rather than run it without them.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const needsItsRunner = (tool: SetupTool): boolean =>
+  Object.entries(tool.with ?? {}).some(([name, held]) =>
+    name === "tools" ? !/^composer(?::v2)?$/.test(held)
+      : name === "coverage" ? held !== "none"
+      : name !== "version-type"
+  )
+
+/**
+ * True for a variable the generated workflow can give a setup step: a shell name and text with no expression.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const isSetupVariable = (name: string, held: string): boolean =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && held.length <= 1_000 && !held.includes("${{")
+
 const setupOwner = (uses: string): string => (uses.split("@")[0] as string).toLowerCase()
 
 // Actions input names are case insensitive. Reject duplicate aliases before reading any value.
-const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
+const languageInputs = (inputs: unknown, flags = false): Map<string, string> | undefined => {
   const result = new Map<string, string>()
   if (inputs === undefined) return result
   if (!isRecord(inputs)) return undefined
@@ -103,7 +158,7 @@ const languageInputs = (inputs: unknown): Map<string, string> | undefined => {
     const field = Object.getOwnPropertyDescriptor(inputs, key)
     if (!field?.enumerable || !("value" in field)) return undefined
     const raw: unknown = field.value
-    if (typeof raw !== "string" && typeof raw !== "number") return undefined
+    if (typeof raw !== "string" && typeof raw !== "number" && !(flags && typeof raw === "boolean")) return undefined
     result.set(key.toLowerCase(), String(raw))
   }
   return result
@@ -124,7 +179,16 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
   if (!uses.includes("@") || (!releases.test(ref) && !/^[a-f0-9]{40}$/i.test(ref))) return reject
   const args = languageInputs(inputs)
   if (args === undefined) return reject
-  if (name === nix) return args.size === 0 ? { tools: [{ name: "nix" }] } : reject
+  if (name === nix) {
+    if (args.size === 0) return { tools: [{ name: "nix" }] }
+    // The installer writes this text to GITHUB_ENV. Accept a single named channel or nixpkgs archive.
+    const path = args.get("nix_path")
+    if (args.size !== 1 || !path || path.length > 1_000 || isLiteralSecret("", path)) return reject
+    const channel = /^nixpkgs=channel:[A-Za-z0-9][A-Za-z0-9._-]*$/
+    const archive = /^nixpkgs=https:\/\/github\.com\/NixOS\/nixpkgs\/archive\/[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz$/
+    if (!channel.test(path) && !archive.test(path)) return reject
+    return { tools: [{ name: "nix", with: { nix_path: path } }] }
+  }
   const requests = name === php
     ? [["php", "php-version"]] as const
     : [["beam", "otp-version"], ["elixir", "elixir-version"]] as const
@@ -133,27 +197,109 @@ const readLanguageSetup = (uses: string, inputs: unknown): Setup | undefined => 
     if (tool === "elixir" && !args.has(key)) continue
     const text = args.get(key)
     if (!text || !(runtimeVersion(tool, text) || axis.test(text))) return reject
-    if (tool === "php") {
-      // Preserve literal requests only. Additional tools and coverage drivers
-      // need separate support. Leave omitted inputs to the original action.
-      const composer = args.get("tools") === "composer"
-      const none = args.get("coverage") === "none"
-      if (composer) args.delete("tools")
-      if (none) args.delete("coverage")
-      tools.push({
-        name: tool,
-        version: text,
-        ...(composer ? { phpComposer: true as const } : {}),
-        ...(none ? { phpCoverageNone: true as const } : {})
-      })
-    } else tools.push({ name: tool, version: text })
+    tools.push({ name: tool, version: text })
   }
   // A matrix version is checked again with its actual value before generation.
   const release = args.get("otp-version")
   const build = args.get("elixir-version")?.split("-otp-")[1]
   if (release && !axis.test(release) && build !== undefined && build !== release.split(".")[0]) return reject
-  return args.size === tools.length ? { tools } : reject
+  for (const [, key] of requests) args.delete(key)
+  // Leave omitted inputs to the original action.
+  const options = literalOptions(args, name === php ? phpOptions : beamOptions)
+  if (options === undefined) return reject
+  if (args.size === 0) return { tools }
+  const [first, ...others] = tools as [SetupTool, ...Array<SetupTool>]
+  return { tools: [{ ...first, with: options }, ...others] }
 }
+
+/**
+ * A setup action whose step the generated workflow gives only to the job that wrote it, as it does for PHP and BEAM.
+ * Each installs outside the checkout. `input` takes the version, and `inputs` are the others a job may give.
+ */
+interface JobSetup {
+  readonly tool: string
+  readonly input?: string
+  readonly inputs: ReadonlyArray<string>
+}
+
+const jobSetups: ReadonlyMap<string, JobSetup> = new Map<string, JobSetup>([
+  ["crystal-lang/install-crystal", { tool: "crystal", input: "crystal", inputs: ["annotate", "arch", "shards"] }],
+  ["dart-lang/setup-dart", {
+    tool: "dart",
+    input: "sdk",
+    inputs: ["architecture", "cache", "flavor", "problem-matcher"]
+  }],
+  // It installs each program its inputs name, so no one of them is the version.
+  ["delaguardo/setup-clojure", {
+    tool: "clojure",
+    inputs: ["bb", "boot", "cli", "clj-kondo", "cljfmt", "cljstyle", "invalidate-cache", "lein", "tools-deps", "zprint"]
+  }],
+  ["haskell-actions/setup", {
+    tool: "haskell",
+    input: "ghc-version",
+    inputs: [
+      "cabal-update",
+      "cabal-version",
+      "disable-matcher",
+      "enable-stack",
+      "stack-no-global",
+      "stack-setup-ghc",
+      "stack-version"
+    ]
+  }],
+  ["julia-actions/setup-julia", {
+    tool: "julia",
+    input: "version",
+    inputs: ["arch", "force-arch", "include-all-prereleases", "project", "show-versioninfo"]
+  }],
+  ["rhysd/action-setup-vim", { tool: "vim", input: "version", inputs: ["neovim"] }]
+])
+
+/** A version, a channel such as `stable`, or a path: text no shell or expression reads. */
+const plainInput = /^[\^~]?[\w.+/-]{1,100}$/
+
+const readJobSetup = (uses: string, inputs: unknown): Setup | undefined => {
+  const setup = jobSetups.get(setupOwner(uses))
+  if (setup === undefined) return undefined
+  const args = languageInputs(inputs, true)
+  if (
+    !/@(?:v?\d+(?:\.\d+){0,2}|[a-f0-9]{40})$/i.test(uses) || args === undefined ||
+    [...args].some(([name, held]) =>
+      (name !== setup.input && !setup.inputs.includes(name)) || !(plainInput.test(held) || axis.test(held)) ||
+      isLiteralSecret("", held)
+    )
+  ) return { tools: [], problem: "requires a release and plain text or one matrix value in each input" }
+  const version = setup.input === undefined ? undefined : args.get(setup.input)
+  if (setup.input !== undefined) args.delete(setup.input)
+  const given = Object.fromEntries([...args].sort(([left], [right]) => left < right ? -1 : 1))
+  return { tools: [{ ...tool(setup.tool, version), ...(args.size === 0 ? {} : { with: given }) }] }
+}
+
+/**
+ * True for a setup action the generated workflow runs only for the jobs that wrote its step, each with its own inputs
+ * and variables. The other setup actions run once for every job.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const isJobSetup = (uses: string): boolean => refs.has(setupOwner(uses)) || jobSetups.has(setupOwner(uses))
+
+/**
+ * The inputs of one job's setup step, from the tools it sets up. A version that is missing stays missing.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const jobSetupInputs = (uses: string, tools: ReadonlyArray<SetupTool>): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    tools.flatMap((tool) => {
+      const input = tool.name === "beam" ? "otp-version" : jobSetups.get(setupOwner(uses))?.input ?? `${tool.name}-version`
+      return [
+        ...(tool.version === undefined ? [] : [[input, tool.version] as const]),
+        ...Object.entries(tool.with ?? {})
+      ]
+    })
+  )
 
 /** Actions that set a tool up under a name the rule does not read. */
 const otherNames: ReadonlyMap<string, string> = new Map([
@@ -210,8 +356,81 @@ const modeled = new Set([
   "determinatesystems/nix-installer-action", "dtolnay/rust-toolchain", "r-lib/actions/setup-r", "supabase/setup-cli",
   "actions-rust-lang/setup-rust-toolchain", "homebrew/actions/setup-homebrew", "hashicorp/setup-terraform",
   "mlugg/setup-zig", "gradle/actions/setup-gradle", "nubjs/setup-nub", "voidzero-dev/setup-vp",
-  "biomejs/setup-biome"
+  "biomejs/setup-biome", "sbt/setup-sbt"
 ])
+
+/**
+ * A setup action the generated workflow repeats as the repository wrote it, because the runner either lacks the
+ * tool or has another version of it. `input` is the input that takes the version. `drop` names an input
+ * the generated workflow gives to something else: a target runs the command it asks for, or another step installs
+ * the tool it names.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface CarriedSetup {
+  readonly tool: string
+  readonly input: string
+  readonly drop?: string
+}
+
+/**
+ * The setup actions the generated workflow repeats, named without their version.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const carriedSetups: ReadonlyMap<string, CarriedSetup> = new Map([
+  ["actions/setup-java", { tool: "java", input: "java-version" }],
+  ["actions/setup-dotnet", { tool: "dotnet", input: "dotnet-version" }],
+  ["astral-sh/setup-uv", { tool: "uv", input: "version", drop: "python-version" }],
+  ["bufbuild/buf-setup-action", { tool: "buf", input: "version" }],
+  ["gradle/actions/setup-gradle", { tool: "gradle", input: "gradle-version" }],
+  ["hashicorp/setup-terraform", { tool: "terraform", input: "terraform_version" }],
+  ["r-lib/actions/setup-r", { tool: "r", input: "r-version" }],
+  ["ruby/setup-ruby", { tool: "ruby", input: "ruby-version", drop: "bundler-cache" }],
+  ["sbt/setup-sbt", { tool: "sbt", input: "sbt-runner-version" }],
+  ["snok/install-poetry", { tool: "poetry", input: "version" }],
+  ["subosito/flutter-action", { tool: "flutter", input: "flutter-version" }]
+])
+
+/**
+ * The entry of `carriedSetups` for a step's `uses` value.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const carriedSetup = (uses: string): CarriedSetup | undefined => carriedSetups.get(setupOwner(uses))
+
+/**
+ * True when an input holds a secret. Inputs are named with hyphens, as `api-key` is. Those of `actions/setup-java` that
+ * read like a secret take the name of the variable that holds it, such as `server-password: MAVEN_PASSWORD`.
+ */
+const holdsSecretInput = (uses: string, name: string, text: string): boolean => {
+  const variable = setupOwner(uses) === "actions/setup-java" && /^[A-Z_][A-Z0-9_]*$/.test(text) &&
+    /^(?:server-username|server-password|gpg-passphrase)(?:-env-var)?$/.test(name)
+  return isLiteralSecret(variable ? "" : name.replaceAll("-", "_"), text)
+}
+
+/**
+ * The inputs a carried setup step gives besides its version, by name. One that is no text, or looks like a secret,
+ * is given as an expression, which the generated workflow never writes: the tool is then not carried.
+ *
+ * @category readers
+ * @since 1.0.0
+ */
+export const carriedInputs = (uses: string, inputs: unknown): Readonly<Record<string, string>> | undefined => {
+  const carried = carriedSetup(uses)
+  if (carried === undefined) return undefined
+  const given = Object.entries(actionInputs(inputs))
+    .filter(([name]) => name !== carried.input && name !== carried.drop)
+    .sort(([left], [right]) => left < right ? -1 : 1)
+    .map(([name, held]) => {
+      const text = asScalar(held)
+      return [name, text === undefined || holdsSecretInput(uses, name, text) ? "${{ withheld }}" : text] as const
+    })
+  return given.length === 0 ? undefined : Object.fromEntries(given)
+}
 
 /** The tool an action's name says it sets up, or `undefined` when its name says no such thing. */
 const toolOf = (action: string): string | undefined => {
@@ -432,6 +651,9 @@ const alsoDoes = (
     }
     return {}
   }
+  if (action === "sbt/setup-sbt" && Object.keys(inputs).some((key) => key !== "sbt-runner-version" && key !== "disk-cache")) {
+    return { problem: "uses setup-sbt options that were not read" }
+  }
   if (action === "denoland/setup-deno") {
     // v1 and v2 have different defaults. Accept only explicit versions the machine check can compare.
     const version = input(inputs, "deno-version")
@@ -471,6 +693,7 @@ const toolsOf = (action: string, name: string, inputs: Record<string, unknown>, 
     const version = input(inputs, "gradle-version")
     return version === undefined ? [] : [tool("gradle", version)]
   }
+  if (action === "sbt/setup-sbt") return [tool("sbt", input(inputs, "sbt-runner-version"))]
   const own = tool(name, versionOf(action, name, inputs, ref))
   if (action === "pnpm/setup") {
     const raw = input(inputs, "runtime")
@@ -657,7 +880,7 @@ export const readSetup = (
   inputs: unknown,
   read?: (file: string) => string | undefined
 ): Setup | undefined => {
-  const language = readLanguageSetup(uses, inputs)
+  const language = readLanguageSetup(uses, inputs) ?? readJobSetup(uses, inputs)
   if (language !== undefined) return language
   const unwrapped = unwrapVendoredAction(uses)
   if (pnpmComposite.test(unwrapped)) return readPnpmComposite(inputs, read)
@@ -687,19 +910,24 @@ export const readSetup = (
       return { tools, problem: "requires an exact checked-out Node pin (node-version-file)" }
     }
   }
-  // setup-go v5 reads the go directive after checkout. Later releases also
-  // set GOTOOLCHAIN. Leave those and files with a toolchain override out.
-  if (/^actions\/setup-go@v5(?:\.\d+){0,2}$/.test(unwrapped) &&
-    (given["go-version-file"] === "go.mod" || given["go-version-file"] === "./go.mod") &&
+  // setup-go v4 through v6 read the same go directive after checkout, and take its text as they take `go-version`.
+  // Only v6 prefers a toolchain directive, so leave files with one out.
+  const goFile = given["go-version-file"]
+  if (/^actions\/setup-go@(?:v[456](?:\.\d+){0,2}|[0-9a-f]{40})$/i.test(unwrapped) &&
+    typeof goFile === "string" && goFile.length <= 255 &&
+    /^(?:\.\/)?(?:[A-Za-z0-9_][\w-]*\/){0,8}go\.mod$/.test(goFile) &&
     isRecord(inputs) &&
     keys.length === Object.keys(inputs).length &&
-    keys.every((key) => key === "go-version-file" || (key === "cache" && isOn(given["cache"])))) {
-    const lines = read?.("go.mod")?.split(/\r?\n/) ?? []
+    keys.every((key) =>
+      key === "go-version-file" || (key === "cache" && (isOn(given["cache"]) || isOff(given["cache"]))) ||
+      (key === "cache-dependency-path" && typeof given[key] === "string")
+    )) {
+    const lines = read?.(goFile.replace(/^\.\//, ""))?.split(/\r?\n/) ?? []
     const directives = lines.filter((line) => /^\s*(?:go|toolchain)(?:\s|$)/.test(line))
-    const version = directives.length === 1 ? /^go (1\.\d+\.\d+)[ \t]*$/.exec(directives[0]!)?.[1] : undefined
-    if (version !== undefined && numericVersion.test(version) && Number(version.split(".")[1]) >= 21) {
-      return { tools: [{ name: "go", version }] }
-    }
+    const version = directives.length === 1
+      ? /^go (1\.\d+(?:\.\d+)?)[ \t]*(?:\/\/.*)?$/.exec(directives[0]!)?.[1]
+      : undefined
+    if (version !== undefined && numericVersion.test(version)) return { tools: [{ name: "go", version }] }
   }
   // setup-deno v2 (and pinned SHAs) read the deno line from .tool-versions and default to no cache.
   // Require a single exact release and no conflicting options or case aliases.

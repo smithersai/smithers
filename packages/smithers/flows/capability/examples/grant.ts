@@ -21,16 +21,21 @@ export const exactGrant = (request: Capability.Capability): Option.Option<Capabi
 /**
  * Builds a subtree grant from an untrusted directory. The directory becomes an
  * exact capability first, so a `*` in it refuses instead of widening the grant.
+ * An empty path and `/` refuse because their subtree is the whole filesystem,
+ * and `.` refuses because no pattern selects only the working directory.
  *
  * @param directory - An agent-supplied directory path.
  * @returns `fs:write` on `<directory>/**`, or `Option.none()`.
  * @since 1.0.0
  */
-export const subtreeGrant = (directory: string): Option.Option<Capability.CapabilityPattern> =>
-  Option.map(
-    exactGrant(Capability.make("fs:write", directory)),
+export const subtreeGrant = (directory: string): Option.Option<Capability.CapabilityPattern> => {
+  const root = directory.replace(/\/+$/, "")
+  if (root === "" || root === ".") return Option.none()
+  return Option.map(
+    exactGrant(Capability.make("fs:write", root)),
     (exact) => new Capability.CapabilityPattern({ action: exact.action, resource: `${exact.resource}/**` })
   )
+}
 
 /**
  * Reports whether an envelope provably covers a claim. A `false` means the

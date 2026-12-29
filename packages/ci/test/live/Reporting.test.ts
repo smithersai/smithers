@@ -52,7 +52,20 @@ async function peer() {
     { id: number; status: string; external_id: string; head_sha: string; name: string; app: { slug: string } }
   > = []
   const writes: Array<{ path: string; method: string; body: Record<string, unknown> }> = []
-  const state = { reads: 0, current: original, truncated: false, denyChecks: false, denyComment: false }
+  const state = {
+    reads: 0,
+    commentReads: 0,
+    checkReads: 0,
+    current: original,
+    truncated: false,
+    denyChecks: false,
+    denyComment: false,
+    parents: [] as ReadonlyArray<string>,
+    // Reads of the tested merge that fail before one succeeds.
+    mergeDown: 0,
+    // Faults for the next matching writes: `lost` applies the write and drops the reply, `down` applies nothing.
+    faults: [] as Array<{ readonly channel: "check-runs" | "comments"; readonly kind: "lost" | "down" | "limited" }>
+  }
   const progress = Promise.withResolvers<void>()
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://localhost")
@@ -71,11 +84,23 @@ async function peer() {
         state.reads++
         return respond(state.current)
       }
-      if (path === "/issues/7/comments") return respond(comments)
+      if (path === "/issues/7/comments") {
+        state.commentReads++
+        return respond(comments)
+      }
+      if (path === "/git/commits/" + revision && state.mergeDown > 0) {
+        state.mergeDown--
+        res.writeHead(502)
+        return respond({})
+      }
+      if (path === "/git/commits/" + revision && state.parents.length) {
+        return respond({ parents: state.parents.map((sha) => ({ sha })) })
+      }
       if (
         [original.head.sha, revision].some((sha) => path === "/commits/" + sha + "/check-runs") &&
         url.searchParams.get("check_name") === "Smithers CI"
       ) {
+        state.checkReads++
         return respond({ total_count: checks.length + Number(state.truncated), check_runs: checks })
       }
       res.writeHead(404)
@@ -84,6 +109,16 @@ async function peer() {
     let raw = ""
     for await (const chunk of req) raw += chunk
     const body = JSON.parse(raw)
+    const fault = state.faults.findIndex(({ channel }) => path.includes(channel))
+    const kind = fault < 0 ? undefined : state.faults.splice(fault, 1)[0]!.kind
+    if (kind === "limited") {
+      res.writeHead(429, { "retry-after": "600" })
+      return respond({})
+    }
+    if (kind === "down") {
+      res.writeHead(502)
+      return respond({})
+    }
     writes.push({ path, method: req.method!, body })
     if (path === "/issues/7/comments") {
       comments.push({ ...body, id: 70, user: { login: "github-actions[bot]", type: "Bot" } })
@@ -94,6 +129,7 @@ async function peer() {
     }
     if (path === "/check-runs") checks.push({ ...body, id: 80 + checks.length, app: { slug: "github-actions" } })
     if (path.startsWith("/check-runs/")) Object.assign(checks.find((x) => path === "/check-runs/" + x.id)!, body)
+    if (kind === "lost") return req.socket.destroy()
     return respond({})
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -188,6 +224,113 @@ it("reconciles isolated jobs across retries, duplicates, changed heads, forks an
     method: "PATCH",
     body: { status: "completed", conclusion: "cancelled" }
   }])
+})
+
+// R035 and R061: the run ends here, so nothing else can deliver a verdict this report drops.
+it.each(["lost", "down"] as const)(
+  "delivers one final verdict and one set of annotations when the reply is %s",
+  async (kind) => {
+    const { comments, checks, writes, state, origin } = await peer()
+    await github(["start"], env, origin)
+    const before = writes.length
+    state.faults.push({ channel: "check-runs", kind }, { channel: "comments", kind })
+    await github(["finish"], finished, origin)
+    expect(state.faults).toHaveLength(0)
+    expect(checks).toHaveLength(1)
+    expect(checks[0]).toMatchObject({ status: "completed", conclusion: "failure" })
+    expect(comments).toHaveLength(1)
+    expect(comments[0]!.body).toContain("Failed")
+    // GitHub appends the annotations of every update, so an applied one is never sent again.
+    const annotated = writes.slice(before).filter(({ body }) => (body.output as { annotations?: unknown })?.annotations)
+    expect(annotated).toHaveLength(1)
+    expect(writes.slice(before)).toHaveLength(2)
+  }
+)
+
+it.each(["comments", "check-runs"] as const)("retries only the unavailable %s channel", async (channel) => {
+  const { checks, comments, writes, state, origin } = await peer()
+  state.faults.push({ channel, kind: "down" })
+  await github(["finish"], finished, origin)
+  expect(checks).toMatchObject([{ status: "completed", conclusion: "failure" }])
+  expect(comments).toHaveLength(1)
+  expect(comments[0]!.body).toContain("Failed")
+  expect(writes).toHaveLength(2)
+  // Each round rechecks the head, but only the failed channel needs a second read.
+  expect(state.reads).toBe(2)
+  expect(state.commentReads).toBe(channel === "comments" ? 2 : 1)
+  expect(state.checkReads).toBe(channel === "check-runs" ? 2 : 1)
+})
+
+it("leaves a rate-limited check alone and still publishes the final comment", async () => {
+  const { checks, comments, state, origin } = await peer()
+  state.faults.push({ channel: "check-runs", kind: "limited" })
+  await github(["finish"], finished, origin)
+  expect(state.faults).toHaveLength(0)
+  expect(state.reads).toBe(1)
+  expect(checks).toHaveLength(0)
+  expect(comments[0]!.body).toContain("Failed")
+})
+
+it("creates the final check once when the run's first report never arrived", async () => {
+  const { checks, comments, state, origin } = await peer()
+  state.faults.push({ channel: "check-runs", kind: "lost" }, { channel: "comments", kind: "lost" })
+  await github(["finish"], finished, origin)
+  expect(checks).toHaveLength(1)
+  expect(checks[0]).toMatchObject({ status: "completed", conclusion: "failure" })
+  expect(comments).toHaveLength(1)
+})
+
+it("sends a lost progress update once, because the next report replaces it", async () => {
+  const { checks, writes, state, origin } = await peer()
+  state.faults.push({ channel: "check-runs", kind: "down" })
+  await github(["start"], env, origin)
+  expect(checks).toHaveLength(0)
+  expect(writes).toHaveLength(1)
+  await github(["finish"], finished, origin)
+  expect(checks).toMatchObject([{ status: "completed", conclusion: "failure" }])
+})
+
+// R032: GitHub rebuilds the test merge when another change lands, and starts no run for it.
+it("reports the tested merge after its base moves, and never on the rebuilt merge", async () => {
+  const { checks, comments, writes, state, origin } = await peer()
+  await github(["start"], env, origin)
+  state.current = { ...original, merge_commit_sha: "c".repeat(40) }
+  state.parents = ["d".repeat(40), original.head.sha]
+  await github(["finish"], finished, origin)
+  expect(checks).toHaveLength(1)
+  expect(checks[0]).toMatchObject({ head_sha: revision, status: "completed", conclusion: "failure" })
+  expect(comments[0]!.body).toContain("Failed")
+  expect(comments[0]!.body).toContain(revision.slice(0, 12))
+  expect(JSON.stringify(writes)).not.toContain("c".repeat(12))
+})
+
+it.each([
+  ["recovers", 1, { status: "completed", conclusion: "failure" }],
+  ["stays down", 100, { status: "in_progress" }]
+])("never cancels a tested merge when the read of it fails and GitHub %s", async (_, mergeDown, expected) => {
+  const { checks, comments, writes, state, origin } = await peer()
+  await github(["start"], env, origin)
+  state.current = { ...original, merge_commit_sha: "c".repeat(40) }
+  state.parents = ["d".repeat(40), original.head.sha]
+  state.mergeDown = mergeDown
+  await github(["finish"], finished, origin)
+  expect(checks).toMatchObject([expected])
+  expect(comments).toHaveLength(1)
+  expect(comments[0]!.body).toContain(mergeDown === 1 ? "Failed" : "Running")
+  expect(JSON.stringify(writes)).not.toContain("cancelled")
+}, 20_000)
+
+it.each([
+  ["a new push", { head: { ...original.head, sha: "e".repeat(40) } }],
+  ["a closed pull request", { state: "closed" }]
+])("cancels the old check and leaves the comment after %s", async (_, change) => {
+  const { checks, comments, state, origin } = await peer()
+  await github(["start"], env, origin)
+  state.current = { ...original, merge_commit_sha: "c".repeat(40), ...change }
+  state.parents = ["d".repeat(40), original.head.sha]
+  await github(["finish"], finished, origin)
+  expect(checks).toMatchObject([{ status: "completed", conclusion: "cancelled" }])
+  expect(comments[0]!.body).toContain("Running")
 })
 
 it("requires a verified checkout receipt and the matching job result for success", async () => {

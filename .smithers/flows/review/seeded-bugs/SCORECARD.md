@@ -61,17 +61,22 @@ change moves.
 seats and writes a timestamped report under `.report/`. It spends real inference
 budget and is not a gate, because a model's score is not reproducible.
 
-The snapshot below is illustrative and predates the rc.0 rewrite. Regenerate it
-before quoting it.
+Recorded 2026-12-28 with `claude-haiku-5-5` in every seat, three runs of the 16
+fixtures with verification on. Haiku is weaker than the seats Smithers normally
+uses, so read this as what a live model does to the flow, not as its best score.
 
 | Metric | Value |
 | --- | ---: |
-| Recall | 71.4% |
-| Precision | 62.5% |
-| Mean absolute anchor offset | 1.2 lines |
-| Tight-anchor rate | 80.0% |
-| Severity exact-match rate | 60.0% |
-| Mean severity ordinal error | 0.6 |
+| Recall | 32 of 36 (88.9%) |
+| Precision | 32 of 37 (86.5%) |
+| Tight-anchor rate | 100% |
+| Reviews with a `critical` or `major` finding that ended `fail` | 36 of 36 |
+| Clean controls that ended `pass` | 12/12 |
+
+Read the verdict rows first. Before 2026-12-28 the same model on the same
+fixtures found as many bugs, and 31 of 35 of those reviews ended `incomplete`:
+the reviewer used `completed_with_errors` to say it had found errors in the
+code. Recall could not show that, so the scorecard now counts verdicts.
 
 ## Metrics
 

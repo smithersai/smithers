@@ -72,7 +72,8 @@ const encoder = new TextEncoder()
 export const lengthPrefixed = (fields: ReadonlyArray<string>): string =>
   fields.map((field) => `${encoder.encode(field).length}:${field}`).join("")
 
-const decoder = new TextDecoder()
+// Keeps a leading byte order mark, which is part of the value being compared.
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
 
 /**
  * Whether a string is exactly what its own UTF-8 bytes decode back to.

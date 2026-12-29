@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema"
  *
  * @param target - Build target whose identity is required.
  * @param flags - Ordered compiler flags; changing their order changes the key.
- * @returns A derivation effect requiring the host Crypto service.
+ * @returns A derivation effect requiring the host Digest service.
  * @since 1.0.0
  */
 export const compileKey = (target: string, flags: ReadonlyArray<string>) =>
@@ -17,13 +17,13 @@ export const compileKey = (target: string, flags: ReadonlyArray<string>) =>
  * Derives an identity as part of decoding structured input.
  *
  * @param input - Canonicalizable material; include a domain and version.
- * @returns A Crypto-dependent decoding effect; invalid material fails decoding.
+ * @returns A Digest-dependent decoding effect; invalid material fails decoding.
  * @since 1.0.0
  */
 export const decodeIdentity = (input: unknown) => Schema.decodeUnknownEffect(DerivedKey)(input, { reportInput: false })
 
 /**
- * Validates received key text without hashing it or requiring Crypto.
+ * Validates received key text without hashing it or requiring Digest.
  *
  * @param input - Untrusted stored key text.
  * @returns The validated key and its hexadecimal digest.
@@ -36,7 +36,7 @@ export const readIdentity = (input: unknown) => {
 }
 
 /**
- * A host-independent program; provide a Crypto layer before running it.
+ * A host-independent program; provide a Digest layer before running it.
  *
  * @since 1.0.0
  */

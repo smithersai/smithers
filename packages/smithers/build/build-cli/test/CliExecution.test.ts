@@ -96,6 +96,79 @@ export const Package = S.Package({ targets: {
     await expect(redirect()).rejects.toMatchObject(refusal("path_changed", /changed during CI inventory/))
   })
 
+  it("closes an inventory only over installed directories it can measure and still resolve", async () => {
+    const root = await temporaryWorkspace()
+    await write(root, "WORKSPACE.ts", workspaceModule(".flows"))
+    await write(root, "package.json", JSON.stringify({ name: "fixture", private: true }))
+    await write(root, "yarn.lock", "")
+    await write(root, "case.test.mjs", "")
+    await write(
+      root,
+      "PACKAGE.ts",
+      `import { Smithers as S } from "@smthrs/targets"
+export const Package = S.Package({ targets: {
+  check: S.NodeTest({ runner: S.testRunner([S.file("case.test.mjs")]), srcs: [S.file("case.test.mjs")] })
+} })
+`
+    )
+    const planIndex = await openPackageIndex({ workspace: root })
+    const plan = () => serve(root, ["test", "//:check", "--plan", "--json"], { planIndex })
+    const modules = NodePath.join(root, "node_modules")
+    // Nothing is installed when the inventory opens or when it closes.
+    const absent = beginInventory(planIndex)
+    expect((await plan()).exitCode).toBe(0)
+    await absent()
+    // A name that resolves nowhere is not a missing directory.
+    const looped = beginInventory(planIndex)
+    expect((await plan()).exitCode).toBe(0)
+    await Fs.symlink("node_modules", modules)
+    await expect(looped()).rejects.toMatchObject({ code: "ELOOP" })
+    // An ordinary plan leaves such a directory out. An inventory cannot vouch for it.
+    expect((await plan()).exitCode).toBe(0)
+    const refused = beginInventory(planIndex)
+    const failed = await plan()
+    expect(failed.exitCode).toBe(1)
+    expect(failed.output + failed.logs).toContain("ELOOP")
+    await refused()
+    await Fs.unlink(modules)
+    // A package link that leads nowhere it can be read leaves the tree unmeasured.
+    await write(root, "node_modules/fixture/index.js", "A")
+    await Fs.symlink("loop", NodePath.join(modules, "fixture/loop"))
+    await Fs.chmod(NodePath.join(modules, "fixture/index.js"), 0o000)
+    const sealed = beginInventory(planIndex)
+    expect((await plan()).exitCode).toBe(0)
+    await expect(sealed()).rejects.toMatchObject({
+      _tag: "smithers-build/InventoryRefused",
+      code: "unverifiable",
+      message: expect.stringContaining(`Cannot verify ${modules} during CI inventory`)
+    })
+  })
+
+  it("reports a remembered-tree file a CI plan cannot save, and plans all the same", async () => {
+    const root = await temporaryWorkspace()
+    await write(root, "WORKSPACE.ts", workspaceModule(".flows"))
+    await write(root, "package.json", JSON.stringify({ name: "fixture", private: true }))
+    await write(root, "yarn.lock", "")
+    await write(root, "case.test.mjs", "")
+    await write(root, "node_modules/fixture/index.js", "A")
+    await write(
+      root,
+      "PACKAGE.ts",
+      `import { Smithers as S } from "@smthrs/targets"
+export const Package = S.Package({ targets: {
+  check: S.NodeTest({ runner: S.testRunner([S.file("case.test.mjs")]), srcs: [S.file("case.test.mjs")] })
+} })
+`
+    )
+    await Fs.mkdir(NodePath.join(root, ".flows/plan/installed-trees.json"), { recursive: true })
+    // A unit is remembered only once its last change is two seconds old.
+    await new Promise((resolve) => setTimeout(resolve, 2_200))
+    const result = await serve(root, ["ci", "//:check", "--plan", "--json"])
+    expect(result.exitCode, result.output + result.logs).toBe(0)
+    expect(JSON.parse(result.output).roots).toEqual(["//:check"])
+    expect(result.logs).toContain("smthrs: could not remember installed trees:")
+  })
+
   it("uses an embedded declaration snapshot only for matching root plans", async () => {
     const root = await temporaryWorkspace()
     const other = await temporaryWorkspace()

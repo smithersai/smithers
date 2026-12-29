@@ -81,6 +81,12 @@ case, the sufficiency case, the four park cases and the `repl-` cases drive the
 and `approvalChannel` are `Agent.Options` fields that `AgentAction` does not
 forward.
 
+The sufficiency scenario and the two speculative inspection scenarios select
+`profile: "workspace"`. They exercise evidence tracking and one chance to
+continue from unseen output. A request for approval without that evidence
+still fails with `approval_unavailable`. The other scenarios keep their own
+host settings so the suite also exercises the default code profile.
+
 The `repl-` cases gate the realm's own promises — a binding survives a frame, a
 print reaches the next turn, a completion is decided by a call the cell just
 made, and the loop's discipline is armed the same way. They keep their names

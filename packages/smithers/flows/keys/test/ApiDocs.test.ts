@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Layer from "effect/Layer"
 import * as PlatformError from "effect/PlatformError"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { readFileSync } from "node:fs"
 import { expect, expectTypeOf, it } from "vitest"
@@ -55,4 +56,69 @@ it.each([
     Schema.decodeUnknownEffect(DerivedKey)(material).pipe(Effect.flip, Effect.provide(layer))
   )
   expect(schemaFailure.message).toContain(messages[1])
+})
+
+const refusals: ReadonlyArray<readonly [string, unknown]> = [
+  ["redacted value cannot be keyed", Redacted.make("x")],
+  ["invalid date", new Date(NaN)],
+  ["NaN cannot be keyed", NaN],
+  ["Infinity cannot be keyed", Infinity],
+  ["-Infinity cannot be keyed", -Infinity],
+  ["undefined cannot be keyed", undefined],
+  ["symbol cannot be keyed", Symbol("x")],
+  ["function cannot be keyed", () => 1],
+  ["unsupported collection cannot be keyed", Object.setPrototypeOf(new Map(), null)],
+  ["URL without a serializer cannot be keyed", Object.setPrototypeOf(new URL("https://example.test/a"), null)]
+]
+
+it.each(refusals)("documents the refusal message: %s", (message, material) => {
+  const failure = Effect.runSync(
+    deriveKey(material).pipe(Effect.flip, Effect.provideService(EffectDigest.Digest, syncCrypto))
+  )
+  expect(failure).toMatchObject({ code: "canonicalization_failed", message })
+  const section = api.split("### KeyDerivationError\n")[1]!.split("\n### ")[0]!
+  expect(section).toContain(`\`${message}\``)
+})
+
+it.each(["src/DerivedKey.ts", "src/KeyV1.ts", "src/deriveKey.ts", "examples/identities.ts"])(
+  "%s names Digest, not Crypto, as the required service",
+  (path) => {
+    const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8")
+    expect(source).toContain("Digest")
+    expect(source).not.toMatch(/\bCrypto\b/)
+  }
+)
+
+const keyMaterial = readFileSync(new URL("../docs/concepts/key-material.md", import.meta.url), "utf8")
+const keyOf = (material: unknown) =>
+  Effect.runSync(deriveKey(material).pipe(Effect.result, Effect.provideService(EffectDigest.Digest, syncCrypto)))
+
+const erased: ReadonlyArray<readonly [row: string, left: unknown, right: unknown]> = [
+  ["Property order", { a: 1, b: 2 }, { b: 2, a: 1 }],
+  ["`-0`", { n: -0 }, { n: 0 }],
+  ["A member whose value is `undefined`", { a: 1, b: undefined }, { a: 1 }],
+  ["A member whose value is a function or a symbol", { a: 1, b: () => 1, c: Symbol("c") }, { a: 1 }],
+  ["A boxed `String`, `Number` or `Boolean`", [Object("s"), Object(1), Object(true)], ["s", 1, true]]
+]
+
+it("lists exactly the distinctions that leave a key unchanged", () => {
+  const table = keyMaterial.split("| In your value")[1]!.split("\n\n")[0]!
+  const rows = [...table.matchAll(/^\| (?!-)(.+?) +\|/gm)].map((match) => match[1])
+  expect(rows).toEqual(erased.map(([row]) => row))
+  for (const [row, left, right] of erased) {
+    const key = keyOf(left)
+    expect(key._tag, row).toBe("Success")
+    expect(key, row).toEqual(keyOf(right))
+  }
+})
+
+it.each([
+  ["An `effect` `Redacted`, at any depth", { token: Redacted.make("a") }],
+  ["`undefined`, a function, or a symbol as the whole input or as an array element", [undefined]],
+  ["An invalid `Date`", new Date(Number.NaN)],
+  ["`NaN`, `Infinity`, and `-Infinity`", { n: Number.NaN }],
+  ["A `BigInt`", { n: 1n }]
+])("documents that derivation refuses %s", (item, material) => {
+  expect(keyMaterial.split("## Values with no canonical form")[1]).toContain(`- ${item}`)
+  expect(keyOf(material)).toMatchObject({ _tag: "Failure", failure: { code: "canonicalization_failed" } })
 })

@@ -172,6 +172,24 @@ describe("RefPicker", () => {
     expect(chosen).toEqual([sha.toLowerCase(), sha.toLowerCase()]);
   });
 
+  test("only the branch gets the default badge when a tag shares its name", async () => {
+    const main = { name: "main", sha: SHA("aa") };
+    await picker({ state: "ready", branches: [main], tags: [{ ...main, sha: SHA("bb") }] });
+    await click(trigger());
+    expect(panel()!.querySelector("a")!.textContent).toContain("default");
+    await click(panel()!.querySelectorAll<HTMLElement>('[role="tab"]')[1]!);
+    expect(panel()!.querySelector("a")!.textContent).toBe("mainbbbbbbb");
+  });
+
+  test("the typed commit is current only when its full SHA matches, regardless of case", async () => {
+    await picker(READY, SHA("AB"));
+    await click(trigger());
+    await type(filter(), SHA("ab"));
+    expect(panel()!.querySelector("a")!.getAttribute("aria-current")).toBe("true");
+    await type(filter(), SHA("abc"));
+    expect(panel()!.querySelector("a")!.hasAttribute("aria-current")).toBe(false);
+  });
+
   test("the Tags tab lists the tags, and Enter there chooses a tag", async () => {
     const chosen = await picker();
     await click(trigger());

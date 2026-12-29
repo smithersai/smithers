@@ -1641,11 +1641,10 @@ describe("NotificationQueue", () => {
       )
     )
 
-    // A fold that re-read the whole run on every call costs entries quadratic
-    // in the admissions: 60 admissions read at least 1,800 entries twice over.
-    // Paging from the cursor costs each entry a bounded number of reads.
-    expect(reads.entries).toBeLessThan(4 * admissions)
-    expect(reads.pages).toBeGreaterThan(0)
+    // Each admission checks for intervening events and reads its stored
+    // row exactly once. The final pending call also checks for new events.
+    expect(reads.entries).toBe(admissions)
+    expect(reads.pages).toBe(2 * admissions + 1)
   })
 
   it("forgets the least recently folded run rather than growing without bound", async () => {

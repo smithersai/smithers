@@ -15,6 +15,6 @@
   overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 1.45;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   margin: 0;
 }

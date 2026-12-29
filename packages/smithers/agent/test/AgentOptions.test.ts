@@ -283,15 +283,18 @@ describe("system teaching crossed with memory", () => {
       })
     ).then((outcome) => {
       events(outcome)
-      return systemTexts(requests[0]!)
+      const request = requests[0]!
+      const system = systemTexts(request)
+      expect(system.join("\n")).not.toContain("do the task")
+      expect(request.messages).toEqual([ModelRequest.Message.user("do the task")])
+      return system
     })
   }
 
   it("injects neither when neither is declared, and still teaches the cell contract", async () => {
     const texts = await run({})
     expect(texts.some((text) => text.includes(memoryText))).toBe(false)
-    // The task is always a prefix segment, whatever else is declared.
-    expect(texts.some((text) => text.includes("do the task"))).toBe(true)
+    expect(texts.join("\n")).toContain("ctx.done(answer)")
   })
 
   it("injects system teaching alone, ahead of the task", async () => {
@@ -299,9 +302,6 @@ describe("system teaching crossed with memory", () => {
     expect(texts.indexOf("first teaching")).toBeGreaterThanOrEqual(0)
     // Declaration order is preserved, and both land before the task.
     expect(texts.indexOf("first teaching")).toBeLessThan(texts.indexOf("second teaching"))
-    expect(texts.indexOf("second teaching")).toBeLessThan(
-      texts.findIndex((text) => text.includes("do the task"))
-    )
     expect(texts.some((text) => text.includes(memoryText))).toBe(false)
   })
 
@@ -314,10 +314,8 @@ describe("system teaching crossed with memory", () => {
     const texts = await run({ system: ["first teaching"], memory })
     const teaching = texts.indexOf("first teaching")
     const remembered = texts.findIndex((text) => text.includes(memoryText))
-    const task = texts.findIndex((text) => text.includes("do the task"))
     expect(teaching).toBeGreaterThanOrEqual(0)
     expect(teaching).toBeLessThan(remembered)
-    expect(remembered).toBeLessThan(task)
   })
 
   it("injects nothing for a present-but-empty memory snapshot, declared beside system teaching", async () => {
@@ -491,14 +489,20 @@ describe("the contract profile", () => {
     }
   })
 
-  it("teaches a run that names no profile the workspace contract, as before profiles existed", async () => {
-    for (const profile of [undefined, "workspace"] as const) {
-      const { systems } = await run(profile === undefined ? {} : { profile })
-      for (const system of systems) {
-        expect(system.filter((text) => text.startsWith("JavaScript REPL"))).toEqual([contractOf("workspace")])
-        expect(system).toContain(Checkpointed.unpinnedFact)
-        expect(system.join("\n")).toContain("- History:")
-      }
+  it("teaches short code cells by default and the workspace contract on request", async () => {
+    const code = await run({})
+    expect(code.armed).toMatchObject({ readOnlyCap: 0, repeatCap: 0, narrowingCap: 0, revalidations: 0 })
+    for (const system of code.systems) {
+      expect(system.join("\n")).toContain("Variables persist")
+      expect(system.join("\n")).toContain("app/theme/set")
+      expect(system.join("\n")).not.toContain("- History:")
+      expect(system).not.toContain(Checkpointed.unpinnedFact)
+    }
+    const { systems } = await run({ profile: "workspace" })
+    for (const system of systems) {
+      expect(system.filter((text) => text.startsWith("JavaScript REPL"))).toEqual([contractOf("workspace")])
+      expect(system).toContain(Checkpointed.unpinnedFact)
+      expect(system.join("\n")).toContain("- History:")
     }
   })
 
@@ -519,7 +523,7 @@ describe("the contract profile", () => {
   it("leaves a conversation run's code-evidence caps off unless it sets them", async () => {
     const conversation = await run({ profile: "conversation" })
     expect(conversation.armed).toMatchObject({ readOnlyCap: 0, repeatCap: 0, narrowingCap: 0 })
-    const workspace = await run({})
+    const workspace = await run({ profile: "workspace" })
     expect(workspace.armed).toMatchObject({
       readOnlyCap: 0,
       repeatCap: CellTurn.defaultRepeatFrames,
@@ -954,6 +958,82 @@ ctx.done(typeof answer === "string" ? "child said " + answer : JSON.stringify(an
 
   it.each(
     [
+      {
+        name: "answers on its primary when a fallback cannot be resolved",
+        refused: [],
+        missing: ["anthropic:b", "anthropic:c"],
+        resolved: ["anthropic:a"],
+        output: "child said from anthropic:a"
+      },
+      {
+        name: "skips a fallback that cannot be resolved for the next one",
+        refused: ["anthropic:a"],
+        missing: ["anthropic:b"],
+        resolved: ["anthropic:a", "anthropic:b", "anthropic:c"],
+        output: "child said from anthropic:c"
+      },
+      {
+        name: "fails naming the fallbacks that could not be resolved",
+        refused: ["anthropic:a"],
+        missing: ["anthropic:b", "anthropic:c"],
+        resolved: ["anthropic:a", "anthropic:b", "anthropic:c"],
+        output: "unavailable fallback seats: anthropic:b: anthropic:b has no credential; " +
+          "anthropic:c: anthropic:c has no credential"
+      }
+    ] as ReadonlyArray<{
+      readonly name: string
+      readonly refused: ReadonlyArray<string>
+      readonly missing: ReadonlyArray<string>
+      readonly resolved: ReadonlyArray<string>
+      readonly output: string
+    }>
+  )("resolves a child's declared fallbacks on demand: $name", async ({ missing, output, refused, resolved }) => {
+    const answering = childSeats([])
+    const asked: Array<string> = []
+    const { settled } = await nested({
+      child: ["ctx.done(\"never asked\")"],
+      entries: [
+        new Descriptor.FlowDescriptor({
+          ...worker,
+          model: Option.some(["anthropic:a", "anthropic:b", "anthropic:c"])
+        })
+      ],
+      seats: SeatResolver.make({
+        resolve: (id, declaredRole) =>
+          Effect.suspend(() => {
+            asked.push(id)
+            // Every seat of the list is resolved for the role the list is under.
+            expect(declaredRole).toBe("anthropic:a")
+            if (missing.includes(id)) {
+              return Effect.fail(new Seat.SeatUnresolved({ seat: id, message: `${id} has no credential` }))
+            }
+            return Effect.map(answering.resolve(id), (seat) =>
+              refused.includes(id)
+                ? Seat.make({
+                  ...seat,
+                  model: Model.make({
+                    stream: () =>
+                      Stream.fail(
+                        new ModelError.ModelError({
+                          code: "out_of_credit",
+                          message: "empty",
+                          httpStatus: 402,
+                          quotaScope: "model"
+                        })
+                      )
+                  })
+                })
+                : seat)
+          })
+      })
+    })
+
+    expect(asked).toEqual(resolved)
+    expect(completedOutput(settled)).toContain(output)
+  })
+
+  it.each(
+    [
       ["ends its frames without an answer", { child: [keepGoing] }, "without calling ctx.done"],
       [
         "fails its model call",
@@ -1259,6 +1339,7 @@ describe("the resolved context window arms or disarms compaction", () => {
       collect({
         registry: registryOf([]),
         model: rambling(requests),
+        profile: "workspace",
         contextWindowTokens,
         maxFrames: 5
       })

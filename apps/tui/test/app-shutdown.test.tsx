@@ -77,7 +77,8 @@ process.emit("SIGTERM")
   child.once("exit", (code, signal) => exited.resolve({ code, signal }))
   child.once("error", (error) => exited.reject(error))
   try {
-    const deadline = Date.now() + 10000
+    // The child compiles the whole app first, which takes 9 seconds on a busy two-core machine.
+    const deadline = Date.now() + 30000
     while (
       !events().includes("dispose-pending") && child.exitCode === null && child.signalCode === null &&
       Date.now() < deadline
@@ -104,4 +105,4 @@ process.emit("SIGTERM")
       rmSync(root, { recursive: true, force: true })
     }
   }
-}, 20000)
+}, 60000)

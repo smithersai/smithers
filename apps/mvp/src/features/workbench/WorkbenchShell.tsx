@@ -272,7 +272,7 @@ export function WorkbenchShell({
             flexWrap: "wrap",
             minWidth: 0,
             fontSize: "12px",
-            color: "var(--text-muted, #665f54)",
+            color: "var(--text-muted)",
           }}
         >
           <span aria-hidden="true">View as</span>

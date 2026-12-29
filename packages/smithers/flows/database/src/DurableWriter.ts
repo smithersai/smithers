@@ -15,6 +15,7 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Schema, Semaphore } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
 import * as SqlError from "effect/sql/SqlError"
+import * as Dialect from "./Dialect.ts"
 import * as CommitScope from "./internal/CommitScope.ts"
 import * as WriteLock from "./internal/WriteLock.ts"
 import * as WriteRetry from "./internal/WriteRetry.ts"
@@ -81,9 +82,10 @@ export interface Service {
 export interface WriteOptions {
   /**
    * The body only reads, so a failure inside it has nothing to undo: nested in
-   * a transaction, it takes its lock but opens no savepoint, which costs a round
-   * trip on a networked database. Its SQL error aborts the enclosing transaction
-   * as any statement's does outside a savepoint.
+   * a transaction, it takes its lock but opens no savepoint, which costs two
+   * statements and a round trip on a networked database. On PostgreSQL its SQL
+   * error aborts the enclosing transaction as any statement's does outside a
+   * savepoint. SQLite keeps the enclosing transaction usable.
    */
   readonly readOnly?: boolean | undefined
   /**
@@ -321,6 +323,9 @@ export const make = (sql: SqlClient.SqlClient, options?: WriteRetryOptions | und
         const parent = yield* CommitScope.Current
         const nested = Option.isSome(enclosing)
         const managed = !nested || CommitScope.matches(parent, sql.transactionService, enclosing.value)
+        // The PostgreSQL driver takes the read's lock where it would open the
+        // savepoint, so it decides for itself (`WriteLock.ReadOnlyBody`).
+        const joins = nested && writeOptions?.readOnly === true && !Dialect.isPostgres(sql)
         yield* Effect.annotateCurrentSpan({ nested, partitioned: partition !== undefined })
         let publication: ReadonlyArray<Effect.Effect<void>> = []
         // Allocate inside the retry boundary. Each savepoint also owns a fresh
@@ -334,7 +339,8 @@ export const make = (sql: SqlClient.SqlClient, options?: WriteRetryOptions | und
           let bodySucceeded = false
           // The driver reads this write's partition when it opens the
           // transaction or savepoint; the body asks for its own.
-          return sql.withTransaction(
+          const begin: typeof sql.withTransaction = joins ? (body) => body : sql.withTransaction
+          return begin(
             Effect.flatMap(Effect.serviceOption(sql.transactionService), (transaction) => {
               bodyStarted = true
               scope = managed && Option.isSome(transaction)

@@ -39,7 +39,7 @@ import {
   unwrapVendoredAction,
   writePermission
 } from "../contract/Inventory.vibe"
-import { cacheActions, checkoutNotes, checkoutProblems, parseYaml, readAction, setupVariables } from "./Actions.vibe"
+import { cacheActions, checkoutNotes, checkoutProblems, parseYaml, readAction, setupExports, setupVariables } from "./Actions.vibe"
 import {
   type CacheUse,
   cacheUse,
@@ -91,7 +91,16 @@ import { expandMatrix, type Matrix, noMatrix } from "./Matrix.vibe"
 import { checkArtifact, requiredArtifact } from "./RequiredArtifact.vibe"
 import { isTextResult, type JobFacts, quietTools, settled, type StepFacts, write } from "./Runner.ts"
 import { hasSecretValue, isLiteralSecret, isSecretName } from "./Secrets.vibe"
-import { readSetup, type Setup } from "./Setup.vibe"
+import {
+  carriedInputs,
+  carriedSetup,
+  isJobSetup,
+  isSetupVariable,
+  jobSetupInputs,
+  needsItsRunner,
+  readSetup,
+  type Setup
+} from "./Setup.vibe"
 import { before as beforeSetupCache, lockVariable, setupCache } from "./SetupCache.vibe"
 import { readLimit, secondsOf, within as withinLimit } from "./TimeLimit.vibe"
 import { actionInputs, asScalar, asStrings, isRecord, localUses, normalizeDirectory } from "./Values.vibe"
@@ -192,6 +201,8 @@ interface JobState extends Shape {
   readonly checkouts: Array<{ where: string; inputs: unknown; full: boolean }>
   /** Variables a setup action that ran would have set. */
   readonly setupNames: Set<string>
+  /** Those a step of the generated workflow is given, because that workflow runs this job's own setup action. */
+  readonly exportedNames: Set<string>
   /** Whether setup-zig set both cache paths relative to this job's checkout. */
   zigCacheDirs: boolean
   /** True once a step of the job set Python up: the steps after it find `python` and `pip` (`Runner.StepFacts`). */
@@ -331,6 +342,8 @@ const envContext = (state: JobState, env: Env): Context =>
     const text = entry === undefined ? undefined : textOf(entry)
     // A value written out under a name that says it is a secret is one: only its name is kept.
     if (text !== undefined && isLiteralSecret(name, text)) return { kind: "secret", name }
+    // The step's own environment holds what the generated workflow's setup action exported.
+    if (entry === undefined && state.exportedNames.has(name)) return variable(`process:${name}`, `env.${name}`)
     if (entry === undefined && state.setupNames.has(name)) {
       return unknown(`env.${name} is set by a setup action, which a replay does not run`)
     }
@@ -554,19 +567,39 @@ const versionOf = (written: string | undefined, scope: Expressions): string | un
 }
 
 /** The tools a setup action stands for, as the inventory lists them: with the job that needs them. */
-const toolchainsOf = (setup: Setup, uses: string, scope: Expressions, job: Draft): ReadonlyArray<Toolchain> =>
+const toolchainsOf = (
+  setup: Setup,
+  uses: string,
+  inputs: unknown,
+  scope: Expressions,
+  job: Draft
+): ReadonlyArray<Toolchain> =>
   setup.tools.map((tool) => {
+    const given = tool.with ?? (carriedSetup(uses)?.tool === tool.name ? carriedInputs(uses, inputs) : undefined)
     const entry = {
       name: tool.name,
       source: job.file,
       job: job.id,
       action: uses,
-      ...(tool.phpComposer ? { phpComposer: true as const } : {}),
-      ...(tool.phpCoverageNone ? { phpCoverageNone: true as const } : {})
+      ...(given === undefined ? {} : { with: given })
     }
     const version = versionOf(tool.version, scope)
     return version === undefined ? entry : { ...entry, version }
   })
+
+/** The variables of a step as plain text in name order, or `undefined` when one is a secret or not known here. */
+const literalEnv = (env: Env): Readonly<Record<string, string>> | undefined => {
+  if (env.secretEnv.size > 0 || env.secrets.length > 0 || env.unread.size > 0) return undefined
+  const given = [...env.entries].sort(([left], [right]) => left < right ? -1 : 1)
+    .map(([name, entry]) => [name, entry.every((part) => typeof part === "string") ? entry.join("") : "${{"] as const)
+  return given.every(([name, held]) => isSetupVariable(name, held) && !isLiteralSecret(name, held))
+    ? Object.fromEntries(given)
+    : undefined
+}
+
+/** True when a variable makes `setup-php` install another build of PHP, which no version tells apart. */
+const buildsPhp = (action: string, env: Readonly<Record<string, string>> | undefined): boolean =>
+  action === "shivammathur/setup-php" && Object.keys(env ?? {}).some((name) => /^(?:phpts|debug|asan)$/i.test(name))
 
 /** Job keys that change what runs and cannot be reproduced from a command. */
 const jobFeatures: ReadonlyMap<string, string> = new Map([
@@ -718,7 +751,7 @@ const addRun = (
   // A variable a setup action sets on GitHub, such as GOROOT, is not set here. One a runner has anyway, such as
   // JAVA_HOME, is this machine's (`Inventory.runnerSoftware`).
   const unset = [...state.setupNames].filter((name) =>
-    !runnerSoftware.includes(name) && !env.entries.has(name) && new RegExp(`\\$\\{?${name}\\b`).test(command)
+    !runnerSoftware.includes(name) && !state.exportedNames.has(name) && !env.entries.has(name) && new RegExp(`\\$\\{?${name}\\b`).test(command)
   )
   if (unset.length > 0) {
     return note(job, "runner-variable", `${where} reads ${unset.join(", ")}, which a setup action sets on GitHub`)
@@ -1257,6 +1290,22 @@ const resolveStaticInput = (text: string, reads: Expressions): string | undefine
   return resolved !== undefined && !resolved.includes("${{") ? resolved : undefined
 }
 
+/** The inputs of `step-security/harden-runner` that change nothing once it audits. The default policy blocks. */
+const auditInputs: ReadonlySet<string> = new Set([
+  "egress-policy", "allowed-endpoints", "denied-endpoints", "disable-file-monitoring", "disable-telemetry"
+])
+const auditSwitches: ReadonlySet<string> = new Set(["disable-sudo", "disable-sudo-and-containers"])
+
+/** True when `step-security/harden-runner` is told, in literal inputs, to watch and to block nothing. */
+const onlyAudits = (inputs: unknown): boolean => {
+  if (!isRecord(inputs)) return false
+  const given = actionInputs(inputs)
+  return Object.keys(given).length === Object.keys(inputs).length && given["egress-policy"] === "audit" &&
+    Object.entries(given).every(([name, held]) =>
+      auditInputs.has(name) || (auditSwitches.has(name) && (held === false || held === "false"))
+    )
+}
+
 const resolveSetupInputs = (rawWith: unknown, reads: Expressions): unknown => {
   if (!isRecord(rawWith)) return rawWith
   let changed = false
@@ -1373,6 +1422,13 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     note(job, hostAction, `${uses} has no command to run`)
     return recordOf(ran, fields((name) => name === "cache-hit" ? value("") : noOutput), undefined)
   }
+  if (action === "step-security/harden-runner" && onlyAudits(raw["with"])) {
+    // It records the traffic of the runner. No step of the job reads it, and in this mode it stops nothing.
+    const why = "only records what the runner connects to, which neither a replay nor the generated workflow does"
+    note(job, unkeptResult, `${where}: ${uses} ${why}`)
+    state.unkept.push({ uses, why })
+    return recordOf(ran, notRun, undefined)
+  }
   const canRead = state.checkedOut && !state.userRan
   const resolvedWith = resolveSetupInputs(raw["with"], reads)
   const guarded = action === "denoland/setup-deno" ? matrixDeno(context, unwrapped, resolvedWith) : undefined
@@ -1396,11 +1452,19 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
       env: context.env
     })
     const zigCache = action === "mlugg/setup-zig" && isRecord(resolvedWith) ? resolvedWith["use-cache"] : undefined
-    const requested = toolchainsOf(setup, uses, listed, job)
+    const requested = toolchainsOf(setup, uses, resolvedWith, listed, job)
+    const scoped = isJobSetup(uses)
+    // The generated step gives the original action the variables it had. The first tool stands for the step.
+    const setupEnv = scoped ? literalEnv(context.env) : undefined
     const tools = zigCache === false || zigCache === "false"
       ? requested.map((tool) => ({ ...tool, disableZigCache: true as const }))
+      : setupEnv !== undefined && Object.keys(setupEnv).length > 0
+      ? requested.map((tool, index) => index === 0 ? { ...tool, env: setupEnv } : tool)
       : requested
-    if (setup.problem === undefined && (action === "shivammathur/setup-php" || action === "erlef/setup-beam" || action === "cachix/install-nix-action")) {
+    if (setup.problem === undefined && scoped) {
+      if (!state.facts.applied && (setup.tools.some(needsItsRunner) || buildsPhp(action, setupEnv))) {
+        note(job, "uses", `${uses} sets up extensions or settings a replay cannot check on this machine`)
+      }
       const rows = state.matrix.variants
       const repeats = tools.some((tool) =>
         state.toolchains.some((prior) => prior.job === job.id && prior.name === tool.name)
@@ -1409,24 +1473,20 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
         note(job, "uses", `${uses} requires a single unconditional setup before commands`)
       }
       // The generated action runs outside the commands' environment and time budget.
-      const { entries, secretEnv, secrets, unread } = context.env
-      if (raw["env"] !== undefined || entries.size || secretEnv.size || secrets.length || unread.size) {
-        note(job, "uses", `${uses} cannot preserve workflow, job or step environment overrides during setup`)
+      if (setupEnv === undefined) {
+        note(job, "uses", `${uses} runs with a variable that is a secret or known only while the CI runs`)
       }
-      if (context.limit !== undefined || raw["timeout-minutes"] !== undefined) {
+      // As for every setup step, the job's own limit holds each of its commands and not the setup before them. Inside a
+      // composite action the limit may be that of the step that calls it.
+      if (raw["timeout-minutes"] !== undefined || (context.scope.depth > 0 && context.limit !== undefined)) {
         note(job, "uses", `${uses} cannot preserve a timeout during setup`)
       }
       // A matrix cell is untrusted data, including when it is missing or contains another expression.
       const valid = (row: Readonly<Record<string, string>>): boolean => {
-        if (action === "cachix/install-nix-action") return true
-        const inputs: Record<string, string> = {}
-        for (const tool of tools) {
-          const key = tool.name === "beam" ? "otp-version" : tool.name + "-version"
-          const value = expand(tool.version ?? "", row)
-          if (!value || value.includes("${{")) return false
-          inputs[key] = value
-        }
-        return readSetup(uses, inputs)?.problem === undefined
+        const inputs = Object.entries(jobSetupInputs(uses, tools)).map(([name, held]) => [name, expand(held, row)] as const)
+        // An empty input or one with an expression left in it is not what the matrix was written to give.
+        return inputs.every(([, held]) => held !== "" && !held.includes("${{")) &&
+          readSetup(uses, inputs.length === 0 ? undefined : Object.fromEntries(inputs))?.problem === undefined
       }
       if (!(rows.length ? rows : [{}]).every(valid)) {
         note(job, "uses", `${uses} has an unsupported runtime selection in the matrix`)
@@ -1448,6 +1508,12 @@ const readUses = (context: StepContext, raw: Record<string, unknown>, uses: stri
     if (setup.problem !== undefined) note(job, "uses", `${uses} ${setup.problem} (${where})`)
     for (const entry of setup.tools) {
       for (const name of setupVariables.get(entry.name) ?? []) state.setupNames.add(name)
+      for (const name of setupExports.get(entry.name) ?? []) {
+        state.setupNames.add(name)
+        if (state.facts.applied && (name !== "NIX_PATH" || entry.with?.["nix_path"] !== undefined)) {
+          state.exportedNames.add(name)
+        }
+      }
     }
     // "Caching packages data": a setup action may keep its package manager's cache, as a cache step does.
     const cache = setupCache(uses, resolvedWith, (text) => resolveStaticInput(text, reads))
@@ -1642,6 +1708,15 @@ const keepStep = (state: JobState, raw: Record<string, unknown>, uses: string, w
 // to annotate lint output. Keep the original job on GitHub and disclose the omission in local replays.
 const markdownMatcher = "xt0rted/markdownlint-problem-matcher@1a5fabfb577370cfdf5af944d418e4be3ea06f27"
 
+/**
+ * The key that makes a step run beside others or control one that does. GitHub starts a `background` step and goes
+ * on: run in order, a server would never let the next step start.
+ * "Workflow syntax: jobs.<job_id>.steps[*].background", `wait`, `wait-all`, `cancel` and `parallel`.
+ */
+const concurrentKey = (raw: Readonly<Record<string, unknown>>): string | undefined =>
+  ["background", "wait", "wait-all", "cancel", "parallel"]
+    .find((name) => raw[name] !== undefined && !(name === "background" && raw[name] === false))
+
 const readStep = (state: JobState, scope: StepScope, raw: unknown, index: number): void => {
   const { job } = state
   const number = index + 1
@@ -1678,7 +1753,11 @@ const readStep = (state: JobState, scope: StepScope, raw: unknown, index: number
     state.unkept.push({ uses, why })
     return
   }
-  if (typeof uses === "string" && scope.depth === 0 && resultActionOf(uses, raw["with"]) !== undefined) {
+  const concurrent = concurrentKey(raw)
+  if (
+    typeof uses === "string" && scope.depth === 0 && concurrent === undefined &&
+    resultActionOf(uses, raw["with"]) !== undefined
+  ) {
     if (isOidcResultAction(uses)) state.oidcConsumers += 1
     return record(keepStep(state, raw, uses, where))
   }
@@ -1699,6 +1778,10 @@ const readStep = (state: JobState, scope: StepScope, raw: unknown, index: number
   }
   if (ran.kind === "problem") {
     note(job, "condition", `${where} runs only if ${shown(raw["if"])}: ${ran.why}`)
+    return record(unread)
+  }
+  if (concurrent !== undefined) {
+    note(job, "concurrent-steps", `${where} uses \`${concurrent}\`, which runs steps at the same time`)
     return record(unread)
   }
   const tolerated = raw["continue-on-error"]
@@ -1990,8 +2073,14 @@ const calledInputs = (declared: unknown, given: unknown, scope: Expressions, hol
       known.set(name, evaluated)
       continue
     }
+    if (evaluated?.kind === "problem") {
+      // The file is well formed, and only the running workflow knows the value. A called job that reads it is left
+      // out for that; one that does not runs the same whatever it is.
+      known.set(name, unknown(`workflow input ${name} is ${text}, and ${evaluated.why}`))
+      continue
+    }
     const literal = evaluated?.kind === "ok" && evaluated.residual.kind === "literal" ? evaluated.residual.value : held
-    if ((evaluated !== undefined && evaluated.kind !== "ok") || typeof literal !== type) {
+    if (evaluated?.kind === "secret" || typeof literal !== type) {
       issue(`workflow input ${name} must be a ${type}`)
     } else if (typeof literal === "string") {
       known.set(name, evaluated === undefined ? inputOf(name, literal, scope)
@@ -2142,6 +2231,7 @@ const readJob = (workflow: WorkflowContext, key: string, raw: unknown): Readonly
     told: [],
     outcomes: new Set(),
     setupNames: new Set(),
+    exportedNames: new Set(),
     zigCacheDirs: false,
     python: false,
     keeps: [],

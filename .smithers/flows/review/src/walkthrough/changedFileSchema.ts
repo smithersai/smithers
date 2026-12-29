@@ -19,7 +19,11 @@ export const ChangedFile = Schema.Struct({
   deletions: withDefault(Schema.Number, 0),
   diff: withDefault(Schema.String, ""),
   reviewed: withDefault(Schema.Boolean, false),
-  excludeReason: withDefault(Schema.String, "")
+  excludeReason: withDefault(Schema.String, ""),
+  /** The id of this file's edit (`editId`), which a later walkthrough compares with its own. */
+  edit: Schema.optional(Schema.String),
+  /** How the edit compares with the previous walkthrough of the same change, when there is one. */
+  since: Schema.optional(Schema.Literals(["same", "edited", "new"]))
 })
 
 /**

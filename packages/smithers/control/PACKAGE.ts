@@ -1,4 +1,4 @@
-import { BuildAndCheckTypeScriptPackage, ImportRules, WorkspaceSources } from "@smthrs/repo-targets"
+import { BuildAndCheckTypeScriptPackage, ImportRules, TestSources, WorkspaceSources } from "@smthrs/repo-targets"
 /**
  * Standard package targets.
  *
@@ -9,6 +9,7 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/control"
 const workspaceSources = WorkspaceSources({ cwd })
+const testSources = TestSources({ cwd, imports: ["@smthrs/agent"] })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
   // The suite reads these package files beside its sources: docs and fixtures it holds the code to.
@@ -22,6 +23,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildA
   testEnv: { SMITHERS_TEST_BAIL: "0" },
   testProgram: Smithers.file("//packages/smithers/flows/database/scripts/test-matrix.mjs"),
   reads: [...Object.values(workspaceSources)],
+  testDeps: Object.values(testSources),
   cwd
 })
 
@@ -300,6 +302,7 @@ export const Package = Smithers.Package({
     postgresInventory,
     signalMutations,
     ...securityReview,
+    ...testSources,
     ...workspaceSources
   }
 })

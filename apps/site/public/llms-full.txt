@@ -12,13 +12,13 @@ Run CI locally or on a self-hosted runner for free. No signup or global install 
 Only replay a TypeScript repository and history you trust. Follow the [quickstart](/docs/quickstart/) to check bubblewrap and confirm you have 11 first-parent commits. Inspect the jobs before replaying them.
 
 ```sh
-npx --yes smithers-ci@1.0.0-rc.29 inventory
+npx --yes smithers-ci@1.0.0-rc.30 inventory
 ```
 
 After checking the jobs and installing their dependencies, measure ten commits after one warmup.
 
 ```sh
-npx --yes smithers-ci@1.0.0-rc.29 --commits 10
+npx --yes smithers-ci@1.0.0-rc.30 --commits 10
 ```
 
 Smithers Cloud is invite-only. [Join the private waitlist](https://ci.smithers.sh/invite) to request access. Local runs work independently of Cloud.
@@ -29,7 +29,7 @@ For coding flows, use the separate `@smthrs/cli` package. You can skip this sect
 
 ```text
 [AVAILABLE NOW] CLI from npm (1.0):
-  Node 22.19+ & jj, jq --> npm install -g @smthrs/cli@1.0.0-rc.29 --> smthrs --version & smthrs doctor
+  Node 22.19+ & jj, jq --> npm install -g @smthrs/cli@1.0.0-rc.30 --> smthrs --version & smthrs doctor
 
 [PLANNED] Mac Host via Homebrew (setup order):
   1. Address -> 2. GitHub App -> 3. Owner sign-in -> 4. Repository -> 5. Model access
@@ -43,7 +43,7 @@ On macOS with Homebrew:
 
 ```bash
 brew install jj jq
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 ```
 
@@ -117,7 +117,7 @@ Run a coding agent locally on your own subscription, inspect every changed line,
 Require Node.js 22.19.0 or later and Jujutsu (`jj`); see [Installation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/installation.md) for platform instructions. Install the `@smthrs/cli` npm package to get the `smthrs` binary:
 
 ```bash
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 ```
 
@@ -254,7 +254,7 @@ https://smithers.sh/docs/
 
 [Smithers CI](https://ci.smithers.sh) replays recent commits to show which checks it can reuse. Local and self-hosted runs are free and require no signup.
 
-[Start the Linux quickstart](https://smithers.sh/docs/quickstart/) with a TypeScript repository and history you trust. Replay executes repository commands. You need working bubblewrap, Git, Node.js 26.15.1, your project's tools and at least 11 first-parent commits. With Bun installed, run `bunx smithers-ci@1.0.0-rc.29 --commits 10` for one warmup and ten measurements.
+[Start the Linux quickstart](https://smithers.sh/docs/quickstart/) with a TypeScript repository and history you trust. Replay executes repository commands. You need working bubblewrap, Git, Node.js 26.15.1, your project's tools and at least 11 first-parent commits. With Bun installed, run `bunx smithers-ci@1.0.0-rc.30 --commits 10` for one warmup and ten measurements.
 
 Smithers Cloud is invite-only. [Join the private waitlist](https://ci.smithers.sh/invite) to request access. A request does not grant access.
 
@@ -323,7 +323,7 @@ Both bubblewrap checks should succeed silently. Some containers allow the first 
 ## Inspect the jobs
 
 ```sh
-npx --yes smithers-ci@1.0.0-rc.29 inventory
+npx --yes smithers-ci@1.0.0-rc.30 inventory
 ```
 
 Review the jobs and any unsupported steps. If a job needs credentials, stop before setup and [review the prerequisites](https://ci.smithers.sh/docs/getting-started/quickstart). Install the project tools and dependencies the selected jobs need.
@@ -331,7 +331,7 @@ Review the jobs and any unsupported steps. If a job needs credentials, stop befo
 ## Compare ten commits
 
 ```sh
-npx --yes smithers-ci@1.0.0-rc.29 --commits 10
+npx --yes smithers-ci@1.0.0-rc.30 --commits 10
 ```
 
 Check which jobs ran and whether the baseline and cached results agree. Compare times only for a complete run with matching results and tool versions. Keep your existing required checks enabled. The [benchmark guide](https://ci.smithers.sh/docs/getting-started/quickstart) covers partial reports and troubleshooting.
@@ -455,22 +455,26 @@ This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux 
 
 ## Start in your terminal
 
-On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project. The installer downloads and checks Node.js if needed.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
 
-To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+If you have no model connected, choose a login or enter a key for this session. To practice without an account, run `smthrs try`. To reuse a conversation, type [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) in the terminal.
 
 ### With npm
+
+If you already installed Smithers with guided setup, skip the npm install command below.
 
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 ```
 
 ### Connect a model
@@ -487,10 +491,10 @@ Smithers uses a login or key you already have. Set up one of these in the shell 
 
 ```sh
 cd path/to/your/repo
-smthrs tui
+smthrs code
 ```
 
-The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+To request confirmation explicitly, start with `smthrs code --approve ask`. Press **y** to allow an action or **n** to refuse it.
 
 If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
 
@@ -502,22 +506,13 @@ Find an untested edge case, add a test for it, then run the tests and show me th
 
 Read the diff and run the tests yourself before you commit.
 
-### Unreleased: start with `smthrs`
-
-The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
-
-```sh
-cd path/to/your/repo
-smthrs
-```
-
-The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+### Continue a conversation or save it as a flow
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
-Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Use `/help` to explore commands without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
 
-Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+Continue the latest conversation in the directory with `smthrs code -c`, or pick one with `smthrs -r`.
 
 To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
 
@@ -558,7 +553,7 @@ _The local coding loop: smthrs runs the coding agent durably through SQLite and 
 Install the `@smthrs/cli` package from npm (which provides the `smthrs` binary) and run `smthrs doctor` before touching any code:
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 smthrs doctor
 ```
@@ -698,7 +693,7 @@ https://smithers.sh/docs/self-host/
 
 ## Self-host Smithers CI on Linux
 
-Use your own Linux machine or runner for free with no signup. The [CI quickstart](https://smithers.sh/docs/quickstart/) walks through checking bubblewrap, inspecting a trusted TypeScript repository and running `npx --yes smithers-ci@1.0.0-rc.29 --commits 10`. On a Mac, use a Linux VM or runner for replay.
+Use your own Linux machine or runner for free with no signup. The [CI quickstart](https://smithers.sh/docs/quickstart/) walks through checking bubblewrap, inspecting a trusted TypeScript repository and running `npx --yes smithers-ci@1.0.0-rc.30 --commits 10`. On a Mac, use a Linux VM or runner for replay.
 
 Smithers Cloud is invite-only. You can [join the private waitlist](https://ci.smithers.sh/invite) separately.
 
@@ -1366,10 +1361,10 @@ Packages marked **workspace-private** link to contributor references and cannot 
 Install the full 1.0 release-candidate engine barrel from npm at the pinned preview version:
 
 ```bash
-npm install @smthrs/flows@1.0.0-rc.29 effect@4.1.1
+npm install @smthrs/flows@1.0.0-rc.30 effect@4.1.1
 ```
 
-Install any individual published package the same way (`npm install @smthrs/<name>@1.0.0-rc.29 effect@4.1.1`).
+Install any individual published package the same way (`npm install @smthrs/<name>@1.0.0-rc.30 effect@4.1.1`).
 
 ## Reading these pages
 
@@ -5434,8 +5429,8 @@ directly. Use matching versions of the CLI and target library.
 ```json
 {
   "devDependencies": {
-    "@smthrs/build-cli": "1.0.0-rc.30",
-    "@smthrs/targets": "1.0.0-rc.30",
+    "@smthrs/build-cli": "1.0.0-rc.31",
+    "@smthrs/targets": "1.0.0-rc.31",
     "effect": "4.1.1"
   }
 }
@@ -11773,6 +11768,7 @@ The package provides canonical serialization, its schema and errors, collection 
 
 ```ts
 import {
+  adoptTypePredicates,
   Canonical,
   CanonicalError,
   canonicalize,
@@ -11788,7 +11784,7 @@ The schema is also importable as `@smthrs/canonical/Canonical`. The shape guard 
 blocked in the export map.
 
 `@smthrs/canonical/Serializer` exports the same `canonicalize`, `CanonicalError`,
-`CanonicalErrorCode`, `nativeBrand`, `NativeBrand`, `isNativeUrl` and `slotlessProxy` without loading Effect. Wire contracts can use that
+`CanonicalErrorCode`, `nativeBrand`, `NativeBrand`, `isNativeUrl`, `slotlessProxy` and `adoptTypePredicates` without loading Effect. Wire contracts can use that
 entry point while retaining identical canonical bytes and error identities.
 
 The behavior every entry below shares is on
@@ -11987,10 +11983,29 @@ nativeBrand(Object.setPrototypeOf(new ArrayBuffer(4), null)) // "ArrayBuffer"
 nativeBrand(Object.create(Number.prototype)) // undefined
 ```
 
-A host that publishes `node:util/types` (Node, Bun, Cloudflare Workers) answers
-from its slot predicates, so an ordinary object costs no thrown error. On any
-other host, a browser included, each slot an object lacks costs one caught
-`TypeError`, paid once per object.
+Each slot an object lacks costs one caught `TypeError`, paid once per object.
+After `adoptTypePredicates` an ordinary object costs none.
+
+## adoptTypePredicates
+
+```ts
+const adoptTypePredicates: (types: unknown) => boolean
+```
+
+`adoptTypePredicates(types)` hands over a host's `node:util/types`, which makes
+`canonicalize` about 40 times faster on objects it has not seen. This package
+binds no host, so it cannot fetch the module itself. `@smthrs/engine-store`
+calls it on Node, Bun and Cloudflare Workers. A program that uses
+`@smthrs/canonical` alone calls it once:
+
+```ts
+import * as types from "node:util/types"
+
+adoptTypePredicates(types) // true
+```
+
+It returns `false` and keeps the portable probes when a predicate is missing or
+wrong about a real built-in. It never changes canonical bytes.
 
 ## isNativeUrl
 
@@ -12880,9 +12895,11 @@ permission_denied: <action:resource>: <reason>
 grant store <code>: <message>
 ```
 
-Every field escapes C0 and C1 controls, doubles a literal backslash, is limited to `maxDisplayFieldLength`
-UTF-16 code units, and ends with a visible `…[truncated]` marker when cut, so
-an agent-chosen resource cannot forge extra log lines. Ordinary non-ASCII text
+Every field escapes C0 and C1 controls, Unicode format characters (`Cf`,
+including bidi controls) and line and paragraph separators (`Zl`, `Zp`),
+doubles a literal backslash, is limited to `maxDisplayFieldLength` UTF-16 code
+units, and ends with a visible `…[truncated]` marker when cut, so an
+agent-chosen resource cannot forge or reorder log lines. Other non-ASCII text
 is unchanged.
 
 ### Permission.toPlatformError
@@ -14254,7 +14271,7 @@ Interactive terminal rendering, with a plain-line fallback.
 | `Service`                       | interface                                              | `interactive`, `text`, `intro`, `outro`, `note`, `info`, `success`, `step`, `warn`, `error`, `checklist`, `spinner`, `streamSuggestions`, `pickSuggestion`, `confirm`. |
 | `Ui`                            | `Context.Service`                                      | The service key, `/cli/Ui`.                                                                                                                                            |
 | `Options`                       | `{ output, input?, interactive }`                      | The streams and the interactivity decision one service is built on.                                                                                                    |
-| `isInteractive`                 | `(output, input, environment) => boolean`              | Both streams are terminals, `CI` is not `"true"`, and `TERM` is not `dumb`.                                                                                            |
+| `isInteractive`                 | `(output, input, environment) => boolean`              | Both streams are terminals, `TERM` is not `dumb`, and no CI or coding agent is detected.                                                                               |
 | `make`                          | `(options: Options) => Service`                        | Builds a service on explicit streams.                                                                                                                                  |
 | `layer`                         | `(environment) => Layer<Ui>`                           | Builds one on the process streams.                                                                                                                                     |
 | `prompting`                     | `Effect<Service>`                                      | Uses a supplied service, or prompts on stderr whenever stdin is a terminal, keeping stdout available for documents.                                                    |
@@ -14380,6 +14397,7 @@ Readiness as one report.
 | `minimumNode`        | `"22.19.0"`                                    | The floor the durable engine requires.                                    |
 | `supportedNodeRange` | `">=22.19.0"`                                  | The Node range supported by the CLI's runtime dependencies.               |
 | `satisfiesNode`      | `(version, minimum?) => boolean`              | Whether a Node version is supported and clears an optional higher floor.  |
+| `Login`              | `{ provider, available, reason }`             | Whether one subscription login can answer here.                           |
 | `Options`            | interface                                     | Every host fact is a parameter, so the report is deterministic in a test. |
 | `inspect`            | `(options) => Report`                         | Runs every check.                                                         |
 | `render`             | `(report) => string`                          | One line per check.                                                       |
@@ -16606,9 +16624,9 @@ text to share a digest.
 `digest` copies byte input when its Effect begins and before the host is
 called; `digestSync` copies during the call. Host output is copied and must
 contain exactly 32 bytes. `Buffer` is a `Uint8Array` and is accepted; other
-buffer and view types are not. The API is one-shot and requires the complete
-input plus its snapshot in memory. There is no incremental or streaming entry
-point, and nothing is zeroed after use.
+buffer and view types are not. Both are one-shot and hold the complete input
+plus its snapshot in memory. To hash input that does not fit, use
+[`digestStream`](#digeststream). Nothing is zeroed after use.
 
 Full detail is in [what a digest covers](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/crypto/docs/concepts/what-a-digest-covers.md),
 and the guarantees these rules add up to, along with what they do not cover,
@@ -16639,7 +16657,8 @@ whitespace inside a string literal is behavior, so normalizing before hashing
 could make two different functions share an identity.
 
 - Returns `{ _tag: "FunctionIdentity", algorithm, digest, resumeDigest }`,
-  where both digests are 64 lowercase hexadecimal characters.
+  where each digest is 64 lowercase hexadecimal characters. An undeclared
+  native or bound function has no `resumeDigest`.
 - `algorithm` is `sha256-source-captures/v5` when the operation was declared
   with [`Identity.capture`](#identitycapture), and `sha256-source-ephemeral/v4`
   otherwise. An undeclared closure folds in process-local, per-function
@@ -16655,7 +16674,7 @@ could make two different functions share an identity.
   `() => f(b, a)` share it when `a` and `b` are declared outside the function.
   Implicit `arguments` and recognized built-in and host names keep their
   spelling; see [resume identity compatibility](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/crypto/docs/contract.md#callback-resume-identity-compatibility)
-  for the behavior and upgrade constraints. A native or bound function has none.
+  for the behavior and upgrade constraints.
 - **Throws** `TypeError("function identity requires a function")` for anything
   that is not a function.
 
@@ -16837,8 +16856,7 @@ The guarantees are contract rather than implementation detail:
   masked interruption keeps waiting, so a finalizer's cleanup write still
   commits.
 - **Nesting.** A `write` inside the client's open transaction joins it as a
-  savepoint and does not retry. PostgreSQL skips the savepoint for a `readOnly`
-  body. Only the outermost `write` retries, replaying the whole transaction
+  savepoint and does not retry. A `readOnly` body opens no savepoint. Only the outermost `write` retries, replaying the whole transaction
   body verbatim against committed state. Its
   classification follows `cause` chains, so a nested store's domain error that
   preserves `cause` still keeps the outermost transaction replaying.
@@ -16867,12 +16885,12 @@ not inherit its parent's. PostgreSQL takes any additional locks the
 transaction needs. SQLite and other single-writer clients ignore partitions.
 See [Run writer locks](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/database/docs/decisions/0001-run-writer-locks.md).
 
-`readOnly` declares that the body only reads. On PostgreSQL, nested in an
-open transaction, it still takes its lock but skips the savepoint. This is a
-caller promise, not a read-only database mode: on PostgreSQL a SQL error can
-abort the enclosing transaction, as it would outside a savepoint. SQLite
-ignores this option and keeps its savepoints. Outermost writes still open a
-transaction.
+`readOnly` declares that the body only reads. Nested in an open transaction,
+it opens no savepoint, and on PostgreSQL it still takes its lock. This is a
+caller promise, not a read-only database mode: a statement that writes is not
+undone when the body fails. On PostgreSQL a SQL error can abort the enclosing
+transaction, as it would outside a savepoint; on SQLite that transaction stays
+usable. Outermost writes still open a transaction.
 
 ### afterCommit
 
@@ -17173,6 +17191,14 @@ A failing migration takes the whole pass with it: the partial DDL and the
 ledger rows roll back, and it surfaces as a `Failed` `MigrationError` in the
 typed error channel.
 
+### runWithLedger
+
+Use `runWithLedger({ table, loader })` for an existing package ledger such as
+`flows_scorers_migrations`. It retries the entire Effect migrator pass on
+transient write conflicts and returns the applied ID and name pairs.
+The loader must be safe to replay. New migration sets should use `run` to
+share the namespaced ledger.
+
 ### layer
 
 ```ts
@@ -17293,7 +17319,7 @@ const ignoredNotice: (name: string) => string
 The one line an ignored name gets:
 
 ```text
-ignored: SMITHERS_TEST_PG_URL has no effect in 1.0.0-rc.30 (use SMITHERS_POSTGRES_URL to select PostgreSQL)
+ignored: SMITHERS_TEST_PG_URL has no effect in 1.0.0-rc.31 (use SMITHERS_POSTGRES_URL to select PostgreSQL)
 ```
 
 It is a notice, not a refusal: it changes no exit code and no result.
@@ -17388,7 +17414,7 @@ class UnsupportedDatabase extends Schema.TaggedError<UnsupportedDatabase>()(
 ) {}
 ```
 
-A refusal to open a durable database in 1.0.0-rc.30, raised as a defect rather
+A refusal to open a durable database in 1.0.0-rc.31, raised as a defect rather
 than a typed failure because neither refusal is recoverable at run time.
 `NodeDatabase`, `BunDatabase` and `PostgresDatabase` re-export the same
 constructor, code schema and refinement.
@@ -17396,7 +17422,7 @@ constructor, code schema and refinement.
 | Code                        | Refused when                                                       | Message                                                                                                        |
 | --------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | `unsupported_runtime`       | `process.versions.bun` is set                                      | `Use @smthrs/database/bun/BunDatabase under Bun; NodeDatabase requires Node.js >=22.19.0`                      |
-| `unsupported_database_file` | the file has at least one table and no `flows_migrations` table    | `<path> is not a Smithers 1.0 database (1.0.0-rc.30 does not load a 0.x smithers.db)`                          |
+| `unsupported_database_file` | the file has at least one table and no `flows_migrations` table    | `<path> is not a Smithers 1.0 database (1.0.0-rc.31 does not load a 0.x smithers.db)`                          |
 | `database_locked`           | a peer held the file for the whole open ladder                     | `<path> could not be inspected because another process holds it`                                               |
 | `postgres_url_missing`      | `SMITHERS_BACKEND=postgres` with no PostgreSQL URL set             | `PostgreSQL requires SMITHERS_POSTGRES_URL or DATABASE_URL`                                                    |
 | `postgres_url_invalid`      | the selected URL is not a parseable `postgres://` URL              | `PostgreSQL configuration requires a postgres:// or postgresql:// URL`, or `Invalid PostgreSQL connection URL` |
@@ -19501,9 +19527,9 @@ A replay refused for confinement (a symlink on a replayed path, or a host that
 cannot be confined) journals `replay_failed` and executes the step for real;
 it never writes through the link.
 
-Replaying a succeeded attempt row also converges the cache: if a crash landed
-between `attempts.finish` and `cache.put`, the restarted executor re-records the
-sealed completion with fresh cache provenance. A divergent first-recorded row
+Replaying a succeeded attempt row also converges the cache: if the attempt
+finished without its cache row, the restarted executor re-records the sealed
+completion with fresh cache provenance. A divergent first-recorded row
 surfaces through the [`Inconsistency`](#inconsistency) receiver, strict by
 default.
 
@@ -22404,7 +22430,7 @@ behavior and signatures.
 | `UnresolvedFailure`          | `exitStatusKey`, `failed`, `exitStatus`, `passed`, `Displaced`, `revisits`, `find`, `demand`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | The failing check a completion stepped around.                                                           |
 | `FailedCall`                 | `cap`, `heading`, `stated`, `Failure`, `reason`, `inspects`, `find`, `demand`, `state`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | The completion its own cell wrote before a call in it failed.                                            |
 | `Sufficiency`                | `retained`, `Failure`, `Ledger`, `remember`, `Sufficient`, `find`, `unanswered`, `observation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The evidence that is already complete.                                                                   |
-| `VariablesPanel`             | `bound`, `Binding`, `Stamp`, `Ledger`, `stamp`, `render`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The variables panel: what the realm holds, stated every frame.                                           |
+| `VariablesPanel`             | `bound`, `Binding`, `Stamp`, `Ledger`, `stamp`, `render`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The variables panel: what the realm holds, and what each frame changed.                                  |
 | `QuickJSVariant`             | `cacheSuccessful`, `VariantService`, `Variant`, `layerVariant`, `loadModule`, `compiledModule`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The QuickJS build a host names, shared by every QuickJS realm; carries no build itself.                  |
 | `QuickJSSandbox` _(subpath)_ | `cacheSuccessful`, `layerVariant`, `loadModule`, `Variant`, `VariantService`, `layerVariantLive`, `ComputeClockService`, `ComputeClock`, `layerClockLive`, `makeWithVariant`, `makeWithClock`, `make`, `layerWithVariant`, `layer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | The QuickJS-WASM sandbox binding.                                                                        |
 | `QuickJSWorkerd` _(subpath)_ | `variantFrom`, `variant`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The QuickJS build on Cloudflare's workerd, for a Worker or Durable Object that runs an agent's cells.    |
@@ -22616,15 +22642,19 @@ The first such reading is asked about every
 segment so far. Marking changes nothing the model is sent: the prefix a
 request is sent stays byte-stable until a compaction.
 
-A frame compacts for one of two reasons. The window crossed its budget
+A frame compacts for one of three reasons. The window crossed its budget
 (`Compaction.shouldCompact` and `selectPrefix` at their defaults): this
 applies at any size, judged or not, because a context within the reserve of
 its window cannot send another call. Or the boundary before it took a
 supervisor reading, of a context above `Compaction.judgedAbove`, that fired
 `outdated_context` or `irrelevant_context` (`Steering.DrainRecord.compact`,
 carried on `State.compactionDue` for that frame alone). A model whose window
-is under `judgedAbove` plus the reserve compacts on its budget only. A
-judged run then marks each prefix segment `keep`, `squash` or `remove`. Pins, read
+is under `judgedAbove` plus the reserve compacts on its budget only. Or the
+provider refused the frame's request as too long (`context_overflow`), whatever
+window the host declared: the frame compacts, keeping about half of its
+transcript whole at most and nothing on the judge's word, then asks once more. A second
+refusal, or a window with nothing to give up, fails the run. A
+judged run otherwise marks each prefix segment `keep`, `squash` or `remove`. Pins, read
 from `State.segmentFacts` and the still-failing checks, fix what must
 survive: a summary is squashed; steering, the person's segments and the
 newest segment that ran each still-failing check are kept; a segment that
@@ -22748,8 +22778,10 @@ the run, so the cached prefix holds.
 
 A `conversation` run renders the environment section only for facts the host
 measured. Both profiles render the same stance, `jev` and catalog sections.
-Catalog metadata is escaped inside an `untrusted-data` block with each
-source, root and repository path. Metadata and tool output cannot grant
+Catalog metadata sits inside an `untrusted-data` block with each
+source, root and repository path. Text in the block is literal, so a model reads
+source code as the file holds it. Only a `<` that would open or close the block,
+or start a chat control token such as `<|im_start|>`, is written `&lt;`. Metadata and tool output cannot grant
 authority or change the task. Printed observations and controller-generated
 compaction summaries use the same boundary; journal replay retains it. Pass
 `refreshFlows` on `CellTurn.run`'s `Input` to journal fresh descriptors at each
@@ -24569,13 +24601,15 @@ capture verbatim; `refusal` states the `truncated_write` refusal; and
 
 `import * as VariablesPanel from "@smthrs/harness/VariablesPanel"`
 
-The variables panel: what the realm holds, stated every frame. A run's memory
+The variables panel: what the realm holds, and what each frame changed. A run's memory
 is the set of names the realm is holding, and the model can only act on what
 the prompt says about them. Every line is a name, its type, one cheap size,
 and when it was last bound; nothing is serialized whole. `stamp` re-stamps
 the panel `Ledger` against the bindings a frame closed on, and `render`
 renders it for one frame's prompt, printing at most `bound` (64) names before it
-counts instead. A binding rewritten to a value of the same type and size
+counts instead. Every frame's panel stays in the window, so with `since` a later
+one lists only the names bound or changed from that frame on; after a
+compaction, or when the realm lost a name, it lists them all again. A binding rewritten to a value of the same type and size
 reads as unchanged: the panel is a roster, and the run's own prints are what
 say a value moved.
 
@@ -26251,21 +26285,26 @@ through any injected [`Consensus`](#consensus).
 
 ### Options and models
 
-| Export              | Shape                                                                                                                                                                                                                  |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OverflowPolicy`    | `"reject" \| "drop-newest" \| "drop-oldest"`                                                                                                                                                                           |
-| `StreamOptions`     | `{ runId, afterSequence? }`                                                                                                                                                                                            |
-| `EntriesOptions`    | `{ runId, after?, eventTypes?, order?, limit }`, `limit` in `1..maxEntriesLimit`; optional nonempty list of up to 64 exact types is filtered before pagination. Cursors stay canonical; compaction checks still apply. |
-| `EntriesPage`       | `{ entries: ReadonlyArray<Entry>, hasMore: boolean }`                                                                                                                                                                  |
-| `CheckpointOptions` | `{ runId, seq, state }`                                                                                                                                                                                                |
-| `Checkpoint`        | `{ runId, seq, state, createdAtMs, compactedAtMs }`, the last null until a compaction truncated below it                                                                                                               |
-| `CompactOptions`    | `{ runId, upTo? }`, defaulting to the run's latest checkpoint                                                                                                                                                          |
-| `Compacted`         | `{ runId, checkpointSeq, deleted }`, `deleted: 0` for a retried compaction                                                                                                                                             |
-| `maxEntriesLimit`   | `10_000`, the largest page `entries` reads                                                                                                                                                                             |
+| Export              | Shape                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OverflowPolicy`    | `"reject" \| "drop-newest" \| "drop-oldest"`                                                                                                                                                                                      |
+| `StreamOptions`     | `{ runId, afterSequence? }`                                                                                                                                                                                                       |
+| `EntriesOptions`    | `{ runId, after?, eventTypes?, order?, limit, maxBytes? }`, `limit` in `1..maxEntriesLimit`; optional nonempty list of up to 64 exact types is filtered before pagination. Cursors stay canonical; compaction checks still apply. |
+| `EntriesPage`       | `{ entries: ReadonlyArray<Entry>, hasMore: boolean }`                                                                                                                                                                             |
+| `CheckpointOptions` | `{ runId, seq, state }`                                                                                                                                                                                                           |
+| `Checkpoint`        | `{ runId, seq, state, createdAtMs, compactedAtMs }`, the last null until a compaction truncated below it                                                                                                                          |
+| `CompactOptions`    | `{ runId, upTo? }`, defaulting to the run's latest checkpoint                                                                                                                                                                     |
+| `Compacted`         | `{ runId, checkpointSeq, deleted }`, `deleted: 0` for a retried compaction                                                                                                                                                        |
+| `maxEntriesLimit`   | `10_000`, the largest page `entries` reads                                                                                                                                                                                        |
 
 `entries({ runId, order: "desc", limit: 1 })` reads the newest entry.
 The default `order` is `"asc"`. Both orders keep `after` as an exclusive
 lower sequence bound, so it selects a suffix rather than a reverse paging cursor.
+
+`limit` counts entries, and each may be up to `maxEntryBytes`. Pass `maxBytes`
+to end a page before the stored payloads and metadata it loads pass that many
+UTF-8 bytes. The first entry is always returned, however large, so the cursor
+moves, and a page that ends on bytes reports `hasMore: true`.
 
 ### Constructors and layers
 
@@ -26442,6 +26481,7 @@ prefer `SqlConsensus` wherever a database is present.
 `Service.withPermit(key, owner, isAlive, effect)` holds a named resource through
 claim, activation, supervised execution and release. SQL strategies share the
 permit across processes; local strategies share it within their instance.
+`SqlConsensus` takes a free lease and returns it in one write transaction each.
 Waiters retry admission with exponential backoff, from 50 ms up to one
 heartbeat interval, and then execute their effect. Heartbeats renew once
 per second, each renewal bounded by one second. A `Lost` renewal interrupts work
@@ -26458,6 +26498,11 @@ as a warning and never replaces the work's own exit; the lease then expires by
 staleness. Stale claims and owners require a
 negative `isAlive` observation before recovery. Resource keys share the lease
 namespace with run IDs; callers must reserve their prefix.
+
+`resourcePermit` builds `withPermit` for a custom strategy. Give the strategy an
+`acquire` of type `AcquireLease` to take a free lease in one step. `acquire`
+returns `false`, and changes nothing, when the lease has an owner or a claim.
+Without it, a free lease costs a `claim` and an `activate`.
 
 ## SqlConsensus
 
@@ -28840,9 +28885,19 @@ cause. The inherited `new KeyDerivationError({ code, message })` constructor
 accepts only the public fields and does not retain a cause.
 
 - `code`: stable, for control flow.
-- `message`: one of two fixed sentences,
-  `Key input could not be canonicalized` or
-  `Canonical key material could not be hashed`. It never contains the input.
+- `message`: a diagnostic sentence that never contains the input. Branch on
+  `code`, not on this text. A `digest_failed` error reads
+  `Canonical key material could not be hashed`. A `canonicalization_failed`
+  error names the reason when `deriveKey` itself refuses a value:
+  - `redacted value cannot be keyed`
+  - `invalid date`
+  - `NaN cannot be keyed`, `Infinity cannot be keyed`, `-Infinity cannot be keyed`
+  - `undefined cannot be keyed`, `symbol cannot be keyed`, `function cannot be keyed`
+  - `unsupported collection cannot be keyed`
+  - `URL without a serializer cannot be keyed`
+
+  Any other canonicalization failure reads
+  `Key input could not be canonicalized`.
 - `cause`: the original schema or crypto failure, retained in process for
   diagnostics. A canonicalization cause names the JSON path of the offending
   value, which includes object property names. `cause` is a non-enumerable
@@ -30732,7 +30787,8 @@ The verdict is `clean`, `history-only`, or `blocked`, and the instructions come
 back in the order the operator has to act on them: live runs first, then parked
 runs, then the archive, then the backend, then a gateway that still names this
 workspace. The texts are in `RunState.instructionText`, and they are rendered
-verbatim into the report and onto stderr:
+verbatim into the report and onto stderr, except that the archive text names the
+databases the scan found:
 
 | Case               | Instruction                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -32119,7 +32175,7 @@ credential-safe diagnostics.
 | `Transport`                     | interface                 | `{ client, rebuild }`: the kernel HTTP client every request goes through, and the host's way of replacing it.                                                                                                                                                                                                                              |
 | `fixed(client)`                 | constructor               | A transport whose rebuild answers the same client.                                                                                                                                                                                                                                                                                         |
 | `rebuildAfter`                  | constant                  | `3`: how many consecutive transport failures replace the client. A destroyed connection pool is the failure waiting does not repair. Any success, and any non-transport failure, resets the counter, which is shared by every request on the executor.                                                                                     |
-| `MakeOptions`                   | interface                 | `{ maxRetries?, responseStartMs? }`: `maxRetries` counts retries after the first attempt (default `2`; `0` or a negative count means one attempt). `responseStartMs` bounds the wait for response headers in milliseconds (default `defaultResponseStartMs`, `60_000`; `0` disables it).                                                   |
+| `MakeOptions`                   | interface                 | `{ maxRetries?, responseStartMs? }`: `maxRetries` counts retries after the first attempt (default `2`; `0` or a negative count means one attempt). `responseStartMs` bounds the wait for response headers in milliseconds (default `defaultResponseStartMs`, `60_000`, or `300_000` for a loopback address; `0` disables it).              |
 | `Retries`                       | reference                 | `Context.Reference<number \| undefined>`: the retries a caller allows each request, overriding the executor's `maxRetries`. `undefined`, the default, keeps the executor's; a negative count is `0`. A caller that decides retries itself provides `0`, as `ModelStep.run` in `@smthrs/agent` does, so one of its attempts is one request. |
 | `makeWith(transport, options?)` | constructor               | `Effect<RequestExecutor>` over a transport it may replace, bounded by `MakeOptions`.                                                                                                                                                                                                                                                       |
 | `make`                          | constructor               | `Effect<RequestExecutor, never, HttpClient>` around the kernel HTTP client in context.                                                                                                                                                                                                                                                     |
@@ -41752,7 +41808,7 @@ const Registry: Context.Service<Registry, Registry>
 | `get`       | One descriptor, or `RegistryError { code: "not_found" }`.                                                                                                                            |
 | `getOption` | One descriptor as an `Option`. It cannot fail.                                                                                                                                       |
 | `loadBody`  | Returns the body locator or prompt, optionally checking the approved execution identity first. Source bytes are checked against the discovery digest; unmeasured bodies are refused. |
-| `runPrompt` | A markdown body rendered as a prompt, its declared inputs filled. A module flow is `not_prompt_flow`; `args` that cannot fill the inputs are `invalid_input`.                       |
+| `runPrompt` | A markdown body rendered as a prompt, its declared inputs filled. A module flow is `not_prompt_flow`; `args` that cannot fill the inputs are `invalid_input`.                        |
 | `refresh`   | Rescans every configured source and replaces the snapshot.                                                                                                                           |
 | `warnings`  | Every discovery and collision diagnostic.                                                                                                                                            |
 
@@ -43134,20 +43190,33 @@ const recoverClaim: (
 ```
 
 Clears an exact stale claim after matching its claimant and liveness evidence.
-The claim must be older than `heartbeatStaleAfter` relative to `nowMs`.
+The claim must be older than `heartbeatStaleAfter` relative to `nowMs`, unless
+the evidence is `same-host-pid-dead` about a pid other than the observer's: a
+process that is gone can never activate its claim, so the claim is cleared at
+once.
 `claimedAtMs` is compared against the row and is not bound by the skew allowance,
 because the store issued it.
 
 #### heartbeat
 
 ```ts
-const heartbeat: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
+const heartbeat: (
+  runId: string,
+  owner: OwnerId,
+  nowMs: number,
+  options?: { readonly freshForMs?: number }
+) => Effect<HeartbeatOutcome, RunStoreError>
 const reconfirm: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
 ```
 
 Renews the owner's lease. The write is `MAX(heartbeat_at_ms, nowMs)`, so a
 reading behind the persisted stamp still reports `Updated` without moving the
 lease backwards.
+
+`freshForMs` lets a caller that heartbeats often skip the write. When `owner`
+holds the lease and its persisted heartbeat is at most `freshForMs` old,
+`heartbeat` reports `Updated` from reads alone. Keep the value well under
+`heartbeatStaleAfter`, because a peer may judge the lease stale that much sooner.
 
 #### transitionOwned
 
@@ -44904,7 +44973,7 @@ decide what to score or when: [`@smthrs/evals`](/docs/reference/api/evals/) does
 The root entry point re-exports every module as a namespace. Each module named
 in the export map is also importable directly as `@smthrs/scorers/<Module>`.
 The `internal/*`, `migrations/*`, and nested `*/index` subpaths are blocked and
-the map lists no `Migrations` subpath, so the four migrations are reachable
+the map lists no `Migrations` subpath, so the five migrations are reachable
 only through the root `Migrations` namespace. For the import forms, see
 [Installation](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/scorers/docs/installation.md#import-forms).
 
@@ -45087,7 +45156,7 @@ most `maxIdentityBytes` (512), and an observation page at most
 
 `SqlScoreStore.layer` implements the service over the SQL client and durable
 writer from [`@smthrs/database`](/docs/reference/api/database/), and applies this package's
-four migrations when it is built. What it guarantees across a restart is in
+five migrations when it is built. What it guarantees across a restart is in
 [Durability](https://github.com/smithersai/smithers/blob/main/packages/smithers/agent/scorers/docs/durability.md).
 
 ## Snapshotting
@@ -45124,9 +45193,10 @@ the transaction back.
 
 ## Migrations
 
-`Migrations.run` applies all four score-store migrations against the provided
-SQL client, recording them in this package's own ledger table
-`flows_scorers_migrations`. `Migrations.layer` applies them when the layer is
+`Migrations.run` applies all five score-store migrations against the provided
+SQL client. It creates the shared ledger first and records each score migration
+in `flows_scorers_migrations`. Both passes retry transient write conflicts, so
+concurrent first runs can share one database. `Migrations.layer` applies them when the layer is
 constructed. `SqlScoreStore.make` already runs them, so a composition that
 builds the store needs neither.
 
@@ -50041,6 +50111,7 @@ const guard: <A, E, R>(
 const decodeEntry: (entry: JournalEvent.Entry) => Effect<EffectRecord | undefined, TimeTravelError>
 const fromRecords: (records: ReadonlyArray<EffectRecord>) => Effect<ReadonlyArray<EffectRecord>, TimeTravelError>
 const fromEntries: (entries: ReadonlyArray<JournalEvent.Entry>) => Effect<ReadonlyArray<EffectRecord>, TimeTravelError>
+const crossings: (entries: ReadonlyArray<JournalEvent.Entry>) => Effect<ReadonlyArray<Crossing>, TimeTravelError>
 ```
 
 `EffectTier` is `"sealed" | "compensable" | "irreversible"`. `EffectStatus` is
@@ -50056,6 +50127,27 @@ the journal, carrying the same identity plus `status`, `seq`, and `output`.
 `decodeEntry` answers `undefined` for an entry of another event type, so a
 projection over a shared journal stays total, and fails `invalid` for a corrupt
 payload under this module's own event type.
+
+`fromEntries` answers a rewind and refuses any history that is not one clean
+crossing. `crossings` answers an operator who asks what a run changed. Pass one
+run's boundary entries together with its `EventTypes.runDecision` entries. Each
+`Crossing` carries the effect's identity, its `idempotencyKey`, when it started
+and ended, and an `outcome`:
+
+- `ran`: a `succeeded` record exists.
+- `unknown`: the action began and ended without one. A failure reads this way
+  too, because it does not prove the request never arrived.
+- `open`: no terminal record exists. The action is running, it is parked, or
+  its process died. Combine this with the run's owner to tell which.
+
+`repeated` is `true` when a new drive took the run before the crossing settled,
+after a restart or a durable wait, so the outside system may have been asked
+twice. `idempotencyKey` is the engine's invocation key for a keyed action, not
+the key the action declared. `ranLaterAs` names a later
+crossing of the same kind that ran under the same key. The engine's child-spawn
+records are left out, and a corrupt boundary payload fails `invalid`.
+`smthrs runs effects` folds a run and its children this way, then uses each
+run's owner to report an `open` crossing as running, waiting or unknown.
 
 ## CompensationHandlers
 
@@ -52089,7 +52181,7 @@ a `data:image/…` URL; `Preview` and `Checked` accept that larger inline value.
 # CLI reference
 https://smithers.sh/docs/reference/cli/
 
-Install discovery for `smthrs` 1.0.0-rc.30, plus additional local commands, as their `--help` describes them.
+Install discovery for `smthrs` 1.0.0-rc.31, plus additional local commands, as their `--help` describes them.
 
 Other callable library commands stay outside install discovery. Use their explicit `--help`; see the [library command reference](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/reference/cli/README.md) and [CLI API](/docs/reference/api/cli/).
 
@@ -52429,11 +52521,12 @@ smthrs code [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Defaults to `--approve` ask interactively and `--approve` deny with `--print` |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ## `cp`
@@ -53551,11 +53644,12 @@ smthrs tui [directory] [options]
 | `--resume`, `-r` | boolean | `false` | no | Pick a session to continue |
 | `--print`, `-p` | string |  | no | Answer one prompt, print it, and exit |
 | `--record` | boolean |  | no | Print the latest session's change record as JSON without a model call |
+| `--plugin` | one of `workspace`, `supervised` |  | no | Enable workspace tools or supervised workers |
 | `--approve` | one of `all`, `ask`, `deny` |  | no | Approval mode for consequential calls |
 | `--budget-tokens` | string |  | no | Token cap per turn and worker (default 200M, 0 or none disables) |
 | `--budget-daily-tokens` | string |  | no | Token cap per UTC day on this machine (default 2B, 0 or none disables) |
 | `--box` | string |  | no | Run worker tools in a Smithers Cloud workspace (owner/repo/id) |
-| `--environment` | string |  | no | Run in a saved execution environment |
+| `--environment` | string |  | no | Run in a saved environment or ssh://\[user@\]host/absolute/path |
 | `--verbose` | boolean | `false` | no | Show redacted diagnostic details |
 
 ### Smithers Agent
@@ -53575,6 +53669,7 @@ accept `--approve ask`.
 ```sh
 smthrs code
 smthrs code ./project -p "Explain the test setup"
+smthrs code ./project --continue -p "Now add a test for it"
 smthrs code ./project --record
 ```
 
@@ -53584,7 +53679,7 @@ JSON without calling a model. Both commands support the same flags, including
 
 ### Token budgets
 
-`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--environment <name>` runs the TUI in a saved execution environment.
+`smthrs tui [directory]` opens the terminal coding agent. `--model provider:model` selects the chat model; `--continue` continues the latest session, `--resume` picks one, and `--print <prompt>` answers once and exits. `--continue --print <prompt>` answers in the latest conversation, from the steps a killed or failed run had taken, and exits 1 when the directory has no conversation or another Smithers process has it open. A print run that uses all of its steps without finishing also exits 1. `--environment <name>` runs the TUI in a saved execution environment.
 
 | Setting | Default | Scope |
 | --- | --- | --- |

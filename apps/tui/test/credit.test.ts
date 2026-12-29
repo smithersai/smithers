@@ -321,6 +321,7 @@ const fixture = (
       }))
   })
   const host = Host.make({
+    plugin: "supervised",
     cwd,
     environment: {
       OPENAI_API_KEY: "k",
@@ -364,6 +365,7 @@ const fixture = (
   }
 }
 
+// Allow the 20-second worker settlement check to report its own failure before Bun stops the test.
 describe("a worker whose model has no credit", () => {
   test("model-scoped terminal refusal leaves the healthy sibling selectable", async () => {
     const f = fixture(
@@ -390,7 +392,7 @@ describe("a worker whose model has no credit", () => {
     } finally {
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("temporary refusal recovers the primary's visible identity and last-answer attribution", async () => {
     const f = fixture(new Set(), sol, new Set(), new Map(), (id, count) => {
@@ -417,7 +419,7 @@ describe("a worker whose model has no credit", () => {
     } finally {
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("a final model-scoped refusal spends only the refused model", async () => {
     const f = fixture(
@@ -475,7 +477,12 @@ describe("a worker whose model has no credit", () => {
 
   test("a coordinator cell pins the person's named model through agent.delegate, and retry preserves it", async () => {
     const f = fixture(new Set(["anthropic"]), sol)
-    const coordinator = Host.make({ cwd: f.host.cwd, environment: {}, judge: ScriptedJudge.layerAll })
+    const coordinator = Host.make({
+      plugin: "supervised",
+      cwd: f.host.cwd,
+      environment: {},
+      judge: ScriptedJudge.layerAll
+    })
     const replay = join(f.host.cwd, "pin.jsonl")
     const input = { id: "named", title: "Review", prompt: "Review on Opus.", model: "opus", pinned: true }
     const cell = `const r = await ctx.call("agent.delegate", ${JSON.stringify(input)}); ctx.done(JSON.stringify(r))`
@@ -527,7 +534,7 @@ describe("a worker whose model has no credit", () => {
       await coordinator.dispose()
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("fails once naming the account, then later work skips it for a known-working model and says so", async () => {
     const f = fixture()
@@ -582,7 +589,7 @@ describe("a worker whose model has no credit", () => {
     } finally {
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("never replaces a model the person pinned: one they named, or one picked with m", async () => {
     const f = fixture()
@@ -626,7 +633,7 @@ describe("a worker whose model has no credit", () => {
     } finally {
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("falls back once: a stand-in that also has no credit fails the run instead of trying a third", async () => {
     const failing = new Set(["openai"])
@@ -650,7 +657,7 @@ describe("a worker whose model has no credit", () => {
     } finally {
       await f.dispose()
     }
-  })
+  }, 25_000)
 
   test("a failover for lack of credit says so, names the backup that failed last, and backups without credit are skipped", async () => {
     const f = fixture(new Set(["openai", "anthropic"]), sol)

@@ -129,6 +129,9 @@ export const run = (
     }
     const outcome = yield* Effect.result(MigrateCommand.runNode(migrateOptions, {
       environment,
+      // The seats every other verb resolves, so a signed-in Claude Code or
+      // Codex subscription migrates a project without an API key.
+      seats: (executor) => NodeControl.scopedSeatResolver(environment, executor),
       ...(options.verifyRead === undefined ? {} : { verifyRead: options.verifyRead }),
       ...(options.verifyUnconfined === undefined ? {} : { verifyUnconfined: options.verifyUnconfined }),
       evaluator: NodeControl.layerSeatEvaluator(environment).pipe(

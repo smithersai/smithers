@@ -20,6 +20,7 @@ import { type Actor, Sessions } from "../Actor.vibe"
 import * as Budget from "../branch/Budget.vibe"
 import * as Flows from "../Flows.vibe"
 import { runFlow } from "../test/flowHost.ts"
+import { captureLogs } from "../test/logLines.ts"
 import * as BillingApi from "./BillingApi.vibe"
 import * as Recovery from "./Recovery.vibe"
 import * as BillingFlows from "./BillingFlows.vibe"
@@ -747,8 +748,12 @@ describe("BillingStore, ComputeAccess, Budget settlement, and BillingFlows", () 
             UPDATE sandbox_generations
             SET started_at = now() - interval '300 seconds', billed_seconds = 60
             WHERE branch_id = ${"branch-paid"} AND generation = 1`
-          const ended = yield* Budget.ended("branch-paid", 1)
+          const debit = captureLogs()
+          const ended = yield* Budget.ended("branch-paid", 1).pipe(Effect.provide(debit.layer))
           expect(ended).toEqual({ paid: true, chargedMicroUsd: 100, balanceMicroUsd: 0, exhausted: true })
+          expect(debit.lines.filter((line) => line.message === "billing.compute.debit")).toEqual([
+            { message: "billing.compute.debit", level: "INFO", instance: "standard-1", amountMicroUsd: 100, exhausted: true },
+          ])
 
           // 6. Account below MIN_ADMIT_MICRO_USD reports computeAccess: "none"
           const emptyAcct = yield* BillingStore.accountState({
@@ -761,6 +766,17 @@ describe("BillingStore, ComputeAccess, Budget settlement, and BillingFlows", () 
           expect(emptyAcct.computeAccess).toBe("none")
           expect(emptyAcct.balanceMicroUsd).toBe(0)
           expect(MIN_ADMIT_MICRO_USD).toBe(50_000)
+
+          // A credit logs its amount once, however often it is replayed, and never whose it is.
+          const credited = captureLogs()
+          const replayed = BillingStore.credit({
+            personId, kind: "admin_grant", amountMicroUsd: 7, idempotencyKey: "logged-grant", description: "Logged",
+          }).pipe(Effect.provide(credited.layer))
+          expect(yield* replayed).toEqual({ applied: true, balanceMicroUsd: 7 })
+          expect(yield* replayed).toEqual({ applied: false, balanceMicroUsd: 7 })
+          expect(credited.lines).toEqual([
+            { message: "billing.compute.credit", level: "INFO", kind: "admin_grant", amountMicroUsd: 7 },
+          ])
 
           // 7. BillingFlows error path maps DB failures to BillingStoreUnavailable
           const brokenSteps = BillingFlows.steps(brokenSqlLayer, true)

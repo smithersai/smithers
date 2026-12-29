@@ -16,6 +16,7 @@
 
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
+import { head, mark } from "../internal/BrowserPage.ts"
 
 /**
  * The page's HTML.
@@ -26,32 +27,31 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 export const PAGE = `<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Workstreams</title>
+${head}
+<title>Workstreams · Smithers</title>
 <style>
-  :root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --done: #15803d; --doing: #1d4ed8; --blocked: #b91c1c; }
-  body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 960px; padding: 24px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
+  body { box-sizing: border-box; font-size: 15px; line-height: 1.45; margin: 0 auto; max-width: 1008px; padding: 24px; }
+  h1 { align-items: center; display: flex; font-size: 20px; gap: 10px; margin: 0 0 4px; }
+  h1 .mark { height: 24px; width: 24px; }
   #read { color: var(--muted); font-size: 13px; margin-bottom: 20px; }
-  section { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 16px; padding: 14px 16px; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; padding: 14px 16px; }
   h2 { font-size: 17px; margin: 0; }
   .head { align-items: baseline; display: flex; gap: 12px; justify-content: space-between; }
   .goal { margin: 6px 0; }
   .criteria { color: var(--muted); font-size: 13px; margin: 4px 0 8px; padding-left: 18px; }
   .bar { background: var(--line); border-radius: 4px; height: 6px; margin: 8px 0 10px; overflow: hidden; }
-  .bar > div { background: var(--done); height: 100%; }
+  .bar > div { background: var(--success); height: 100%; }
   table { border-collapse: collapse; width: 100%; }
   td { border-top: 1px solid var(--line); padding: 6px 8px 6px 0; vertical-align: top; }
   .status { font-size: 12px; font-weight: 600; text-transform: uppercase; white-space: nowrap; }
-  .done { color: var(--done); } .doing, .active { color: var(--doing); } .blocked { color: var(--blocked); }
+  .done { color: var(--success); } .doing, .active { color: var(--run); } .blocked { color: var(--danger); }
   .todo, .idle { color: var(--muted); }
-  .owner { color: var(--muted); font: 12px ui-monospace, monospace; }
-  #error { color: var(--blocked); }
+  .owner { color: var(--muted); font: 12px "Geist Mono", ui-monospace, monospace; font-variant-ligatures: none; overflow-wrap: anywhere; }
+  #error { color: var(--danger); }
 </style>
 </head>
 <body>
-<h1>Workstreams</h1>
+<h1>${mark}Workstreams</h1>
 <div id="read">Reading…</div>
 <div id="error"></div>
 <main id="workstreams"></main>

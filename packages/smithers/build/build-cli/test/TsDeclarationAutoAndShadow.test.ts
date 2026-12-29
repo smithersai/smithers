@@ -621,10 +621,90 @@ describe("TsDeclarationBoundary declaration-emit inspection and TsDeclarationEli
   })
 })
 
+describe("what a declaration consumer can read besides declarations", () => {
+  it("grants a producer's manifest only as a regular file", async () => {
+    const root = await makeTempDir("smithers-decl-manifest-")
+    await writeFile(root, "package.json", "{}\n")
+    await writeFile(root, "a/package.json", "{}\n")
+    await Fs.mkdir(Path.join(root, "linked"))
+    await Fs.symlink("../a/package.json", Path.join(root, "linked/package.json"))
+    const manifest = (rule: string, packagePath: string, attrs: unknown = {}) =>
+      TsDeclarationEligibility.producerManifest(root, fakeNode({ label: "//:lib", rule, packagePath, attrs }))
+    expect(manifest("TsBuild", "a")).toBe("a/package.json")
+    expect(manifest("DtsBuild", "")).toBe("package.json")
+    expect(manifest("TsBuild", "", { cwd: "a" })).toBe("a/package.json")
+    expect(manifest("TsBuild", "linked")).toBeUndefined()
+    expect(manifest("TsBuild", "absent")).toBeUndefined()
+    expect(manifest("Shell.Build", "a")).toBeUndefined()
+  })
+
+  it("collects the consumer's own files and everything the targets it waits for leave", async () => {
+    const root = await makeTempDir("smithers-decl-exposure-")
+    await writeFile(root, "app/read.txt", "read\n")
+    await Fs.mkdir(Path.join(root, "app/fixtures"))
+    const files = (declaration: unknown, ...rows: ReadonlyArray<{ path: string; digest: string; link?: string }>) =>
+      ({ declaration, files: rows, digest: "d" }) as unknown as PackageNode["declaredInputs"][number]
+    const nodes = [
+      fakeNode(
+        {
+          label: "//a:tool",
+          rule: "Cargo.Build",
+          outDirs: ["a/target"],
+          outFiles: ["a/tool"],
+          lane: { kind: "cargo", outFiles: ["a/lane"] },
+          dependencies: ["//a:files", "//a:go"]
+        } as unknown as Parameters<typeof fakeNode>[0]
+      ),
+      fakeNode({
+        label: "//a:files",
+        rule: "Filegroup",
+        declaredInputs: [
+          files(S.file("x"), { path: "a/x", digest: "1" }, { path: "a/link", digest: "2", link: "x" }),
+          files({ _tag: "GitDiff" }, { path: "a/diff", digest: "3" })
+        ],
+        dependencies: ["//a:tool"]
+      }),
+      fakeNode({ label: "//a:go", rule: "Go.Packages", readSet: ["a/go.mod"] }),
+      fakeNode({
+        label: "//a:lib",
+        rule: "TsBuild",
+        declaredOutputs: { cwd: "a", paths: ["dist"] } as unknown as PackageNode["declaredOutputs"]
+      })
+    ]
+    const exposure = TsDeclarationEligibility.makeExposure(new Map(nodes.map((node) => [node.label, node])))
+    exposure.consumer(
+      root,
+      fakeNode({
+        label: "//app:check",
+        rule: "Typecheck",
+        declaredInputs: [files(S.file("tsconfig.json"), { path: "app/tsconfig.json", digest: "4" })],
+        readSet: ["app/read.txt", "app/fixtures", "app/absent"],
+        overlays: [{ path: "app/replaced.ts" }] as unknown as PackageNode["overlays"]
+      })
+    )
+    exposure.runtime(["//a:tool", "//a:lib", "//a:absent"])
+    expect([...exposure.paths].sort()).toEqual([
+      "a/go.mod",
+      "a/lane",
+      "a/tool",
+      "a/x",
+      "app/absent",
+      "app/read.txt",
+      "app/replaced.ts",
+      "app/tsconfig.json"
+    ])
+    expect([...exposure.directories].sort()).toEqual(["a/dist", "a/target", "app/fixtures"])
+    expect(exposure.links).toEqual([{ path: "a/link", target: "x" }])
+    expect([...exposure.runtimeDepLabels].sort()).toEqual(["//a:absent", "//a:files", "//a:go", "//a:lib", "//a:tool"])
+  })
+})
+
 describe("real end-to-end automatic declarationDeps narrowing, opt-out, and fallback", () => {
   interface AutoMonorepoOptions {
     readonly explicitEmptyOptOut?: boolean
     readonly explicitPartialDeclDeps?: boolean
+    /** Also gives the target it names in `declarationDeps` as one it runs with. */
+    readonly declDepsAlsoRun?: boolean
     readonly sourceFirstBase?: boolean
     readonly baseTsconfigIncremental?: boolean
     readonly baseNoDeclarationEmit?: boolean
@@ -839,7 +919,7 @@ describe("real end-to-end automatic declarationDeps narrowing, opt-out, and fall
       cwd: "packages/app"
     }).provide(
       ...(options.explicitPartialDeclDeps === true
-        ? [baseTarget]
+        ? options.declDepsAlsoRun === true ? [baseTarget, midLib] : [baseTarget]
         : [options.useDtsOnlyBase === true ? baseTarget : midLib])
     )
 
@@ -1069,17 +1149,22 @@ describe("real end-to-end automatic declarationDeps narrowing, opt-out, and fall
       expect(e1.planned.nodes.get("//packages/mid:lib")!.declarationDepLabels).toBeUndefined()
       expect(e1.planned.nodes.get("//packages/app:check")!.declarationDepLabels).toBeUndefined()
 
-      // 3. Explicit declarationDeps: [midLib] with .provide(baseTarget) never silently narrows deps.
-      const explicitMode = await createAutoWorkspace({ explicitPartialDeclDeps: true })
-      const exPlan = await withPath(explicitMode.environment["PATH"]!, () =>
-        plan({
-          index: explicitMode.index,
-          cacheDirectory: ".flows",
-          verb: "auto",
-          patterns: ["//packages/app:check"],
-          environment: explicitMode.environment
-        }))
-      expect(exPlan.nodes.get("//packages/app:check")!.declarationDepLabels).toEqual(["//packages/mid:lib"])
+      // 3. Explicit declarationDeps: [midLib] with .provide(baseTarget) never silently narrows deps, and a target
+      // given both ways keeps its full runtime key.
+      for (const declDepsAlsoRun of [false, true]) {
+        const explicitMode = await createAutoWorkspace({ explicitPartialDeclDeps: true, declDepsAlsoRun })
+        const exPlan = await withPath(explicitMode.environment["PATH"]!, () =>
+          plan({
+            index: explicitMode.index,
+            cacheDirectory: ".flows",
+            verb: "auto",
+            patterns: ["//packages/app:check"],
+            environment: explicitMode.environment
+          }))
+        const check = exPlan.nodes.get("//packages/app:check")!
+        expect(check.dependencies).toContain("//packages/mid:lib")
+        expect(check.declarationDepLabels).toEqual(declDepsAlsoRun ? undefined : ["//packages/mid:lib"])
+      }
 
       // 4. Plan-time fail-closed rejections: source-first, incremental, declaration:false, same-package,
       // buildMode:true, program tool, consumer tsconfig escape.

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const cyan = (s) => `\x1b[36m${s}\x1b[0m`
+const violet = (s) => `\x1b[35m${s}\x1b[0m`
 const green = (s) => `\x1b[32m${s}\x1b[0m`
 const yellow = (s) => `\x1b[33m${s}\x1b[0m`
 const red = (s) => `\x1b[31m${s}\x1b[0m`
@@ -103,7 +103,7 @@ const main = async () => {
 
   try {
     // Beat 1: Start Engine #1 and register durable VibeLang flow
-    console.log(cyan("\n[1/4] Booting SQLite-backed FlowEngine #1 & compiling payout.vibe"))
+    console.log(violet("\n[1/4] Booting SQLite-backed FlowEngine #1 & compiling payout.vibe"))
     proc = await startEngine(port, dataDir)
     const saved = await postJson(`${proc.url}/script/save`, { id: "payout", source: FLOW_SOURCE })
     console.log(
@@ -114,7 +114,7 @@ const main = async () => {
     await sleep(5200)
 
     // Beat 2: Launch run, confirm step 1 committed and step 2 in flight, then SIGKILL
-    console.log(cyan("\n[2/4] Launching durable run -> waiting for step 1 commit -> SIGKILL"))
+    console.log(violet("\n[2/4] Launching durable run -> waiting for step 1 commit -> SIGKILL"))
     const started = await postJson(`${proc.url}/script/run`, {
       id: "payout",
       input: JSON.stringify({ orderId: "inv-4092" })
@@ -138,7 +138,7 @@ const main = async () => {
     await sleep(5200)
 
     // Beat 3: Boot fresh Engine #2 against the SAME SQLite store
-    console.log(cyan("\n[3/4] Booting fresh FlowEngine #2 on same SQLite journal"))
+    console.log(violet("\n[3/4] Booting fresh FlowEngine #2 on same SQLite journal"))
     proc = await startEngine(port, dataDir)
     console.log(green("  <- engine #2:"), `pid=${proc.child.pid}`, dim("reattaching persisted journal..."))
     let finalView = null
@@ -155,7 +155,7 @@ const main = async () => {
     await sleep(4500)
 
     // Beat 4: Prove Step 1 was replayed from journal (1 attempt only!)
-    console.log(cyan("\n[4/4] Verifying journal step attempts (zero duplicate side effects)"))
+    console.log(violet("\n[4/4] Verifying journal step attempts (zero duplicate side effects)"))
     for (const step of finalView.steps) {
       console.log(
         green(`  <- ${step.tag}:`),

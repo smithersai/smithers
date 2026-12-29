@@ -8,7 +8,7 @@ import type { ModelStep } from "@smthrs/agent"
 
 import { type Model, ModelError } from "@smthrs/model"
 import { AgentTurnJournal, ContextPreflight, type DocsPages, type NativeAgent } from "@smthrs/rpc"
-import { Duration, Effect } from "effect"
+import { Cause, Duration, Effect } from "effect"
 import { inertCallbackTransport } from "./CallbackTransport.ts"
 import type {
   CallbackAttempt,
@@ -110,7 +110,15 @@ const bounded = <A, E, R>(
             })
           )
         })
-    })
+    }).pipe(
+      // Once headers arrive, the fetch's own interruption signal is spent, so
+      // a turn cancelled while reading the receipt closes the request here.
+      Effect.onExit((exit) =>
+        Effect.sync(() => {
+          if (exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)) deadline.abort()
+        })
+      )
+    )
   })
 
 const sha256Hex = async (value: string): Promise<string> => {
@@ -419,7 +427,8 @@ export class DurableChatProducer {
               reply.cursor.runId !== expected.runId || reply.cursor.legId !== expected.legId ||
               reply.cursor.hash !== reply.batch.hash ||
               reply.cursor.batch !== reply.batch.batch ||
-              reply.cursor.position !== reply.batch.from + reply.batch.frames.length - 1
+              // Every commit sends one frame, so its receipt advances one position.
+              reply.batch.frames.length !== 1 || reply.cursor.position !== reply.batch.from
             ) {
               throw new Error("receipt mismatch")
             }

@@ -6,7 +6,6 @@
  */
 
 import { Flow, Interpreter } from "@smthrs/flow"
-import { Registry } from "@smthrs/registry"
 import type * as Duration from "effect/Duration"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -121,7 +120,6 @@ export const layerHost = (host: Partial<AgentAction.Host> = {}) => {
     Agent.layerDefaults,
     AgentAction.layerHost({
       ...host,
-      registry: host.registry ?? Registry.makeNoop(),
       capabilityEnvelope: host.capabilityEnvelope ?? [],
       limits: { ...host.limits, calls: host.limits?.calls ?? 8 },
       maxFrames

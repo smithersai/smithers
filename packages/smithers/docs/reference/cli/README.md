@@ -24,18 +24,22 @@ run-kind targets; `flow start` starts durable flows.
 | `affected <verb> [patterns...]` | Select changed targets and dependents; `--list` previews selection. |
 | `watch <verb> [patterns...]` | Replan and rerun after workspace changes; `--once` runs one cycle. |
 | `explain <label>` | Show the planned key and local cache state without running the target. |
+| `code [directory]` | Start Smithers Agent in the terminal. `-c` continues the latest session in the directory and `-r` picks one. |
 | `try` | Repair a labeled practice bug in a scratch directory, with no account or project. See [First run, saved flows and packs](#first-run-saved-flows-and-packs). |
 | `flow list/show/plan/start/execute` | Discover flows, compile plans, start flows, or execute approved payloads. |
-| `flow draft/save/test` | [Save a terminal conversation or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, or check a saved flow offline. |
+| `flow draft/save/test/skill` | [Save a terminal conversation, a repeated instruction or a completed agent run](../../save-as-flow.md) as a reusable Markdown flow, check it offline, or export it as a skill. |
 | `pack list/inspect/try/keep/share/remove` | Try, keep and share Markdown flows as one local file ([packs](../../packs.md)). |
 | `runs list/show/logs/output/cancel/cancel-all/resume/retry/signal/steer` | Inspect and operate durable runs. |
+| `runs export/import <directory>` | [Move unfinished runs to another machine](../../guides/move-a-run-to-another-machine.md) and finish them there. |
 | `runs inspect/replay/fork/rewind` | Read frames, branch history, or restore an earlier frame. |
+| `runs effects <run>` | List what a run changed outside Smithers: what ran, what is unknown, and what to check. |
 | `approvals list/approve/deny/grant` | Inspect pending decisions, answer them, or grant a build target's revision. |
 | `approvals trigger-plan/grant-trigger/revoke-trigger` | Prepare, grant or revoke the standing approval that lets a trigger run unattended. |
 | `init [name]`, `generate flow/package/ci` | Initialize a workspace or scaffold a declared resource. Use `--vibe` with `init` or `generate flow` for `flow.vibe`. |
 | `install`, `git-hooks [--write]` | Use the declared installation toolchain and Git hooks. |
 | `cache status/prune/clear`, `cache steps`, `clean [patterns...]`, `gc` | Maintain target results, step results, declared cleanup targets, or terminal run history. |
 | `environment add/list/view/remove/exec/shell/forward` | Save an execution location and run commands there. |
+| `worktrees create/list/status/diff/clean/gc` | Give each branch or agent its own folder without another copy of the repository ([worktrees](../../guides/worktrees.md)). |
 | `memory`, `credentials`, `triggers`, `integrations`, `eval`, `alerts` | Operate the persistent agent features described below. |
 | `open [dir]`, `.` | Open the checkout's `owner/repo` in the Smithers app (`smithers://open/<owner>/<repo>`), or print its smithers.sh page. |
 | `host start [--bundle <dir>] [--bind <addr>] [--origin <url>]`, `host stop`, `host status` | Run a verified server bundle as an unprivileged macOS LaunchAgent, stop it, or inspect its health. |
@@ -94,16 +98,18 @@ integrations, evaluations, and local maintenance reject remote access.
 ## First run, saved flows and packs
 
 These commands are not in the published CLI yet. Run them from a [source checkout](#running-a-checkouts-flow).
-They work on this machine only; `flow draft`, `flow save`, `flow test` and `pack` refuse a remote control plane.
+They work on this machine only; `flow draft`, `flow save`, `flow test`, `flow skill` and `pack` refuse a remote control plane.
 
 | Command | Purpose |
 | --- | --- |
 | `try` | Show a failing check, one scripted edit and a passing recheck in a temporary directory. It calls no model. |
 | `flow draft <conversation.jsonl>` | List eligible instructions from a local terminal chat. Use `/conversation` to find the file. |
-| `flow draft <conversation.jsonl> --name <flow> --instructions 1,2 --vary <text> --access edit [--example <value>] [--model <provider:model>]` | Review a draft with read, edit or run access. Repeat with `--digest <digest>` to save the reviewed files. |
+| `flow draft <history.jsonl>` | List the instructions you repeat in the prompt history of Claude Code or Codex. |
+| `flow draft <file.jsonl> --name <flow> --instructions 1,2 --access edit [--vary <text>] [--example <value>] [--model <provider:model>]` | Review a draft with read, edit or run access. Repeat with `--digest <digest>` to save the reviewed files. |
 | `flow save <run> --name <flow> [--vary <text>]` | Propose a flow from a completed run. Prints the files and their digest, and writes nothing. |
 | `flow save <run> --name <flow> [--vary <text>] --digest <digest>` | Write exactly the proposal you reviewed. |
 | `flow test <flow>` | Compare the task a saved flow hands an agent with its `fixtures/contract.json`. It calls no model. |
+| `flow skill <flow> --for claude\|codex [--name <name>] [--description <text>] [--global]` | Check a flow and review it as a skill for that agent. Repeat with `--digest <digest>` to write it. |
 | `pack list` | List built-in packs and the ones this project keeps. |
 | `pack inspect <pack>` | Show a pack's flows, requested capabilities, files, compatibility and digest. |
 | `pack try <pack> [--flow <flow>] [--data <json>]` | Render its prompt. Keeps nothing and calls no model. |
@@ -526,6 +532,43 @@ with `runs resume`. `--step <digest> --result <json|@file>` edits one recorded
 step result on the child: it replays the edited value and runs every step after
 the frame again, while the parent keeps its own result.
 SQLite read-only statements wait at most one second for a peer lock before failing; observing opens do not migrate or acquire a writer lock.
+
+**Which effects ran.** `runs effects <run>` lists every compensable and
+irreversible action the run and its child executions began, from the engine's
+own journal:
+
+| Outcome | What is recorded |
+| --- | --- |
+| `ran` | The action's success. |
+| `unknown` | The action began, and nothing says how it ended. |
+| `running` | The action began, and its worker is alive, or holds a current lease on another host. |
+| `waiting` | The action parked on a durable wait. |
+
+An unknown effect prints what to check. A failed action is `unknown` too: a
+failure does not prove the request never arrived. `keyed: true` means the
+action declares an idempotency key, so a resume may run it again. A destination
+can forget a key: Stripe may remove one after 24 hours, and a later resume then
+repeats the charge.
+`invocationKey` is that action's `Action.CurrentInvocationKey`; the key the
+action declared is not recorded. `repeated: true` means the action started
+again after a restart or a durable wait, so the destination may have been asked
+twice. `rewound: true` means a
+rewind later took the run back past the effect, which still happened.
+
+`verdict` is the first of these that holds:
+
+| Verdict | When |
+| --- | --- |
+| `unknown` | An irreversible effect needs a check. |
+| `active` | The run or a child it started has not finished, so it can still add effects. |
+| `partial` | Compaction removed older history, listed under `compacted`. |
+| `settled` | None of the above. An effect with `repeated: true` can still be a duplicate. |
+
+Smithers records no effect for a `sealed` action, which is the default tier.
+Those steps are only counted, under `sealedSteps`, so a write inside one is not
+listed. A fork reports its own effects and names its parent in `forkedFrom`.
+The text output lists 40 effects; `--json` lists all of them. The command reads
+local history, starts nothing and exits 0 whatever the verdict.
 
 **Interrupted writes.** Check each effect at its destination before resuming
 or retrying. The current implementation refuses a retry if a scheduled action

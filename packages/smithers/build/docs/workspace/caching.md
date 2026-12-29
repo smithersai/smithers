@@ -231,10 +231,11 @@ and none of those files reaches the workspace. The layer changes what a write
 does and never what a read sees. A tool's own state under a dot name inside an
 installed tree (`node_modules/.vite`) is not shown to the run.
 
-A run that declares more files than bubblewrap can bind one at a time (it
-accepts 9,000 arguments, and each file takes three) is given one private
-directory instead. It holds each declared file at its own path and is mounted
-at the workspace root, so the run sees what the binds would have shown it.
+A run that declares more than 256 files is given one private directory instead
+of one bind for each file. Bubblewrap takes 1.7 seconds to bind 1,000 files and
+14 seconds to bind 3,000, and it accepts no more than that. The directory holds
+each declared file at its own path and is mounted at the workspace root, so the
+run sees what the binds would have shown it.
 Without the scratch layer the directory is read-only and its files are hard
 links to the workspace's own, or copies on another filesystem. With the layer
 its files are copies with their own modes: a write to one, or beside one, stays
@@ -826,7 +827,19 @@ short unrecorded. Elsewhere on Linux (an older kernel, a host where the
 program cannot listen, a container without `CAP_SYS_PTRACE`, where
 Docker's default profile refuses it `pidfd_getfd`) a run is recorded by
 `strace` 5.3 or newer, which stops the traced thread at each file-system call;
-`SMTHRS_OBSERVE_WITH=strace` asks for it anywhere. click's pre-commit hooks,
+`SMTHRS_OBSERVE_WITH=strace` asks for it anywhere. `smthrs-observe` also sets
+the filter that shows `strace` each call it has no name for. Without that
+filter, `strace` 6.8 can miss a read through `getxattrat`. If the helper is
+missing, observed targets run every time. Smithers neither reuses a previous
+result nor stores a new one, even if you select `SMTHRS_OBSERVE_WITH=strace`.
+
+The published package includes the helper for x86_64 and aarch64. In a
+source checkout, run
+`node packages/smithers/build/build-cli/scripts/build-observe.mjs` from
+the repository root to build it. Run the target again and check which
+recorder the build reports.
+
+click's pre-commit hooks,
 83,000 such calls, take 1.6 s recorded by `smthrs-observe` and 2.6 s by
 `strace`, against 1.2 s unrecorded. Under `strace` the run is refused
 `io_uring`, as it is in a container, because a read submitted through a ring
@@ -1221,6 +1234,42 @@ and retargets a link; a file behind a group of files and behind an import
 closure; two steps of one machine; a build answered from the cache whose output
 a test reads; a target that changes its own inputs; a build that writes its
 outputs into a directory it reads; and how many measurements each run makes.
+
+### Why a target ran again
+
+A target with an earlier result says which input made it run again. The line
+appears before the target starts, and the `--results-file` record carries the same
+words in `notReused`:
+
+```text
+//packages/app:test  runs again: packages/app/src/money.ts changed
+```
+
+The comparison is with the last result the target stored or replayed in this
+cache directory. A target that fails keeps naming the change until a result
+holds.
+
+| Reason                                        | What differs                                                      |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `src/a.ts changed`, `added` or `removed`      | A declared file, or a file in a group of files the target reads   |
+| `//packages/lib:build changed`                | The key of a target it waits for. That target's own line says why |
+| `the lockfile changed`                        | The pinned dependencies                                           |
+| `an installed package tree changed`           | A `node_modules` tree the target reads                            |
+| `Smithers changed`                            | The build itself, such as after an upgrade                        |
+| `a tool or environment variable changed`      | A program the target starts, a variable it sees, or the platform  |
+| `an overlay, submodule or repository changed` | Pinned source outside the declared files                          |
+| `its declaration changed`                     | The command, options, outputs or sandbox in `PACKAGE.ts`          |
+
+A line names up to three files and targets, then counts the rest: `src/a.ts
+changed, src/b.ts added, src/c.ts removed and 4 more`. The later rows appear
+only when no file and no target differs.
+
+No reason is given for a first run, for a run with `--no-cache`, for a target
+whose result is never reused, or when the earlier result was removed from the
+cache and nothing else differs. A CI runner that starts with an empty cache
+directory has no earlier result to compare with, even when a remote cache
+answers other targets. An [observed](#results-reused-from-what-a-run-read)
+target names the first difference its run read.
 
 ### Why a result was not stored
 

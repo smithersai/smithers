@@ -12,18 +12,19 @@ its `hello` flow. Install `jq` as described in [Installation](../installation.md
 
 ## Read the document, not the prose
 
-Pass `--json` and parse stdout. The human rendering is the same document with
-indentation, so both carry the same members in the same order, but only the
-compact form is meant for a parser.
+Pass `--json` and read stdout with a JSON parser. Do not split it by line:
+`smthrs runs list --json` indents the document, and the short form
+`smthrs ps --json` prints it on one line.
 
 ```bash
 plan="$(smthrs flow plan hello --json)"
 approval="$(printf '%s' "$plan" | jq -c '.approval')"
 ```
 
-stdout carries the document alone. Notices, banners, and the failure sentence
-all go to stderr, so a parse never trips over a diagnostic. Redirect stderr
-when you want it:
+stdout carries the document alone. Notices, banners and logs go to stderr, so a
+parse never trips over a diagnostic. A failure is a document too, with a `code`
+and a `message`, so check the exit status before you use the result. Redirect
+stderr when you want it:
 
 ```bash
 smthrs runs list --json 2>/dev/null
@@ -51,8 +52,9 @@ esac
 ```
 
 Status 3 is the one outcome the payload alone cannot tell you: the run did not
-fail, it is waiting for a decision. Status 2 is the one that means retyping the
-command can help.
+fail, it is waiting for a decision. Status 2 means an argument
+was refused, and `message` names it. An unknown flag or a value of the wrong
+type exits 1 with the code `UNKNOWN` or `VALIDATION_ERROR`.
 
 The statuses that report a run outcome, rather than a failure of the command,
 are decided from the control receipt. That only happens when this process owns
@@ -108,9 +110,17 @@ executor available to resume it.
 
 A request key can prevent duplicate CLI requests. An action can still write to
 a destination and lose its receipt when the worker exits. Before resuming,
-confirm the old worker has stopped, check `smthrs runs show "$run_id" --json`
-and `smthrs runs logs "$run_id" --audience human --json`, and reconcile each
-write at its destination. A dead worker can leave a run marked `running`.
+confirm the old worker has stopped, then list what the run changed:
+
+```bash
+smthrs runs effects "$run_id" --json | jq -e '.counts.running == 0 and .verdict != "unknown" and .compacted == []'
+```
+
+The check fails while a write is still running, while one has no recorded
+outcome, once compaction has removed older history, and when the command itself
+fails. Reconcile each `unknown` effect at its destination. The check cannot see
+a write inside a `sealed` action, which is the default tier. A dead worker can
+leave a run marked `running`.
 
 Use `smthrs runs resume "$run_id"` once for the same run only when the plan is
 unchanged and every unfinished action is safe to repeat. A destination can
@@ -159,8 +169,8 @@ a Plan decision has no run to wait for.
 
 ## In CI
 
-- Set `CI=true`. `Ui.isInteractive` is false whenever `CI` is `"true"`, either
-  stream is not a terminal, or `TERM` is `dumb`, so every interactive rendering
+- Set `CI=true`. `Ui.isInteractive` is false whenever `CI` is set to anything but
+  `false`, `0`, `no` or `off`, either stream is not a terminal, or `TERM` is `dumb`, so every interactive rendering
   falls back to plain lines.
 - Pass `--root` explicitly when the job's working directory is not the project
   root, rather than relying on the upward walk.

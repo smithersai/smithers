@@ -334,6 +334,44 @@ describe("the terminal frame runtime", () => {
     expect(link!.range).toEqual({ start: { x: cells + 1, y: 1 }, end: { x: cells + url.length, y: 1 } });
   });
 
+  test("maps a dense row of links in one pass", async () => {
+    const { term } = await connect(frame());
+    const url = "https://x.test/";
+    const stride = url.length + 1;
+    term.resize(5 * stride, 24);
+    await write(term, (url + " ").repeat(5));
+
+    // xterm returns fresh wrappers. Reuse this one to count reads of real cells.
+    const buffer = term.buffer.active;
+    const row = buffer.getLine(0)!;
+    const getCell = row.getCell.bind(row);
+    let reads = 0;
+    row.getCell = (x, cell) => {
+      reads++;
+      return getCell(x, cell);
+    };
+    buffer.getLine = (i) => i === 0 ? row : undefined;
+    const links = (await linksAt(term, 1))!;
+    expect(links.map(({ range }) => range)).toEqual(Array.from({ length: 5 }, (_, i) => ({
+      start: { x: i * stride + 1, y: 1 }, end: { x: i * stride + url.length, y: 1 },
+    })));
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThanOrEqual(term.cols + 1); // One extra read for wrap padding.
+  });
+
+  test("offers only links crossing the requested row and keeps their full ranges", async () => {
+    const { term } = await connect(frame());
+    term.resize(15, 24);
+    const first = "http://x.test/";
+    const second = "https://t.test/foo";
+    await write(term, "http://p.test\r\n" + first + " 界 " + second + "\r\nhttp://q.test\r\n");
+    const at = (y: number) => linksAt(term, y).then((links) => links?.map(({ text, range }) => ({ text, ...range })));
+    expect(await at(2)).toEqual([{ text: first, start: { x: 1, y: 2 }, end: { x: 14, y: 2 } }]);
+    const wrapped = { text: second, start: { x: 4, y: 3 }, end: { x: 6, y: 4 } };
+    expect(await at(3)).toEqual([wrapped]);
+    expect(await at(4)).toEqual([wrapped]);
+  });
+
   test("maps wide and combining characters inside URLs, including the last cell and wrapped rows", async () => {
     const opened = frame();
     const { term } = await connect(opened);
@@ -341,15 +379,11 @@ describe("the terminal frame runtime", () => {
     const prefix = "界 ";
     const url = "https://example.test/" + "a".repeat(20) + "界e\u0301😀";
     await write(term, prefix + url + " http://x.test/界");
-    const expected = [
-      { start: { x: 4, y: 1 }, end: { x: 8, y: 2 } },
-      { start: { x: 10, y: 2 }, end: { x: 25, y: 2 } },
-    ];
-    for (const y of [1, 2]) {
-      const links = (await linksAt(term, y))!;
-      expect(links.map((link) => link.text)).toEqual([url, "http://x.test/界"]);
-      expect(links.map((link) => link.range)).toEqual(expected);
-    }
+    const first = { text: url, start: { x: 4, y: 1 }, end: { x: 8, y: 2 } };
+    const second = { text: "http://x.test/界", start: { x: 10, y: 2 }, end: { x: 25, y: 2 } };
+    const at = (y: number) => linksAt(term, y).then((links) => links?.map(({ text, range }) => ({ text, ...range })));
+    expect(await at(1)).toEqual([first]);
+    expect(await at(2)).toEqual([first, second]);
   });
 
   test("offers a URL whole when a wide character wraps early and leaves the last cell empty", async () => {
@@ -371,7 +405,8 @@ describe("the terminal frame runtime", () => {
     term.resize(40, 24);
     const url = "https://example.test/" + "a".repeat(18);
     await write(term, url + " 界/tail");
-    expect((await linksAt(term, 2))!.map((link) => link.text)).toEqual([url]);
+    expect((await linksAt(term, 1))!.map((link) => link.text)).toEqual([url]);
+    expect(await linksAt(term, 2)).toBeUndefined();
   });
 
   test("finds a web link that wraps onto a second row whole, from either row, and offers it with its full range", async () => {
@@ -386,7 +421,7 @@ describe("the terminal frame runtime", () => {
     const at = (y: number) => linksAt(term, y).then((links) => links?.map((link) => ({ text: link.text, ...link.range })));
     expect(await at(1)).toEqual([wrapped]);
     expect(await at(2)).toEqual([wrapped]);
-    expect(await at(3)).toEqual([{ text: "http://x.test/second", start: { x: 5, y: 4 }, end: { x: 24, y: 4 } }]);
+    expect(await at(3)).toBeUndefined();
     expect(await at(4)).toEqual([{ text: "http://x.test/second", start: { x: 5, y: 4 }, end: { x: 24, y: 4 } }]);
     expect(await at(5)).toBeUndefined();
     const [link] = (await linksAt(term, 2))!;

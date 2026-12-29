@@ -52,6 +52,19 @@ const sync: Effect.Effect<ArtifactSync.Service> = Effect.map(
   (configured) => Option.isSome(configured) ? configured.value : ArtifactSync.makeLocal()
 )
 
+/**
+ * Whether {@link publishArtifacts} may leave this host. Without a shared
+ * artifact tier it does nothing, so a caller may record the cache entry in the
+ * transaction that completes the attempt instead of in a later one.
+ *
+ * @since 1.0.0
+ * @category protocol
+ */
+export const sharesArtifacts: Effect.Effect<boolean> = Effect.map(
+  Effect.serviceOption(ArtifactSync.ArtifactSync),
+  Option.isSome
+)
+
 /** Resolves the configured entry publisher, defaulting to the single-tier one. */
 const entrySync: Effect.Effect<CacheSync.Service> = Effect.map(
   Effect.serviceOption(CacheSync.CacheSync),

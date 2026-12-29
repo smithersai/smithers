@@ -62,7 +62,7 @@ describe("registry errors", () => {
   })
 })
 
-describe("discovery error diagnostics", () => {
+describe("native helper diagnostics", () => {
   it("appends only recognized nested export diagnostics and preserves the cause", () => {
     const cases = [
       {
@@ -97,6 +97,15 @@ describe("discovery error diagnostics", () => {
 
       expect(error.message).toBe(`read_failed: Discovery.scan: source could not be read${suffix}`)
       expect(error.cause).toBe(cause)
+
+      const loading = Errors.registryError({
+        code: "body_unavailable",
+        method: "loadBody",
+        description: "body could not be read",
+        cause
+      })
+      expect(loading.message).toBe(`body_unavailable: Registry.loadBody: body could not be read${suffix}`)
+      expect(loading.cause).toBe(cause)
     }
   })
 })

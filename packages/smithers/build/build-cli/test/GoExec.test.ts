@@ -33,7 +33,6 @@ describe("Go planning subprocess bounds", () => {
       const pending = kind === "nix"
         ? GoExec.resolveNix("go", { ...host, signal: controller.signal })
         : GoExec.planRule("Go.Packages", { pkgs: ["./..."] }, { ...host, signal: controller.signal }, child.binary)
-      const rejected = kind === "nix" ? undefined : expect(pending).rejects.toThrow(/abort/i)
       const pid = await Promise.race([
         child.started,
         pending.then(() => {
@@ -42,7 +41,7 @@ describe("Go planning subprocess bounds", () => {
       ])
       controller.abort()
       if (kind === "nix") expect(await pending).toMatchObject({ ok: false, refusal: expect.stringMatching(/abort/i) })
-      else await rejected
+      else await expect(pending).rejects.toThrow(/abort/i)
       expect(Number.isSafeInteger(pid) && pid > 0).toBe(true)
       await expect.poll(child.alive, { timeout: 5_000 }).toBe(false)
     } finally {
@@ -56,18 +55,19 @@ describe("Go planning subprocess bounds", () => {
       const host = await context()
       const child = await hungExecutable(host.root, "go", native)
       try {
+        // A cold Node process under coverage has to start and publish its PID before the timeout.
+        const timeoutMs = native ? 500 : 3_000
         const pending = GoExec.planRule("Go.Packages", { pkgs: ["./..."] }, {
           ...host,
-          timeoutMs: 500
+          timeoutMs
         }, child.binary)
-        const rejected = expect(pending).rejects.toThrow(/timed out after 500ms/)
         const pid = await Promise.race([
           child.started,
           pending.then(() => {
             throw new Error("probe ended before readiness")
           })
         ])
-        await rejected
+        await expect(pending).rejects.toThrow(`timed out after ${timeoutMs}ms`)
         expect(Number.isSafeInteger(pid) && pid > 0).toBe(true)
         await expect.poll(child.alive, { timeout: 5_000 }).toBe(false)
       } finally {

@@ -52,6 +52,10 @@ describe("the table of calls", () => {
       RecordedCalls.unfollowed(statx, `AT_EMPTY_PATH|0x${(bit + 0x100000).toString(16)}`)
     }
     expect(RecordedCalls.unfollowed(statx, "AT_EMPTY_PATH|0x999999")).toBe("statx with 0x999999")
+    // What the recorder saw as an open began is written with the open's flags, and with no other call's.
+    const seen = `O_RDWR|O_CREAT|${RecordedCalls.foundNothing}`
+    expect(RecordedCalls.unfollowed(RecordedCalls.byName.get("openat")!, seen)).toBeUndefined()
+    expect(RecordedCalls.unfollowed(linkat, RecordedCalls.foundNothing)).toBe("linkat with ABSENT")
     // A call with no flags argument has none to refuse.
     expect(RecordedCalls.unfollowed(RecordedCalls.byName.get("stat")!, "AT_RECURSIVE")).toBeUndefined()
     expect(RecordedCalls.cannotFollow("open_by_handle_at")).toBe(

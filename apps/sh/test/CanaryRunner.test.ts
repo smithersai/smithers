@@ -236,6 +236,17 @@ describe("CanaryRunner", () => {
     }
   })
 
+  it("reports a plain-text Cloud API success as invalid JSON without claiming a gateway error", async () => {
+    const report = await runCanarySuite({
+      probeIds: ["api:cloud-api-health"],
+      fetch: async () => makeResponse(200, "ok", { "content-type": "text/plain" }),
+    })
+    expect(report.overall).toBe("red")
+    expect(report.probes[0]).toMatchObject({ status: 200, failureKind: "json_invalid" })
+    expect(report.probes[0]?.error).toContain("not valid JSON")
+    expect(report.probes[0]?.error).not.toContain("502")
+  })
+
   it("fails on HTTP 500, HTTP 502 origin error, and Cloudflare Error 1016 interstitial", async () => {
     const baseFetch = makeHealthyFetch(Date.now())
     const report = await runCanarySuite({

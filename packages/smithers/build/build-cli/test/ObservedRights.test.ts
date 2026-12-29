@@ -234,6 +234,21 @@ for (const [name, observer] of recorders) {
       expect((await run(["fails"]))["fails"]).toMatchObject({ status: "failed", rights: [theirs] })
     })
 
+    it("reports the failing second command even when the recorded attempt succeeded", async () => {
+      const { base, run, runs, services } = await fixture(observer, (dir) => ({
+        check: on(
+          "job",
+          `${idOf(dir)} -u > /dev/null && ${counted(dir, "attempts")} && test "$(cat ${dir}/attempts)" = x`
+        )
+      }))
+      // The program belongs to the test user. The host may itself deny new
+      // privileges, so exercise the permitted decision via the execution service.
+      const result = (await run(["check"], { ...services, noNewPrivileges: () => false }))["check"]
+      expect(runs("attempts")).toBe(2)
+      expect(result).toMatchObject({ status: "failed", rights: [idOf(base)] })
+      expect(result?.notStored).toBeUndefined()
+    })
+
     it("records again at every run where what it needs cannot be remembered", async () => {
       const { base, root, run, runs } = await fixture(observer, (base) => ({
         own: on("job", `${idOf(base)} -u > /dev/null && ${counted(base, "own")}`)
@@ -300,9 +315,13 @@ for (const [name, observer] of recorders) {
         ? "refuses each machine before it can write to the host temporary directory"
         : "shares the host's /tmp with another machine's run only while neither left a name there",
       async () => {
+        // Other Vitest workers create names in /tmp while these two commands run. Give
+        // the machines a real shared directory whose entire contents belong to this case.
+        const sharedTmp = await Fs.mkdtemp("/tmp/smithers-shared-")
+        temporary.push(sharedTmp)
         const left = (base: string, machine: string): string =>
-          `${idOf(base)} -u > /dev/null && touch /tmp/${Path.basename(base)}-${machine}`
-        const { base, run } = await fixture(
+          `${idOf(base)} -u > /dev/null && mkdir -p ${sharedTmp} && touch ${sharedTmp}/${machine}`
+        const { base, run, services: live } = await fixture(
           observer,
           (base) => ({
             one: on("one", `${idOf(base)} -u > /dev/null`),
@@ -315,37 +334,41 @@ for (const [name, observer] of recorders) {
           }),
           { [Machine.ownTmpVariable]: "required" }
         )
-        try {
-          // Neither run left a name in /tmp: each runs with no jail.
-          const quiet = await run(["one", "two"])
-          if (denied) {
-            refused(quiet["one"], idOf(base))
-            refused(quiet["two"], idOf(base))
-            for (const target of ["three", "four", "fiveA", "fiveB"]) {
-              refused((await run([target]))[target], idOf(base))
-            }
-            for (const machine of ["three", "four", "five"]) {
-              expect(NodeFs.existsSync(`/tmp/${Path.basename(base)}-${machine}`)).toBe(false)
-            }
-            return
+        const services = { ...live, sharedTmp }
+        // Neither run left a name in /tmp: each runs with no jail.
+        let quiet = await run(["one", "two"], services)
+        let permitted = services
+        if (denied) {
+          refused(quiet["one"], idOf(base))
+          refused(quiet["two"], idOf(base))
+          for (const target of ["three", "four", "fiveA", "fiveB"]) {
+            refused((await run([target], services))[target], idOf(base))
           }
-          expect([quiet["one"]?.status, quiet["two"]?.status]).toEqual(["ran", "ran"])
-          // The first to run left one, and the other would find it there.
-          const results = await run(["three", "four"])
-          const statuses = [results["three"]?.status, results["four"]?.status].sort()
-          expect(statuses).toEqual(["failed", "ran"])
-          const failed = [results["three"], results["four"]].find((result) => result?.status === "failed")
-          expect(failed?.error).toMatch(
-            /which needs rights its jail takes away, and machine (three|four) left \/tmp\/.*-(three|four) in this build: write this job back/
-          )
-          // A name its own machine left stops no step of that machine.
-          const same = await run(["fiveA", "fiveB"])
-          expect([same["fiveA"]?.status, same["fiveB"]?.status]).toEqual(["ran", "ran"])
-        } finally {
           for (const machine of ["three", "four", "fiveA", "fiveB"]) {
-            await Fs.rm(`/tmp/${Path.basename(base)}-${machine}`, { force: true })
+            expect(NodeFs.existsSync(`${sharedTmp}/${machine}`)).toBe(false)
           }
+          // The copy of id belongs to the test user. Keep the real refusal checks
+          // above and exercise temporary file ownership under both policy decisions.
+          permitted = { ...services, noNewPrivileges: () => false }
+          quiet = await run(["one", "two"], permitted)
         }
+        expect([quiet["one"]?.status, quiet["two"]?.status], JSON.stringify(quiet)).toEqual(["ran", "ran"])
+        // The first to run left one, and the other would find it there.
+        expect(await Fs.readdir(sharedTmp)).toEqual([])
+        const results = await run(["three", "four"], permitted)
+        const statuses = [results["three"]?.status, results["four"]?.status].sort()
+        expect(statuses).toEqual(["failed", "ran"])
+        const failed = [results["three"], results["four"]].find((result) => result?.status === "failed")
+        expect(failed?.error).toMatch(
+          /which needs rights its jail takes away, and machine (three|four) left \/tmp\/smithers-shared-[^/]+\/(three|four) in this build: write this job back/
+        )
+        const winner = results["three"]?.status === "ran" ? "three" : "four"
+        expect(await Fs.readdir(sharedTmp)).toEqual([winner])
+        expect(failed?.error).toContain(`machine ${winner} left ${sharedTmp}/${winner}`)
+        // A name its own machine left stops no step of that machine.
+        const same = await run(["fiveA", "fiveB"], permitted)
+        expect([same["fiveA"]?.status, same["fiveB"]?.status]).toEqual(["ran", "ran"])
+        expect((await Fs.readdir(sharedTmp)).sort()).toEqual(["fiveA", "fiveB", winner].sort())
       }
     )
 

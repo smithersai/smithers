@@ -77,11 +77,19 @@ export const reapOrphans = async (directory) => {
   return [...doomed.values()].map((row) => row.args)
 }
 
+// A machine lock must fit in 103 bytes on macOS, including its generated
+// workspace name. Only shorten Apple's default root. Keep caller-owned
+// scratch volumes and nested test directories under their selected parent.
+export const scratchParent = (platform, directory) =>
+  platform === "darwin" && /^\/(?:private\/)?var\/folders\/[^/]+\/[^/]+\/T\/?$/.test(directory)
+    ? "/private/tmp"
+    : directory
+
 // A run owns its scratch and default cache; explicit caches stay with the caller.
 // Keep this short: Unix socket paths are bounded.
 export function setup(project) {
   registerRootCleanup(project.vitest)
-  const directory = mkdtempSync(join(tmpdir(), "st-"))
+  const directory = mkdtempSync(join(scratchParent(process.platform, tmpdir()), "st-"))
   // Vitest closes the worker pool before these callbacks, including on cancellation.
   project.vitest.onClose(async () => {
     try {

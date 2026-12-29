@@ -20,12 +20,13 @@ const login = JSON.stringify({ tokens: { access_token: "fixture-access-token" } 
  * prints the terminal's modes once Smithers ends, and keeps its exit code.
  * Everything the terminal is sent is also written to `output` under `root`.
  */
-const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false }: {
+const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false, supervised = false }: {
   readonly codex?: string
   readonly env?: Readonly<Record<string, string>>
   readonly files?: Readonly<Record<string, string>>
   readonly modes?: boolean
   readonly saved?: boolean
+  readonly supervised?: boolean
 } = {}) => {
   const root = mkdtempSync(join(tmpdir(), "tui-setup-"))
   const [home, project, scratch, tools] = ["home", "project", "scratch", "tools"].map((name) => join(root, name))
@@ -34,7 +35,8 @@ const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false 
   if (saved) writeFileSync(join(home!, ".codex", "auth.json"), login)
   if (codex !== undefined) writeFileSync(join(tools!, "codex"), `#!/bin/sh\n${codex}\n`, { mode: 0o755 })
   for (const [name, text] of Object.entries(files)) writeFileSync(join(project!, name), text)
-  const smithers = `${bunCommand} ${join(app, "src", "main.tsx")} ${project}`
+  const smithers = `${bunCommand} ${join(app, "src", "main.tsx")} ${project}` +
+    (supervised ? " --plugin supervised --approve all" : "")
   const wrapper = join(root, "run")
   // The shell outlives the signals the terminal sends both of them; its child gets their defaults back.
   writeFileSync(wrapper, `trap : INT QUIT TERM\n${smithers}\ncode=$?\nstty -a\nexit $code\n`)
@@ -57,7 +59,7 @@ const bare = async ({ codex, env = {}, files = {}, modes = false, saved = false 
 
 test("a machine with no model runs the practice repair, returns to the menu and quits cleanly", async () => {
   const { project, scratch, tui } = await bare()
-  expect(tui.screen()).toContain("Start with 1, or 3 if you have no account.")
+  expect(tui.screen()).toContain("Press Enter to look around without a model")
   await tui.type("3")
   await tui.press(key.enter)
   await tui.until((screen) => screen.includes("check.mjs passed in a new process"), 30_000, "practice repair")
@@ -67,6 +69,77 @@ test("a machine with no model runs the practice repair, returns to the menu and 
   expect(readdirSync(project)).toEqual([])
   expect(readdirSync(scratch).filter((name) => name.startsWith("smthrs-try-"))).toEqual([])
 }, 90_000)
+
+test("a file in a plain folder can be mentioned before sign-in", async () => {
+  const { tui } = await bare({ files: { "math.js": "export const add = (a, b) => a - b" } })
+  await tui.press(key.enter)
+  await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat")
+  await tui.type("@m")
+  await tui.until((screen) => screen.includes("math.js"), 15_000, "file suggestion")
+  await tui.press(key.tab)
+  await tui.until((screen) => screen.includes("@math.js"), 15_000, "inserted mention")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => !screen.includes("@math.js"), 15_000, "empty composer")
+  await tui.type("/exit")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+}, 120_000)
+
+test("a person looks around without a model, then connects one and keeps the conversation", async () => {
+  const { tui } = await bare({ saved: true })
+  await tui.press(key.enter)
+  await tui.until((screen) => drawn(screen) && screen.includes("no model · /connect"), 45_000, "chat with no model")
+  expect(tui.screen()).toContain("Sandbox: the model can't read files or run commands")
+  expect(tui.screen()).toContain("smthrs code --plugin workspace")
+  await tui.type("/model")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("No model connected. Press esc, then type /login."), 15_000, "guidance")
+  await tui.press(key.escape)
+  await tui.until((screen) => !screen.includes("Select model"), 15_000, "closed picker")
+
+  // A shell command needs no model. A message does, so it stays to be sent later.
+  await tui.type("!echo looked-$((40 + 2))")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("looked-42") && idle(screen), 15_000, "shell output")
+  await tui.type("hello there")
+  await tui.press(key.enter)
+  await tui.until(
+    (screen) => screen.includes("Your message is still a draft.") && screen.includes("> "),
+    30_000,
+    "setup"
+  )
+  // The setup prompt must not echo the message or send it as part of connecting.
+  expect(tui.screen()).not.toContain("hello there")
+  await tui.type("1")
+  await tui.press(key.enter)
+  await tui.until(
+    (screen) => drawn(screen) && screen.includes("looked-42") && !screen.includes("no model"),
+    45_000,
+    "the same conversation with a model"
+  )
+  await tui.until((screen) => screen.includes("hello there") && idle(screen), 15_000, "unsent draft")
+  await tui.type(" after connecting")
+  await tui.until((screen) => screen.includes("hello there after connecting"), 15_000, "still editable")
+  await tui.press(key.ctrlC)
+  await tui.until((screen) => !screen.includes("hello there"), 15_000, "empty composer")
+  await tui.type("/exit")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit(15_000)).toEqual({ code: 0 })
+}, 180_000)
+
+test("leaving for the menu and quitting there ends the command", async () => {
+  const { project, tui } = await bare()
+  await tui.type("4")
+  await tui.press(key.enter)
+  await tui.until(drawn, 45_000, "chat with no model")
+  await tui.type("/connect")
+  await tui.press(key.enter)
+  await tui.until((screen) => screen.includes("No model is connected yet.") && screen.includes("> "), 30_000, "menu")
+  await tui.type("q")
+  await tui.press(key.enter)
+  expect(await tui.waitForExit()).toEqual({ code: 0 })
+  expect(readdirSync(project)).toEqual([])
+}, 120_000)
 
 test("choosing the saved login opens the chat, which takes the keyboard", async () => {
   const { tui } = await bare({ saved: true })
@@ -199,6 +272,7 @@ test("an API key typed at the menu starts a first edit on the same terminal, and
   try {
     const { project, root, tui } = await bare({
       env,
+      supervised: true,
       files: { "math.js": "export const add = (a, b) => a - b\n" }
     })
     await tui.type("1")
@@ -258,6 +332,7 @@ test("a key typed at the menu also runs the flow saved from that chat, on the sa
   try {
     const { project, root, tui } = await bare({
       env,
+      supervised: true,
       files: { "math.js": "export const add = (a, b) => a + b\n", "other.js": "export const sub = (a, b) => a - b\n" }
     })
     await tui.type("1")
@@ -321,7 +396,7 @@ test("Ctrl+C drops a half-typed key, and the menu echoes and answers again", asy
   await tui.until((screen) => screen.includes("> 9"), 5_000, "echo")
   // The first line after the cancelled read reaches the menu.
   await tui.press(key.enter)
-  await tui.until((screen) => screen.includes("Type a number from 1 to 4, or q."), 5_000, "menu answer")
+  await tui.until((screen) => screen.includes("Type a number from 1 to 5, or q."), 5_000, "menu answer")
   await tui.type("q")
   await tui.press(key.enter)
   expect(await tui.waitForExit()).toEqual({ code: 0 })
@@ -342,7 +417,7 @@ test.each([
   expect(tui.screen()).toMatch(/(^|\s)echo(\s|$)/m)
 }, 90_000)
 
-test("`smthrs` asks before a first edit, and `smthrs -c` continues that conversation", async () => {
+test("workspace asks before a first edit, and `smthrs -c` continues the conversation", async () => {
   const cwd = repository()
   const home = mkdtempSync(join(tmpdir(), "tui-first-home-"))
   const smthrs = (flag = "") =>
@@ -361,8 +436,9 @@ test("`smthrs` asks before a first edit, and `smthrs -c` continues that conversa
         ])
       }
     })
-  const first = await smthrs()
-  await first.until(drawn, 150_000, "chat from a bare command")
+  const first = await smthrs("code --plugin workspace")
+  await first.until(drawn, 150_000, "workspace chat")
+  expect(first.screen()).not.toContain("Sandbox:")
   await first.type("Fix the addition function.")
   await first.press(key.enter)
   await first.until((screen) => /\? edit math\.js[\s\S]*?y Allow once/.test(screen), 60_000, "edit approval")

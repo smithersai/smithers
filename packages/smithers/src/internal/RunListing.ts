@@ -148,7 +148,14 @@ const statusObserver: Ownership.OwnerId = Object.freeze({
   nonce: "cli-status-observer"
 })
 
-const ownerExited = (ownerId: string, now: number): Effect.Effect<boolean> => {
+/**
+ * Whether the recorded owner is a process of this host that no longer exists.
+ * `false` for a live owner, one on another host, and one that does not decode.
+ * @category queries
+ * @since 1.0.0
+ * @private
+ */
+export const ownerExited = (ownerId: string, now: number): Effect.Effect<boolean> => {
   try {
     const owner = Schema.decodeUnknownSync(Ownership.OwnerId)(JSON.parse(ownerId))
     if (owner.hostId !== statusObserver.hostId) return Effect.succeed(false)

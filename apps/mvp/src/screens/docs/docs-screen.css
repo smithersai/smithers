@@ -12,7 +12,7 @@
   overflow-wrap: anywhere;
 }
 .docs-page-links a:focus-visible { outline: 2px solid var(--ring-border, currentColor); outline-offset: -2px; }
-.docs-page-links a[aria-current="page"] { background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa))); font-weight: 600; }
+.docs-page-links a[aria-current="page"] { background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--surface))); font-weight: 600; }
 @media (max-width: 60rem) {
   .docs-page-links a { display:flex; align-items:center; min-width:32px; min-height:32px; }
 }

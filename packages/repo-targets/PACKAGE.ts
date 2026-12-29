@@ -676,15 +676,22 @@ const repositoryConformance = Smithers.NodeTest({
 }).provide(conformanceCheck)
 
 /**
- * Every workspace member with tests is reachable from the command CI runs.
+ * Every workspace member with tests is reachable from the command CI runs, with every uncovered file recorded.
  *
  * @since 1.0.0
  * @category test
  */
 const testScriptWiring = Smithers.NodeTest({
-  runner: Smithers.testRunner([Smithers.file("//packages/repo-targets/contracts/test-script-wiring.test.mjs")]),
+  runner: Smithers.testRunner([
+    Smithers.file("//packages/repo-targets/contracts/test-script-wiring.test.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/test-reach.test.mjs"),
+    Smithers.file("//packages/repo-targets/contracts/vibelang-inputs.test.mjs")
+  ]),
   srcs: [
     ...contracts,
+    Smithers.file("//packages/repo-targets/contracts/test-reach-gaps.json"),
+    Smithers.file("//.smithers/flows/test/coding-native-gate.mjs"),
+    Smithers.file("//.smithers/flows/release/release-gates.mjs"),
     Smithers.file("//.smithers/flows/release/release-rehearsal.mjs"),
     Smithers.file("//PACKAGE.ts"),
     Smithers.file("//.smithers/target-index.json"),
@@ -692,6 +699,46 @@ const testScriptWiring = Smithers.NodeTest({
     Smithers.file("//package.json"),
     Smithers.file("//pnpm-workspace.yaml")
   ]
+}).provide(repositoryInputs, workflowSources)
+
+/**
+ * The local CI runner repeats every hosted command, and the Cloud machine image carries every tool those commands
+ * start. Both suites read the generated workflows, the target index and the toolchain pins, so they run uncached.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const cloudContract = Smithers.NodeTest({
+  runtime: Smithers.Runtime.Bun({ version: ">=1.4.0" }),
+  runner: Smithers.testRunner([
+    Smithers.file("//.github/scripts/ci/cloud.test.ts"),
+    Smithers.file("//.github/scripts/ci/environment-nix.test.ts")
+  ]),
+  srcs: [
+    Smithers.file("//.github/scripts/ci/cloud.sh"),
+    Smithers.file("//.node-version"),
+    Smithers.file("//rust-toolchain.toml"),
+    Smithers.file("//.smithers/flows/checks/coding-check.sh"),
+    Smithers.file("//packages/smithers/test/ExecutionEnvironmentSsh.integration.test.ts"),
+    Smithers.file("//.smithers/environment.nix"),
+    Smithers.file("//.smithers/target-index.json"),
+    Smithers.file("//.smithers/WORKSPACE.ts"),
+    Smithers.file("//PACKAGE.ts"),
+    Smithers.file("//package.json")
+  ],
+  cache: false
+}).provide(workflowSources)
+
+/**
+ * The recorder workflow's generated job checks every Linux leg.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const recorderSourceTest = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//.github/scripts/recorder/source-check.test.mjs")]),
+  srcs: [Smithers.file("//.github/scripts/recorder/source-check.mjs")],
+  cache: false
 }).provide(repositoryInputs)
 
 /** Mac distribution deletion and lifecycle handoff contract. */
@@ -1011,6 +1058,8 @@ export const Package = Smithers.Package({
     conformanceCheck,
     repositoryConformance,
     testScriptWiring,
+    cloudContract,
+    recorderSourceTest,
     macDistribution,
     egressHttpClient,
     ciInventory,

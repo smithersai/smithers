@@ -16,9 +16,13 @@ pnpm exec smthrs docs //apps/site:docs
 including the API and LLM inline-comment regression. The publication check
 validates every `@smthrs/*` package in each install command.
 
-The cached `//apps/site:build` target tracks screenshots in `docs/app/images/*`,
-the shared `type.css` and `identity.css` stylesheets in `packages/smithers/ui/design`
-and both Geist fonts in `packages/ci/scripts/site/fonts`. Declare new assets
-outside the site package explicitly in the build inputs. `buildInputsTest`
-checks that edits to styles or fonts and changes to screenshots invalidate
-the build.
+The cached `//apps/site:build` target tracks the docs menu (`product-menu.js`),
+the home page illustration (`flow-panorama.svg`) and the shared stylesheets
+(`type.css` and `identity.css`) in `packages/smithers/ui/design`. It also tracks
+both Geist fonts in `packages/ci/scripts/site/fonts` and screenshots in
+`docs/app/images/*`.
+
+When importing an asset from another package, declare its file path in the
+build inputs in `PACKAGE.ts` and add it to `scripts/build-inputs.test.mjs`.
+`buildInputsTest` checks that editing each asset changes the cache key and
+restoring it brings back the original key.

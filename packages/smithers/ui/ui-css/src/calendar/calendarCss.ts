@@ -15,12 +15,12 @@ export const calendarCss = `
 .sui-cal { min-width:0; display:grid; align-content:start; gap:10px; color:${t.foreground}; font-family:${t.fontSans}; font-size:13px; }
 .sui-cal-header { min-width:0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
 .sui-cal-title { min-width:0; color:${t.foreground}; font-size:13px; font-weight:650; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.sui-cal-controls { display:flex; align-items:center; gap:8px; flex:none; flex-wrap:wrap; }
+.sui-cal-controls { max-width:100%; display:flex; align-items:center; gap:8px; flex:none; flex-wrap:wrap; }
 .sui-cal-segment { display:inline-flex; align-items:center; gap:2px; padding:2px; border:1px solid ${t.input}; border-radius:${t.radiusControl}; background:${t.secondary}; }
 .sui-cal-segment-button { min-height:26px; display:inline-flex; align-items:center; justify-content:center; padding:0 10px; border:none; border-radius:4px; background:transparent; color:${t.mutedForeground}; font:inherit; font-size:12px; font-weight:650; cursor:pointer; white-space:nowrap; ${interaction} }
 .sui-cal-segment-button:hover { color:${t.foreground}; }
-.sui-cal-segment-button:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
 .sui-cal-segment-button[data-active='true'] { background:${t.card}; color:${t.foreground}; box-shadow:${t.shadow1}; }
+.sui-cal-segment-button:focus-visible { outline:none; box-shadow:0 0 0 3px ${t.ring}; }
 
 /* Month */
 .sui-cal-grid { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:1px; overflow:hidden; border:1px solid ${t.border}; border-radius:${t.radius}; background:${t.border}; }

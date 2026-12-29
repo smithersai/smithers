@@ -102,6 +102,25 @@ describe("the count of results not stored", () => {
     expect(JSON.stringify(receipt)).not.toContain("private")
   })
 
+  it("carries what the run measured, and the selection only where one was made", () => {
+    const benchmarks = [{ name: "boot", meanMs: 5, hz: 200 }]
+    const peerCache = { remoteHits: 1, published: 2 } as unknown as NonNullable<Executor.Summary["peerCache"]>
+    const summary = {
+      ...stored,
+      peerCache,
+      recorder: { name: "strace 6.8" },
+      results: [{ ...stored.results[0]!, benchmarks }]
+    } as unknown as Executor.Summary
+    const receipt = receiptOf(summary, { selected: ["//:lint"] }, true)
+    expect(receipt).toMatchObject({ peerCache, recorder: { name: "strace 6.8" }, selected: ["//:lint"] })
+    expect(receipt.results[0]).toMatchObject({ benchmarks })
+    expect(receiptOf(summary, {}, true)).not.toHaveProperty("selected")
+    expect(receiptOf({ ...summary, recorder: { name: "none", why: "no ptrace" } } as unknown as Executor.Summary))
+      .toMatchObject({
+        recorder: { name: "none", why: "no ptrace" }
+      })
+  })
+
   it("puts the most common reason first, and equal counts in reason order", () => {
     expect(Executor.notStoredCounts(["b", "c", "a", "c", "b", "c"])).toEqual([
       { reason: "c", count: 3 },

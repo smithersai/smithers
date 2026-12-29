@@ -546,6 +546,10 @@ const library = (job: JobFacts): string =>
     `    fi;;`,
     `  esac`,
     `  set -m`,
+    // Resolve the timer before racing a short step. Killing a background
+    // PATH search can leave an unfinished lookup for a tool directory's
+    // missing sleep in the trace. The child inherits Bash's command table.
+    `  if [ -z "$__wake" ]; then hash sleep 2>/dev/null || :; fi`,
     `  ( trap '' TTIN TTOU; exec "$@" -c "$__script" ) 8>&- < /dev/null &`,
     `  __pid=$!`,
     // The mark says the limit ran out. It is written only while the script is still there, and the script is

@@ -209,7 +209,7 @@ describe("SyncServer with one run holding an entry no frame can carry", () => {
       expect(keys(other.entries)).toEqual([`${healthy}:0`, `${healthy}:1`])
     }))
 
-  it.live("a workspace subscription keeps following the healthy runs and reads the oversized run once", () =>
+  it.live("a workspace subscription keeps following the healthy runs and stops reading the oversized run at its entry", () =>
     Effect.gen(function*() {
       const { layer, logged } = warnings()
       const reads = new Map<string, number>()
@@ -257,8 +257,10 @@ describe("SyncServer with one run holding an entry no frame can carry", () => {
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(frames.slice(0, 3).sort()).toEqual([`${prefixed}:0-0`, `${healthy}:0-0`, `${healthy}:1-1`])
       expect(frames.slice(3)).toEqual([`${healthy}:2-2`, `${healthy}:3-3`])
-      // Neither withheld run is read again, whatever is appended to it.
-      expect(reads.get(prefixed)).toBe(1)
+      // Neither withheld run is read again, whatever is appended to it. The
+      // first read of `a-prefix-then-huge` ends before its oversized entry, so
+      // a second one meets it.
+      expect(reads.get(prefixed)).toBe(2)
       expect(reads.get(blocked)).toBe(1)
       expect(reads.get(healthy)).toBeGreaterThan(1)
       const withheld = logged.filter(([message]) =>
@@ -338,5 +340,67 @@ describe("the journal's default entry bound and the sync frame ceiling", () => {
       expect(bytes).toBeLessThanOrEqual(SyncProtocol.defaultMaxFrameBytes)
       expect(served.entries).toHaveLength(1)
       expect(served.done).toBe(true)
+    }))
+})
+
+describe("SyncServer over a run whose entries together outgrow the frame ceiling", () => {
+  // The ceiling was checked only after the journal had loaded the whole page,
+  // so a run of 1,000 entries near 1 MB loaded all of them to serve two.
+  const bounded = <A, E, R>(use: (server: SyncServer.Service) => Effect.Effect<A, E, R>) =>
+    Effect.gen(function*() {
+      const pages: Array<number> = []
+      const durable = yield* Journal.Journal
+      for (let index = 0; index < 8; index++) yield* append(durable, healthy, `${index}`.repeat(600))
+      const server = yield* SyncServer.makeLiveWith({ maxFrameBytes }).pipe(
+        Effect.provideService(Journal.Journal, {
+          ...durable,
+          entries: (options) =>
+            Effect.tap(durable.entries(options), ({ entries }) =>
+              Effect.sync(() => {
+                pages.push(entries.reduce((sum, value) => sum + JSON.stringify(value.payload).length, 0))
+              }))
+        })
+      )
+      return { result: yield* use(server), pages }
+    }).pipe(
+      Effect.provide(Layer.mergeAll(
+        journal(),
+        RunCatalog.layerStatic([healthy]),
+        SyncPrincipal.layerWorkspace("oversized-suite")
+      )),
+      Effect.scoped
+    )
+
+  it.live("a read loads no more than a page can carry, and paging still reaches every entry", () =>
+    Effect.gen(function*() {
+      const { pages, result } = yield* bounded((server) =>
+        Effect.gen(function*() {
+          const served: Array<string> = []
+          let cursors: SyncProtocol.WorkspaceCursor = []
+          for (let round = 0; round < 10; round++) {
+            const page = yield* workspaceRead(server, cursors, 1024)
+            served.push(...keys(page.entries))
+            cursors = page.cursors
+            if (page.done) return served
+          }
+          return served
+        })
+      )
+      expect(result).toEqual(Array.from({ length: 8 }, (_, index) => `${healthy}:${index}`))
+      expect(Math.max(...pages)).toBeLessThanOrEqual(maxFrameBytes)
+    }))
+
+  it.live("a subscription loads no more than a frame's bytes per run per round", () =>
+    Effect.gen(function*() {
+      const { pages, result } = yield* bounded((server) =>
+        server.subscribe({ protocolVersion: 1, scope: { _tag: "Workspace" }, cursors: [], credit: 8 }).pipe(
+          Stream.filter((frame) => frame._tag === "Entries"),
+          Stream.take(8),
+          Stream.runCollect,
+          Effect.timeout("10 seconds")
+        )
+      )
+      expect(result.map((frame) => frame.toSeq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+      expect(Math.max(...pages)).toBeLessThanOrEqual(maxFrameBytes)
     }))
 })

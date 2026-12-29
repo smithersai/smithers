@@ -47,7 +47,9 @@ export const bar = {
 }
 
 /** A first question any project can answer. The home screen shows it as text; the composer stays empty. */
-const firstPrompt = "Where do I edit the startup code, and which test covers it?"
+const firstPrompt = "Write a function that groups anagrams and test a few cases."
+const sandboxLimits = "Sandbox: the model can't read files or run commands"
+const workspaceLaunch = "smthrs code --plugin workspace"
 
 export function Home(props: {
   readonly width: number
@@ -56,6 +58,8 @@ export function Home(props: {
   /** Rows that fit; the rest are one `/flows` away. */
   readonly rows?: number
   readonly onRun?: (name: string) => void
+  /** The model has no files or shell here; the screen says so and names the launch that gives it both. */
+  readonly sandbox?: boolean
 }) {
   const rows = Math.max(0, props.rows ?? Infinity)
   const flows = (props.flows ?? []).slice(0, rows)
@@ -120,6 +124,16 @@ export function Home(props: {
           <text fg={color.faint} wrapMode="none" style={{ marginTop: 1 }}>
             Try: <span fg={color.muted}>{firstPrompt}</span>
           </text>
+        )
+        : null}
+      {props.sandbox === true && rows > 0 && props.width >= stringWidth(sandboxLimits)
+        ? (
+          <box style={{ marginTop: 1, flexShrink: 0, alignItems: "center" }}>
+            <text fg={color.faint} wrapMode="none">{sandboxLimits}</text>
+            <text fg={color.faint} wrapMode="none">
+              To code here: <span fg={color.muted}>{workspaceLaunch}</span>
+            </text>
+          </box>
         )
         : null}
     </box>
@@ -802,6 +816,9 @@ export interface Row {
   readonly aside?: { readonly mark: string; readonly tone: string; readonly text: string }
 }
 
+/** The widest hint, its gap included, that sets the column every detail starts after. */
+const hintColumn = 20
+
 /**
  * A list with one selected row, windowed around the selection, as the
  * completion menu and every dialog draw it.
@@ -812,14 +829,37 @@ export function List(props: {
   readonly height: number
   readonly background: string
   readonly empty: string
+  /** The cells a row may take. With it, labels use the spare room and a detail that does not fit ends in `…`. */
+  readonly width?: number
 }) {
   const { rows, height } = props
   if (rows.length === 0) return <text fg={color.faint} style={{ paddingLeft: 1 }}>{props.empty}</text>
   const first = Math.max(0, Math.min(props.selected - Math.floor(height / 2), rows.length - height))
   const shown = rows.slice(first, first + height)
-  const labelWidth = Math.min(40, Math.max(...shown.map((row) => stringWidth(row.label))) + 2)
   const columns = shown.some((row) => row.hint !== undefined || row.detail !== undefined)
-  const hintWidth = Math.max(0, ...shown.map((row) => (row.hint === undefined ? 0 : stringWidth(row.hint) + 2)))
+  const hintOf = (row: Row): string => row.hint === undefined || row.hint === "" ? "" : `${row.hint}  `
+  // One long hint, such as `/flow`'s arguments, moves only its own detail.
+  const hintWidth = Math.max(0, ...shown.map((row) => stringWidth(hintOf(row))).filter((width) => width <= hintColumn))
+  const asideWidth = (row: Row): number =>
+    row.aside === undefined ? 0 : stringWidth(`${row.aside.mark} ${row.aside.text}`) + 2
+  // The row's padding and the current mark take 4 cells.
+  const room = props.width === undefined ? undefined : Math.max(0, props.width - 4)
+  const spare = room === undefined
+    ? 0
+    : room -
+      Math.max(
+        ...shown.map((row) =>
+          Math.max(hintWidth, stringWidth(hintOf(row))) + stringWidth(row.detail ?? "") + asideWidth(row)
+        )
+      )
+  const labelWidth = Math.min(Math.max(40, spare), Math.max(...shown.map((row) => stringWidth(row.label))) + 2)
+  const detailOf = (row: Row): string =>
+    room === undefined
+      ? row.detail ?? ""
+      : clip(
+        row.detail ?? "",
+        room - labelWidth - Math.max(hintWidth, stringWidth(hintOf(row))) - asideWidth(row)
+      )
   return (
     <box>
       {shown.map((row, offset) => {
@@ -835,8 +875,8 @@ export function List(props: {
             <text fg={fg} wrapMode="none" style={{ flexShrink: 1, flexGrow: 1 }}>
               <span fg={selected ? color.page : color.brand}>{row.current === true ? "● " : "  "}</span>
               {selected ? <strong>{label}</strong> : label}
-              <span fg={selected ? color.page : color.muted}>{pad(row.hint ?? "", hintWidth)}</span>
-              <span fg={selected ? color.page : color.faint}>{row.detail ?? ""}</span>
+              <span fg={selected ? color.page : color.muted}>{pad(hintOf(row), hintWidth)}</span>
+              <span fg={selected ? color.page : color.faint}>{detailOf(row)}</span>
             </text>
             {row.aside === undefined ? null : (
               <text wrapMode="none" style={{ flexShrink: 0, marginLeft: 2 }}>

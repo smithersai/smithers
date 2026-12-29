@@ -126,6 +126,14 @@ describe("child-process containment conformance", () => {
       + "drives a scripted host. No durable process ledger or hard-kill recovery guarantee."
     ],
     [
+      "smithers/src/Try.ts",
+      "`smthrs try`: the practice repair's check, outside a durable flow. It runs this process's "
+      + "own executable on the exercise's own check file in a scratch directory: fixed arguments, no "
+      + "shell, no inherited environment except SystemRoot, a timeout, and cancellation that waits for "
+      + "the child's exit before the directory is removed. TryProcess.test.ts drives real processes. "
+      + "No durable process ledger or hard-kill recovery guarantee."
+    ],
+    [
       "smithers/src/Providers.ts",
       "Claude Code seat detection runs the installed `claude auth status` from PATH to "
       + "read its sign-in: fixed arguments, no shell, a 15-second timeout, memoized per "
@@ -247,7 +255,9 @@ describe("child-process containment conformance", () => {
       "ci/src/cli/Saved.ts",
       "Local CLI supervisor. The benchmark must outlive the command that starts it. It restarts the same "
       + "Node entry with private descriptors. The worker owns its SQLite lease and polls its stop file. "
-      + "The launcher has no durable process ledger. Git identity and status probes have five-second deadlines."
+      + "The launcher has no durable process ledger. Git identity and status probes have five-second deadlines. "
+      + "The worker first compiles the replay in a child that reads and prints nothing, and a stop kills that "
+      + "child's whole group."
     ],
     [
       "ci/src/predictive/BenchmarkCli.ts",
@@ -320,6 +330,12 @@ describe("child-process containment conformance", () => {
       "smithers/build/build-cli/src/FoundryExec.ts",
       "Bounded `mise which <name>` toolchain probe during build planning (10s timeout, 1 MiB maxBuffer; "
       + "same build-planner boundary as `PackageTree.ts`)."
+    ],
+    [
+      "smithers/src/internal/WorktreeFiles.ts",
+      "Interactive `smthrs worktree` file cloner, outside flow execution: runs git, cp, mount helpers and a fixed "
+      + "perl clonefile script on the caller's own repository. Each process has a 15-minute SIGKILL deadline and "
+      + "a 1 GiB maxBuffer, and runs inside the new folder so the next command sees one that outlived its parent."
     ],
     [
       "smithers/src/node/Collectors.ts",
@@ -401,7 +417,13 @@ describe("child-process containment conformance", () => {
   // executables and require the deadline on every synchronous CLI Git probe, including provenance.
   it("keeps local Git probes bounded and workspace launchers tied to their reviewed executables", () => {
     const expected = new Map([
-      ["ci/src/cli/Saved.ts", [`execFileSync("git")`, "spawn(process.execPath)", `execFileSync("git")`]],
+      // The first launch compiles the replay ahead of the worker, the second starts the worker.
+      ["ci/src/cli/Saved.ts", [
+        "spawn(process.execPath)",
+        `execFileSync("git")`,
+        "spawn(process.execPath)",
+        `execFileSync("git")`
+      ]],
       ["ci/src/predictive/BenchmarkCli.ts", [`execFileSync("git")`]],
       ["ci/src/predictive/Snapshot.ts", [`execFileSync("git")`]],
       ["smithers/build/targets/src/internal/ImportProbe.ts", ["execFile(process.execPath)"]],
@@ -414,6 +436,8 @@ describe("child-process containment conformance", () => {
         "launch(engine)"
       ]]
     ])
+    // Each launch leads its own process group. The compiler prints nothing; the worker writes to its logs.
+    const streams = [`"ignore"`, `["ignore", out, err]`]
     for (const [id, reviewed] of expected) {
       const text = readFileSync(join(packagesDir, id), "utf8")
       const file = ts.createSourceFile(id, text, ts.ScriptTarget.Latest, true)
@@ -448,7 +472,7 @@ describe("child-process containment conformance", () => {
               }))
               if (name === "spawn") {
                 assert.equal(properties.get("detached"), "true", id)
-                assert.equal(properties.get("stdio"), `["ignore", out, err]`, id)
+                assert.equal(properties.get("stdio"), streams.shift(), id)
               } else {
                 const cli = id.startsWith("ci/")
                 if (cli) assert.ok(hasGitLockFlag(node.arguments[1]), id)
@@ -463,6 +487,7 @@ describe("child-process containment conformance", () => {
       visit(file)
       assert.deepEqual(calls, reviewed, id)
     }
+    assert.deepEqual(streams, [])
   })
 
   // Parses every workspace source into a TypeScript AST, so the cost is

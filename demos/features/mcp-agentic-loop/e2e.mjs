@@ -6,7 +6,7 @@ import { join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const cyan = (s) => `\x1b[36m${s}\x1b[0m`
+const violet = (s) => `\x1b[35m${s}\x1b[0m`
 const green = (s) => `\x1b[32m${s}\x1b[0m`
 const yellow = (s) => `\x1b[33m${s}\x1b[0m`
 const red = (s) => `\x1b[31m${s}\x1b[0m`
@@ -94,7 +94,7 @@ const main = async () => {
   const { root, project, stateDir } = createFixture()
   try {
     // Beat 1: Read-only stdio MCP handshake
-    console.log(cyan("\n[1/4] MCP stdio handshake (default read-only mode)"))
+    console.log(violet("\n[1/4] MCP stdio handshake (default read-only mode)"))
     const ro = createMcpClient(project, stateDir)
     const initRes = await ro.request("initialize", {})
     const listRes = await ro.request("tools/list", {})
@@ -108,7 +108,7 @@ const main = async () => {
     await sleep(5000)
 
     // Beat 2: Sandboxed QuickJS Code Mode cell querying capabilities & saved runs
-    console.log(cyan("\n[2/4] QuickJS Code Mode cell -> capabilities() + report({ id: 'list' })"))
+    console.log(violet("\n[2/4] QuickJS Code Mode cell -> capabilities() + report({ id: 'list' })"))
     const capRes = await ro.request("tools/call", {
       name: "smithers_ci",
       arguments: {
@@ -123,7 +123,7 @@ const main = async () => {
     await sleep(5200)
 
     // Beat 3: Fail-closed security guard in read-only mode
-    console.log(cyan("\n[3/4] Fail-closed check: attempting check() without --allow-run"))
+    console.log(violet("\n[3/4] Fail-closed check: attempting check() without --allow-run"))
     const denied = await ro.request("tools/call", {
       name: "smithers_ci",
       arguments: {
@@ -138,7 +138,7 @@ const main = async () => {
     await sleep(5000)
 
     // Beat 4: Restart with --allow-run + programmatic inventory JSON API
-    console.log(cyan("\n[4/4] MCP --allow-run capabilities + programmatic inventory --json"))
+    console.log(violet("\n[4/4] MCP --allow-run capabilities + programmatic inventory --json"))
     const rw = createMcpClient(project, stateDir, ["--allow-run"])
     const rwCap = await rw.request("tools/call", {
       name: "smithers_ci",

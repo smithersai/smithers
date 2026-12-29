@@ -12,6 +12,39 @@ afterEach(async () => {
   })
 })
 
+const list = async (rows: ReadonlyArray<View.Row>, width: number) => {
+  setup = await testRender(
+    <View.List rows={rows} selected={0} height={rows.length} background="#011627" empty="Empty" width={width} />,
+    { width, height: rows.length + 1 }
+  )
+  await setup.renderOnce()
+  return setup.captureCharFrame().split("\n")
+}
+
+it("one long hint leaves the other descriptions whole, and its own ends in an ellipsis", async () => {
+  const lines = await list([
+    { key: "new", label: "/new", detail: "Start a new conversation" },
+    { key: "grep", label: "/grep", hint: "[text]", detail: "Show only rows containing text" },
+    { key: "flow", label: "/flow", hint: "<name> [json|key=value|prompt]", detail: "Run a flow or agent by name" }
+  ], 60)
+  expect(lines[0]).toContain("Start a new conversation")
+  expect(lines[1]).toContain("Show only rows containing text")
+  expect(lines[0]!.indexOf("Start")).toBe(lines[1]!.indexOf("Show"))
+  expect(lines[2]).toMatch(/<name> \[json\|key=value\|prompt\] {2}Run a flow.*…/)
+  expect(stringWidth(lines[2]!.trimEnd())).toBeLessThanOrEqual(59)
+})
+
+it("a label uses the room a short detail leaves, and an aside keeps its place", async () => {
+  const label = "Explain why the nightly build fails on Linux only"
+  const lines = await list([
+    { key: "long", label, detail: "2m ago" },
+    { key: "aside", label: "Short", detail: "x".repeat(80), aside: { mark: "✓", tone: "#ffffff", text: "1h ago" } }
+  ], 90)
+  expect(lines[1]).toMatch(/x+… {2}✓ 1h ago/)
+  await act(async () => setup?.renderer.destroy())
+  expect((await list([{ key: "long", label, detail: "2m ago" }], 68))[0]).toContain(`${label}  2m ago`)
+})
+
 it("keeps long and Unicode picker labels separate from aligned metadata", async () => {
   setup = await testRender(
     <View.List

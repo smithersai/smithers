@@ -3,7 +3,7 @@ import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Schema } from "effect"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -313,6 +313,23 @@ test("cancelling the resume picker keeps its original conversation and unsent dr
   expect(turns[0]!.input.prompt).toBe("Kept draft")
   expect(turns[0]!.input.history).toEqual([{ kind: "exchange", user: "Earlier question", answer: "Earlier answer" }])
   expect(Session.list(cwd)).toHaveLength(2)
+})
+
+test("a conversation a print run still has open is refused, and the current one goes on", async () => {
+  writeFileSync(`${saved.file}.print-${process.ppid}`, "")
+  await palette("resume")
+  await chooseSaved()
+  await waitFor(() => frame().includes("open in another Smithers process"))
+  // The print run's turn is still running, so nothing here may settle it.
+  expect(readFileSync(saved.file, "utf8")).toBe(savedBytes)
+  await command("Go on here")
+  expect(turns[0]!.input.history).toEqual([{ kind: "exchange", user: "Earlier question", answer: "Earlier answer" }])
+  // Once it ends, the conversation opens.
+  rmSync(`${saved.file}.print-${process.ppid}`)
+  await finish(0)
+  await palette("resume")
+  await chooseSaved()
+  await waitFor(() => frame().includes("Resumed"))
 })
 
 test("an empty resume search cannot select a missing conversation or consume the current draft", async () => {

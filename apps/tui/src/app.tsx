@@ -99,6 +99,13 @@ export interface AppProps {
   readonly contextWindow: (seat: string) => number
   /** A session file to continue, or undefined for a new one. */
   readonly resume?: string
+  /**
+   * Returns to the setup menu once this app has shut down, with the session
+   * file to continue. Absent where `/connect` has no menu to return to.
+   */
+  readonly onConnect?: (session: string, draft?: string) => void
+  /** Unsent text carried across the setup menu in memory. */
+  readonly initialDraft?: string | undefined
   /** Open the session picker at start (`--resume`). */
   readonly pickSession?: boolean
   readonly branch?: string
@@ -126,6 +133,9 @@ const capForm = "cap:"
 /** The follow-up queue an agent tab's composer adds to, or the chat's. */
 const queueScope = (tab: Tab | undefined) => tab === undefined ? "chat" : `tab:${tab.id}`
 
+/** What a prompt says in a terminal opened without a model. */
+const noModel = "No model is connected. Type /connect to connect one."
+
 const noEffect = (): void => {}
 
 export function App(props: AppProps) {
@@ -151,6 +161,21 @@ export function App(props: AppProps) {
       renderer.off("frame", Debug.frame)
     }
   }, [renderer])
+  // Print mode refuses to continue a conversation a terminal has open.
+  const held = useRef<(() => void) | undefined>(undefined)
+  const hold = (file: string): number | undefined => {
+    let opened: Session.Held = { release: () => {} }
+    try {
+      opened = Session.hold(file, "terminal")
+    } catch (error) {
+      // No folder to write to: the conversation says so when it cannot be saved either.
+      Log.write("session.hold", error)
+    }
+    if ("pid" in opened) return opened.pid
+    held.current?.()
+    held.current = opened.release
+    return undefined
+  }
   const [restored] = useState((): {
     current: ReturnType<typeof Session.restore> | undefined
     file: string | undefined
@@ -159,6 +184,8 @@ export function App(props: AppProps) {
     damaged?: string
   } => {
     if (props.resume === undefined) return { current: undefined, file: undefined }
+    const pid = hold(props.resume)
+    if (pid !== undefined) return { current: undefined, file: undefined, damaged: `${Session.busy(pid)}.` }
     try {
       const recovered = Session.recover(Session.load(props.resume))
       return { current: Session.restore(recovered.records), file: props.resume, receipt: recovered.receipt }
@@ -201,7 +228,9 @@ export function App(props: AppProps) {
   const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
+    if (restored.file === undefined) hold(writer.current.file)
     if (restored.receipt !== undefined) writer.current.append(restored.receipt)
+    return () => held.current?.()
   }, [])
   /** Status items, keys and plugin panels from every owner; runtime panels stay in the workspace. */
   const [contributions] = useState(() => {
@@ -327,6 +356,10 @@ export function App(props: AppProps) {
     arming,
     prompts: restored.current?.prompts ?? []
   })
+  // The editor is mounted now. Restore once, before the next key arrives.
+  useLayoutEffect(() => {
+    if (props.initialDraft !== undefined) setText(props.initialDraft)
+  }, [props.initialDraft, setText])
   /** Runs the user started here; their form opens without a key. */
   const userRuns = useRef(new Set<string>())
   const formOpened = useRef(new Set<string>())
@@ -1209,7 +1242,8 @@ export function App(props: AppProps) {
   }, [readTargets])
 
   const quitting = useRef(false)
-  const quit = useCallback(() => {
+  /** Shuts down everything this session holds, then runs `leave`: the process ends unless it says otherwise. */
+  const shutDown = useCallback((leave: () => void) => {
     if (quitting.current) return
     quitting.current = true
     flowWatch.current?.dispose()
@@ -1229,9 +1263,17 @@ export function App(props: AppProps) {
     ])))
       .then(() => {
         renderer.destroy()
-        process.exit(0)
+        leave()
       })
   }, [renderer, props.host, props.flows, workspace, runs, monitors, stopEditor])
+  const quit = useCallback(() => shutDown(() => process.exit(0)), [shutDown])
+
+  /** Whether nothing can answer here yet; says so, and how to change it. */
+  const needsModel = useCallback((): boolean => {
+    if (live.current.seat !== Models.unconnected) return false
+    setStatus(noModel, "warning")
+    return true
+  }, [setStatus])
 
   useEffect(() => {
     // Terminal teardown alone leaves hosts and detached shell groups alive.
@@ -1483,6 +1525,7 @@ export function App(props: AppProps) {
     const state = Session.restore(recovered.records)
     durableWriter.current = next
     writer.current = Session.guarded(next, unsaved)
+    hold(next.file)
     if (recovered.receipt !== undefined) writer.current.append(recovered.receipt)
     entries.current = state.entries
     if (records.length > 0) history.current = new Editor.History(state.prompts)
@@ -1530,10 +1573,14 @@ export function App(props: AppProps) {
   }, [adopt, props.host.cwd, setStatus])
 
   const openSession = useCallback((file: string) => {
+    // Marked from here on, so no print run takes it while it loads; the switch keeps the mark.
+    const pid = hold(file)
+    if (pid !== undefined) return setStatus(`${Session.busy(pid)}.`, "danger")
     let records: ReadonlyArray<Session.Record>
     try {
       records = Session.load(file)
     } catch (error) {
+      hold(durableWriter.current.file)
       return setStatus(Session.quarantine(file, error), "danger")
     }
     const state = adopt(Session.reopen(file), records)
@@ -1564,6 +1611,7 @@ export function App(props: AppProps) {
   }
   /** A custom agent in a worker tab; without a prompt it does what it describes. */
   const startAgent = (agent: string, prompt: string, requestId?: string) => {
+    if (needsModel()) return
     const said = prompt !== "" ? prompt : runs.listed().find((each) => each.name === agent)?.description || agent
     try {
       workspace.request({
@@ -1592,6 +1640,8 @@ export function App(props: AppProps) {
           ) {
             // Admission or cancellation persisted before a crash; retire only its pending dispatch.
             if (workspace.has(command.id)) runs.dispatched(command.id)
+          } else if (listed !== undefined && Extension.isAgent(listed) && live.current.seat === Models.unconnected) {
+            runs.rejectCommand(command.id, noModel)
           } else if (listed !== undefined && Extension.isAgent(listed)) {
             const prompt = command.argument.trim() || listed.description || command.flow
             workspace.request({
@@ -1631,6 +1681,9 @@ export function App(props: AppProps) {
     if (parsed === undefined) return false
     const { name: verb, argument } = parsed
     switch (verb) {
+      case "help":
+        setPicker({ kind: "palette", query: "/", selected: 0 })
+        return true
       case "summary":
         showTab("summary")
         return true
@@ -1707,6 +1760,23 @@ export function App(props: AppProps) {
       case "model":
         if (argument.includes(":")) switchSeat(argument)
         else setPicker({ kind: "model", query: argument, selected: 0 })
+        return true
+      case "login":
+      case "connect":
+        // `/model` can name a seat here that nothing backs, so what the app opened with decides.
+        if (props.seat !== Models.unconnected) {
+          setStatus(`${Models.labelOf(live.current.seat, props.models)} is connected. Type /model to switch.`)
+        } else if (props.onConnect === undefined) {
+          setStatus("Quit, then start Smithers again to connect a model", "warning")
+        } else if (occupied()) {
+          setStatus("Stop running work first", "warning")
+        } else {
+          const { onConnect } = props
+          const { file } = writer.current
+          // Opening setup from the palette can also leave a draft in the editor.
+          const pending = composer.current?.plainText
+          shutDown(() => onConnect(file, pending || undefined))
+        }
         return true
       case "new":
         if (occupied()) {
@@ -1806,10 +1876,14 @@ export function App(props: AppProps) {
     name,
     newSession,
     quit,
+    shutDown,
     switchSeat,
     setStatus,
     setText,
     props.host.cwd,
+    props.models,
+    props.onConnect,
+    props.seat,
     workspace,
     runs,
     revision
@@ -1848,6 +1922,12 @@ export function App(props: AppProps) {
       setStatus(Editor.unknown(verb), "warning")
       return dismissMenu()
     }
+    // A first message in a model-free chat is still a draft. Let the person
+    // connect before adding it to history or sending it to a provider.
+    if (route._tag === "prompt" && props.seat === Models.unconnected && props.onConnect !== undefined) {
+      command("/connect")
+      return
+    }
     clearFailure()
     if (verb !== "filter") snapToLive()
     const parked = parkedDraft.current
@@ -1883,8 +1963,10 @@ export function App(props: AppProps) {
       return
     }
     if (route._tag === "command" && command(text)) return
+    // The message stays in the composer until something can answer it.
+    if (needsModel()) return setText(text)
     send(text, followUp, "user")
-  }, [setText, runShell, command, send, workspace, setStatus, enqueue])
+  }, [setText, runShell, command, send, workspace, setStatus, enqueue, needsModel, props.seat, props.onConnect])
 
   /**
    * Runs a contributed action for the person who chose it: a key, a status
@@ -1895,6 +1977,7 @@ export function App(props: AppProps) {
   const perform = (action: Extension.Action) => {
     switch (action.kind) {
       case "prompt":
+        if (needsModel()) return
         setPanelFocus(false)
         if (live.current.turn === undefined && live.current.undoing === undefined) {
           return startTurnRef.current(action.prompt, "action")
@@ -3146,6 +3229,7 @@ export function App(props: AppProps) {
                     width={width}
                     flows={catalog.filter((entry) => !entry.unloaded)}
                     rows={chatHeight - 15}
+                    sandbox={props.host.plugin === "code"}
                     onRun={(name) => command(`/flow ${name}`)}
                   />
                 )
@@ -3268,6 +3352,7 @@ export function App(props: AppProps) {
                 selected={menuIndex}
                 seat={seat}
                 rows={completionRows}
+                width={width}
               />
             )}
           {sideChat ?
@@ -3314,7 +3399,7 @@ export function App(props: AppProps) {
                   ? ""
                   : working
                   ? "Steer, or alt+enter to queue"
-                  : "Ask Smithers to change this repository"}
+                  : "Ask Smithers a question or paste code"}
                 placeholderColor={color.faint}
                 textColor={color.text}
                 focusedTextColor={color.text}
@@ -3412,7 +3497,8 @@ export function App(props: AppProps) {
                 ? "Opening flows"
                 : "No flows"
             },
-            search?.status === "running"
+            search?.status === "running",
+            props.seat !== Models.unconnected
           )}
           width={Math.min(72, dimensions.width - 4)}
           height={dimensions.height}

@@ -76,7 +76,7 @@ closes it, and the next `failing` report opens a new alert with a new id.
   "destination": "telegram",
   "delivered": [
     {
-      "alertId": "alert:site:site-freshness:1794215520000",
+      "alertId": "alert:site:site-freshness:1794301920000:s0",
       "condition": "site-freshness",
       "severity": "critical",
       "since": "2026-11-10T09:12:00.000Z",
@@ -85,7 +85,16 @@ closes it, and the next `failing` report opens a new alert with a new id.
   ],
   "failed": [],
   "refused": [],
-  "suppressed": []
+  "suppressed": [],
+  "cta": {
+    "description": "Suggested command:",
+    "commands": [
+      {
+        "command": "smthrs alerts list --run site",
+        "description": "List the run's open alerts"
+      }
+    ]
+  }
 }
 ```
 
@@ -108,7 +117,7 @@ smthrs alerts list --run site
 
 ```text
 alerts list
-site-freshness  delivered  -  2026-11-10T09:12:00.000Z  alert:site:site-freshness:1794215520000  site lags main by 979 minutes
+site-freshness  delivered  -  2026-11-10T09:12:00.000Z  alert:site:site-freshness:1794301920000:s0  site lags main by 979 minutes
 ```
 
 Each row is the probe, the state (`raised`, `delivered` or `acknowledged`), who
@@ -120,7 +129,7 @@ acknowledged it, when the condition opened, the alert id and the summary.
 The `Alert:` line of the page is the id:
 
 ```bash
-smthrs alerts ack --run site --id alert:site:site-freshness:1794215520000
+smthrs alerts ack --run site --id alert:site:site-freshness:1794301920000:s0
 ```
 
 `--by` names who takes it, and defaults to the operating system user name. An

@@ -25,15 +25,17 @@ import * as Evaluator from "@smthrs/model/Evaluator"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import type * as Registry from "@smthrs/registry/Registry"
 import * as Context from "effect/Context"
+import * as EffectDigest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import type { Child, Children, Options, Service } from "../Agent.ts"
 import * as Budget from "../Budget.ts"
 import * as QuotaPolicy from "../QuotaPolicy.ts"
-import { agentOutcome } from "./AgentOutcome.ts"
 import { callId } from "./CallIdentity.ts"
 import { declaredEffort } from "./Effort.ts"
+import * as OnDemandSeat from "./OnDemandSeat.ts"
 import { truncated } from "./Truncate.ts"
 
 /**
@@ -46,6 +48,8 @@ import { truncated } from "./Truncate.ts"
 export type Services =
   | FlowRuntime.FlowRuntime
   | FlowRuntime.FlowInstance
+  | EffectDigest.Digest
+  | SecureRandom.SecureRandom
   | Sandbox.Sandbox
   | Budget.Budget
   | QuotaPolicy.QuotaClassifier
@@ -158,15 +162,18 @@ export const runner = (input: {
   readonly children: Children
   /**
    * The caller's run services, captured where its run started. A child takes
-   * only the {@link Services} from it, whatever else the capture holds.
+   * only the {@link Services} from it, whatever else the capture holds; the
+   * rest are what its declared fallback seats are recorded with.
    */
-  readonly services: Context.Context<Services>
+  readonly services: Context.Context<Services | OnDemandSeat.Services>
   /** The loop the caller runs on, and so the one its children run on. */
   readonly run: Service["run"]
 }): CellCalls.PromptRunner => {
   const services = Context.pick(
     FlowRuntime.FlowRuntime,
     FlowRuntime.FlowInstance,
+    EffectDigest.Digest,
+    SecureRandom.SecureRandom,
     Sandbox.Sandbox,
     Budget.Budget,
     QuotaPolicy.QuotaClassifier,
@@ -181,14 +188,19 @@ export const runner = (input: {
         session: `${input.parent.session}/child/${id}`
       }
       const declared = Option.getOrUndefined(prompt.descriptor.model)
-      const ids = declared === undefined ? [] : typeof declared === "string" ? [declared] : declared
+      const [primary, ...backups] = declared === undefined ? [] : typeof declared === "string" ? [declared] : declared
+      const unavailable = new Map<string, string>()
       const outcome = yield* Effect.gen(function*() {
-        const seats = ids.length === 0
+        const seats = primary === undefined
           ? [input.parent.seat, ...(input.parent.fallbackSeats ?? [])]
-          : yield* Effect.forEach(ids, (seat) => input.children.seats.resolve(seat, ids[0]))
-        return yield* agentOutcome(
+          : [
+            yield* input.children.seats.resolve(primary, primary),
+            ...backups.map((id) => OnDemandSeat.make(input.children.seats, id, primary, unavailable, input.services))
+          ]
+        return yield* OnDemandSeat.outcome(
           input.run(childOptions(input.parent, input.children, child, prompt, seats)),
-          (event) => input.children.observe(child, event)
+          (event) => input.children.observe(child, event),
+          unavailable
         )
       }).pipe(
         // Innermost first: each step below overrides what is outside it, so

@@ -47,6 +47,16 @@ jobs:
             printf '%s=%s\n' 'SMITHERS_WORKSPACE_JJ_EXPORT_BINARY' "$native_path" >> "$GITHUB_ENV"
           esac
         shell: "bash"
+      - name: "Name this runner image"
+        id: runner_image
+        run: "printf 'name=%s-%s\\n' \"${ImageOS:-unknown}\" \"${ImageVersion:-$GITHUB_RUN_ID}\" >> \"$GITHUB_OUTPUT\""
+        shell: "bash"
+      - name: "Restore results"
+        uses: "actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": ".flows/cache\n.flows/cas\n"
+          "key": "smthrs-results-v1-${{ github.job }}-single-${{ steps.runner_image.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}"
+          "restore-keys": "smthrs-results-v1-${{ github.job }}-single-${{ steps.runner_image.outputs.name }}-"
       - name: "Formatting, index, factory and docs"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose"
@@ -56,3 +66,17 @@ jobs:
       - name: "File hygiene and workflow drift"
         if: ${{ !cancelled() && steps.setup.conclusion == 'success' }}
         run: "pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' '//packages/repo-targets:trackedHygiene' '//:driftCi' '//:platformCi' '//:ci' --known-red '.github/ci-known-red.json' --verbose"
+      - name: "Measure results"
+        id: measure_results
+        if: ${{ !cancelled() && steps.setup.conclusion == 'success' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          mb=$({ du -smc .flows/cache .flows/cas 2>/dev/null || true; } | tail -n 1 | cut -f 1)
+          echo "Results: ${mb:-0} MB"
+          if [ "${mb:-0}" -gt 0 ] && [ "$mb" -le 2048 ]; then echo 'keep=true' >> "$GITHUB_OUTPUT"; fi
+        shell: "bash"
+      - name: "Save results"
+        if: ${{ !cancelled() && steps.measure_results.outputs.keep == 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: "actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830"
+        with:
+          "path": ".flows/cache\n.flows/cas\n"
+          "key": "smthrs-results-v1-${{ github.job }}-single-${{ steps.runner_image.outputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}"

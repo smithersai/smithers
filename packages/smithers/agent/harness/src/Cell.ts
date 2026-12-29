@@ -491,9 +491,9 @@ export const TreeEpoch = Schema.Struct({
   writes: Schema.optional(Schema.String),
   /** Digest of the whole-tree measurement the frame opened on. */
   tree: Schema.optional(Schema.String),
-  /** The run, when no whole-tree measurement exists: the reading is reused only inside it. */
+  /** The run, when the measurement may not cover every input of this reading. */
   session: Schema.optional(Schema.String),
-  /** The frame, beside `session`: an unmeasured tree may change during a model wait. */
+  /** The frame, beside `session`: unmeasured inputs can change during a model wait. */
   frame: Schema.optional(NonNegativeSafeInt)
 })
 
@@ -506,7 +506,7 @@ export const TreeEpoch = Schema.Struct({
 export type TreeEpoch = typeof TreeEpoch.Type
 
 /**
- * The tree a frame's sealed readings stand on: a measured digest, or the run and frame.
+ * The tree a sealed reading stands on: a measured digest, the run and frame, or both.
  *
  * @category models
  * @since 1.0.0-rc.1
@@ -598,8 +598,8 @@ export class Call extends Schema.Class<Call>("flows/harness/Cell/Call")({
    * The counters restart with every run, so they cannot tell a later run's
    * read from an earlier run's across an edit made between them. `tree` is
    * the digest of a journaled measurement taken after the model wait, which
-   * can; without a whole measurement, `session` and `frame` keep the reading
-   * to the frame that took it.
+   * can. Without a complete measurement, or when the host knows a flow
+   * can read outside it, `session` and `frame` keep the reading to that frame.
    *
    * Absent on every call that is not a sealed reading of the live tree: a
    * checkpoint is immutable, and a non-sealed call already keys on its ordinal.

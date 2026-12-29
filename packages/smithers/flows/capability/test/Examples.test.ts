@@ -51,6 +51,11 @@ describe("grant example", () => {
 
   it("refuses a directory whose text would widen the grant", () => {
     expect(Grant.subtreeGrant("/workspace/*")).toEqual(Option.none())
+    // Each of these would otherwise select the whole filesystem or nothing at all.
+    for (const directory of ["", "/", "//", ".", "./"]) {
+      expect(Grant.subtreeGrant(directory), JSON.stringify(directory)).toEqual(Option.none())
+    }
+    expect(Grant.subtreeGrant("/workspace/out/")).toEqual(Grant.subtreeGrant("/workspace/out"))
     const grant = Option.getOrThrow(Grant.subtreeGrant("/workspace/out"))
     expect(Capability.format(grant)).toBe("fs:write:/workspace/out/**")
     expect(Capability.matches(grant, Capability.make("fs:write", "/workspace/other"))).toBe(false)

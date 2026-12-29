@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import * as Cache from "../src/Cache.ts"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import * as RecordStore from "../src/internal/RecordStore.ts"
+import { withFsPromise } from "./helpers/BuiltinFs.ts"
 
 const made: Array<string> = []
 afterEach(async () => {
@@ -300,6 +301,72 @@ describe("the records of reads in the content store", () => {
     // A record whose `served` is of another type is none, where reading it on would throw.
     const served = await stored(`${head({ reads: 1, lists: 0, served: 0 })}\n${row("a")}\n`, 1)
     expect(await RecordStore.read(cas, served)).toBeUndefined()
+  })
+
+  it("leaves out a record that grows between its measurement and its read", async () => {
+    const cas = await store()
+    const reference = await RecordStore.write(cas, full)
+    const file = Path.join(cas, reference.digest)
+    const read = await withFsPromise("open", (open) => async (...args) => {
+      const handle = await open(...args)
+      const stat = handle.stat.bind(handle)
+      return Object.assign(handle, {
+        stat: async () => {
+          const measured = await stat()
+          await Fs.appendFile(file, "more")
+          return measured
+        }
+      })
+    }, () => RecordStore.read(cas, reference))
+    expect(read).toBeUndefined()
+  })
+
+  it("leaves out a record whose head counts too many modes, or whose long line it does not count", async () => {
+    const cas = await store()
+    const reference = await RecordStore.write(cas, full)
+    const [head, ...body] = lines(Path.join(cas, reference.digest))
+    for (
+      const text of [
+        [JSON.stringify({ ...JSON.parse(head!), stats: ObservedReads.maximumPaths + 1 }), ...body],
+        // Longer than one unpacked chunk, so the line is put together from several.
+        [head, ...body, JSON.stringify(["x".repeat(200_000), "-"])]
+      ]
+    ) {
+      const bytes = Zlib.gzipSync(`${text.join("\n")}\n`)
+      const digest = createHash("sha256").update(bytes).digest("hex")
+      await Fs.writeFile(Path.join(cas, digest), bytes)
+      expect(await RecordStore.read(cas, { digest, paths: reference.paths, bytes: bytes.length })).toBeUndefined()
+    }
+  })
+
+  it("takes only a whole, sealed entry of the expected recorder as proof", () => {
+    const reference = { digest: "a".repeat(64), paths: 1, bytes: 10 }
+    const entry = {
+      kind: "observed",
+      format: ObservedReads.format,
+      records: [reference],
+      recorder: "strace",
+      sealed: true
+    }
+    expect(RecordStore.isSealed(entry)).toBe(true)
+    expect(RecordStore.isSealed(entry, "strace")).toBe(true)
+    expect(RecordStore.isSealed(entry, "esf")).toBe(false)
+    for (
+      const other of [
+        undefined,
+        null,
+        "text",
+        { ...entry, kind: "shell-test" },
+        { ...entry, format: "smthrs-observed-reads/2" },
+        { ...entry, records: "none" },
+        { ...entry, records: Array.from({ length: ObservedReads.maximumRecords + 1 }, () => reference) },
+        { ...entry, records: [null] },
+        { ...entry, records: ["text"] },
+        { ...entry, records: [{ ...reference, digest: "../x" }] },
+        { ...entry, sealed: undefined },
+        { ...entry, recorder: "" }
+      ]
+    ) expect(RecordStore.isSealed(other)).toBe(false)
   })
 
   it("roundtrips optional record stats without altering pathsOf and rejects corrupted stat counts", async () => {

@@ -28,8 +28,10 @@ import { DurableWriter } from "@smthrs/database/DurableWriter"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as SqlClient from "effect/sql/SqlClient"
 import {
+  type AcquireLease,
   type ActivateOutcome,
   type Claimed,
   type ClaimOutcome,
@@ -101,12 +103,19 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
       Effect.mapError(preserveConsensusError)
     )
 
-  /** `write` for a body that only reads: it serializes the same, with no savepoint around it. */
-  const writeReading = <A>(
+  /**
+   * Runs one read. Inside the caller's transaction it serializes as `write`
+   * does, with no savepoint around it. By itself it has no statement to be
+   * exact beside, so it reads the committed lease and takes no write lock.
+   */
+  const reading = <A>(
     key: string,
     body: Effect.Effect<A, unknown>
   ): Effect.Effect<A, ConsensusError> =>
-    writer.write(body, { partition: key, readOnly: true }).pipe(
+    Effect.serviceOption(sql.transactionService).pipe(
+      Effect.flatMap((enclosing) =>
+        Option.isNone(enclosing) ? body : writer.write(body, { partition: key, readOnly: true })
+      ),
       Effect.mapError(preserveConsensusError)
     )
 
@@ -185,6 +194,36 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
     )
   )
 
+  // `claim` and `activate` in one statement, for a resource lease: nothing has
+  // to happen between them, unlike a run's, whose row the run store moves too.
+  const acquire: AcquireLease = Effect.fn("Consensus.acquire")((
+    key: string,
+    owner: OwnerId,
+    nowMs: number
+  ) =>
+    write(
+      key,
+      Effect.map(
+        sql<{ readonly run_id: string }>`
+        INSERT INTO flows_consensus_leases (
+          run_id, owner_host_id, owner_pid, owner_nonce, granted_at_ms, heartbeat_at_ms
+        )
+        VALUES (${key}, ${owner.hostId}, ${owner.pid}, ${owner.nonce}, ${nowMs}, ${nowMs})
+        ON CONFLICT (run_id) DO UPDATE SET
+          owner_host_id = excluded.owner_host_id,
+          owner_pid = excluded.owner_pid,
+          owner_nonce = excluded.owner_nonce,
+          granted_at_ms = excluded.granted_at_ms,
+          heartbeat_at_ms = excluded.heartbeat_at_ms
+        WHERE flows_consensus_leases.claim_host_id IS NULL
+          AND flows_consensus_leases.owner_host_id IS NULL
+        RETURNING run_id
+      `,
+        (rows) => rows.length > 0
+      )
+    )
+  )
+
   const heartbeat: Service["heartbeat"] = Effect.fn("Consensus.heartbeat")((
     runId: string,
     owner: OwnerId,
@@ -248,6 +287,20 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
     write(
       runId,
       Effect.gen(function*() {
+        // An owner nobody is taking over from leaves no lease behind, so
+        // clearing its fields and pruning the row is one delete.
+        if (claimedAtMs === undefined) {
+          const dropped = yield* sql<{ readonly run_id: string }>`
+          DELETE FROM flows_consensus_leases
+          WHERE run_id = ${runId}
+            AND owner_host_id = ${owner.hostId}
+            AND owner_pid = ${owner.pid}
+            AND owner_nonce = ${owner.nonce}
+            AND claim_host_id IS NULL
+          RETURNING run_id
+        `
+          if (dropped.length > 0) return
+        }
         yield* sql`
         UPDATE flows_consensus_leases
         SET claim_host_id = NULL, claim_pid = NULL, claim_nonce = NULL, claimed_at_ms = NULL
@@ -345,7 +398,7 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
             AND claim_pid = ${staleClaimant.pid}
             AND claim_nonce = ${staleClaimant.nonce}
             AND claimed_at_ms = ${grantedAtMs}
-            AND claimed_at_ms < ${nowMs - staleAfterMs}
+            AND ${provesDeath(evidence, observer) ? sql`TRUE` : sql`claimed_at_ms < ${nowMs - staleAfterMs}`}
           RETURNING run_id
         `
           if (rows.length > 0) {
@@ -369,7 +422,7 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
   )
 
   const guard: Service["guard"] = Effect.fn("Consensus.guard")((runId: string, owner: OwnerId) =>
-    writeReading(
+    reading(
       runId,
       Effect.gen(function*() {
         const held = yield* sql<{ readonly ok: number }>`
@@ -391,7 +444,7 @@ export const make: Effect.Effect<Service, never, DurableWriter | SqlClient.SqlCl
     ...strategy,
     withPermit: (key, owner, isAlive, effect) =>
       resourcePermit(
-        strategy,
+        { ...strategy, acquire },
         () =>
           sql<
             LeaseRow & {

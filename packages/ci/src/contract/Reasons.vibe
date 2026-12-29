@@ -91,6 +91,10 @@ export const reasons: Readonly<Record<string, Reason>> = {
     sentence: "runs inside a container, which only GitHub starts",
     next: "the job stays in your CI as it is"
   },
+  "concurrent-steps": {
+    sentence: "runs steps at the same time, and a replay runs them one after another",
+    next: "the job stays in your CI as it is"
+  },
   "continue-on-error": { sentence: "may fail without failing the run, so its result says nothing" },
   "default-rule": { sentence: "relies on the Makefile's default rule" },
   define: { sentence: "uses a Make `define` block" },

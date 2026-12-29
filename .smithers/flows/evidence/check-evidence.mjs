@@ -80,6 +80,9 @@ const platformJobs = Object.fromEntries(Array.from({ length: 9 }, (_, i) =>
     `package suites${i ? ' ' + (i + 1) + '/9' : ''} (${os})`
   ])).flat())
 
+/** What older CI runs called a leg that has since been renamed. */
+const RENAMED = { 'test-0': 'workspace graph (coverage gates enforced)', 'apps-e2e-0': 'apps e2e (Playwright T1)' }
+
 /** Accepted workflow identities; unknown hosts and job legs fail closed. */
 export const HOSTS = {
   'Platform CI': { workflow: '.github/workflows/platform.yml', events: ['push'], jobs: platformJobs },
@@ -91,7 +94,8 @@ export const HOSTS = {
     ...platformJobs,
     'repository-0': 'repository flows, apps and evals',
     'scripts-0': 'script gates', 'docs-0': 'published package documentation',
-    'apps-e2e-0': 'apps e2e (Playwright T1)', 'rust-0': 'rust fmt + clippy + test',
+    'factory-0': 'coding factory and repository automation',
+    'sites-0': 'site and app suites', 'apps-e2e-0': 'apps e2e (TUI)', 'rust-0': 'rust fmt + clippy + test',
     'rust-ffi-0': 'native FFI compiler and tests', 'wasm-repro-0': 'wasm reproducibility',
     'browser-0': 'web bundle compatibility',
     'packages-0': 'package suites (ubuntu-latest)', 'packages-1': 'package suites (macos-latest)',
@@ -207,8 +211,7 @@ export const verifyCiRun = ({ github, unpack, repo, landed, label, host = 'CI', 
         const parts = RESULTS.exec(artifact.name)
         const leg = `${parts[1]}-${parts[2]}`
         const jobName = policy.jobs[leg]
-        const names = host === 'CI' && leg === 'test-0'
-          ? [jobName, 'workspace graph (coverage gates enforced)'] : [jobName]
+        const names = [jobName, ...(host === 'CI' && Object.hasOwn(RENAMED, leg) ? [RENAMED[leg]] : [])]
         const attempt = Number(parts[3])
         if (!attempts.has(attempt)) {
           // GitHub's attempt endpoint may omit unchanged jobs from an earlier leg.

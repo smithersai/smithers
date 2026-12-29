@@ -6,6 +6,8 @@
   <title>Smithers for Bazel engineers</title>
   <meta name="description" content="How Smithers builds and runs CI/CD for engineers who know Bazel: PACKAGE.ts, WORKSPACE.ts, durable Effect flows, kernel-recorded inputs, and split-trust remote caching.">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141521">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Smithers for Bazel engineers">
@@ -105,6 +107,7 @@
 }
 .sm-paper :where(code, kbd, pre) {
   font-family: var(--sm-mono);
+  font-variant-ligatures: none;
 }
 .sm-paper :focus-visible {
   outline: 3px solid var(--sm-focus);
@@ -602,12 +605,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
     }
     tr:last-child td { border-bottom: 0; }
     td.col-bazel {
+      font-variant-ligatures: none;
       font-family: var(--sm-mono);
       font-size: 12.5px;
       color: var(--sm-muted);
       white-space: nowrap;
     }
     td.col-smithers {
+      font-variant-ligatures: none;
       font-family: var(--sm-mono);
       font-size: 12.5px;
       color: var(--sm-brand);
@@ -902,7 +907,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
           <span>.smithers/WORKSPACE.ts</span>
           <button type="button" class="copy-btn sui-button sui-button-sm" data-slot="button" hidden>Copy</button>
         </figcaption>
-        <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
+        <pre tabindex="0" role="region" aria-label=".smithers/WORKSPACE.ts"><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
 
 <span class="kw">export const</span> runtime = S.Runtime.<span class="fn">Node</span>({ version: <span class="str">">=22.19.0"</span> })
 <span class="kw">export const</span> packageManager = S.PackageManager.<span class="fn">Pnpm</span>({
@@ -935,7 +940,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
           <span>packages/app/PACKAGE.ts</span>
           <button type="button" class="copy-btn sui-button sui-button-sm" data-slot="button" hidden>Copy</button>
         </figcaption>
-        <pre><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
+        <pre tabindex="0" role="region" aria-label="packages/app/PACKAGE.ts"><code><span class="kw">import</span> { Smithers <span class="kw">as</span> S } <span class="kw">from</span> <span class="str">"@smthrs/targets"</span>
 <span class="kw">import</span> { Package <span class="kw">as</span> core } <span class="kw">from</span> <span class="str">"../core/PACKAGE.ts"</span>
 
 <span class="kw">const</span> cwd = <span class="str">"packages/app"</span>
@@ -1008,7 +1013,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
           <span>shell</span>
           <button type="button" class="copy-btn sui-button sui-button-sm" data-slot="button" id="copy-cli" hidden>Copy</button>
         </figcaption>
-        <pre id="cli-code"><code><span class="cm"># Inspect the graph and cache keys without running tools</span>
+        <pre tabindex="0" role="region" aria-label="Shell commands" id="cli-code"><code><span class="cm"># Inspect the graph and cache keys without running tools</span>
 smthrs query 'deps(//packages/app:lib)'
 smthrs query 'rdeps(//packages/core:lib)'
 smthrs explain //packages/app:lib
@@ -1019,7 +1024,7 @@ smthrs affected test //packages/... --base main
 
 <span class="cm"># Use trusted TypeScript history on Linux with working bubblewrap.
 # Keep 11 first-parent commits for one warmup and ten measurements.</span>
-bunx smithers-ci@1.0.0-rc.29 --commits 10</code></pre>
+bunx smithers-ci@1.0.0-rc.30 --commits 10</code></pre>
       </figure>
     </main>
 

@@ -190,7 +190,7 @@ describe("smthrs try", () => {
       after: { exitCode: 0 },
       cta: {
         commands: [
-          expect.objectContaining({ command: expect.stringContaining("tui") }),
+          expect.objectContaining({ command: expect.stringContaining("code --plugin workspace") }),
           expect.objectContaining({ command: expect.stringContaining("pack try explain-failure --data ") })
         ]
       }
@@ -238,12 +238,12 @@ describe("smthrs try", () => {
       "+ items.reduce((sum, item) => sum + item.price * item.quantity, 0)",
       "check.mjs passed in a new process: expected 10, got 10",
       "Your files are unchanged",
-      "run smthrs tui",
+      "run smthrs code --plugin workspace",
       "read save-as-flow.md",
       // Whole on one line even inside an 80-column frame, so a terminal can open it.
       "https://github.com/smithersai/smithers/tree/main/packages/smithers/docs",
       "Next:",
-      "smthrs tui\n",
+      "smthrs code --plugin workspace\n",
       "smthrs pack try explain-failure --data '{\"args\":\"check.mjs failed: expected 10, got 7\"}'"
     ].map((text) => screen.indexOf(text))
 

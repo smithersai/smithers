@@ -123,6 +123,108 @@ describe("patchToCodeViewItems", () => {
     expect(patchToCodeViewItems(TWO_FILE_PATCH, "a/second.ts").map((item) => item.id)).toEqual(["second.ts"]);
   });
 
+  test("keeps real a/ and b/ directories distinct from git prefixes", () => {
+    const nested = PATCH.replaceAll("greet.ts", "a/greet.ts");
+    const patch = PATCH + nested + PATCH.replaceAll("greet.ts", "b/greet.ts");
+    const paths = ["greet.ts", "a/greet.ts", "b/greet.ts"];
+    expect(patchToCodeViewItems(patch).map((item) => item.id)).toEqual(paths);
+    for (const path of paths) {
+      expect(patchToCodeViewItems(patch, path).map((item) => item.id)).toEqual([path]);
+    }
+    expect(patchToCodeViewItems(nested, "greet.ts")).toEqual([]);
+    expect(patchToCodeViewItems(nested, "b/a/greet.ts").map((item) => item.id)).toEqual(["a/greet.ts"]);
+  });
+
+  test("selectedPath keeps literal backslashes and double quotes distinct from git escapes", () => {
+    const paths = [
+      [String.raw`line\nbreak.ts`, "line\nbreak.ts"],
+      [String.raw`line\\nbreak.ts`, String.raw`line\nbreak.ts`],
+      [String.raw`caf\303\251.ts`, "café.ts"],
+      [String.raw`caf\\303\\251.ts`, String.raw`caf\303\251.ts`],
+      [String.raw`\"greet.ts\"`, '"greet.ts"'],
+    ] as const;
+    const patch = PATCH + paths.map(([quoted]) =>
+      `diff --git "a/${quoted}" "b/${quoted}"\n--- "a/${quoted}"\n+++ "b/${quoted}"\n@@ -1 +1 @@\n-old\n+new\n`,
+    ).join("");
+    const ids = (path?: string) => patchToCodeViewItems(patch, path).map((item) => item.id);
+    expect(ids()).toEqual(["greet.ts", ...paths.map(([, path]) => path)]);
+    for (const [quoted, path] of paths) {
+      expect(ids(path)).toEqual([path]);
+      expect(ids(`b/${path}`)).toEqual([path]);
+      expect(ids(`"b/${quoted}"`)).toEqual([path]);
+    }
+  });
+
+  test("selectedPath prefers a current path over a rename source and still accepts the previous name", () => {
+    const moved = `diff --git a/greet.ts b/a/new.ts
+similarity index 100%
+rename from greet.ts
+rename to a/new.ts
+`;
+    expect(patchToCodeViewItems(moved, "greet.ts").map((item) => item.id)).toEqual(["a/new.ts"]);
+    for (const patch of [moved + PATCH, PATCH + moved]) {
+      expect(patchToCodeViewItems(patch, "greet.ts").map((item) => item.id)).toEqual(["greet.ts"]);
+      expect(patchToCodeViewItems(patch, "a/new.ts").map((item) => item.id)).toEqual(["a/new.ts"]);
+      expect(patchToCodeViewItems(patch, "new.ts")).toEqual([]);
+    }
+  });
+
+  test("selectedPath never turns an unmatched literal escape sequence into another file", () => {
+    const patch = String.raw`diff --git "a/caf\303\251.ts" "b/caf\303\251.ts"
+--- "a/caf\303\251.ts"
++++ "b/caf\303\251.ts"
+@@ -1 +1 @@
+-before
++after
+`;
+    expect(patchToCodeViewItems(patch, String.raw`caf\303\251.ts`)).toEqual([]);
+    expect(patchToCodeViewItems(patch, String.raw`"b/caf\303\251.ts"`).map((item) => item.id)).toEqual(["café.ts"]);
+    expect(normalizeDiffPath(String.raw`b/caf\303\251.ts`)).toBe("café.ts");
+  });
+
+  test("selectedPath preserves edge spaces in Git headers without altering similar hunk lines", () => {
+    const name = "greet.ts ";
+    const modified = `diff --git a/${name} b/${name}
+--- a/${name}\t
++++ b/${name}\t
+@@ -1 +1 @@
+--- a/${name}\t
++++ b/${name}\t
+`;
+    const mode = `diff --git a/${name} b/${name}\nold mode 100644\nnew mode 100755\n`;
+    const renamed = `diff --git a/ old.ts b/${name}\nsimilarity index 100%\nrename from  old.ts\nrename to ${name}\n`;
+    for (const patch of [modified, mode, renamed]) {
+      expect(patchToCodeViewItems(PATCH + patch).map((item) => item.id)).toEqual(["greet.ts", name]);
+      expect(patchToCodeViewItems(PATCH + patch, name).map((item) => item.id)).toEqual([name]);
+    }
+    expect(patchToCodeViewItems(renamed, " old.ts").map((item) => item.id)).toEqual([name]);
+    expect(patchToCodeViewItems(renamed, "old.ts")).toEqual([]);
+    const [item] = patchToCodeViewItems(modified, name);
+    expect(item?.type === "diff" && item.fileDiff.additionLines[0]).toBe(`++ b/${name}\t\n`);
+  });
+
+  test("selectedPath keeps each section of a repeated file with a stable, distinct ID", () => {
+    const replaced = `diff --git a/greet.ts b/greet.ts
+deleted file mode 100644
+--- a/greet.ts
++++ /dev/null
+@@ -1 +0,0 @@
+-before
+diff --git a/greet.ts b/greet.ts
+new file mode 100755
+--- /dev/null
++++ b/greet.ts
+@@ -0,0 +1 @@
++after
+`;
+    const patch = TWO_FILE_PATCH + replaced + PATCH.replaceAll("greet.ts", "greet.ts#2");
+    const all = patchToCodeViewItems(patch);
+    const selected = patchToCodeViewItems(patch, "greet.ts");
+    expect(selected.map((item) => item.type === "diff" && item.fileDiff.type)).toEqual(["deleted", "new"]);
+    expect(selected).toEqual(all.slice(2, 4));
+    expect(new Set(all.map((item) => item.id)).size).toBe(5);
+  });
+
   test("an unmatched selectedPath shows nothing rather than the whole patch", () => {
     // "Only the matching file is shown" cannot mean "every file" when nothing
     // matched: a caller whose selection was renamed away, or misspelled, was
@@ -238,6 +340,25 @@ describe("PierreDiffView live render (happy-dom)", () => {
       expect(el.querySelector('[slot="header-metadata"]')?.textContent ?? "").toBe("");
     }, 90_000);
   }
+
+  test("the selected file's header keeps literal quotes around its name", async () => {
+    const quoted = String.raw`diff --git "a/\"greet.ts\"" "b/\"greet.ts\""
+--- "a/\"greet.ts\""
++++ "b/\"greet.ts\""
+@@ -1 +1 @@
+-before
++after
+`;
+    const el = await mount(<PierreDiffView patch={PATCH + quoted} selectedPath={'"greet.ts"'} />);
+    expect(header(el)?.textContent).toContain('"greet.ts"');
+    expect(el.querySelectorAll("diffs-container")).toHaveLength(1);
+  }, 90_000);
+
+  test("renders both changes when the same file appears twice", async () => {
+    const next = PATCH.replace("value = 2", "value = 3");
+    const el = await mount(<PierreDiffView patch={PATCH + next} selectedPath="greet.ts" />);
+    expect(el.querySelectorAll("diffs-container")).toHaveLength(2);
+  }, 90_000);
 
   test("updates the same file when a later patch adds another line", async () => {
     const el = await mount(<PierreDiffView patch={PATCH} mode="light" />);

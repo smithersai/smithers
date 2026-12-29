@@ -467,6 +467,8 @@ export interface AgentOptions {
   readonly recorder: Recorder
   readonly respond: Respond
   readonly maxFrames: number
+  /** Workspace scenarios exercise frame accounting and inspection recovery. */
+  readonly profile?: "workspace" | undefined
   /** Require a precise failure reason before reducing it to the stable observation. */
   readonly expectedFailureCode?: string | undefined
   /** Caps consecutive read-only frames, the task-run discipline. */
@@ -503,6 +505,7 @@ export const runAgent = (options: AgentOptions): Effect.Effect<Observation> =>
         registry: emptyRegistry,
         capabilityEnvelope: [],
         maxFrames: options.maxFrames,
+        profile: options.profile,
         ...(options.flows === undefined ? {} : { flows: options.flows }),
         ...(options.readOnlyCap === undefined ? {} : { readOnlyCap: options.readOnlyCap })
       }).pipe(

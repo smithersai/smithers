@@ -5033,57 +5033,57 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 
 | Counter | Reason | Test |
 | --- | --- | --- |
-| `src/core/MockFactory.vibe:97:6 branch 0` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:94` |
-| `src/core/MockFactory.vibe:392:25 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:77` |
-| `src/core/MockFactory.vibe:401:81 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:77` |
-| `src/core/MockFactory.vibe:402:73 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:77` |
-| `src/core/MockFactory.vibe:369:35 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:95` |
-| `src/core/MockFactory.vibe:369:71 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:95` |
-| `src/core/MockFactory.vibe:369:142 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:95` |
+| `src/core/MockFactory.vibe:97:6 branch 0` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:93` |
+| `src/core/MockFactory.vibe:392:25 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:75` |
+| `src/core/MockFactory.vibe:401:81 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:75` |
+| `src/core/MockFactory.vibe:402:73 branch 1` | `reply-post-recorded` | `test/mockFactory.coverage.test.vibe:75` |
+| `src/core/MockFactory.vibe:369:35 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:94` |
+| `src/core/MockFactory.vibe:369:71 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:94` |
+| `src/core/MockFactory.vibe:369:142 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:94` |
 | `src/core/MockFactory.vibe:436:88 branch 0` | `agent-actor` | `test/mockFactory.coverage.test.vibe:129` |
-| `src/core/MockFactory.vibe:453:87 branch 0` | `agent-actor` | `test/wikiEdit.test.vibe:303` |
-| `src/core/MockFactory.vibe:369:78 branch 0` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:95` |
-| `src/core/MockFactory.vibe:369:78 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:95` |
-| `src/core/MockFactory.vibe:98:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:94` |
-| `src/core/MockFactory.vibe:99:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:94` |
-| `src/core/MockFactory.vibe:102:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:94` |
-| `src/core/MockFactory.vibe:103:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:94` |
+| `src/core/MockFactory.vibe:453:87 branch 0` | `agent-actor` | `test/wikiEdit.test.vibe:306` |
+| `src/core/MockFactory.vibe:369:78 branch 0` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:94` |
+| `src/core/MockFactory.vibe:369:78 branch 1` | `tour-control-before-step` | `test/httpBoundaries.coverage.test.vibe:94` |
+| `src/core/MockFactory.vibe:98:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:93` |
+| `src/core/MockFactory.vibe:99:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:93` |
+| `src/core/MockFactory.vibe:102:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:93` |
+| `src/core/MockFactory.vibe:103:8 statement` | `answer-waits` | `test/mockReplyRace.coverage.test.vibe:93` |
 
 **`src/core/WikiFactory.vibe`**
 
 | Counter | Reason | Test |
 | --- | --- | --- |
-| `src/core/WikiFactory.vibe:13:2 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:53` |
-| `src/core/WikiFactory.vibe:13:79 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:53` |
+| `src/core/WikiFactory.vibe:13:2 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:59` |
+| `src/core/WikiFactory.vibe:13:79 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:59` |
 | `src/core/WikiFactory.vibe:13:79 branch 1` | `wiki-identity` | `test/wikiEdit.test.vibe:94` |
-| `src/core/WikiFactory.vibe:27:9 branch 0` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/WikiFactory.vibe:36:6 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:53` |
-| `src/core/WikiFactory.vibe:36:51 branch 1` | `wiki-identity` | `test/liveWiki.coverage.test.vibe:62` |
-| `src/core/WikiFactory.vibe:37:49 branch 1` | `wiki-identity` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/WikiFactory.vibe:40:22 branch 2` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/WikiFactory.vibe:43:8 branch 0` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/WikiFactory.vibe:62:6 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:63:8 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:83` |
-| `src/core/WikiFactory.vibe:63:8 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:63:12 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:63:12 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:63:12 branch 2` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
+| `src/core/WikiFactory.vibe:27:9 branch 0` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/WikiFactory.vibe:36:6 branch 0` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:59` |
+| `src/core/WikiFactory.vibe:36:51 branch 1` | `wiki-identity` | `test/liveWiki.coverage.test.vibe:61` |
+| `src/core/WikiFactory.vibe:37:49 branch 1` | `wiki-identity` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/WikiFactory.vibe:40:22 branch 2` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/WikiFactory.vibe:43:8 branch 0` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/WikiFactory.vibe:62:6 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:63:8 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:89` |
+| `src/core/WikiFactory.vibe:63:8 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:63:12 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:63:12 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:63:12 branch 2` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
 | `src/core/WikiFactory.vibe:79:16 branch 1` | `wiki-identity` | `test/factoryEngineFaults.coverage.test.vibe:110` |
-| `src/core/WikiFactory.vibe:87:47 branch 1` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:89:44 branch 1` | `wiki-identity` | `test/wikiEdit.test.vibe:175` |
+| `src/core/WikiFactory.vibe:87:47 branch 1` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:89:44 branch 1` | `wiki-identity` | `test/wikiEdit.test.vibe:178` |
 | `src/core/WikiFactory.vibe:92:23 branch 1` | `journal-replay` | `test/factoryEngineFaults.coverage.test.vibe:110` |
-| `src/core/WikiFactory.vibe:93:15 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:95:33 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
+| `src/core/WikiFactory.vibe:93:15 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:95:33 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
 | `src/core/WikiFactory.vibe:95:98 branch 0` | `journal-replay` | `test/factoryEngineFaults.coverage.test.vibe:51` |
-| `src/core/WikiFactory.vibe:95:98 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:95:163 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
+| `src/core/WikiFactory.vibe:95:98 branch 1` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:95:163 branch 0` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
 | `src/core/WikiFactory.vibe:95:163 branch 1` | `journal-replay` | `test/factoryEngineFaults.coverage.test.vibe:51` |
-| `src/core/WikiFactory.vibe:13:36 statement` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:53` |
-| `src/core/WikiFactory.vibe:36:78 statement` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:53` |
-| `src/core/WikiFactory.vibe:43:35 statement` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/WikiFactory.vibe:63:8 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
-| `src/core/WikiFactory.vibe:63:112 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:83` |
-| `src/core/WikiFactory.vibe:64:8 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:66` |
+| `src/core/WikiFactory.vibe:13:36 statement` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:59` |
+| `src/core/WikiFactory.vibe:36:78 statement` | `wiki-identity` | `test/factoryHosts.coverage.test.vibe:59` |
+| `src/core/WikiFactory.vibe:43:35 statement` | `wiki-known-page` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/WikiFactory.vibe:63:8 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
+| `src/core/WikiFactory.vibe:63:112 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:89` |
+| `src/core/WikiFactory.vibe:64:8 statement` | `journal-replay` | `test/factoryHosts.coverage.test.vibe:72` |
 
 **`src/core/conversation.vibe`**
 
@@ -5165,7 +5165,7 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/decide.vibe:150:6 branch 0` | `mock-intents` | `test/conversation.test.vibe:132` |
 | `src/core/decide.vibe:156:6 branch 0` | `mock-intents` | `test/decisionEdges.coverage.test.vibe:29` |
 | `src/core/decide.vibe:157:6 branch 0` | `mock-intents` | `test/decisionEdges.coverage.test.vibe:37` |
-| `src/core/decide.vibe:162:6 branch 0` | `mock-intents` | `test/httpBoundaries.coverage.test.vibe:95` |
+| `src/core/decide.vibe:162:6 branch 0` | `mock-intents` | `test/httpBoundaries.coverage.test.vibe:94` |
 | `src/core/decide.vibe:164:8 branch 0` | `mock-intents` | `test/walkthrough.test.vibe:7` |
 | `src/core/decide.vibe:170:6 branch 0` | `mock-intents` | `test/conversation.test.vibe:126` |
 | `src/core/decide.vibe:171:6 branch 0` | `mock-intents` | `test/conversation.test.vibe:126` |
@@ -5189,7 +5189,7 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/decide.vibe:150:55 statement` | `mock-intents` | `test/conversation.test.vibe:132` |
 | `src/core/decide.vibe:156:47 statement` | `mock-intents` | `test/decisionEdges.coverage.test.vibe:29` |
 | `src/core/decide.vibe:157:148 statement` | `mock-intents` | `test/decisionEdges.coverage.test.vibe:37` |
-| `src/core/decide.vibe:162:89 statement` | `mock-intents` | `test/httpBoundaries.coverage.test.vibe:95` |
+| `src/core/decide.vibe:162:89 statement` | `mock-intents` | `test/httpBoundaries.coverage.test.vibe:94` |
 | `src/core/decide.vibe:164:74 statement` | `mock-intents` | `test/walkthrough.test.vibe:7` |
 | `src/core/decide.vibe:170:68 statement` | `mock-intents` | `test/conversation.test.vibe:126` |
 | `src/core/decide.vibe:171:29 statement` | `mock-intents` | `test/conversation.test.vibe:126` |
@@ -5241,7 +5241,7 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/issueFixtureDecision.vibe:31:2 branch 0` | `commit-shown` | `test/issueFixtureDecision.test.vibe:8` |
 | `src/core/issueFixtureDecision.vibe:32:2 branch 0` | `comment-blank` | `test/issueFixtureDecision.test.vibe:8` |
 | `src/core/issueFixtureDecision.vibe:33:2 branch 0` | `vip-actions` | `test/issueFixtureDecision.test.vibe:8` |
-| `src/core/issueFixtureDecision.vibe:43:18 branch 1` | `vip-form-steps` | `test/factoryHosts.coverage.test.vibe:43` |
+| `src/core/issueFixtureDecision.vibe:43:18 branch 1` | `vip-form-steps` | `test/factoryHosts.coverage.test.vibe:49` |
 | `src/core/issueFixtureDecision.vibe:54:9 branch 0` | `engine-errors` | `test/issueFixtureDecision.test.vibe:30` |
 | `src/core/issueFixtureDecision.vibe:54:9 branch 1` | `engine-errors` | `test/issueFixtureDecision.test.vibe:30` |
 | `src/core/issueFixtureDecision.vibe:54:67 branch 0` | `engine-errors` | `test/issueFixtureDecision.test.vibe:30` |
@@ -5385,8 +5385,8 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/sandboxHost.vibe:57:2 branch 0` | `tagged-failures` | `test/sandboxHost.coverage.test.vibe:271` |
 | `src/core/sandboxHost.vibe:59:14 branch 1` | `tagged-failures` | `test/sandboxHost.coverage.test.vibe:271` |
 | `src/core/sandboxHost.vibe:61:36 branch 1` | `tagged-failures` | `test/sandboxHost.coverage.test.vibe:271` |
-| `src/core/sandboxHost.vibe:72:49 branch 1` | `container-refusals` | `test/sandboxProbe.test.vibe:180` |
-| `src/core/sandboxHost.vibe:74:11 branch 1` | `container-refusals` | `test/sandboxProbe.test.vibe:180` |
+| `src/core/sandboxHost.vibe:72:49 branch 1` | `container-refusals` | `test/sandboxProbe.test.vibe:184` |
+| `src/core/sandboxHost.vibe:74:11 branch 1` | `container-refusals` | `test/sandboxProbe.test.vibe:184` |
 | `src/core/sandboxHost.vibe:99:4 branch 0` | `own-ledger` | `test/sandboxHost.coverage.test.vibe:59` |
 | `src/core/sandboxHost.vibe:116:4 branch 0` | `sequence-room` | `test/sandboxHost.coverage.test.vibe:69` |
 | `src/core/sandboxHost.vibe:118:4 branch 0` | `decide-sandbox-refusals` | `test/sandboxHost.coverage.test.vibe:80` |
@@ -5450,8 +5450,8 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/specification.vibe:40:2 branch 0` | `revision-checks` | `test/gates.test.vibe:86` |
 | `src/core/specification.vibe:47:17 branch 0` | `scripted-reviewer` | `test/gates.test.vibe:86` |
 | `src/core/specification.vibe:47:17 branch 1` | `scripted-reviewer` | `test/gates.test.vibe:86` |
-| `src/core/specification.vibe:47:112 branch 1` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:236` |
-| `src/core/specification.vibe:50:2 branch 0` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:236` |
+| `src/core/specification.vibe:47:112 branch 1` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:243` |
+| `src/core/specification.vibe:50:2 branch 0` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:243` |
 | `src/core/specification.vibe:52:2 branch 0` | `scripted-reviewer` | `test/gates.test.vibe:144` |
 | `src/core/specification.vibe:55:236 branch 1` | `scripted-reviewer` | `test/gates.test.vibe:130` |
 | `src/core/specification.vibe:64:83 branch 1` | `specification-seeded` | `test/specificationEdges.coverage.test.vibe:127` |
@@ -5460,7 +5460,7 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 | `src/core/specification.vibe:66:84 branch 1` | `specification-seeded` | `test/specificationEdges.coverage.test.vibe:127` |
 | `src/core/specification.vibe:31:21 statement` | `revision-checks` | `test/specificationEdges.coverage.test.vibe:79` |
 | `src/core/specification.vibe:40:22 statement` | `revision-checks` | `test/gates.test.vibe:86` |
-| `src/core/specification.vibe:50:28 statement` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:236` |
+| `src/core/specification.vibe:50:28 statement` | `scripted-reviewer` | `test/issuesBoundary.coverage.test.vibe:243` |
 | `src/core/specification.vibe:52:90 statement` | `scripted-reviewer` | `test/gates.test.vibe:144` |
 
 **`src/core/specificationDecision.vibe`**
@@ -5490,11 +5490,11 @@ arm takes that arm's reason. A counter with no recorded page check is not listed
 
 | Counter | Reason | Test |
 | --- | --- | --- |
-| `src/core/wikiPageDecision.vibe:126:28 branch 1` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:44` |
-| `src/core/wikiPageDecision.vibe:127:2 branch 0` | `wiki-fixture-verdicts` | `test/factoryHosts.coverage.test.vibe:53` |
+| `src/core/wikiPageDecision.vibe:126:28 branch 1` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:43` |
+| `src/core/wikiPageDecision.vibe:127:2 branch 0` | `wiki-fixture-verdicts` | `test/factoryHosts.coverage.test.vibe:59` |
 | `src/core/wikiPageDecision.vibe:128:2 branch 0` | `wiki-fixture-verdicts` | `test/mockFactory.coverage.test.vibe:143` |
-| `src/core/wikiPageDecision.vibe:131:2 branch 0` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:44` |
+| `src/core/wikiPageDecision.vibe:131:2 branch 0` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:43` |
 | `src/core/wikiPageDecision.vibe:132:9 branch 0` | `wiki-fixture-verdicts` | `test/wikiPageDecision.test.vibe:57` |
-| `src/core/wikiPageDecision.vibe:127:15 statement` | `wiki-fixture-verdicts` | `test/factoryHosts.coverage.test.vibe:53` |
+| `src/core/wikiPageDecision.vibe:127:15 statement` | `wiki-fixture-verdicts` | `test/factoryHosts.coverage.test.vibe:59` |
 | `src/core/wikiPageDecision.vibe:128:14 statement` | `wiki-fixture-verdicts` | `test/mockFactory.coverage.test.vibe:143` |
-| `src/core/wikiPageDecision.vibe:131:13 statement` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:44` |
+| `src/core/wikiPageDecision.vibe:131:13 statement` | `wiki-fixture-verdicts` | `test/liveWiki.coverage.test.vibe:43` |

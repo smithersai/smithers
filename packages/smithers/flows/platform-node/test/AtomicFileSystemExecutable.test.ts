@@ -18,7 +18,7 @@ import {
   writeFile
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, sep } from "node:path"
+import { basename, dirname, join, sep, win32 } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   installedPackageRoot,
@@ -55,17 +55,23 @@ const helper = async (path: string) => {
  * Leaves `base` writable but unlistable by this user, and returns the undo:
  * POSIX drops the read bit; Windows denies the list-directory right (RD) to
  * this user's SID on the directory alone, so new children inherit nothing.
+ * Both Windows tools are named by absolute path: Git for Windows puts a GNU
+ * `whoami` on `PATH` that rejects `/user`.
  */
 const refuseListing = async (base: string): Promise<() => Promise<void>> => {
   if (process.platform !== "win32") {
     await chmod(base, 0o300)
     return () => chmod(base, 0o700)
   }
-  const sid = /S-1-[\d-]+/.exec(execFileSync("whoami", ["/user"], { encoding: "utf8" }))?.[0]
+  const system32 = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
+  const icacls = win32.join(system32, "icacls.exe")
+  const sid = /S-1-[\d-]+/.exec(
+    execFileSync(win32.join(system32, "whoami.exe"), ["/user"], { encoding: "utf8" })
+  )?.[0]
   if (sid === undefined) throw new Error("whoami reported no user SID")
-  execFileSync("icacls", [base, "/deny", `*${sid}:(RD)`])
+  execFileSync(icacls, [base, "/deny", `*${sid}:(RD)`])
   return async () => {
-    execFileSync("icacls", [base, "/remove:d", `*${sid}`])
+    execFileSync(icacls, [base, "/remove:d", `*${sid}`])
   }
 }
 

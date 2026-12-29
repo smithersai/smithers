@@ -5,11 +5,11 @@ import { ReviewSummary } from "./reviewSummarySchema.ts"
 import { ReviewWarning } from "./reviewWarningSchema.ts"
 
 /**
- * The per-file answer a review seat must produce.
+ * One file's answer as the flow stores and folds it. `FileReviewAnswer` is the
+ * narrower shape a seat is asked for.
  *
- * Every field carries a default so a partial answer decodes instead of burning
- * a correction re-prompt; `finalizeNativeReview` is what enforces scope,
- * anchoring, and de-duplication.
+ * No field is required, so an answer stored by an earlier version decodes.
+ * `finalizeNativeReview` enforces scope, anchoring, and de-duplication.
  */
 export const NativeReviewAgentOutput = Schema.Struct({
   status: withDefault(
@@ -17,9 +17,9 @@ export const NativeReviewAgentOutput = Schema.Struct({
     "success" as const
   ),
   message: withDefault(Schema.String, ""),
-  summary: withDefault(Schema.NullOr(ReviewSummary), null),
+  summary: Schema.optionalKey(Schema.NullOr(ReviewSummary)),
   comments: arrayOf(ReviewComment),
-  warnings: arrayOf(ReviewWarning)
+  warnings: Schema.optionalKey(Schema.Array(ReviewWarning))
 })
 
 /**

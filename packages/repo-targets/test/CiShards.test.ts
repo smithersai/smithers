@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { expect, it } from "vitest"
 import * as Yaml from "yaml"
 import {
+  balancePackageLanes,
   packagePatterns,
   packageShards,
   shardJobId,
@@ -129,6 +130,24 @@ const totals = (first: number, others: number, last = others): Array<number> =>
 const costsOf = (layout: ReadonlyArray<ReadonlyArray<string>>, minutes: ReadonlyArray<number>) =>
   new Map(layout.flatMap((patterns, index) =>
     patterns.map((pattern) => [pattern, minutes[index]! * 60_000 / patterns.length] as const)))
+
+// The measured layout can stop needing either move as the workload changes.
+// Keep both paths observable independently of the latest sample.
+it("moves a single selection, updates both counts and stops at equal loads", () => {
+  const work = new Map([["a", 6], ["b", 4], ["c", 4], ["d", 3], ["e", 3], ["f", 5], ["g", 5]])
+  const start = [["a", "b", "c"], ["d", "e"], ["f", "g"]]
+  const balanced = balancePackageLanes(start, work, work)
+  expect(balanced).toEqual([["a", "c"], ["b", "d", "e"], ["f", "g"]])
+  expect(start).toEqual([["a", "b", "c"], ["d", "e"], ["f", "g"]])
+  expect(balancePackageLanes(balanced, work, work)).toEqual(balanced)
+})
+
+it("swaps selections when moving one would overshoot the test lane", () => {
+  const tests = new Map([["a", 7], ["b", 5], ["c", 5], ["d", 3], ["e", 5], ["f", 5]])
+  const work = new Map(Array.from(tests.keys(), (name) => [name, 10] as const))
+  expect(balancePackageLanes([["a", "b"], ["c", "d"], ["e", "f"]], work, tests))
+    .toEqual([["b", "c"], ["a", "d"], ["e", "f"]])
+})
 
 it("measures individual workspace tests alongside the package targets that run them", () => {
   const entries = Object.entries(timings.durationMs)
@@ -294,6 +313,23 @@ it("rejects a missing job, a dropped target, a duplicate and a complete but unba
       : index === testOnlyMove.to ? [...patterns, testOnlyMove.pattern] : patterns
   ))
   expect(() => verify(testOnly)).toThrow(/test shards differ/)
+})
+
+it("holds multi-root bins to 48 target-minutes and any bin to 60", () => {
+  const paired = layoutWith([packageRoots[0]!, packageRoots[1]!])
+  const atPairedLimit = costsOf(paired, totals(48, 47))
+  const overPairedLimit = costsOf(paired, totals(48.1, 47))
+  expect(() => verify(relaid(paired), { all: atPairedLimit, tests: atPairedLimit })).not.toThrow()
+  expect(() => verify(relaid(paired), { all: overPairedLimit, tests: atPairedLimit }))
+    .toThrow(/^shard exceeds 48/)
+  expect(() => verify(relaid(paired), { all: atPairedLimit, tests: overPairedLimit }))
+    .toThrow(/^test shard exceeds 48/)
+  // A single package root may pass 48 target-minutes, but not 60.
+  const single = layoutWith([packageRoots[0]!])
+  const atSingleLimit = costsOf(single, totals(60, 47))
+  expect(() => verify(relaid(single), { all: atSingleLimit, tests: atSingleLimit })).not.toThrow()
+  expect(() => verify(relaid(single), { all: costsOf(single, totals(60.1, 47)), tests: atSingleLimit }))
+    .toThrow(/^a single package exceeds 60/)
 })
 
 it("excuses only an irreducible single-root heaviest shard from the spread bounds", () => {

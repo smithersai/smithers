@@ -38,8 +38,14 @@ jobs:
       - name: Check logos, link previews and slide covers
         run: |
           pnpm exec playwright install --with-deps --only-shell chromium
-          node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs
+          node --test packages/smithers/ui/design/identity.test.mjs packages/smithers/ui/design/marketing.test.mjs packages/smithers/ui/design/surfaces.test.mjs
       - name: Check Bazel, Factory and Starlight branding
         run: |
           node apps/bazel-site/sync-paper.mjs --check
           node --test apps/bazel-site/paper.test.mjs apps/factory-site/paper.test.mjs apps/site/scripts/docs-branding.test.mjs
+      - name: Check Signal
+        if: ${{ !cancelled() }}
+        run: node --test apps/signal/test/*.test.mjs
+      - name: Check Grove's MCP, browser workspace and repo comparison
+        if: ${{ !cancelled() }}
+        run: bash packages/fs/site/check.sh

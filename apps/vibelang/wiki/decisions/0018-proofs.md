@@ -7377,7 +7377,7 @@ none; each got one case (lane vl-proveall3 block in `mutations.py`).
 
 It runs in two places:
 
-- `pnpm test` runs `pnpm test:proofs` (`verify/inventory_test.cjs`, `verify/landing_test.cjs`). The regression adds an
+- `pnpm test` runs `pnpm test:landing` (`verify/landing_test.cjs`), then `verify/inventory_test.cjs`. The regression adds an
   unproved decision to the real tree and sees it refused; fixtures cover each refusal and each exemption.
 - `~/vl/bin/land-main` runs it on the final tip, after any rebase, under the lock, with `--check` too, for every range
   touching `apps/vibelang/`. It exits 7 on a refusal, and when the working copy is not on the tip (`jj new <tip>`).

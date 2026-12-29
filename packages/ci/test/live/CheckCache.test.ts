@@ -193,6 +193,56 @@ it("keeps failure and cache details and redacts the token in a detached run repo
   expect(report?.targets[1]).not.toHaveProperty("key")
 })
 
+it("retains both concurrent check batches and preserves unreadable history", async () => {
+  const root = makeOwnWith("true")
+  const state = join(root, ".git", "smithers-ci")
+  const file = join(state, "history.json")
+  try {
+    mkdirSync(state, { recursive: true })
+    writeFileSync(file, JSON.stringify(Array.from({ length: 20 }, (_, i) => [{ label: String(i), status: "ran" }])))
+    await Promise.all(["a", "b"].map((name) =>
+      observe(root, {}, [], {
+        ...success,
+        results: [{ ...success.results[0], label: "//:" + name }]
+      })
+    ))
+    const runs = JSON.parse(readFileSync(file, "utf8"))
+    expect(runs).toHaveLength(20)
+    expect(runs[0][0].label).toBe("2")
+    expect([runs[18][0].label, runs[19][0].label].sort()).toEqual(["//:a", "//:b"])
+    writeFileSync(file, "broken")
+    await observe(root, {}, [], success)
+    expect(readFileSync(file, "utf8")).toBe("broken")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it("runs every check in normal order when --fast cannot read failure history", async () => {
+  const root = makeOwnWith("true")
+  const state = join(root, ".git", "smithers-ci")
+  const file = join(state, "history.json")
+  const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+  try {
+    mkdirSync(state, { recursive: true })
+    const truncated = "[[{\"label\":\"//:a\",\"status\":\"failed\"}]"
+    writeFileSync(file, truncated)
+    const run = await observe(root, {}, ["--fast"], {
+      ok: false,
+      counts: { hit: 0, ran: 0, failed: 1, skipped: 0 },
+      results: [{ label: "//:a", status: "failed", key: "k", durationMs: 2 }]
+    })
+    expect(run.args).toContain("//...")
+    expect(run.env.SMITHERS_CI_PRIORITY).toBeUndefined()
+    expect(run.code).toBe(1)
+    expect(readFileSync(file, "utf8")).toBe(truncated)
+    expect(errors.mock.calls.flat().join(" ")).toContain("Using normal order")
+  } finally {
+    errors.mockRestore()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 it("keeps a failing verdict and its history when the reproduction receipt cannot be saved", async () => {
   const root = makeOwnWith("true")
   const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)

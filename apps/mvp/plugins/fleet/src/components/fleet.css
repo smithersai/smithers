@@ -37,7 +37,7 @@
   gap: 0.35rem 1rem;
   margin: 0;
   font-size: 0.875rem;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -56,7 +56,7 @@
 
 .fleet-count-caption {
   font-size: 0.8125rem;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -67,8 +67,8 @@
   gap: 0.5rem;
   padding: 0.75rem 0.9rem;
   border-radius: var(--r-2, 10px);
-  border: 1px solid var(--warning-border, color-mix(in srgb, var(--warning, #8c5a08) 40%, transparent));
-  background: var(--warning-soft, color-mix(in srgb, var(--warning, #8c5a08) 10%, var(--surface, #fffefa)));
+  border: 1px solid var(--warning-border, color-mix(in srgb, var(--warning) 40%, transparent));
+  background: var(--warning-soft, color-mix(in srgb, var(--warning) 10%, var(--surface)));
 }
 
 .fleet-attention-title {
@@ -76,7 +76,7 @@
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--warning, #8c5a08);
+  color: var(--warning);
 }
 
 .fleet-attention-list {
@@ -93,8 +93,8 @@
   padding: 0.3rem 0.65rem;
   border-radius: var(--r-full, 999px);
   border: 1px solid var(--border-strong, rgba(33, 29, 24, 0.14));
-  background: var(--surface, #fffefa);
-  color: var(--text, #211d18);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 0.8125rem;
   cursor: pointer;
@@ -102,25 +102,25 @@
 }
 
 .fleet-attention-chip:hover {
-  background: var(--hover, #efeae0);
+  background: var(--hover);
 }
 
 .fleet-attention-chip:focus-visible {
   outline: none;
-  border-color: var(--ring-border, var(--brand, #0f766e));
-  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand, #0f766e) 22%, transparent));
+  border-color: var(--ring-border, var(--brand));
+  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand) 22%, transparent));
 }
 
 .fleet-attention-chip[data-tone="bad"] {
-  border-color: var(--danger-border, color-mix(in srgb, var(--danger, #a4442a) 40%, transparent));
+  border-color: var(--danger-border, color-mix(in srgb, var(--danger) 40%, transparent));
 }
 
 .fleet-attention-chip[data-tone="bad"] .fleet-attention-label {
-  color: var(--danger, #a4442a);
+  color: var(--danger);
 }
 
 .fleet-attention-chip[data-tone="warn"] .fleet-attention-label {
-  color: var(--warning, #8c5a08);
+  color: var(--warning);
 }
 
 .fleet-attention-label {
@@ -129,7 +129,7 @@
 }
 
 .fleet-attention-detail {
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -157,14 +157,14 @@
 
 .fleet-project-card:focus-visible {
   outline: none;
-  border-color: var(--ring-border, var(--brand, #0f766e));
-  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand, #0f766e) 22%, transparent));
+  border-color: var(--ring-border, var(--brand));
+  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand) 22%, transparent));
 }
 
 .fleet-project-card[data-selected] {
-  border-color: var(--brand, #0f766e);
-  background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa)));
-  box-shadow: 0 0 0 2px var(--ring, color-mix(in srgb, var(--brand, #0f766e) 22%, transparent));
+  border-color: var(--brand);
+  background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--surface)));
+  box-shadow: 0 0 0 2px var(--ring, color-mix(in srgb, var(--brand) 22%, transparent));
 }
 
 .fleet-project-header {
@@ -191,7 +191,7 @@
 
 .fleet-project-seen {
   font-size: 0.75rem;
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -214,7 +214,7 @@
   margin: 0;
   font-size: 0.8125rem;
   line-height: 1.45;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -233,7 +233,7 @@
 }
 
 .fleet-project-harnesses {
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
 }
 
@@ -246,7 +246,7 @@
 }
 
 .fleet-repo-links a {
-  color: var(--brand, #0f766e);
+  color: var(--brand);
   text-decoration: none;
   font-weight: 550;
 }
@@ -279,24 +279,24 @@
   align-items: center;
   gap: 0.4rem;
   font-size: 0.8125rem;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
 }
 
 .fleet-select {
   height: var(--ctl-h, 32px);
   padding: 0 0.55rem;
   border-radius: var(--r-1, 6px);
-  border: 1px solid var(--border-solid, #e4ddcf);
-  background: var(--surface, #fffefa);
-  color: var(--text, #211d18);
+  border: 1px solid var(--border-solid);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   font-size: 0.8125rem;
 }
 
 .fleet-select:focus-visible {
   outline: none;
-  border-color: var(--ring-border, var(--brand, #0f766e));
-  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand, #0f766e) 22%, transparent));
+  border-color: var(--ring-border, var(--brand));
+  box-shadow: 0 0 0 3px var(--ring, color-mix(in srgb, var(--brand) 22%, transparent));
 }
 
 /* Split-pane sessions table + live inspector */
@@ -343,12 +343,12 @@
 }
 
 .fleet-clickable-row:focus-visible {
-  outline: 2px solid var(--ring-border, var(--brand, #0f766e));
+  outline: 2px solid var(--ring-border, var(--brand));
   outline-offset: -2px;
 }
 
 .fleet-clickable-row[data-selected] {
-  background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa)));
+  background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--surface)));
 }
 
 .fleet-cell-stack {
@@ -360,12 +360,12 @@
 
 .fleet-cell-primary {
   font-weight: 600;
-  color: var(--text, #211d18);
+  color: var(--text);
 }
 
 .fleet-cell-secondary {
   font-size: 0.75rem;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -379,9 +379,9 @@
   border-radius: var(--r-1, 6px);
   font-size: 0.6875rem;
   font-weight: 600;
-  color: var(--brand, #0f766e);
-  background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa)));
-  border: 1px solid var(--brand-border, color-mix(in srgb, var(--brand, #0f766e) 40%, transparent));
+  color: var(--brand);
+  background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--surface)));
+  border: 1px solid var(--brand-border, color-mix(in srgb, var(--brand) 40%, transparent));
 }
 
 .fleet-summary-cell {
@@ -400,7 +400,7 @@
   display: inline-block;
   align-self: flex-start;
   font-size: 0.72rem;
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
 
@@ -456,7 +456,7 @@
 .fleet-inspector-subtitle {
   margin: 0;
   font-size: 0.8125rem;
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
 }
 
 .fleet-inspector-repo-links {
@@ -490,15 +490,15 @@
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
 }
 
 .fleet-inspector-summary {
   margin: 0;
   padding: 0.65rem 0.75rem;
   border-radius: var(--r-1, 6px);
-  background: var(--surface-2, #efeae0);
-  color: var(--text, #211d18);
+  background: var(--surface-2);
+  color: var(--text);
   font-size: 0.875rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -514,13 +514,13 @@
 
 .fleet-telemetry-grid dt {
   font-size: 0.72rem;
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
   margin: 0;
 }
 
 .fleet-telemetry-grid dd {
   margin: 0.1rem 0 0;
-  color: var(--text, #211d18);
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
@@ -544,7 +544,7 @@
   padding: 0.85rem;
   border-radius: var(--r-1, 6px);
   border: 1px dashed var(--border-strong, rgba(33, 29, 24, 0.14));
-  color: var(--text-muted, #665f54);
+  color: var(--text-muted);
   font-size: 0.8125rem;
   line-height: 1.45;
 }
@@ -565,17 +565,17 @@
   padding: 0.6rem 0.7rem;
   border-radius: var(--r-1, 6px);
   border: 1px solid var(--border, rgba(33, 29, 24, 0.08));
-  background: var(--surface, #fffefa);
+  background: var(--surface);
 }
 
 .fleet-transcript-entry[data-role="user"] {
-  border-color: var(--brand-border, color-mix(in srgb, var(--brand, #0f766e) 40%, transparent));
-  background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa)));
+  border-color: var(--brand-border, color-mix(in srgb, var(--brand) 40%, transparent));
+  background: var(--brand-soft, color-mix(in srgb, var(--brand) 10%, var(--surface)));
 }
 
 .fleet-transcript-entry[data-role="tool"] {
-  background: var(--code-bg, #efeae0);
-  color: var(--code-text, #211d18);
+  background: var(--code-bg);
+  color: var(--code-text);
 }
 
 .fleet-transcript-meta {
@@ -588,8 +588,8 @@
 .fleet-transcript-label {
   padding: 0.05rem 0.35rem;
   border-radius: var(--r-1, 6px);
-  background: var(--surface-2, #efeae0);
-  color: var(--text, #211d18);
+  background: var(--surface-2);
+  color: var(--text);
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
   font-size: 0.72rem;
 }
@@ -597,7 +597,7 @@
 .fleet-transcript-ts {
   margin-left: auto;
   font-size: 0.72rem;
-  color: var(--text-faint, #6c655a);
+  color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
 

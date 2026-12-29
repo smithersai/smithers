@@ -65,6 +65,24 @@ describe("audience-aware public CLI", { timeout: 90_000 }, () => {
     expect(agent.stdout).not.toContain("--record")
   })
 
+  it("ends root help at a terminal with how to start, and leaves agents, pipes and other help alone", async () => {
+    const start =
+      /\nStart here, in your project:\n {2}smthrs {9}Open the terminal\n[^]*\n {2}smthrs doctor {2}[^\n]+\n$/
+    expect((await invoke(["--help"], {})).stdout).toMatch(start)
+    expect((await invoke(["-h"], {})).stdout).toMatch(start)
+    expect((await invoke(["--help"], {}, false)).stdout).not.toContain("Start here")
+    for (
+      const [args, env] of [
+        [["--help"], { SMITHERS_DELEGATE_ACT: "agent" }],
+        [["flow", "--help"], {}],
+        [["doctor", "--help"], {}],
+        [["--llms"], {}]
+      ] as const
+    ) {
+      expect((await invoke([...args], env)).stdout, args.join(" ")).not.toContain("Start here")
+    }
+  })
+
   it("omits deferred groups from discovery while explicit help still resolves", async () => {
     const help = await invoke(["--help"], {})
     const manifest = await invoke(["--llms-full", "--format", "json"], {})

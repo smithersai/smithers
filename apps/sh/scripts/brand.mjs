@@ -1,3 +1,5 @@
+import { cards } from "../../../packages/smithers/ui/design/marketing.mjs"
+
 // Emit real links at build time so viewing and downloading artwork needs no JavaScript.
 export function logoBoards() {
   return ["Primary", "Secondary"].flatMap(role => ["Light", "Dark"].map(mode => {
@@ -18,4 +20,22 @@ export function logoBoards() {
       ${versions}
     </article>`
   })).join("\n")
+}
+
+// Unlisted campaign artwork stays out of both the picker and the archive.
+export const cardDownloads = [
+  { label: "Smithers", path: "/social-card.png", filename: "smithers-home.png" },
+  ...Object.entries(cards)
+    .filter(([id]) => id !== "bazel")
+    .map(([id, [label]]) => {
+      const filename = "smithers-" + id + ".png"
+      return { label, path: "/brand-assets/" + filename, filename }
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "en")),
+]
+
+export function socialCards() {
+  return cardDownloads.map(({ label, path, filename }) =>
+    `<a href="${path}" download="${filename}">${label}</a>`
+  ).join("\n")
 }

@@ -271,8 +271,9 @@ export const make = (options: Options): Core => {
     "script/skill/remove": async ({ name }: { name: string }) => ({ name, removed: store.removeSkill(name) }),
 
     "ui/set": async ({ enabled }: { enabled: boolean }) => {
-      store.setConfig({ ...store.config(), ui: enabled })
       const url = options.onUi === undefined ? null : await options.onUi(enabled)
+      // Saved only once the switch took effect: a failed build keeps the previous setting.
+      store.setConfig({ ...store.config(), ui: enabled })
       return { enabled, url }
     },
 

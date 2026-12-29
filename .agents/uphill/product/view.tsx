@@ -117,9 +117,9 @@ function Page({ data }: { data: Artifact }) {
     <dialog aria-labelledby="about">
       <div className="bar"><h2 id="about">How scoring works</h2><button aria-label="Close" id="close"><X aria-hidden="true"/></button></div>
       <p>Each metric earns up to 100 points. Lower is better for time and SQL counts. Divide the target by the measured value. For pass rates, divide the measured value by the target. Multiply by 100.</p>
-      <p>Each gauge averages its three scores. Opportunities rank by the points a category could gain if one metric reached its target. Select a gauge to filter, then expand a row to see its evidence.</p>
+      <p>Each gauge averages the scores of its metrics. Opportunities rank by the points a category could gain if one metric reached its target. Select a gauge to filter, then expand a row to see its evidence.</p>
       <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>
-      <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
+      <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 5 transaction, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
       <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. The CI score tracks restored and warm runners against the December 25 warm median. The empty runner is a comparison only. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
       <p>Use Compare with a previous JSON export from the same machine. Differences are descriptive. Reproduce timing changes before drawing conclusions.</p>
     </dialog>

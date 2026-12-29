@@ -72,7 +72,7 @@ export function PlaygroundFrame({ preset, onInvoke = runPlaygroundDryRun }: Play
         style={{
           width: "100%",
           minHeight: "320px",
-          border: "1px solid var(--border, #2b313a)",
+          border: "1px solid var(--border)",
           borderRadius: "8px",
           background: "#0e1116",
         }}

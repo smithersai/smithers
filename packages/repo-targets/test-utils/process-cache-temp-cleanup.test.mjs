@@ -6,6 +6,22 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { createVitest } from "vitest/node"
+import { scratchParent } from "./test-process-environment.mjs"
+
+test("macOS scratch leaves room for machine locks without redirecting custom temp roots", () => {
+  const parent = "/var/folders/td/609dj45d7gl546wl1mn7dsbh0000gn/T"
+  const socket = "st-UvfehL/smithers-remeasured-r9bQ5V-machines/drn06v65.lock"
+  assert.ok(Buffer.byteLength(join("/private", parent, socket)) > 103)
+  for (const path of [parent, "/private" + parent + "/"]) {
+    const root = scratchParent("darwin", path)
+    assert.equal(root, "/private/tmp")
+    assert.ok(Buffer.byteLength(join(root, socket)) <= 103)
+  }
+  for (const path of ["/Volumes/scratch", join(parent, "st-parent"), "/private/tmp"]) {
+    assert.equal(scratchParent("darwin", path), path)
+  }
+  assert.equal(scratchParent("linux", parent), parent)
+})
 
 for (const fails of [false, true]) {
   for (const shared of [false, true]) {

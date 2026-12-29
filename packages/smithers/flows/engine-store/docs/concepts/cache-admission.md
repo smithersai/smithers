@@ -174,7 +174,8 @@ order the two writes happen in is a correctness property, not a preference.
    confirm. A publication that cannot make the artifacts durable fails with
    `ArtifactPublicationFailed`, and the shared entry is withheld.
 2. The local cache row and the journal record explaining it commit in one
-   `DurableWriter` transaction.
+   `DurableWriter` transaction. Without an `ArtifactSync`, step 1 has nothing to
+   publish, so this is the transaction that finishes the attempt.
 3. `CacheSync.publishEntry(entry)` runs after that transaction, publishing the
    already-durable local entry to the shared step-result tier.
 
@@ -195,8 +196,8 @@ to the shared tier. See
 
 ## Neither publication step can fail a run
 
-Both run after `attempts.finish`, so the result is already durably recorded on
-this host. Failing a completed run because an optional accelerator is
+Both run after `attempts.finish` commits, so the result is already durably
+recorded on this host. Failing a completed run because an optional accelerator is
 unreachable trades a real result for an unavailable one.
 
 A refusal withholds the shared copy, never the local row, and journals a
@@ -206,8 +207,8 @@ explainable from the journal rather than inferred from its absence.
 
 Local cache lookup and publication failures are also accelerator failures. A
 typed store refusal is journaled and a succeeded durable attempt remains
-usable. A failed cache transaction leaves neither its row nor its provenance
-record; reopening can publish from the terminal attempt without repeating the
+usable. A failed cache write leaves neither its row nor its provenance
+record, even inside the transaction that finishes the attempt; reopening can publish from the terminal attempt without repeating the
 body. A crash after the local cache row commits may leave the optional remote
 entry absent: a subsequent local hit does not retry remote publication.
 

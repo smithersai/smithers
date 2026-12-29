@@ -40,7 +40,7 @@ const key = async (name: string, modifiers: { ctrl?: boolean; meta?: boolean } =
 }
 const publish = async (value: Extension.Contribution) => {
   await act(async () => {
-    turns[0]!.input.runtime!.publish(value)
+    turns[0]!.input.runtime!.publish!(value)
     await setImmediate()
   })
   await render()

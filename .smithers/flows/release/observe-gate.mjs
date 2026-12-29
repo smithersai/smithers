@@ -13,7 +13,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { delimiter, dirname, join, resolve } from "node:path"
+import { delimiter, join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { releaseRegistry } from "./release-registry.mjs"
 import { isMain } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
@@ -181,6 +181,10 @@ export const installProblems = async (packs) => {
   const tarball = join(packs, entry.filename)
   const bun = onPath("bun")
   if (bun === undefined) return ["bun is not on PATH, so the install by bunx cannot be checked"]
+  // The selected npm can be installed separately from the Node runtime.
+  // Resolve it before restricting PATH to the tools in this disposable home.
+  const npmPath = onPath("npm")
+  if (npmPath === undefined) return ["npm is not on PATH, so the install by npm cannot be checked"]
   const registry = await releaseRegistry(packs, entries)
   const root = realpathSync(mkdtempSync(join(tmpdir(), "smthrs-observe-gate-")))
   try {
@@ -190,8 +194,7 @@ export const installProblems = async (packs) => {
     for (const directory of [home, temporary, tools]) mkdirSync(directory)
     // Bun drops the last path segment of a registry URL with no trailing slash.
     writeFileSync(join(home, ".npmrc"), `@smthrs:registry=${registry.url}/\n`)
-    const bin = dirname(process.execPath)
-    const programs = { node: process.execPath, npm: join(bin, "npm"), npx: join(bin, "npx"), bun, bunx: bun }
+    const programs = { node: process.execPath, npm: npmPath, bun, bunx: bun }
     for (const [name, target] of Object.entries(programs)) symlinkSync(target, join(tools, name))
     const env = { HOME: home, TMPDIR: temporary, PATH: [tools, "/usr/bin", "/bin"].join(delimiter) }
     // Asynchronous: the registry answers from this process while the install runs.

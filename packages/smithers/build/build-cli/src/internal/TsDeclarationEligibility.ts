@@ -15,6 +15,8 @@
  */
 
 import * as Input from "@smthrs/targets/Input"
+import * as NodeFs from "node:fs"
+import * as NodePath from "node:path"
 import type * as Workspace from "../Workspace.ts"
 import type { PackageNode } from "./PackageOptions.ts"
 import { byCodeUnit } from "./Text.ts"
@@ -100,13 +102,45 @@ const readOwn = (value: unknown, key: string): unknown => {
   return descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined
 }
 
-const resolvePackageDir = (attrs: unknown, packagePath: string): string => {
+/**
+ * The directory a compiler target works in: its declared `cwd`, or its package.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const packageDirOf = (attrs: unknown, packagePath: string): string => {
   const cwd = readOwn(attrs, "cwd")
   const raw = typeof cwd === "string" ? Input.resolvePath("", cwd) : packagePath
   return normalizeWorkspaceRel(raw)
 }
 
-const tsconfigRelOf = (
+/**
+ * The `package.json` of a declaration producer, from the workspace root, or nothing for a target that emits no
+ * declarations. A manifest that is absent, unreadable or a symbolic link is never granted, so it is nothing too.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const producerManifest = (
+  workspaceRoot: string,
+  node: Pick<PackageNode, "rule" | "attrs" | "packagePath">
+): string | undefined => {
+  if (node.rule !== "DtsBuild" && node.rule !== "TsBuild") return undefined
+  const manifest = NodePath.posix.join(packageDirOf(node.attrs, node.packagePath), "package.json")
+  try {
+    return NodeFs.lstatSync(NodePath.join(workspaceRoot, ...manifest.split("/"))).isFile() ? manifest : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The path of the tsconfig a compiler target declares, from the workspace root.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const tsconfigRelOf = (
   attrs: unknown,
   declaredInputs: ReadonlyArray<Workspace.ExpandedInput>
 ): string | undefined => {
@@ -115,14 +149,27 @@ const tsconfigRelOf = (
   return declaredInputs.find((input) => input.declaration === tsconfig)?.files[0]?.path
 }
 
-const producerOutputDirsOf = (node: PackageNode): ReadonlyArray<string> => {
+/**
+ * The directories a declaration producer fills, from the workspace root.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const producerOutputDirsOf = (node: PackageNode): ReadonlyArray<string> => {
   const raw = node.declaredOutputs !== undefined
     ? node.declaredOutputs.paths.map((path) => Input.resolvePath(node.declaredOutputs!.cwd, path))
     : node.outDirs
   return raw.map(normalizeWorkspaceRel).filter((dir) => dir !== "").sort(byCodeUnit)
 }
 
-const isIsolatedInternalFilegroup = (
+/**
+ * Whether a dependency is only groups of plain files inside the producer's own package, which no consumer of its
+ * declarations can reach through them.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const isIsolatedInternalFilegroup = (
   startLabel: string,
   producerDir: string,
   nodes: ReadonlyMap<string, PackageNode>
@@ -147,6 +194,82 @@ const isIsolatedInternalFilegroup = (
   return true
 }
 
+/**
+ * What one declaration consumer can read besides the declarations themselves.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Exposure {
+  readonly paths: ReadonlySet<string>
+  readonly directories: ReadonlySet<string>
+  readonly links: ReadonlyArray<{ readonly path: string; readonly target: string }>
+  /** Every target whose outputs the consumer can read. */
+  readonly runtimeDepLabels: ReadonlySet<string>
+  /** Adds declared files. */
+  readonly inputs: (inputs: ReadonlyArray<Workspace.ExpandedInput>) => void
+  /** Adds what a consumer reads itself: its declared files, the paths its rule names, and what it puts over them. */
+  readonly consumer: (workspaceRoot: string, node: PackageNode) => void
+  /** Adds what the given targets, and every target they wait for, leave to read. */
+  readonly runtime: (labels: ReadonlyArray<string>) => void
+}
+
+/**
+ * Collects an {@link Exposure}. A target missing from `nodes` still counts as a runtime dependency.
+ *
+ * @category declarations
+ * @since 1.0.0
+ */
+export const makeExposure = (nodes: ReadonlyMap<string, PackageNode>): Exposure => {
+  const paths = new Set<string>()
+  const directories = new Set<string>()
+  const links: Array<{ readonly path: string; readonly target: string }> = []
+  const runtimeDepLabels = new Set<string>()
+  const inputs: Exposure["inputs"] = (declared) => {
+    for (const input of declared) {
+      for (const file of input.files) {
+        if (file.link !== undefined) links.push({ path: file.path, target: file.link })
+        else paths.add(file.path)
+      }
+    }
+  }
+  return {
+    paths,
+    directories,
+    links,
+    runtimeDepLabels,
+    inputs,
+    consumer: (workspaceRoot, node) => {
+      inputs(node.declaredInputs)
+      for (const overlay of node.overlays) paths.add(overlay.path)
+      for (const path of node.readSet) {
+        const stats = NodeFs.lstatSync(NodePath.join(workspaceRoot, ...path.split("/")), { throwIfNoEntry: false })
+        if (stats?.isDirectory() === true) directories.add(path)
+        else paths.add(path)
+      }
+    },
+    runtime: (labels) => {
+      const stack = [...labels]
+      while (stack.length > 0) {
+        const label = stack.pop()!
+        if (runtimeDepLabels.has(label)) continue
+        runtimeDepLabels.add(label)
+        const dependency = nodes.get(label)
+        if (dependency === undefined) continue
+        for (const directory of [...dependency.outDirs, ...producerOutputDirsOf(dependency)]) directories.add(directory)
+        for (const file of dependency.outFiles) paths.add(file)
+        if (dependency.lane?.kind === "cargo") { for (const file of dependency.lane.outFiles) paths.add(file) }
+        // A group of files and a selection of Go packages have no outputs: their files are read through them.
+        if (dependency.rule === "Filegroup") {
+          inputs(dependency.declaredInputs.filter((input) => input.declaration._tag !== "GitDiff"))
+        }
+        if (dependency.rule === "Go.Packages") { for (const path of dependency.readSet) paths.add(path) }
+        stack.push(...dependency.dependencies)
+      }
+    }
+  }
+}
+
 const inspectCandidateProducer = (
   node: PackageNode,
   nodes: ReadonlyMap<string, PackageNode>,
@@ -169,7 +292,7 @@ const inspectCandidateProducer = (
     return { ok: false, reason: "producer-not-cacheable" }
   }
   if (node.sandbox === "none") return { ok: false, reason: "producer-sandbox-none" }
-  const producerPackageDir = resolvePackageDir(node.attrs, node.packagePath)
+  const producerPackageDir = packageDirOf(node.attrs, node.packagePath)
   if (producerPackageDir === "") return { ok: false, reason: "root-package-producer-not-isolated" }
   if (consumerPackageDir !== "" && isWithinDir(consumerPackageDir, producerPackageDir)) {
     return { ok: false, reason: `same-or-nested-producer-package:${producerPackageDir}` }
@@ -264,39 +387,10 @@ export const selectAutoDeclarationDeps = <T>(options: {
     return skipAll("consumer-ineligible", "consumer-missing-tsconfig")
   }
 
-  const consumerPackageDir = resolvePackageDir(options.consumerAttrs, options.consumerPackagePath)
-  const exposedPaths = new Set<string>()
-  const exposedDirs = new Set<string>()
-  const exposedLinks: Array<{ readonly path: string; readonly target: string }> = []
-  const addFile = (file: Input.FileDigest): void => {
-    if (file.link !== undefined) exposedLinks.push({ path: file.path, target: file.link })
-    else exposedPaths.add(file.path)
-  }
-  for (const input of options.consumerDeclaredInputs) {
-    for (const file of input.files) addFile(file)
-  }
-
-  const runtimeDepLabels = new Set<string>()
-  const addRuntimeSubgraph = (startLabels: ReadonlyArray<string>): void => {
-    const stack = [...startLabels]
-    while (stack.length > 0) {
-      const depLabel = stack.pop()!
-      if (runtimeDepLabels.has(depLabel)) continue
-      runtimeDepLabels.add(depLabel)
-      const dep = options.nodes.get(depLabel)
-      if (dep === undefined) continue
-      for (const dir of producerOutputDirsOf(dep)) exposedDirs.add(dir)
-      for (const file of dep.outFiles) exposedPaths.add(file)
-      if (dep.rule === "Filegroup") {
-        for (const input of dep.declaredInputs) {
-          if (input.declaration._tag === "GitDiff") continue
-          for (const file of input.files) addFile(file)
-        }
-      }
-      for (const next of dep.dependencies) stack.push(next)
-    }
-  }
-  addRuntimeSubgraph(options.runtimeDepLabels)
+  const consumerPackageDir = packageDirOf(options.consumerAttrs, options.consumerPackagePath)
+  const exposure = makeExposure(options.nodes)
+  exposure.inputs(options.consumerDeclaredInputs)
+  exposure.runtime(options.runtimeDepLabels)
 
   const skipped: Array<AutoDeclarationSkip> = []
   const remaining = new Map<
@@ -313,7 +407,7 @@ export const selectAutoDeclarationDeps = <T>(options: {
     )
     if (!inspected.ok) {
       skipped.push({ label: candidate.node.label, reason: inspected.reason })
-      addRuntimeSubgraph([candidate.node.label])
+      exposure.runtime([candidate.node.label])
     } else {
       remaining.set(candidate.node.label, { candidate, qualified: inspected.qualified })
     }
@@ -322,16 +416,16 @@ export const selectAutoDeclarationDeps = <T>(options: {
   let changed = true
   while (changed) {
     changed = false
-    const consumerExposedPaths = [...exposedPaths]
-    const consumerExposedDirs = [...exposedDirs]
+    const consumerExposedPaths = [...exposure.paths]
+    const consumerExposedDirs = [...exposure.directories]
     for (const [declLabel, entry] of [...remaining.entries()]) {
       const verdict = verifyConsumerDeclarationBoundary({
         workspaceRoot: options.workspaceRoot,
         consumerTsconfigRel,
         consumerExposedPaths,
         consumerExposedDirs,
-        consumerExposedLinks: exposedLinks,
-        runtimeDepLabels,
+        consumerExposedLinks: exposure.links,
+        runtimeDepLabels: exposure.runtimeDepLabels,
         unit: {
           closed: true,
           reason: undefined,
@@ -342,7 +436,7 @@ export const selectAutoDeclarationDeps = <T>(options: {
       if (!verdict.ok) {
         remaining.delete(declLabel)
         skipped.push({ label: declLabel, reason: verdict.reason })
-        addRuntimeSubgraph([declLabel])
+        exposure.runtime([declLabel])
         changed = true
       }
     }

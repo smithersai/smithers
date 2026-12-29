@@ -79,7 +79,7 @@ refuses to open with `unsupported_runtime`. For a test or a walkthrough,
 it.
 
 Building the store bootstraps the shared `flows_migrations` ledger through
-`@smthrs/database/Migrations` and applies this package's four migrations in
+`@smthrs/database/Migrations` and applies this package's five migrations in
 `flows_scorers_migrations`. The shared ledger lets `NodeDatabase.layer` reopen
 this standalone file after the store closes; no engine tables or separate
 migration step are required. `Migrations.layer` performs the same bootstrap

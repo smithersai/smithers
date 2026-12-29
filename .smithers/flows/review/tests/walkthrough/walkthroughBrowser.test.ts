@@ -199,7 +199,15 @@ describe("the hosted walkthrough page, with storage denied", () => {
   })
 
   for (
-    const outcome of ["success", "reject", "throw", "fallback-success", "fallback-false", "fallback-throw"] as const
+    const outcome of [
+      "success",
+      "reject",
+      "reject-then-fallback",
+      "throw",
+      "fallback-success",
+      "fallback-false",
+      "fallback-throw"
+    ] as const
   ) {
     test(`suggestion copy reflects ${outcome}`, async () => {
       const page = await hostedPage()
@@ -209,7 +217,7 @@ describe("the hosted walkthrough page, with storage denied", () => {
         value: fallback ? undefined : {
           writeText() {
             if (outcome === "throw") throw new Error("clipboard unavailable")
-            return outcome === "reject" ? Promise.reject(new Error("denied")) : Promise.resolve()
+            return outcome.startsWith("reject") ? Promise.reject(new Error("denied")) : Promise.resolve()
           }
         }
       })
@@ -217,14 +225,14 @@ describe("the hosted walkthrough page, with storage denied", () => {
         configurable: true,
         value() {
           if (outcome === "fallback-throw") throw new Error("copy unavailable")
-          return outcome === "fallback-success"
+          return outcome === "fallback-success" || outcome === "reject-then-fallback"
         }
       })
       for (const selector of ["pre.suggested [data-copy]"]) {
         const button = query(page, selector)
         click(page, button)
         await flushMicrotasks()
-        const succeeds = outcome === "success" || outcome === "fallback-success"
+        const succeeds = ["success", "fallback-success", "reject-then-fallback"].includes(outcome)
         expect(button.textContent).toBe(succeeds ? "Copied" : "Copy failed")
         expect(page.doc.querySelectorAll("textarea").length).toBe(0)
       }

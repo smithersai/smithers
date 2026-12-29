@@ -224,7 +224,12 @@ type Tab = Awaited<ReturnType<typeof open>>
 /** The frame's output seam: every chunk the socket wrote to it, as text. */
 const frame = () => {
   const chunks: Array<string> = []
-  return { chunks, sink: { output: (chunk: Uint8Array) => void chunks.push(new TextDecoder().decode(chunk)) } }
+  const output = (chunk: Uint8Array) => {
+    // Take ownership just as TerminalFrame does when posting to its MessagePort.
+    const received = chunk.buffer instanceof ArrayBuffer ? structuredClone(chunk, { transfer: [chunk.buffer] }) : chunk
+    chunks.push(new TextDecoder().decode(received))
+  }
+  return { chunks, sink: { output } }
 }
 
 /** Presses Open terminal and waits until ChatApi started the remote `terminal/Open`: the terminal's id. */
@@ -278,21 +283,21 @@ describe("Open terminal", () => {
     peer.ready("write")
     await until(() => expect(tab.panel()).toMatchObject({ phase: "open", access: "write" }))
     peer.output("hello ")
-    peer.output("world")
-    await until(() => expect(chunks.join("")).toBe("hello world"))
+    peer.output("世界")
+    await until(() => expect(chunks.join("")).toBe("hello 世界"))
     // Bytes are counted by direction; Open terminal to the first byte is timed once.
-    expect(tab.count(bytes, { direction: "out" })).toBe(11)
+    expect(tab.count(bytes, { direction: "out" })).toBe(12)
     expect(tab.openTimes()).toBe(1)
 
-    tab.actions.input("ls\r")
+    tab.actions.input("ls 界\r")
     tab.actions.resize(120, 40)
     await until(() =>
       expect(peer.frames).toEqual([
-        { bytes: "ls\r" },
+        { bytes: "ls 界\r" },
         { control: { type: "resize", cols: 120, rows: 40 } }
       ])
     )
-    expect(tab.count(bytes, { direction: "in" })).toBe(3)
+    expect(tab.count(bytes, { direction: "in" })).toBe(7)
 
     // The host failed: the socket redials by itself, and the panel says it's offline until it's back.
     peer.close(1011)
@@ -307,8 +312,8 @@ describe("Open terminal", () => {
     expect(await host.peers[1]!.closed).toBe(1000)
     tab.actions.input("exit\r")
     tab.actions.resize(80, 24)
-    expect(tab.count(bytes, { direction: "in" })).toBe(3)
-    expect(chunks.join("")).toBe("hello world")
+    expect(tab.count(bytes, { direction: "in" })).toBe(7)
+    expect(chunks.join("")).toBe("hello 世界")
   }, WITHIN)
 
   test("the session ending ends the panel, counted by why; a watcher who may only read is open to read", async () => {

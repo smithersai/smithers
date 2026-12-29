@@ -534,7 +534,8 @@ const admit = (host: HostFacts, plugin: Decoded, state: State): Effect.Effect<vo
           const payloads = payload === undefined ? [] : [payload]
           const facts = yield* flowOf(event.flow, `${where}.flow`)
           yield* atLeast(contribution.minimum, facts, `${at}.minimum`, event.flow)
-          for (const reference of yield* Effect.fromResult(Bind.references(event.args, `${where}.args`))) {
+          const references = yield* Effect.fromResult(Bind.references(event.args, `${where}.args`))
+          for (const reference of references) {
             const path = Path.prefix(`${where}.args`, reference.at)
             // Any index reaches `items`; `[$event.x]` is checked as a payload field below.
             const steps = reference.path.map((segment) => typeof segment === "object" ? 0 : segment)
@@ -574,6 +575,15 @@ const admit = (host: HostFacts, plugin: Decoded, state: State): Effect.Effect<vo
               if (!Object.hasOwn(event.args, key)) {
                 return yield* fail("invalid", `${where}.args`, `${event.flow} requires a field the args leave unfilled`)
               }
+            }
+            // Args without references are final, so requirements inside `oneOf` and `anyOf` are checked too.
+            const failure = references.length === 0 ? JsonSchema.validate(facts.payload, event.args) : Option.none()
+            if (Option.isSome(failure)) {
+              return yield* fail(
+                "invalid",
+                `${where}.args`,
+                `the args fail ${event.flow}'s payload at ${failure.value}`
+              )
             }
           }
           events.push({

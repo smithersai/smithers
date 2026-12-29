@@ -118,7 +118,12 @@ const smthrs = (root: string, ...args: Array<string>) => {
   const result = spawnNodeSync([bin, ...args, "--json"], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env["PATH"], HOME: home, XDG_CONFIG_HOME: join(home, "config") }
+    env: {
+      PATH: process.env["PATH"],
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, "config"),
+      SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: process.env["SMITHERS_WORKSPACE_JJ_EXPORT_BINARY"]
+    }
   })
   return { status: result.status, stderr: result.stderr, stdout: result.stdout }
 }
@@ -244,7 +249,7 @@ describe("smthrs pack", () => {
     rmSync(file)
 
     const listed = smthrs(to, "flow", "list")
-    expect(listed.status, listed.stderr).toBe(0)
+    expect(listed.status, listed.stderr + listed.stdout).toBe(0)
     expect(JSON.parse(listed.stdout).items).toEqual([expect.objectContaining({
       flowId: "triage",
       pack: { name: "triage", version: "1.0.0", origin: "installed" }

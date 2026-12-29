@@ -62,3 +62,49 @@ test("brand colors copy, type specimens edit and the page fits both themes", asy
     await expect(specimen).toHaveValue("Double Take")
   }
 })
+
+for (const path of ["/", "/pricing"]) {
+  test(`${path} shows every character of its commands and links`, async ({ page }) => {
+    await page.goto(path)
+    // Geist Mono joins "--", "//" and "..." into one shape when ligatures are on.
+    const joined = await page.evaluate(() => Array.from(document.querySelectorAll("body *"))
+        .filter(node => Array.from(node.childNodes).some(child => child.nodeType === 3 && /--|\/\/|\.\.\./.test((child as Text).data)))
+        .filter(node => {
+          const style = getComputedStyle(node)
+          return style.fontFamily.startsWith("GeistMono") && style.fontVariantLigatures !== "none"
+        })
+        .map(node => node.textContent))
+    expect(joined).toEqual([])
+  })
+}
+
+test("social card selection updates the preview and the download together", async ({ page }) => {
+  await page.goto("/brand#cards")
+  const product = page.getByRole("combobox", { name: "Product" })
+  await expect(product.getByRole("option", { name: "Bazel" })).toHaveCount(0)
+  for (const [label, path] of [
+    ["Flows", "/brand-assets/smithers-flows.png"],
+    ["Documentation", "/brand-assets/smithers-docs.png"],
+    ["Smithers", "/social-card.png"],
+  ] as const) {
+    await product.selectOption({ label })
+    const preview = page.getByRole("img", { name: label + " social card" })
+    expect(new URL((await preview.getAttribute("src"))!).pathname).toBe(path)
+    const link = page.getByRole("link", { name: "Download PNG for " + label, exact: true })
+    expect(new URL((await link.getAttribute("href"))!).pathname).toBe(path)
+    const [download] = await Promise.all([page.waitForEvent("download"), link.click()])
+    expect(download.suggestedFilename()).toMatch(/^smithers-[a-z-]+\.png$/)
+    const png = await readFile(await download.path())
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630])
+    await download.delete()
+  }
+})
+
+test.describe("Without JavaScript", () => {
+  test.use({ javaScriptEnabled: false })
+
+  test("card downloads are available before scripts load", async ({ page }) => {
+    await page.goto("/brand")
+    await expect(page.locator("#cards").getByRole("link", { name: "Flows" })).toHaveAttribute("href", "/brand-assets/smithers-flows.png")
+  })
+})

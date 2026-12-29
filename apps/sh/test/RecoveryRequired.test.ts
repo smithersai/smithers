@@ -123,6 +123,16 @@ describe("confirmed absence without a checkpoint", () => {
           expect(forkExec).toEqual({ sandboxId: sandbox.id, actor: user.login, repoIds: ["recovery/repo"] })
           expect(new BoxStorageIdentity().bind(legacy, forkExec)).toBe(true)
         }
+        // A running sandbox answers MCP as it answers REST: storage decides, whatever role the reader has.
+        for (const [viewer, readable] of [[user, true], [{ ...user, id: "other", login: "other", role: "maintainer" as const }, false]] as const) {
+          const headers = { authorization: "Bearer " + await run(signUserToken(viewer, secret)) }
+          const rest = await run(handleRequest(new Request(`https://fixture/api/sandboxes/${sandbox.id}`, { headers }), deps))
+          expect(rest.status).toBe(readable ? 200 : 403)
+          const mcp = await run(handleRequest(new Request("https://fixture/api/mcp", { method: "POST", headers: { ...headers, "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "smithers_execute", arguments: { code: `return await smithers.sandboxes.get(${JSON.stringify(sandbox.id)});` } } }) }), deps))
+          const { result } = await mcp.json() as { result: { isError?: boolean } }
+          expect(result.isError === true, JSON.stringify(result)).toBe(!readable)
+        }
         const pending = await run(hub.requestStopSandbox(user, sandbox.id))
         await run(hub.finalizeStopSandbox(user, sandbox.id, absence(sandbox.id, pending.stopOperationId!)))
         const before = await run(storage.getSandbox(user.login, sandbox.id))

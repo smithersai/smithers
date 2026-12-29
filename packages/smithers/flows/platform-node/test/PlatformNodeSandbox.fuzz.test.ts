@@ -17,7 +17,7 @@ const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? (process.env.EFF
 const seed = Number(process.env.EFFECT_FUZZ_SEED ?? "20261123")
 
 describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper & HostLiveness fuzz invariants", () => {
-  it("ProcessSandbox.select, plan, environment, launcher, toolchain, hiddenEntries, bubblewrap, seatbelt, docker, wrap, diagnose & writeProtected enforce confinement across linux/darwin/win32", async () => {
+  it("ProcessSandbox confines commands across Linux, macOS and Windows", async () => {
     const tmpBase = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "smthrs-psb-fuzz-")))
     const workspaceRoot = path.join(tmpBase, "ws")
     const outside = path.join(tmpBase, "outside")
@@ -138,11 +138,12 @@ describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper 
                 if (!ProcessSandbox.isUnenforceable(selected)) return false
               }
 
-              const launched = ProcessSandbox.launcher("node", "/usr/bin:/bin", [], workspaceRoot, hostFacts)
+              const tools = { ...hostFacts, ...probes }
+              const launched = ProcessSandbox.launcher("node", "/usr/bin:/bin", [], workspaceRoot, tools)
               if (typeof launched.program !== "string" || !Array.isArray(launched.reads)) return false
-              const tc = ProcessSandbox.toolchain("/usr/bin:/bin", workspaceRoot, { ...hostFacts, ...probes })
+              const tc = ProcessSandbox.toolchain("/usr/bin:/bin", workspaceRoot, tools)
               if (!Array.isArray(tc.reads) || !Array.isArray(tc.links)) return false
-              const tcReads = ProcessSandbox.toolchainReads("/usr/bin:/bin", workspaceRoot, hostFacts)
+              const tcReads = ProcessSandbox.toolchainReads("/usr/bin:/bin", workspaceRoot, tools)
               if (!Array.isArray(tcReads)) return false
 
               const hidden = ProcessSandbox.hiddenEntries(
@@ -307,7 +308,7 @@ describe("@smthrs/platform-node ProcessSandbox, DestinationProxy, ProcessReaper 
     } finally {
       fs.rmSync(tmpBase, { recursive: true, force: true })
     }
-  })
+  }, 90_000)
 
   it("ProcessConfinement.make honors unavailable policy and fails closed without mechanism", async () => {
     const arb = Arbitrary.schema(

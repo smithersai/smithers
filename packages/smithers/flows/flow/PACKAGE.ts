@@ -134,7 +134,7 @@ const lint = Smithers.EsLint({
   sources: [sources, examples],
   configs: [Smithers.file("eslint.config.js"), rootJSDocConfig, rootInvariantsConfig],
   data: [
-    Smithers.glob("test/**/*.ts"),
+    Smithers.glob("test/**/*.{ts,vibe}"),
     Smithers.file("tsconfig.json"),
     Smithers.file("tsconfig.test.json"),
     Smithers.file("//tsconfig.base.json")

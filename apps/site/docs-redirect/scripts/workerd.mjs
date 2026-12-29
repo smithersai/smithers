@@ -2,6 +2,7 @@
 // wrangler's Miniflare: src/docsRedirect.workerd.test.ts. Outbound fetches go
 // to a stand-in origin that echoes the host it was asked for.
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 const require = createRequire(import.meta.url)
 const wrangler = createRequire(require.resolve("wrangler/package.json"))
@@ -21,6 +22,15 @@ try {
   const agent = await runtime.dispatchFetch("https://agent.smithers.sh/", { redirect: "manual" })
   assert.equal(agent.status, 200)
   assert.match(await agent.text(), /<title>Smithers Agent/)
+  for (const [path, source, type] of [
+    ["fonts/Geist.woff2", "../../../../packages/ci/scripts/site/fonts/Geist.woff2", "font/woff2"],
+    ["fonts/GeistMono.woff2", "../../../../packages/ci/scripts/site/fonts/GeistMono.woff2", "font/woff2"],
+    ["apple-touch-icon.png", "../../public/apple-touch-icon.png", "image/png"]
+  ]) {
+    const file = await runtime.dispatchFetch("https://agent.smithers.sh/" + path)
+    assert.equal(file.headers.get("content-type"), type)
+    assert.deepEqual(Buffer.from(await file.arrayBuffer()), readFileSync(new URL(source, import.meta.url)), path)
+  }
   const example = await runtime.dispatchFetch("https://agent.smithers.sh/agent.mjs")
   assert.match(example.headers.get("content-type"), /^text\/javascript/)
   assert.match(await example.text(), /function verify/)

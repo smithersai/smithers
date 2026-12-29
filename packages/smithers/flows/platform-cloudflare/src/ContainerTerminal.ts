@@ -774,7 +774,7 @@ export const attach = <E, R>(
 
     /** The shell's output, in frames under the cap, until the attach client exits. */
     const outbound = (
-      stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>
+      stdout: Stream.Stream<Uint8Array, E | Verdict | ZmuxTerminalBridge.BridgeFailure, R>
     ): Effect.Effect<Verdict, never, R> =>
       stdout.pipe(
         Stream.runForEach((chunk) =>
@@ -824,7 +824,6 @@ export const attach = <E, R>(
         const bytes = yield* Effect.exit(read)
         if (Exit.isFailure(bytes)) return failed
         yield* Queue.offer(input, { bytes: bytes.value, permit: frame.permit, cost: frameCost(bytes.value.byteLength) })
-        yield* count("in", bytes.value.byteLength)
         return undefined
       })
 
@@ -855,11 +854,12 @@ export const attach = <E, R>(
         }
         if (chunk.permit === inputToken()) {
           writingBytes = chunk.cost
-          if (options.backend === "zmux" && chunk.control !== "resize") return ZmuxTerminalBridge.input(chunk.bytes)
-          return chunk.bytes
+          if (chunk.control === "resize") return chunk.bytes
+          yield* count("in", chunk.bytes.byteLength)
+          return options.backend === "zmux" ? ZmuxTerminalBridge.input(chunk.bytes) : chunk.bytes
         }
         retainedBytes -= chunk.cost
-        yield* count("dropped", chunk.bytes.byteLength)
+        if (chunk.control !== "resize") yield* count("dropped", chunk.bytes.byteLength)
       }
     })
 
@@ -875,7 +875,7 @@ export const attach = <E, R>(
 
     /** Sends `ready`, then bridges both directions until the first of them ends. */
     const bridge = (
-      stdout: Stream.Stream<Uint8Array, E | ZmuxTerminalBridge.BridgeFailure, R>,
+      stdout: Stream.Stream<Uint8Array, E | Verdict | ZmuxTerminalBridge.BridgeFailure, R>,
       stdin: Process<E, R>["stdin"]
     ) =>
       Effect.gen(function*() {
@@ -891,13 +891,23 @@ export const attach = <E, R>(
         )
       })
 
+    /** Whether the viewer's socket refused the zmux backend's `ready`. */
+    let readyRefused = false
     // A writer without piped stdin, or a client without output, cannot be
     // bridged: the container did not honour the exec options.
     const guestOutput = (stdout: Stream.Stream<Uint8Array, E, R>) =>
       ZmuxTerminalBridge.output(stdout, (exited) => {
         Deferred.doneUnsafe(guestReady, Effect.void)
-        if (!exited) socket.send(TerminalProtocol.encodeServerControl({ type: "ready", access }))
-      }).pipe(Stream.tapError((error) => {
+        if (exited) return
+        try {
+          socket.send(TerminalProtocol.encodeServerControl({ type: "ready", access }))
+        } catch (cause) {
+          readyRefused = true
+          throw cause
+        }
+      }).pipe(Stream.mapError((error) => readyRefused ? closed : error)).pipe(Stream.tapError((error) => {
+        // The viewer is gone; the guest did nothing wrong.
+        if (error === closed) return Effect.void
         const code = error instanceof ZmuxTerminalBridge.BridgeFailure ? error.code : "terminal_transport_failed"
         guestError = code
         return Metric.update(Metric.withAttributes(guestFailures, { code }), 1).pipe(Effect.andThen(

@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import Review from "../../flow.ts"
+import { readManifest } from "../../src/walkthrough/reviewManifest.ts"
 import { layerMemory } from "../host.ts"
 import { scriptedSeats } from "./scriptedSeats.ts"
 
@@ -183,6 +184,55 @@ describe("the review flow", () => {
     expect(result.review.warnings).toEqual([])
     expect(result.review.comments.map((comment) => comment.content)).toEqual([content, content])
     expect(asks).toBe(2)
+  }, 120_000)
+
+  test("a reviewer cannot turn its own findings or doubts into an incomplete review", async () => {
+    // What live models answered for a real bug: the review ran, found an error in the code, and noted
+    // that another file was out of view.
+    const repo = tempRepo(1)
+    let asks = 0
+    const result = await runReview(repo, { narrate: false, verify: false, out: join(repo, "w.html") }, (ask) => {
+      asks += 1
+      const answer = {
+        ...answerFor()(ask) as object,
+        warnings: [{ file: "package.json", type: "out-of-diff", message: "package.json is not in this diff." }]
+      }
+      return asks === 1 ? { ...answer, status: "completed_with_errors", message: "Found 1 critical issue." } : answer
+    })
+
+    expect(result.review.comments).toHaveLength(1)
+    expect(result.review.warnings).toEqual([])
+    expect(result.verdict).toBe("fail")
+    expect(asks).toBe(2)
+  }, 120_000)
+
+  test("an answer without comments is refused, not read as a clean pass", async () => {
+    const repo = tempRepo(1)
+    let asks = 0
+    const result = await runReview(repo, { narrate: false, verify: false, out: join(repo, "w.html") }, () => {
+      asks += 1
+      return {}
+    })
+    expect(asks).toBeGreaterThan(1)
+    expect(result.review.status).toBe("failed")
+    expect(result.verdict).toBe("incomplete")
+  }, 120_000)
+
+  test("the verifier reads files without findings, but not files a rule excludes", async () => {
+    const repo = tempRepo(3)
+    mkdirSync(join(repo, ".opencodereview"))
+    writeFileSync(join(repo, ".opencodereview/rule.json"), JSON.stringify({ exclude: ["src/file2.ts"] }))
+    let verifierAsk = ""
+    const result = await runReview(repo, { narrate: false, verify: true, out: join(repo, "w.html") }, (ask) => {
+      if (ask.includes("adjudicate code-review findings")) verifierAsk = ask
+      // The rule file is part of the change too, and its reviewer has nothing to report.
+      else if (!ask.includes("Current file path: src/file0.ts")) return { status: "success", comments: [] }
+      return answerFor()(ask)
+    })
+    expect(result.verdict).toBe("fail")
+    expect(verifierAsk).toContain("+export const next0 = 1;")
+    expect(verifierAsk.slice(verifierAsk.indexOf("Rest of the change"))).toContain("+export const next1 = 2;")
+    expect(verifierAsk).not.toContain("next2")
   }, 120_000)
 
   test.each([1, 2, 8])("bounds file-review calls at concurrency %i", async (concurrency) => {
@@ -474,6 +524,8 @@ describe("the review flow", () => {
     expect(result.verdict).toBe("fail")
     expect(result.review.warnings).toContainEqual(expect.objectContaining({ type: "narrator_error" }))
     expect(readFileSync(result.walkthrough.path, "utf8")).toContain("narrator_error")
+    // The reader still lacks the explanation, so the next run must not fold these edits away.
+    expect(readManifest(result.ui.html)).toBeNull()
   }, 120_000)
 
   test("--no-review skips the seats and reports the skipped status", async () => {
@@ -490,6 +542,67 @@ describe("the review flow", () => {
     expect(result.verdict).toBe("incomplete")
     expect(result.review.comments).toHaveLength(0)
     expect(result.walkthrough.files).toBe(2)
+  }, 120_000)
+
+  test("a second run says what moved since the first, in the page and in its message", async () => {
+    const repo = tempRepo(3)
+    const offline = { runReview: false, narrate: false, verify: false }
+    const never = () => {
+      throw new Error("no seat should be asked")
+    }
+    const first = await runReview(repo, offline, never)
+    expect(first.target.revision?.base.commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(first.walkthrough.message).not.toContain("Since the last one")
+
+    writeFileSync(join(repo, "src/file1.ts"), "export const value1 = 10;\n")
+    const second = await runReview(repo, offline, never)
+    expect(second.walkthrough.message).toContain("Since the last one: 1 file edited again, 2 files the same.")
+    expect(second.ui.html).toContain("1 file edited again, 2 files the same.")
+    expect(readFileSync(second.walkthrough.path, "utf8")).toBe(second.ui.html)
+
+    execFileSync("git", ["commit", "-am", "done"], { cwd: repo, stdio: "pipe" })
+    const clean = await runReview(repo, offline, never)
+    expect(clean.walkthrough.message).toContain("To review the last commit instead, pass {\"commit\":\"HEAD\"}")
+  }, 120_000)
+
+  test("a page too large for the run's result stays whole on disk, and the result carries one that fits", async () => {
+    const repo = tempRepo(12)
+    for (let file = 0; file < 12; file += 1) {
+      const lines = Array.from({ length: 300 }, (_, line) => `export const value${line} = compute(${line}, "text")`)
+      writeFileSync(join(repo, `src/file${file}.ts`), `${lines.join("\n")}\n`)
+    }
+    const result = await runReview(repo, { runReview: false, narrate: false, verify: false }, answerFor())
+    // `@smthrs/journal` refuses a larger event, which would fail the run after its page was written.
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(2_031_616)
+    const disk = readFileSync(result.walkthrough.path, "utf8")
+    expect(Buffer.byteLength(disk)).toBeGreaterThan(2_031_616)
+    expect(result.ui.html).toContain(`The full page is <code>${result.walkthrough.path}</code>`)
+    expect(result.ui.html.match(/<article class="file"/g)).toHaveLength(12)
+    expect(disk).not.toContain("class=\"light-copy\"")
+  }, 120_000)
+
+  test("a result's title counts towards what fits", async () => {
+    const offline = { runReview: false, narrate: false, verify: false }
+    const result = await runReview(tempRepo(1), { ...offline, title: "t".repeat(700_000) }, answerFor())
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(2_031_616)
+  }, 120_000)
+
+  test("a change too large for one run names the largest by bytes", async () => {
+    const repo = tempRepo(1)
+    writeFileSync(join(repo, "ascii.txt"), "generated line\n".repeat(60_000))
+    writeFileSync(join(repo, "wide.txt"), `${"漢".repeat(60)}\n`.repeat(7_000))
+    await expect(runReview(repo, {}, answerFor())).rejects.toThrow(/largest files are wide\.txt, ascii\.txt/)
+  }, 120_000)
+
+  test("a change too large for one run fails before any seat is asked, and names the files to leave out", async () => {
+    const repo = tempRepo(1)
+    writeFileSync(join(repo, "generated.txt"), "generated line\n".repeat(200_000))
+    const never = () => {
+      throw new Error("no seat should be asked")
+    }
+    await expect(runReview(repo, {}, never)).rejects.toThrow(
+      /too large to review at once: \d\.\d MB.*largest files are generated\.txt, src\/file0\.ts\. Add a generated file to \.gitignore/
+    )
   }, 120_000)
 
   test("a jj commit's verified major finding fails it, and the same finding demoted to minor passes", async () => {

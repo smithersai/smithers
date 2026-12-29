@@ -30,7 +30,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--sui-muted-fg, #6b7280);
+  color: var(--text-muted);
 }
 .mythical-commit-list {
   list-style: none;
@@ -64,7 +64,7 @@
 }
 .mythical-pos {
   font-variant-numeric: tabular-nums;
-  color: var(--sui-muted-fg, #6b7280);
+  color: var(--text-muted);
   flex-shrink: 0;
 }
 .mythical-detail {
@@ -94,7 +94,7 @@
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.5;
-  color: var(--sui-muted-fg, #6b7280);
+  color: var(--text-muted);
 }
 .mythical-notes {
   display: flex;

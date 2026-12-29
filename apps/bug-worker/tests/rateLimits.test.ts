@@ -149,6 +149,26 @@ describe("rate limits", () => {
     expect(e.RATE_LIMITS.stored("bugs:all").get("window")).toMatchObject({ count: RATE_LIMIT_PER_HOUR });
   });
 
+  test("reports KV fails to store spend neither budget", async () => {
+    const e = env();
+    const put = e.BUGS.put;
+    e.BUGS.put = async () => { throw new Error("KV namespace unavailable"); };
+    const original = console.error;
+    console.error = () => {};
+    try {
+      for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) {
+        expect((await worker.fetch(report({ "cf-connecting-ip": "203.0.113.5" }), e)).status).toBe(503);
+      }
+    } finally {
+      console.error = original;
+    }
+    e.BUGS.put = put;
+    expect((await worker.fetch(report({ "cf-connecting-ip": "203.0.113.5" }), e)).status).toBe(201);
+    for (const bucket of ["bugs:all", "bugs:203.0.113.5"]) {
+      expect(e.RATE_LIMITS.stored(bucket).get("window")).toMatchObject({ count: 1 });
+    }
+  });
+
   test("a bucket's storage is deleted when its hour ends, and the next request counts one", async () => {
     const e = env();
     const now = Date.parse("2026-07-02T10:15:00.000Z");

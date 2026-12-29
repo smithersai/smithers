@@ -363,4 +363,116 @@ describe("environment dependencies in observed source", () => {
     })
     expect(safeIdioms.result.variables?.map(([name]) => name)).toEqual(["SHA"])
   })
+
+  describe("of the variables GitHub changes at every run", () => {
+    const given = {
+      FEATURE: "on",
+      GITHUB_RUN_ID: "10000000001",
+      GITHUB_RUN_NUMBER: "7",
+      GITHUB_SHA: "a".repeat(40)
+    }
+    const next = { ...given, GITHUB_RUN_ID: "10000000002", GITHUB_RUN_NUMBER: "8", GITHUB_SHA: "b".repeat(40) }
+    const used = (files: Record<string, string>, more: Partial<Reads.Variables> = {}) => {
+      const { result, root } = record(files, { values: given, ...more })
+      return {
+        names: (result.variables ?? []).map(([name]) => name),
+        changed: (values: Reads.Variables["values"]) =>
+          Reads.changed(result, root, undefined, undefined, undefined, values)
+      }
+    }
+    const debug = "exports.inspectOpts = Object.keys(process.env).filter((key) => /^debug_/i.test(key))"
+
+    it.each([
+      ["debug, which lists every name", debug],
+      ["a tool that starts another with a copy", "spawn(file, { env: { ...process.env, FORCE_COLOR: '1' } })"],
+      ["a tool that looks names up by a parameter", "const get = (name) => process.env[name] || ''"],
+      ["a tool whose one module is too large to parse", "process.env.X" + " ".repeat(EnvironmentReads.sourceLimit)]
+    ])("keeps none that no source names after %s", (_label, source) => {
+      const { changed, names } = used({ "tool.js": source })
+      // Any other variable is still held: its value does not change by itself.
+      expect(names).toEqual(["FEATURE"])
+      expect(changed(next)).toBeUndefined()
+      expect(changed({ ...next, FEATURE: "off" })).toBe("the variable FEATURE has another value")
+    })
+
+    it.each([
+      ["before", { "a.js": "module.exports = ['GITHUB_SHA']", "b.js": debug }],
+      ["after", { "a.js": debug, "b.js": "module.exports = ['GITHUB_SHA']" }],
+      ["in the same source", { "a.js": debug + "; process.env['GITHUB_SHA']" }]
+    ])("keeps one whose name a source holds %s the environment is gone through", (_label, files) => {
+      const { changed, names } = used(files)
+      expect(names).toEqual(["FEATURE", "GITHUB_SHA"])
+      expect(changed({ ...next, GITHUB_SHA: given.GITHUB_SHA })).toBeUndefined()
+      expect(changed(next)).toBe("the variable GITHUB_SHA has another value")
+    })
+
+    it("keeps each one a computed name can lead to", () => {
+      expect(used({ "a.js": "const of = (key) => process.env[`GITHUB_${key}`]" }).names).toEqual(Object.keys(given))
+      expect(used({ "a.js": "const of = (key) => process.env['GITHUB_RUN_' + key]" }).names)
+        .toEqual(["FEATURE", "GITHUB_RUN_ID", "GITHUB_RUN_NUMBER"])
+      // The start of another name leads to none of them.
+      expect(used({ "a.js": debug + "; 'GITHUB_ACTIONS' in process.env" }).names).toEqual(["FEATURE"])
+    })
+
+    it("keeps one a file that is no source holds, installed or not, and none a file read as data holds", () => {
+      const files = { "a.js": debug, "names.json": "[\"GITHUB_SHA\"]" }
+      const installed = { ignored: (paths: ReadonlyArray<string>) => new Set(paths) }
+      expect(used(files).names).toEqual(["FEATURE", "GITHUB_SHA"])
+      expect(used(files, installed).names).toEqual(["FEATURE", "GITHUB_SHA"])
+      expect(used(files, { readAsData: ["names.json"] }).names).toEqual(["FEATURE"])
+      // A declaration runs nothing.
+      expect(used({ "a.js": debug, "names.d.ts": "declare const SHA: 'GITHUB_SHA'" }).names).toEqual(["FEATURE"])
+      // Without a source that may read any name, an installed file that holds one shows nothing.
+      expect(used({ "a.js": "process.env.FEATURE", "names.json": files["names.json"] }, installed).names)
+        .toEqual(["FEATURE"])
+    })
+
+    it("keeps one that is put together, or that two blocks of a file share, after the environment is gone through", () => {
+      expect(used({ "a.js": debug, "b.js": "process.env['GITHUB' + '_SHA']" }).names).toEqual(Object.keys(given))
+      expect(used({ "a.js": debug, "b.js": "process.env['GITHUB\\u005fSHA']" }).names).toEqual(Object.keys(given))
+      for (const before of [1, 7, 10, 11]) {
+        const text = " ".repeat(1024 * 1024 - before) + "GITHUB_SHA"
+        expect(used({ "a.js": debug, "b.js": text }).names).toEqual(["FEATURE", "GITHUB_SHA"])
+        expect(used({ "a.js": debug, "b.js": text + "RED" }).names).toEqual(["FEATURE"])
+      }
+    })
+
+    it("keeps every one once the value of one showed: a copy of the environment holds them all", () => {
+      expect(used({ "a.js": debug }, { shown: new Set(["GITHUB_RUN_ID"]) }).names).toEqual(Object.keys(given))
+      expect(used({ "a.js": "process.env.FEATURE" }, { shown: new Set(["GITHUB_RUN_ID"]) }).names)
+        .toEqual(["FEATURE", "GITHUB_RUN_ID"])
+    })
+
+    it("keeps the commit Vitest takes for its job summary only where something else names it", () => {
+      const dist = "/r/node_modules/.pnpm/vitest@5.1.2_x/node_modules/vitest/dist/chunks/cli-api.js"
+      const summary = Buffer.from("const defaults = { fileLinks: { commitHash: process.env.GITHUB_SHA } }")
+      const used = (...sources: ReadonlyArray<readonly [string, Buffer]>) => {
+        const reads = EnvironmentReads.collect(Object.keys(given), undefined, EnvironmentReads.perRun)
+        for (const [path, bytes] of sources) reads.source(path, bytes)
+        return [...reads.finish()].sort()
+      }
+      const config = Buffer.from("export default { define: { SHA: process.env.GITHUB_SHA } }")
+      expect(used([dist, summary])).toEqual([])
+      expect(used([dist, Buffer.from(debug)])).toEqual(["FEATURE"])
+      expect(used([dist, Buffer.concat([summary, Buffer.from(debug)])])).toEqual(["FEATURE"])
+      expect(used([dist, summary], ["/r/vitest.config.ts", config])).toEqual(["GITHUB_SHA"])
+      expect(used(["/r/vitest.config.ts", config], [dist, summary])).toEqual(["GITHUB_SHA"])
+      expect(used(["/r/debug.js", Buffer.from(debug)], [dist, summary])).toEqual(["FEATURE"])
+      // Another tool's module, or any other mention in Vitest's own, counts as it does anywhere.
+      expect(used(["/r/node_modules/reporter/index.js", summary])).toEqual(["GITHUB_SHA"])
+      expect(used([dist, Buffer.concat([summary, Buffer.from("; process.env.GITHUB_SHA")])])).toEqual(["GITHUB_SHA"])
+      expect(used([dist, Buffer.concat([summary, Buffer.from("; process.env.GITHUB_RUN_ID")])]))
+        .toEqual(["GITHUB_RUN_ID"])
+    })
+
+    it("keeps every one for a caller that looks at no value", () => {
+      const planned = EnvironmentReads.collect(Object.keys(given))
+      planned.source("tool.js", Buffer.from(debug))
+      expect([...planned.finish()].sort()).toEqual(Object.keys(given))
+      // A source that could not be read may name any of them.
+      const unread = EnvironmentReads.collect(Object.keys(given), undefined, EnvironmentReads.perRun)
+      unread.uncertain()
+      expect([...unread.finish()].sort()).toEqual(Object.keys(given))
+    })
+  })
 })

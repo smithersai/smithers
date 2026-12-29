@@ -36,6 +36,28 @@ const q = <E extends Element = HTMLElement>(selector: string) => container!.quer
 const all = (selector: string) => [...container!.querySelectorAll<HTMLElement>(selector)];
 
 describe("OwnerProfile", () => {
+  const owner = { kind: "User", login: "example", overviewHref: "/example", repositoriesHref: "/example/repos" } as const;
+
+  test("an overview without featured content respects the public repository count", async () => {
+    await render(<OwnerProfile {...owner} tab="overview" publicRepos={5} />);
+    expect(container!.textContent).not.toContain("No public repositories");
+  });
+
+  test("an empty list during loading does not announce that the owner has no repositories", async () => {
+    await render(<OwnerProfile {...owner} tab="repositories" loading />);
+    expect(container!.textContent).not.toContain("No public repositories");
+  });
+
+  test("a settled empty overview can report zero public repositories", async () => {
+    await render(<OwnerProfile {...owner} tab="overview" publicRepos={0} />);
+    expect(container!.textContent).toContain("No public repositories");
+  });
+
+  test("an empty search still reports no matches when other repositories exist", async () => {
+    await render(<OwnerProfile {...owner} tab="repositories" publicRepos={5} search="absent" />);
+    expect(container!.textContent).toContain("No matching repositories");
+  });
+
   test("renders a GitHub-style user profile overview with README, pinned repos, contributions and orgs", async () => {
     await render(
       <OwnerProfile

@@ -1,6 +1,7 @@
 import { BuildAndCheckTypeScriptPackage, WorkspaceSources } from "@smthrs/repo-targets"
 /** Standard package targets. */
 import { Smithers } from "@smthrs/targets"
+import { Package as buildCli } from "../smithers/build/build-cli/PACKAGE.ts"
 
 const cwd = "packages/ci"
 
@@ -63,6 +64,8 @@ export const toolCachesShell = [
   "required() { log=\"$(mktemp)\"; if \"$@\" > \"$log\" 2>&1; then rm -f \"$log\"; else status=$?; echo \"toolCaches: $* failed ($status)\" >&2; cat \"$log\" >&2; rm -f \"$log\"; exit \"$status\"; fi; }",
   "required node packages/ci/bin/smithers-ci.mjs --help",
   "required node_modules/.bin/smthrs --help",
+  // The help above loads no replay. Compile it here once: a suite of cold workers each compiles it at the same time.
+  "(cd packages/ci && required node --import vibelang/register src/cli/Saved.ts --compile)",
   "(cd packages/ci && required node_modules/.bin/dprint output-file-paths)"
 ].join("\n")
 
@@ -119,6 +122,14 @@ const sharedPartData = [
   Smithers.file("test/cli/replayHome.ts")
 ] as const
 
+// The isolation and tool cache tests import this package declaration, which
+// loads the recorder declaration and its two local imports.
+const recorderDeclarations = [
+  Smithers.file("//packages/smithers/build/build-cli/PACKAGE.ts"),
+  Smithers.file("//packages/smithers/build/build-cli/SourceInputs.ts"),
+  Smithers.file("//packages/smithers/build/build-cli/TestPolicy.ts")
+]
+
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts } = BuildAndCheckTypeScriptPackage({
   reads: [...workspaceSources, cacheModule],
   buildExtraDirs: ["bundle", "vendor"],
@@ -152,13 +163,16 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
     // What a part says of a source it falls short on.
     "vitest.shortfall.ts",
     // test/toolCaches.test.ts runs the preparation this file declares.
-    "PACKAGE.ts"
+    "PACKAGE.ts",
+    ...recorderDeclarations
   ],
   // Together the cases run past a CI job's hour on a GitHub runner (over 48 minutes on ubuntu and macOS, run
   // 44901780543), so the suite runs as four parts, each in a job of its own. `test` names all four.
   // Each part declares only its own test files, shared helpers, private fixtures, workspace reads, and deps so
   // editing one part's tests or private fixtures never invalidates the other three parts.
   testParts: {
+    // These replay suites assert real cache hits. On a fresh Linux worker,
+    // strace needs the native guard before a result can be stored.
     testCli: {
       config: Smithers.file("vitest.part-cli.config.ts"),
       tests: [Smithers.glob("test/{cli,apply}/**/*.test.{ts,vibe}", { exclude: ["test/**/*.benchmark.test.ts"] })],
@@ -175,7 +189,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         "test/fixtures/*.json"
       ],
       reads: workspaceSources,
-      deps: [toolCaches, zigCache],
+      deps: [toolCaches, zigCache, buildCli.observe],
       units: "file"
     },
     testReplay: {
@@ -201,7 +215,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         "scripts/box-replay.sh"
       ],
       reads: workspaceSources,
-      deps: [toolCaches],
+      deps: [toolCaches, buildCli.observe],
       units: "file"
     },
     testNative: {
@@ -218,7 +232,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         Smithers.file("//packages/smithers/scripts/build-bundle.mjs")
       ],
       reads: workspaceSources,
-      deps: [toolCaches],
+      deps: [toolCaches, buildCli.observe],
       units: "file"
     },
     testRest: {
@@ -293,10 +307,11 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
         "test/fixtures/closure-zig/**",
         "dprint.json",
         "README.md",
-        "PACKAGE.ts"
+        "PACKAGE.ts",
+        ...recorderDeclarations
       ],
       reads: [...workspaceSources, cacheModule],
-      deps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows],
+      deps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows, buildCli.observe],
       units: "file"
     }
   },
@@ -314,7 +329,7 @@ const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test, testParts
   // smithers-ci runs on Linux and macOS (docs/getting-started/quickstart.md), so its suite does too: on Windows the
   // package suites leave it out, as a person on Windows cannot run the program it tests.
   testHosts: ["linux", "darwin"],
-  testDeps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows],
+  testDeps: [toolCaches, zigCache, linkedDocs, repositoryWorkflows, buildCli.observe],
   cwd
 })
 
@@ -342,7 +357,7 @@ const benchHeavy = Smithers.Vitest({
   timeoutMs: 2_400_000,
   tools: ["strace", "bwrap", "npm"].map((name) => Smithers.Host.bin(name)),
   cwd
-}).provide(lib, ...Object.values(sources), cacheModule)
+}).provide(lib, ...Object.values(sources), cacheModule, buildCli.observe)
 
 // Guard both the Node bundle and the optional native inventory package.
 const launcherBuild = Smithers.NodeTest({

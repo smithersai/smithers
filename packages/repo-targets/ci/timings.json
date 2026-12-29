@@ -216,6 +216,39 @@
       "artifact": "smthrs-results-test-*-1",
       "file": "__run_*.json",
       "method": "Maximum rounded durationMs for #test/ files with status ran across both Linux runs"
+    },
+    {
+      "revision": "b17b5f449a5adc09444dd86efe4b2db6a35c9f6f",
+      "tree": "f7564d689a0df66dcb36179657e27e0f0700142d",
+      "platform": "linux",
+      "node": "26.15.1",
+      "date": "2026-12-28",
+      "command": "pnpm exec smthrs test '//packages/repo-targets:testScriptWiring' '//packages/repo-targets:cloudContract' '//packages/repo-targets:recorderSourceTest' '//packages/rpc:workspaceContracts' --verbose",
+      "label": "//packages/repo-targets:cloudContract",
+      "durationMs": 4000,
+      "exitCode": 0
+    },
+    {
+      "revision": "b17b5f449a5adc09444dd86efe4b2db6a35c9f6f",
+      "tree": "f7564d689a0df66dcb36179657e27e0f0700142d",
+      "platform": "linux",
+      "node": "26.15.1",
+      "date": "2026-12-28",
+      "command": "pnpm exec smthrs test '//packages/repo-targets:testScriptWiring' '//packages/repo-targets:cloudContract' '//packages/repo-targets:recorderSourceTest' '//packages/rpc:workspaceContracts' --verbose",
+      "label": "//packages/repo-targets:recorderSourceTest",
+      "durationMs": 78900,
+      "exitCode": 0
+    },
+    {
+      "revision": "b17b5f449a5adc09444dd86efe4b2db6a35c9f6f",
+      "tree": "f7564d689a0df66dcb36179657e27e0f0700142d",
+      "platform": "linux",
+      "node": "26.15.1",
+      "date": "2026-12-28",
+      "command": "pnpm exec smthrs test '//packages/repo-targets:testScriptWiring' '//packages/repo-targets:cloudContract' '//packages/repo-targets:recorderSourceTest' '//packages/rpc:workspaceContracts' --verbose",
+      "label": "//packages/rpc:workspaceContracts",
+      "durationMs": 73100,
+      "exitCode": 0
     }
   ],
   "method": "Maximum completed elapsed milliseconds per target, including failures, or an unfinished target's observed elapsed lower bound at cancellation. Service lifetimes are excluded from censored target costs. These observations are workload estimates, not upper wall-time bounds; no cache hits assumed.",
@@ -374,6 +407,7 @@
     "//packages/repo-targets:check": 2489,
     "//packages/repo-targets:ciInventory": 414400,
     "//packages/repo-targets:cliVerbs": 977,
+    "//packages/repo-targets:cloudContract": 4000,
     "//packages/repo-targets:conflictMarkers": 8573,
     "//packages/repo-targets:conflictMarkersUnit": 1900,
     "//packages/repo-targets:conformanceCheck": 1900,
@@ -396,6 +430,7 @@
     "//packages/repo-targets:packageContract": 679,
     "//packages/repo-targets:privateEffectAdapters": 17500,
     "//packages/repo-targets:publicExportMaps": 5500,
+    "//packages/repo-targets:recorderSourceTest": 78900,
     "//packages/repo-targets:releaseContracts": 2300,
     "//packages/repo-targets:reliabilityWorkflow": 447,
     "//packages/repo-targets:repositoryConformance": 5500,
@@ -528,6 +563,7 @@
     "//packages/rpc:importRules": 1014,
     "//packages/rpc:lint": 4001,
     "//packages/rpc:unitTests": 32600,
+    "//packages/rpc:workspaceContracts": 73100,
     "//packages/smithers/agent/chain:check": 1620,
     "//packages/smithers/agent/chain:circular": 1400,
     "//packages/smithers/agent/chain:docs": 107,

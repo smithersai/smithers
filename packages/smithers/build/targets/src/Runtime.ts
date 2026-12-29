@@ -596,11 +596,15 @@ export const test = (
   switch (runtime.name) {
     case "node":
       return [runtime.executable, ...preloads(runtime), "--test", ...files]
-    case "bun":
+    case "bun": {
+      // Bun reads `.github/a.test.ts` as a filter over its search, which skips folders that start with a dot. `./`
+      // makes it a path.
+      const paths = files.map((file) => /^\.[^./]/.test(file) ? `./${file}` : file)
       // Bun's parallel runner isolates each file, including its preload and cleanup hooks.
       if (options.bunWorkers !== undefined) {
-        return [runtime.executable, "test", `--parallel=${options.bunWorkers}`, ...files]
+        return [runtime.executable, "test", `--parallel=${options.bunWorkers}`, ...paths]
       }
-      return [runtime.executable, "test", ...(options.isolate === true ? ["--isolate"] : []), ...files]
+      return [runtime.executable, "test", ...(options.isolate === true ? ["--isolate"] : []), ...paths]
+    }
   }
 }

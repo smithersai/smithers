@@ -4,8 +4,10 @@ description: "The refusals and surprises smthrs reports, what causes each one, a
 ---
 
 Every entry below is a message the CLI actually prints, with the module that
-owns it. A failure is one line on stderr and nothing on stdout, and the line
-names the failure's class followed by its sentence.
+owns it. Commands print a failure on stdout as a document with a `code` and a
+`message`. Removed commands and the short forms, such as `smthrs cancel`, print
+one line on stderr. See
+[What a failure looks like](./concepts/output-and-exit-codes.md#what-a-failure-looks-like).
 
 ## The command is refused
 
@@ -246,12 +248,13 @@ parse `smthrs --json --quiet ps`.
 `smthrs suggest` asks nothing.
 
 **Cause.** `Ui.isInteractive` is false. It requires both stdout and stdin to be
-terminals, `CI` to be anything but `"true"`, and `TERM` to be anything but
-`dumb`. Every method has a plain-line fallback, and `pickSuggestion` answers
+terminals, `TERM` to be anything but `dumb`, no CI variable such as `CI` or
+`GITHUB_ACTIONS`, and no coding agent's marker such as `CLAUDECODE`,
+which `SMITHERS_AUDIENCE=human` overrides. Every method has a plain-line fallback, and `pickSuggestion` answers
 `None` rather than blocking.
 
 **Fix.** This is the intended behaviour in a pipe or a CI job. Run in a
-terminal, or unset `CI`, if you want the prompts.
+terminal without those variables if you want the prompts.
 
 ## The installation is wrong
 

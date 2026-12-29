@@ -1033,6 +1033,42 @@ relay before the page unloads; the next boot's always can. The console shows `pa
 A stored reason older than 60 s is ignored, so a reload that never happened can't name a later one. Opening a raw file
 (`/raw/`) is a document navigation away from the app, not a reload, and records nothing.
 
+### MCP tools, one-time tokens, waitlist and compute credit
+
+| Metric | Type | Attributes | Log line |
+|---|---|---|---|
+| `smithers_mcp_tool_calls` | counter | `tool` (`other` for a malformed name), `role`, `outcome` (`ok`, `tool_error`, `person_only` or the refusal's code) | `mcp.tool`, same fields |
+| `smithers_mcp_auth_checks` | counter | `kind` (`auth`, `repo`, `write`), `outcome` | `mcp.auth`, `mcp.repo` or `mcp.write`, `outcome` |
+| `smithers_one_time_auth_ops` | counter | `op` (`mint`, `redeem`), `purpose` and `trust` (`unknown` until a token's row is claimed), `outcome` (`ok` or the error's code) | `mcp.one_time_auth`, same fields; never the token, its label or a login |
+| `smithers_waitlist_joins` | counter | `outcome` | `waitlist.join` `outcome`, and `errorCode` when it is `unavailable` |
+| `smithers_compute_credits_micro_usd` | counter, in millionths of a dollar | `kind` | `billing.compute.credit` `kind`, `amountMicroUsd` |
+| `smithers_compute_debits_micro_usd` | counter, in millionths of a dollar | `instance` | `billing.compute.debit` `instance`, `amountMicroUsd`, `exhausted` |
+| `smithers_repo_artifact_reads` | counter | `status` | `artifact.read` `status` |
+
+`mcp.tool`, `mcp.one_time_auth` and `waitlist.join` are Info when they succeed, Error when a dependency was `unavailable`, and Warn for every other outcome.
+
+### Other Worker counters
+
+Each counts one log line, whose fields hold the same values.
+
+| Metric | Attributes | Log line |
+|---|---|---|
+| `smithers_auth_broker_screened` | `operation` | `auth.broker.screen` |
+| `smithers_auth_session_maintenance` | `outcome` (`admitted`, `unavailable`, `swept`) | `auth.session_maintenance` |
+| `smithers_branch_creation_selections` | `status` | `branch.creation.select` |
+| `smithers_branch_github_creations` | `outcome` (`created` or the refusal's code) | `branch.github.create` |
+| `smithers_domain_resolves` | `outcome` (`found`, `not_found`, `invalid`, `method`, `unavailable`) | `domain.resolve` |
+| `smithers_fleet_node_shape_requests`, `smithers_fleet_session_shape_requests`, `smithers_fleet_account_shape_requests` | `status`, `live` | `fleet.shape.nodes`, `fleet.shape.sessions`, `fleet.shape.accounts` |
+| `smithers_flow_shape_requests` | `status`, `live` | `flow.shape`, `flow.drafts.shape` |
+| `smithers_pin_shape_requests` | `status`, `live` | `chat.pins.shape` |
+| `smithers_hosted_model_requests` | `status` | `hosted_model.route` |
+| `smithers_messages_shard_backfill` | `outcome` | `messages_shard.backfill` |
+| `smithers_model_effort_hints` | `role`, `outcome` (`sent`, `dropped`) | `model.effort_hint`, with `modelId` |
+| `smithers_payment_alert_deliveries` | `channel`, `outcome` | `billing.alert.delivery` |
+| `smithers_project_roster_requests`, `smithers_project_summaries` | `operation`, `status`; `access`, `todos`, `plan`, `attention` | `projects.request` |
+| `smithers_repo_fork_requests` | `route`, `outcome` | `repo.fork.request` |
+| `smithers_todo_drop_cleanups` | `outcome` (`closed`, `skipped`, `refused`, `retry`) | `todo.drop` |
+
 ### Relayed browser records
 
 `POST /api/telemetry/v1/{logs,traces,metrics}` relays the browser's records through `OtlpRelay.serve` with limits and an allowlist (`worker/Chat.ts`; [chat.md](features/chat.md#post-apitelemetryv1logstracesmetrics)):
@@ -1053,6 +1089,8 @@ The relay doesn't check the values: a caller picks its records' `service.name`, 
 | `e2e/console.test.ts` | a browser log line keeps every field of a record: Playwright's `text()` keeps an object argument's first five properties, so `e2e/console.ts` writes each object out from its value (a `sandbox.call`'s `outcome` and `callId` were missing until 2026-10-25) |
 | `worker/Chat.test.ts` "what anyone wrote never reaches a log line, span or metric" | a sentinel in questions, an invalid body, a refused retry and a Guest's refused question appears in no log, span attribute, event or failure, or metric attribute |
 | `worker/Chat.test.ts` "a crash on … is 500, logged by the defect's name and never its message" | a defect is `chat.question` at Error with `errorCode: defect` and its name, `error.type` on a span that ends without it, and its message nowhere |
+| `worker/metricDocs.test.ts` | every metric a Worker declares is named in these docs |
+| `worker/mcp/Protocol.test.ts`, `worker/mcp/OneTimeAuth.integration.test.ts`, `worker/waitlist/Waitlist.test.ts`, `worker/billing/Billing.test.ts`, `worker/ops/ArtifactVisibility.test.ts` | the log line of each count, with the count's own fields |
 | `worker/Chat.test.ts` 400, 401, 403, 405, 409, 413 and 503 tests | each `chat.question` `errorCode` |
 | `worker/Chat.test.ts` "traceparent" tests | a well-formed `traceparent` parents `chat.question` and its line carries its `trace_id` and the span's `span_id`; the sampled flag is ignored; a malformed one, or `b3`, parents nothing |
 | `worker/Chat.test.ts` "POST /api/telemetry/v1/*" tests | a browser record becomes one ChatApi line with only the allowlisted fields; a span's status message is dropped; records off the allowlist or past 200 are dropped and counted; past 128 KiB is 413 |

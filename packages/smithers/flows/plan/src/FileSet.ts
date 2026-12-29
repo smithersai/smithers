@@ -55,14 +55,16 @@ export const canonical = (path: string): string => path.replaceAll("\\", "/").no
  *
  * A case-insensitive filesystem (default macOS APFS, Windows NTFS) opens
  * `src/A.ts` and `src/a.ts` as one file, so static overlap compares this form:
- * two declarations that differ only in case must serialize. Folding goes
- * through upper case because that mapping is context-free, so it folds each
- * character alone and commutes with splitting a path into segments.
+ * two declarations that differ only in case must serialize. Folding lowers
+ * before it raises, because upper case alone leaves `ϴ` and `ẞ` distinct from
+ * `θ` and `ß`. The final upper-casing erases the one context-sensitive lower
+ * mapping (final sigma), so folding still commutes with splitting a path into
+ * segments.
  *
  * @category accessors
  * @since 1.0.0-rc.0
  */
-export const folded = (path: string): string => canonical(path).toUpperCase().normalize("NFC")
+export const folded = (path: string): string => canonical(path).toLowerCase().toUpperCase().normalize("NFC")
 
 /**
  * A non-empty workspace-relative path or pattern.

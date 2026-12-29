@@ -134,6 +134,12 @@ if (import.meta.main) {
     }
   }
   if (refresh || process.argv.includes("--write")) {
+    // The installer reads this lockfile from main, and ignores it while it names another release.
+    const installer = "packages/smithers/scripts/install-terminal.sh"
+    if (refresh && changes.has(installer)) {
+      const { resolveLock } = await import("../../../packages/smithers/scripts/lock-terminal.mjs")
+      changes.set("packages/smithers/scripts/install-terminal.lock.json", resolveLock(changes.get(installer)))
+    }
     for (const [path, text] of changes) writeFileSync(join(root, path), text)
   } else if (changes.size) throw Error("Stale public commands in " + [...changes.keys()].join(", "))
   console.log("Public install", pin, changes.size, "changed files")

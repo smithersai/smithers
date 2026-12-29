@@ -148,7 +148,8 @@ beforeAll(async () => {
     XDG_CONFIG_HOME: home,
     XDG_DATA_HOME: home,
     SMITHERS_BACKEND: "sqlite",
-    SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
+    SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
+    SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY
   }
   const started = await command([
     "flow",
@@ -160,6 +161,8 @@ beforeAll(async () => {
     "--json"
   ])
   expect(started.code, started.stdout + started.stderr).toBe(1)
+  // A launch that could not start exits 1 too, and records no run to serve.
+  expect(JSON.parse(started.stdout), started.stderr).toMatchObject({ status: "failed" })
 }, 180_000)
 
 afterEach(() => {

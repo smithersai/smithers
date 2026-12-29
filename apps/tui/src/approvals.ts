@@ -245,7 +245,7 @@ export const legible = (text: string): string =>
  * no line rewrites the screen, cut by code point with `…` so it stays valid text.
  */
 const drawable = (line: string): string => {
-  const points = [...wellFormed(line).replace(/(?!\t)\p{Cc}/gu, "\ufffd")]
+  const points = [...wellFormed(line).replaceAll("\uFEFF", "[BOM]").replace(/(?!\t)\p{Cc}/gu, "\ufffd")]
   return points.length <= previewWidth ? points.join("") : `${points.slice(0, previewWidth - 1).join("")}…`
 }
 
@@ -276,13 +276,13 @@ export const hunk = (before: string, after: string): Preview => {
 }
 
 /** A text file's content; `null` when absent, `undefined` when unreadable, binary or large. */
-const text = (path: string): string | null | undefined => {
+const text = (path: string, includeBom = false): string | null | undefined => {
   try {
     const info = statSync(path)
     if (!info.isFile() || info.size > 512_000) return undefined
     const bytes = readFileSync(path)
     if (bytes.includes(0)) return undefined
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: includeBom }).decode(bytes)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     return code === "ENOENT" || code === "ENOTDIR" ? null : undefined
@@ -321,7 +321,8 @@ export const preview = (flow: string, input: unknown, path: string, cwd: string)
   const value = input as Record<string, unknown>
   const file = isAbsolute(path) ? path : join(cwd, path)
   if (flow === "write" && typeof value.content === "string") {
-    const before = text(file)
+    // A whole-file write replaces the BOM. A targeted edit preserves it outside the edited text.
+    const before = text(file, true)
     return before === undefined ? undefined : hunk(before ?? "", value.content)
   }
   if (flow === "edit" && typeof value.newString === "string") {
@@ -348,7 +349,7 @@ export const preview = (flow: string, input: unknown, path: string, cwd: string)
     const section = sections(value.input).get(path)
     if (section === undefined) return undefined
     if (section.kind !== "Delete") return collect(section.lines)
-    const before = text(file)
+    const before = text(file, true)
     return typeof before === "string" ? hunk(before, "") : undefined
   }
   return undefined

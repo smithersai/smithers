@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#3a756b" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f9fc" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141521" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Smithers</title>
@@ -18,14 +19,14 @@
     <!-- The first paint is the theme's background, never white, while the app loads (src/features/theme/firstPaint.test.ts
          holds these to @smthrs/ui's default theme). -->
     <style>
-      html { background: #f7f4ee; }
-      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) { background: #0d1514; } }
-      html[data-theme="dark"] { background: #0d1514; }
+      html { background: #f8f9fc; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) { background: #141521; } }
+      html[data-theme="dark"] { background: #141521; }
       /* The first paint (src/firstPaint/shell.ts): a cold issue page's heading or list, over the page until it shows. */
-      #first-paint { position: fixed; inset: 0; z-index: 2147483000; overflow: auto; background: #f7f4ee; color: #1c2624;
+      #first-paint { position: fixed; inset: 0; z-index: 2147483000; overflow: auto; background: #f8f9fc; color: #181929;
         font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) #first-paint { background: #0d1514; color: #e3ebe8; } }
-      html[data-theme="dark"] #first-paint { background: #0d1514; color: #e3ebe8; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) #first-paint { background: #141521; color: #f5f4ff; } }
+      html[data-theme="dark"] #first-paint { background: #141521; color: #f5f4ff; }
       #first-paint[hidden] { display: none; }
       #first-paint .first-paint-body { max-width: 72rem; margin: 0 auto; padding: 4.5rem 1.5rem; }
       /* Once the app has rendered anything to act on, the paint sits in its flow and covers nothing. */
@@ -39,9 +40,9 @@
       #first-paint li { padding: 0.5rem 0; border-bottom: 1px solid rgba(127, 127, 127, 0.2); overflow-wrap: anywhere; }
       #first-paint a { color: inherit; font-weight: 600; text-decoration: none; }
       /* Edge-rendered first paint inside #root (worker/edgeFirstPaint.ts): painted at CDN speed, replaced seamlessly when React mounts. */
-      .edge-shell { color: #1c2624; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .edge-shell { color: #e3ebe8; } }
-      html[data-theme="dark"] .edge-shell { color: #e3ebe8; }
+      .edge-shell { color: #181929; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .edge-shell { color: #f5f4ff; } }
+      html[data-theme="dark"] .edge-shell { color: #f5f4ff; }
       .edge-landing { min-height: 100dvh; padding: 0 1.25rem 2rem; display: flex; flex-direction: column; text-align: center; box-sizing: border-box; }
       .edge-landing-top { display: flex; align-items: center; justify-content: flex-end; gap: 1.25rem; padding-top: 1rem; font-size: 0.925rem; }
       .edge-landing-top a, .edge-shell a { color: inherit; text-decoration: none; }
@@ -50,7 +51,9 @@
       .edge-landing-tagline { max-width: 52rem; margin: 0 0 1rem; font-size: clamp(1.25rem, 2.6vw, 1.8rem); opacity: 0.72; }
       .edge-landing-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.9rem; }
       .edge-btn { display: inline-flex; align-items: center; padding: 0.65rem 1.25rem; border-radius: 0.5rem; font-weight: 600; font-size: 0.95rem; border: 1px solid rgba(127, 127, 127, 0.35); }
-      .edge-btn-solid { background: #3a756b; color: #f7f4ee !important; border-color: #3a756b; }
+      .edge-btn-solid { background: #4438bc; color: #ffffff !important; border-color: #4438bc; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme="light"]) .edge-btn-solid { background: #bdb3ff; color: #181929 !important; border-color: #bdb3ff; } }
+      html[data-theme="dark"] .edge-btn-solid { background: #bdb3ff; color: #181929 !important; border-color: #bdb3ff; }
       .edge-repo { max-width: 72rem; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; box-sizing: border-box; }
       .edge-repo-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid rgba(127, 127, 127, 0.2); margin-bottom: 1.25rem; }
       .edge-repo-header h1 { margin: 0; font-size: 1.35rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }

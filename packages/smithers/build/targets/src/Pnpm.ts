@@ -11,13 +11,15 @@ import * as InstallRule from "./Install.ts"
 import * as PackageManager from "./PackageManager.ts"
 import * as Shell from "./Shell.ts"
 
+// Named, because the inferred type reaches `@smthrs/build` by a path that exists only in this repository.
 /**
  * Install the root package from its checked-in lockfile.
  *
  * @category targets
  * @since 1.0.0
  */
-export const Install = () => InstallRule.Install({ lockfilePath: "pnpm-lock.yaml" })
+export const Install = (): ReturnType<typeof InstallRule.Install> =>
+  InstallRule.Install({ lockfilePath: "pnpm-lock.yaml" })
 
 type Data = typeof Attr.Data.Type
 

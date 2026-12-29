@@ -30,12 +30,13 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import * as Agents from "../src/agents.ts"
 import * as Approvals from "../src/approvals.ts"
 import * as FlowControl from "../src/flow-control.ts"
 import * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
+import * as Panels from "../src/panels.ts"
 import * as Runtime from "../src/runtime.ts"
 import * as Session from "../src/session.ts"
 import * as Spend from "../src/spend.ts"
@@ -69,11 +70,83 @@ const doneReplay = (directory: string, cell = "ctx.done(\"ok\")", ...later: Read
   return file
 }
 
+test("the default has no ambient tools or project context and keeps JavaScript state", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-bare-"))
+  roots.push(cwd)
+  writeFileSync(join(cwd, "AGENTS.md"), "secret-workspace-instructions")
+  const host = Host.make({ cwd, environment: {}, approvals: "all" })
+  const events: Array<AgentEvent.AgentEvent> = []
+  try {
+    const outcome = await host.run({
+      prompt: "answer",
+      role: "worker",
+      seat: `replay:${
+        doneReplay(
+          cwd,
+          "const n = 41; console.log(n)",
+          "const file = await ctx.call('read', {path: 'AGENTS.md'}); ctx.done([n+1, Object.keys(ctx.flows).length, file.ok].join('/'))"
+        )
+      }`,
+      history: [],
+      onEvent: (event) => events.push(event)
+    }).done
+    expect(outcome).toEqual({ _tag: "done", answer: "42/0/false" })
+    const requests = events.filter((event) => event._tag === "model-requested")
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests)).not.toMatch(/secret-workspace-instructions|Example bug fix|Your realm holds/)
+    expect(host.plugin).toBe("code")
+    expect(host.judged).toBe(false)
+    expect(host.memory).toBeUndefined()
+    const restore = Approvals.restored((requests) => host.approvals!.authorize(requests))
+    await expect(restore({ source: { kind: "shell", command: "tail -5 x.log" } })).rejects.toThrow(
+      "Denied: monitor.create"
+    )
+  } finally {
+    await host.dispose()
+  }
+})
+
+test("the workspace plugin grants reads, enforces write policy, and leaves supervision off", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-workspace-"))
+  roots.push(cwd)
+  writeFileSync(join(cwd, "note.txt"), "original")
+  const host = Host.make({ cwd, environment: {}, plugin: "workspace", approvals: "deny" })
+  try {
+    const outcome = await host.run({
+      prompt: "read, then attempt a write",
+      role: "worker",
+      seat: `replay:${
+        doneReplay(
+          cwd,
+          "const note = await ctx.call('read', {path: 'note.txt'}); console.log(note)",
+          "const w = await ctx.call('write', {path: 'note.txt', content: 'changed'}); ctx.done(JSON.stringify([note, w.ok, Object.keys(ctx.flows)]))"
+        )
+      }`,
+      history: [],
+      onEvent: () => {}
+    }).done
+    expect(outcome._tag).toBe("done")
+    if (outcome._tag !== "done") return
+    const [note, written, flows] = JSON.parse(outcome.answer)
+    expect(JSON.stringify(note)).toContain("original")
+    expect(written).toBe(false)
+    expect(flows).toContain("write")
+    expect(flows).not.toContain("jev")
+    expect(flows).not.toContain("memory")
+    expect(flows).not.toContain("agent.delegate")
+    expect(readFileSync(join(cwd, "note.txt"), "utf8")).toBe("original")
+    expect(host.plugin).toBe("workspace")
+    expect(host.judged).toBe(false)
+  } finally {
+    await host.dispose()
+  }
+})
+
 const turn = async (role: "coordinator" | "worker") => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
   roots.push(cwd)
   writeFileSync(join(cwd, "a.ts"), "export {}\n")
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
   const events: Array<AgentEvent.AgentEvent> = []
   try {
     const outcome = await host.run({
@@ -89,43 +162,48 @@ const turn = async (role: "coordinator" | "worker") => {
   }
 }
 
+// These turns run the durable host through multiple frames, including on cold CI workers.
 describe("Host.run required asks", () => {
-  test("explicit cancellation while a final-frame question awaits its answer retains the cancelled outcome", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-cancel-"))
-    roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
-    const cells = Array.from({ length: 7 }, (_, index) => `console.log(${index})`)
-    cells.push("ctx.park(\"waiting-input\", \"Required final question?\")")
-    const waiting = Promise.withResolvers<void>()
-    const queue = Steering.make({
-      ask: (_question, signal) => {
-        waiting.resolve()
-        return new Promise<string>((_resolve, reject) => {
-          signal.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true })
-        })
-      }
-    })
-    try {
-      const running = host.run({
-        prompt: "Ask before finishing",
-        role: "coordinator",
-        steering: queue.source,
-        seat: `replay:${doneReplay(cwd, cells[0], ...cells.slice(1))}`,
-        history: [],
-        onEvent: () => {}
+  test(
+    "explicit cancellation while a final-frame question awaits its answer retains the cancelled outcome",
+    async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-cancel-"))
+      roots.push(cwd)
+      const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
+      const cells = Array.from({ length: 7 }, (_, index) => `console.log(${index})`)
+      cells.push("ctx.park(\"waiting-input\", \"Required final question?\")")
+      const waiting = Promise.withResolvers<void>()
+      const queue = Steering.make({
+        ask: (_question, signal) => {
+          waiting.resolve()
+          return new Promise<string>((_resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true })
+          })
+        }
       })
-      await waiting.promise
-      running.cancel()
-      expect(await running.done).toEqual({ _tag: "cancelled" })
-    } finally {
-      await host.dispose()
-    }
-  })
+      try {
+        const running = host.run({
+          prompt: "Ask before finishing",
+          role: "coordinator",
+          steering: queue.source,
+          seat: `replay:${doneReplay(cwd, cells[0], ...cells.slice(1))}`,
+          history: [],
+          onEvent: () => {}
+        })
+        await waiting.promise
+        running.cancel()
+        expect(await running.done).toEqual({ _tag: "cancelled" })
+      } finally {
+        await host.dispose()
+      }
+    },
+    25_000
+  )
 
   test("a required ask on the coordinator's eighth frame fails without an answer channel", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-ask-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const events: Array<AgentEvent.AgentEvent> = []
     const cells = Array.from({ length: 7 }, (_, index) => `console.log(${index})`)
     cells.push("ctx.park(\"waiting-input\", \"Required final question?\")")
@@ -147,12 +225,12 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 
   test("the coordinator's final-frame ask delivers its answer and pending steering to one extra frame", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-final-answer-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const events: Array<AgentEvent.AgentEvent> = []
     const asked: Array<string> = []
     const queue = Steering.make({
@@ -188,13 +266,13 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 
   for (const role of ["worker", "coordinator"] as const) {
     test(`${role} fails a required ask without an answer channel before a self-answer`, async () => {
       const cwd = mkdtempSync(join(tmpdir(), "tui-host-ask-"))
       roots.push(cwd)
-      const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+      const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
       const events: Array<AgentEvent.AgentEvent> = []
       const question = "What should the new name be?"
       try {
@@ -216,12 +294,12 @@ describe("Host.run required asks", () => {
       } finally {
         await host.dispose()
       }
-    })
+    }, 25_000)
   }
   test("a worker resumes only after its answer channel supplies the person's reply", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-answer-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const events: Array<AgentEvent.AgentEvent> = []
     let answer: ((value: string) => void) | undefined
     let asked: (() => void) | undefined
@@ -257,7 +335,7 @@ describe("Host.run required asks", () => {
     } finally {
       await host.dispose()
     }
-  })
+  }, 25_000)
 })
 
 const basis = (events: ReadonlyArray<AgentEvent.AgentEvent>) =>
@@ -275,7 +353,13 @@ describe("Host.run workspace observation", () => {
         : join(cwd, location === "alias" ? "alias" : "sessions")
       const seat = `replay:${doneReplay(cwd)}`
       const writer = Session.create(cwd)
-      const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "all" })
+      const host = Host.make({
+        plugin: "supervised",
+        cwd,
+        environment: {},
+        judge: ScriptedJudge.layer,
+        approvals: "all"
+      })
       const events: Array<AgentEvent.AgentEvent> = []
       try {
         const outcome = await host.run({
@@ -319,14 +403,14 @@ describe("Host.run workspace observation", () => {
         if (previous === undefined) delete process.env.SMITHERS_TUI_SESSION_DIR
         else process.env.SMITHERS_TUI_SESSION_DIR = previous
       }
-    })
+    }, 25_000)
   }
 
   test("resolves relative flow paths against the host cwd, not the process cwd", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-host-cwd-"))
     roots.push(cwd)
     expect(process.cwd()).not.toBe(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "all" })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "all" })
     try {
       const outcome = await host.run({
         prompt: "edit",
@@ -373,7 +457,7 @@ describe("Host.run workspace observation", () => {
     roots.push(cwd)
     mkdirSync(join(cwd, "src"))
     writeFileSync(join(cwd, "src", "note.txt"), "workspace note\n")
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const cell = `const result = await ctx.call("read", { path: "src/note.txt" })
 ctx.done(result.content ?? result.error?.code)`
     try {
@@ -395,7 +479,7 @@ describe("Host.run Smithers plugin", () => {
   const run = async (role: "coordinator" | "worker", cell: string, runtime: NonNullable<Host.TurnInput["runtime"]>) => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-plugin-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     try {
       return await host.run({
         prompt: "go",
@@ -448,7 +532,14 @@ describe("Host.run Smithers plugin", () => {
 test("Host.run lets agent.wait settle after the ordinary flow call ceiling", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-wait-"))
   roots.push(cwd)
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, callMs: 20, totalMs: 30 })
+  const host = Host.make({
+    plugin: "supervised",
+    cwd,
+    environment: {},
+    judge: ScriptedJudge.layer,
+    callMs: 20,
+    totalMs: 30
+  })
   const events: AgentEvent.AgentEvent[] = []
   let contacted = 0
   try {
@@ -488,7 +579,7 @@ test("Host.run bounds a worker frame waiting on a non-flow promise", async () =>
   roots.push(cwd)
   // A 30 ms frame deadline can win before the runtime inspects pending calls.
   // Use the normal backstop so only stall detection can recover within the test timeout.
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
   try {
     const events: AgentEvent.AgentEvent[] = []
     // The stalled frame is rejected at once; the next frame answers, so the
@@ -527,7 +618,7 @@ test("Host.run clears the streamed reply when the model retries", async () => {
       JSON.stringify({ at: 0, event: { _tag: "model-settled", message: { stopReason: "stop" } } })
     ].join("\n")
   )
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
   const captions: Array<string> = []
   try {
     const outcome = await host.run({
@@ -549,7 +640,7 @@ test("Host.run clears the streamed reply when the model retries", async () => {
 test("Host.run keeps the call ceiling on plugin flows while worker waits are exempt", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-plugin-limit-"))
   roots.push(cwd)
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, callMs: 20 })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, callMs: 20 })
   let settle!: (value: AgentEvent.AgentEvent) => void
   const observed = new Promise<AgentEvent.AgentEvent>((resolve) => {
     settle = resolve
@@ -616,7 +707,7 @@ test("Host.run exposes non-parked usage-limit copy for a failure card", async ()
       })
     ].join("\n")
   )
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
   try {
     const outcome = await host.run({
       prompt: "review",
@@ -661,7 +752,7 @@ const pollingReplay = (directory: string): string => {
 const pollingTurn = async (delegate: (attempt: number) => unknown) => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
   roots.push(cwd)
-  const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
   const events: Array<AgentEvent.AgentEvent> = []
   let delegations = 0
   try {
@@ -679,6 +770,23 @@ const pollingTurn = async (delegate: (attempt: number) => unknown) => {
   } finally {
     await host.dispose()
   }
+}
+
+/** A recorded model that always asks for another frame. */
+const idlingReplay = (directory: string): string => {
+  const file = join(directory, "idling.jsonl")
+  const delta = (value: object) => JSON.stringify({ at: 0, event: { _tag: "model-delta", delta: value } })
+  writeFileSync(
+    file,
+    [
+      JSON.stringify({ at: 0, event: { _tag: "model-requested" } }),
+      delta({ type: "text-start", id: "cell" }),
+      delta({ type: "text-delta", id: "cell", text: "```cell\nconsole.log(\"still looking\")\n```" }),
+      delta({ type: "text-end", id: "cell" }),
+      JSON.stringify({ at: 0, event: { _tag: "model-settled", message: { stopReason: "stop" } } })
+    ].join("\n")
+  )
+  return file
 }
 
 /** A recorded model whose every reply delegates and completes in the same cell, before the result exists. */
@@ -708,7 +816,7 @@ describe("Host.run completion over a failed request", () => {
   const claimingTurn = async (delegate: () => unknown) => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const events: Array<AgentEvent.AgentEvent> = []
     let delegations = 0
     try {
@@ -761,7 +869,7 @@ describe("Host.run frame budget", () => {
     )
     // The transcript renders the resolved event, so it must carry the same words.
     expect(resolved).toEqual([[{ type: "text", text: answer }]])
-  })
+  }, 25_000)
 
   test("a delegation refused once and accepted later reads as requested, not as not delegated", async () => {
     const { answer } = await pollingTurn((attempt) => {
@@ -770,7 +878,136 @@ describe("Host.run frame budget", () => {
     })
 
     expect(answer).toBe("Stopped after 8 frames.\nRequested: Fix tab.read output")
-  })
+  }, 25_000)
+
+  test("a worker starts knowing its repository's files, and one that may not read is told none", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
+    roots.push(cwd)
+    mkdirSync(join(cwd, ".git"))
+    const reply = doneReplay(cwd, "ctx.done(\"ok\")")
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
+    const told = async (extra: Partial<Host.TurnInput>) => {
+      const requests: Array<string> = []
+      await host.run({
+        prompt: "look",
+        role: "worker",
+        seat: `replay:${reply}`,
+        history: [],
+        onEvent: (event) => {
+          if (event._tag === "model-requested") requests.push(JSON.stringify(event.request))
+        },
+        ...extra
+      }).done
+      expect(requests.length).toBeGreaterThan(0)
+      return requests[0]!.includes(basename(reply))
+    }
+    try {
+      expect(await told({})).toBe(true)
+      expect(await told({ agent: { name: "blind", digest: "d", system: "s", flows: [], envelope: [] } })).toBe(false)
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+
+  test("a worker that never completes fails, and its card can resume it", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))
+    roots.push(cwd)
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
+    try {
+      const outcome = await host.run({
+        prompt: "fix it",
+        role: "worker",
+        seat: `replay:${idlingReplay(cwd)}`,
+        history: [],
+        onEvent: () => {}
+      }).done
+      if (outcome._tag !== "failed") throw new Error(`Expected a failure, got ${JSON.stringify(outcome)}`)
+      expect(outcome.message).toContain("used all 40 frames")
+      expect(FailureCopy.describe(outcome.error)).toMatchObject({
+        headline: "Worker ran out of frames",
+        actions: ["resume", "switch-model", "details"]
+      })
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+})
+
+describe("Host.run bounds one model call", () => {
+  test.each([
+    ["on this machine", "http://127.0.0.1:9", 1_800_000],
+    ["on this machine by name", "http://localhost:9", 1_800_000],
+    ["elsewhere", "https://models.invalid", 300_000]
+  ])("by where its server is: %s", async (_, url, limit) => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-limit-"))
+    roots.push(cwd)
+    const host = Host.make({
+      plugin: "supervised",
+      cwd,
+      environment: { OPENAI_API_KEY: "k", SMITHERS_OPENAI_COMPATIBLE_BASE_URL: url },
+      judge: ScriptedJudge.layer
+    })
+    try {
+      const armed = Promise.withResolvers<number>()
+      const turn = host.run({
+        prompt: "answer",
+        role: "worker",
+        seat: "openai:local",
+        history: [],
+        onEvent: (event) => {
+          if (event._tag === "discipline-armed") armed.resolve(event.modelCallMs)
+        }
+      })
+      expect(await Promise.race([armed.promise, turn.done])).toBe(limit)
+      turn.cancel()
+      await turn.done
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
+})
+
+describe("Host.run replays a recorded context overflow", () => {
+  test("compacts with the recorded summary and finishes", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-overflow-"))
+    roots.push(cwd)
+    const reply = readFileSync(doneReplay(cwd, "console.log(\"looked\")", "ctx.done(\"recovered\")"), "utf8").split(
+      "\n"
+    )
+    const line = (event: object) => JSON.stringify({ at: 0, event })
+    const file = join(cwd, "overflow.jsonl")
+    writeFileSync(
+      file,
+      [
+        ...reply.slice(0, 5),
+        line({ _tag: "model-requested", purpose: "frame" }),
+        line({ _tag: "model-failed", purpose: "frame", code: "context_overflow", message: "too long" }),
+        line({ _tag: "model-requested", purpose: "compaction" }),
+        line({ _tag: "model-delta", delta: { type: "text-start", id: "summary" } }),
+        line({ _tag: "model-delta", delta: { type: "text-delta", id: "summary", text: "looked around" } }),
+        line({ _tag: "model-delta", delta: { type: "text-end", id: "summary" } }),
+        line({ _tag: "compaction-settled", summaryCall: { usage: {} } }),
+        ...reply.slice(5)
+      ].join("\n")
+    )
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
+    const events: Array<AgentEvent.AgentEvent> = []
+    try {
+      const outcome = await host.run({
+        prompt: "look",
+        role: "worker",
+        seat: `replay:${file}`,
+        history: [],
+        onEvent: (event) => events.push(event)
+      }).done
+      expect(outcome).toEqual({ _tag: "done", answer: "recovered" })
+      // A reply with no end is asked for again, and the next recorded reply would answer as the summary.
+      const settled = events.find((event) => event._tag === "compaction-settled")
+      expect(JSON.stringify(settled?.summary)).toContain("looked around")
+    } finally {
+      await host.dispose()
+    }
+  }, 60_000)
 })
 
 describe("Host.run shell monitors pass the approval gate", () => {
@@ -785,7 +1022,7 @@ describe("Host.run shell monitors pass the approval gate", () => {
     created.length = 0
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-monitor-"))
     roots.push(cwd)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, approvals })
     const request = { id: "log", title: "Log", watch: "an error", source }
     const cell = `let r; try { r = await ctx.call("monitor.create", ${JSON.stringify(request)}) } ` +
       `catch (e) { r = { threw: String(e?.message ?? e) } } ctx.done(JSON.stringify(r))`
@@ -848,7 +1085,7 @@ describe("Host.run shell monitors pass the approval gate", () => {
     const restoredUnder = async (approvals: Approvals.Mode, answer?: Approvals.Choice) => {
       const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-monitor-"))
       roots.push(cwd)
-      const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals })
+      const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, approvals })
       try {
         const gate = Approvals.restored((requests) => host.approvals!.authorize(requests))
         const settled = gate({ source: { kind: "shell", command: "tail -5 x.log" } }).then(
@@ -910,6 +1147,7 @@ describe("Host.complete", () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-complete-"))
     roots.push(cwd)
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: { OPENAI_API_KEY: "k", SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}` }
     })
@@ -950,6 +1188,7 @@ describe("Host.run under a provider quota refusal", () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-quota-"))
     roots.push(cwd)
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {
         OPENAI_API_KEY: "sk-test",
@@ -1000,6 +1239,7 @@ describe("Host.run under a provider quota refusal", () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-quota-"))
     roots.push(cwd)
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {
         OPENAI_API_KEY: "sk-test",
@@ -1031,6 +1271,13 @@ describe("Host.run under a provider quota refusal", () => {
   }, 90_000)
 })
 
+const supervisedOptions = (
+  input: Host.TurnInput,
+  cwd: string,
+  standard: ReadonlyArray<FlowBinding.Source>,
+  asks = false
+) => Host.turnOptions(input, cwd, standard, asks, "supervised")
+
 describe("turnOptions", () => {
   const source = (name: string, flows: ReadonlyArray<string>) => ({
     name,
@@ -1056,7 +1303,7 @@ describe("turnOptions", () => {
   }
 
   test("a plain worker keeps every standard flow, the wildcard envelope and the provider's effort", async () => {
-    const options = Host.turnOptions(base, "/repo", standard)
+    const options = supervisedOptions(base, "/repo", standard)
     expect(await names(options.flows)).toEqual(["read", "write", "grep", "bash"])
     expect(options.capabilityEnvelope.map(String)).toEqual([
       String(new Capability.CapabilityPattern({ action: "*", resource: "**" }))
@@ -1069,7 +1316,7 @@ describe("turnOptions", () => {
   test.each(["worker", "coordinator"] as const)(
     "the default %s envelope covers filesystem flow resource patterns",
     (role) => {
-      const envelope = Host.turnOptions({ ...base, role }, "/repo", standard).capabilityEnvelope
+      const envelope = supervisedOptions({ ...base, role }, "/repo", standard).capabilityEnvelope
       for (const action of ["fs:read", "fs:write", "proc:spawn"] as const) {
         const request = new Capability.CapabilityPattern({ action, resource: "/repo/**" })
         expect(envelope.some((pattern) => Capability.subsumes(pattern, request))).toBe(true)
@@ -1078,13 +1325,24 @@ describe("turnOptions", () => {
   )
 
   test("a worker under ask learns how a command runs unasked and that a denial is final for the run", () => {
-    expect(Host.turnOptions(base, "/repo", standard, true).system).toContain(Host.approvalTeaching)
-    expect(Host.turnOptions({ ...base, role: "coordinator", seat: "cerebras:x" }, "/repo", [], true).system)
+    expect(supervisedOptions(base, "/repo", standard, true).system).toContain(Host.approvalTeaching)
+    expect(supervisedOptions({ ...base, role: "coordinator", seat: "cerebras:x" }, "/repo", [], true).system)
       .not.toContain(Host.approvalTeaching)
   })
 
+  test("a worker with no screen is neither offered ui.publish nor told how to use it", async () => {
+    const delegate = () => ({})
+    const shown = supervisedOptions({ ...base, runtime: { publish: () => {}, delegate } }, "/repo", standard)
+    expect(await names(shown.flows)).toContain("ui.publish")
+    expect(shown.system).toContain(Panels.teaching)
+    const printed = supervisedOptions({ ...base, runtime: { delegate } }, "/repo", standard)
+    expect(await names(printed.flows)).toContain("agent.delegate")
+    expect(await names(printed.flows)).not.toContain("ui.publish")
+    expect(printed.system.join("\n")).not.toContain("ui.publish")
+  })
+
   test("a worker that can ask gets the ask flow pinned beside its runtime flows", async () => {
-    const options = Host.turnOptions(
+    const options = supervisedOptions(
       {
         ...base,
         runtime: {
@@ -1106,21 +1364,21 @@ describe("turnOptions", () => {
   })
 
   test("an agent profile sets the system prompt, the envelope, the flows and the effort", async () => {
-    const options = Host.turnOptions({ ...base, agent: profile }, "/repo", standard)
+    const options = supervisedOptions({ ...base, agent: profile }, "/repo", standard)
     expect(options.system.at(-1)).toBe("You review changes.")
     // The worker teaching still applies.
     expect(options.system.some((part) => part.startsWith("Start each cell"))).toBe(true)
     expect(options.capabilityEnvelope.map((pattern) => `${pattern.action}:${pattern.resource}`)).toEqual(["fs:read:**"])
     expect(await names(options.flows)).toEqual(["read", "bash"])
     expect(options.reasoningEffort).toBe("high")
-    expect(Host.turnOptions({ ...base, agent: profile, thinking: "low" }, "/repo", standard).reasoningEffort).toBe(
+    expect(supervisedOptions({ ...base, agent: profile, thinking: "low" }, "/repo", standard).reasoningEffort).toBe(
       "low"
     )
   })
 
   test("a worker opens with memory only when its agent keeps the flow and may read what memory reads", () => {
     const opens = (agent?: Partial<Agents.Profile>, role: "worker" | "coordinator" = "worker") =>
-      Host.turnOptions(
+      supervisedOptions(
         { ...base, role, ...(agent === undefined ? {} : { agent: { ...profile, ...agent } }) },
         "/repo",
         []
@@ -1139,7 +1397,7 @@ describe("turnOptions", () => {
   })
 
   test("an agent with an empty capability ceiling keeps the catalog without granting authority", async () => {
-    const options = Host.turnOptions({ ...base, agent: { ...profile, flows: [], envelope: [] } }, "/repo", standard)
+    const options = supervisedOptions({ ...base, agent: { ...profile, flows: [], envelope: [] } }, "/repo", standard)
     expect(await names(options.flows)).toEqual(["read", "write", "grep", "bash"])
     expect(options.capabilityEnvelope).toEqual([])
   })
@@ -1173,7 +1431,7 @@ describe("workerSources", () => {
       onEvent: () => {},
       agent: { name: "review", digest: "d", system: "s", flows: ["read"], envelope: [] }
     }
-    const options = Host.turnOptions(input, "/repo", Host.workerSources(services, judge, "/repo", () => {}))
+    const options = supervisedOptions(input, "/repo", Host.workerSources(services, judge, "/repo", () => {}))
     expect(await names(options.flows)).toEqual(["read"])
   })
 })
@@ -1210,7 +1468,13 @@ describe("Host.run markdown capability ceilings", () => {
             join(directory, "flow.mdx"),
             `---\ndescription: Write a note\n${flows}${capabilities}---\nWrite the note.\n`
           )
-          const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "all" })
+          const host = Host.make({
+            plugin: "supervised",
+            cwd,
+            environment: {},
+            judge: ScriptedJudge.layer,
+            approvals: "all"
+          })
           const port = FlowControl.make({ cwd, environment: {}, approvals: host.approvals! })
           try {
             const body = await port.body("writer")
@@ -1265,7 +1529,13 @@ describe("Host.run approval preparation", () => {
       writeFileSync(join(cwd, "ordinary.txt"), "ordinary")
       const before = process.env.SMITHERS_TUI_SESSION_DIR
       process.env.SMITHERS_TUI_SESSION_DIR = join(cwd, "sessions")
-      const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "ask" })
+      const host = Host.make({
+        plugin: "supervised",
+        cwd,
+        environment: {},
+        judge: ScriptedJudge.layer,
+        approvals: "ask"
+      })
       const events: Array<AgentEvent.AgentEvent> = []
       try {
         const outcome = await host.run({
@@ -1323,7 +1593,7 @@ describe("Host.run coordinator reads", () => {
     writeFileSync(join(base, "secret.txt"), "secret outside\n")
     writeFileSync(join(cwd, "src", "math.js"), "export const formatPrice = (cents) => `$${(cents / 100).toFixed(2)}`\n")
     setup(cwd, base)
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer })
     const events: Array<AgentEvent.AgentEvent> = []
     try {
       const outcome = await host.run({
@@ -1476,7 +1746,7 @@ describe("Host.run jev binding", () => {
     roots.push(cwd)
     const cell =
       "await ctx.call(\"jev\", { state: {}, questions: { q: { type: \"boolean\", instructions: \"Yes?\" } } }).catch(() => {}); ctx.done(\"ok\")"
-    const host = Host.make({ cwd, environment: {}, ...(judge === undefined ? {} : { judge }) })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, ...(judge === undefined ? {} : { judge }) })
     const settled: Array<string> = []
     const armed: Array<boolean | undefined> = []
     try {
@@ -1525,7 +1795,7 @@ describe("Host.run without a judge (#2163)", () => {
       if (Object.hasOwn(request.questions, "thrashing")) asked++
       return Effect.fail(failure)
     })
-    const host = Host.make({ cwd, environment: {}, judge })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge })
     const unjudged: Array<string> = []
     let frames = 0
     try {
@@ -1586,6 +1856,7 @@ describe("Host.run when no judge can check the answer", () => {
       )
     }
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {
         CODEX_HOME: codexHome,
@@ -1624,7 +1895,7 @@ describe("Host.run when no judge can check the answer", () => {
           )
       })
     })
-    const host = Host.make({ cwd, environment: {}, judge })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge })
     try {
       const outcome = await host.run({
         prompt: "answer",
@@ -1665,7 +1936,7 @@ describe("Host.run instructions", () => {
     roots.push(cwd)
     writeFileSync(join(cwd, "AGENTS.md"), text)
     const asked: Array<string> = []
-    const host = Host.make({ cwd, environment: {}, judge: jev(asked) })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: jev(asked) })
     const events: Array<AgentEvent.AgentEvent> = []
     try {
       const outcome = await host.run({
@@ -1763,7 +2034,7 @@ describe("Host.run compaction", () => {
           })
         )
     })
-    const host = Host.make({ cwd, environment: {}, judge, approvals: "all", seats })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge, approvals: "all", seats })
     try {
       const outcome = await host.run({
         prompt: "Print bulk.",
@@ -1825,6 +2096,7 @@ describe("Host.run seat routing", () => {
     return {
       cwd,
       host: Host.make({
+        plugin: "supervised",
         cwd,
         environment: { ...environment, ...extra },
         ...(judged ? { judge: ScriptedJudge.layerAll } : {})
@@ -1982,6 +2254,7 @@ describe("Host.run seat routing", () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-route-"))
     roots.push(cwd)
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: { OPENAI_API_KEY: "sk-test", CODEX_HOME: join(cwd, "codex") },
       judge: Evaluator.layerUnavailable()
@@ -2065,7 +2338,7 @@ for (const role of ["coordinator", "worker"] as const) {
         JSON.stringify({ at: 0, event: { _tag: "model-settled", message: { stopReason: "stop" } } })
       ].join("\n")
     )
-    const host = Host.make({ cwd, environment: {}, budget: { tokens: { max: 1000 } } })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, budget: { tokens: { max: 1000 } } })
     const events: Array<AgentEvent.AgentEvent> = []
     try {
       const outcome = await host.run({
@@ -2109,7 +2382,7 @@ test("Host.run gives a worker the cap the person raised, in place of the host's 
       JSON.stringify({ at: 0, event: { _tag: "model-settled", message: { stopReason: "stop" } } })
     ].join("\n")
   )
-  const host = Host.make({ cwd, environment: {}, budget: { tokens: { max: 1000 } } })
+  const host = Host.make({ plugin: "supervised", cwd, environment: {}, budget: { tokens: { max: 1000 } } })
   expect(host.runCap).toBe(1000)
   const events: Array<AgentEvent.AgentEvent> = []
   try {
@@ -2137,6 +2410,7 @@ describe("default caps through the host", () => {
     roots.push(cwd)
     const ledger = Spend.ledger(join(cwd, "spend"))
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {},
       budget: { tokens: { max: 1000 }, daily: { max: 5000 } },
@@ -2182,6 +2456,7 @@ describe("default caps through the host", () => {
       // Another run already spent the whole day.
       await Effect.runPromise(ledger.record({ day: today(), runId: "earlier", stepKey: "s", spent: 5000 }))
       const host = Host.make({
+        plugin: "supervised",
         cwd,
         environment: {},
         budget: { daily: { max: 5000 } },
@@ -2210,7 +2485,7 @@ describe("default caps through the host", () => {
         expect(alerts).toHaveLength(1)
         expect(alerts[0]).toMatch(
           new RegExp(
-            `^Daily token cap reached: 5,000 of 5,000 tokens used today, stopped at ${role} tui-[0-9a-f]{8}-1\\.`
+            `^Daily token cap reached: 5,000 of 5,000 tokens used today, stopped at ${role} tui-[0-9a-f-]{36}-1\\.`
           )
         )
         expect(alerts[0]).toContain("--budget-daily-tokens")
@@ -2244,6 +2519,7 @@ describe("default caps through the host", () => {
 describe("Host.run with a box", () => {
   const placedRun = async (cwd: string, cell: string, box?: Host.Box) => {
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {},
       judge: ScriptedJudge.layer,
@@ -2287,15 +2563,19 @@ describe("Host.run with a box", () => {
 
     const local = await placedRun(cwd, cell)
     expect(local.outcome).toEqual({ _tag: "done", answer: cwd })
-    // The durable call (its identity, input and effects: the key material) is the same wherever it ran.
-    expect(calls(placed.events)).toEqual(calls(local.events))
+    // Each host owns a distinct durable session. All other call fields match.
+    const normalized = (events: ReadonlyArray<AgentEvent.AgentEvent>) =>
+      calls(events).map(({ identity, ...call }) => ({ ...call, identity: { ...identity, session: "" } }))
+    expect(calls(placed.events)[0]!.identity.session).not.toBe(calls(local.events)[0]!.identity.session)
+    expect(normalized(placed.events)).toEqual(normalized(local.events))
     // The laptop tree never moves, so observing it would hand the claim back for another frame.
     expect(calls(placed.events).length).toBe(1)
     expect(basis(placed.events)).not.toContain("observed")
     const shape = (events: ReadonlyArray<AgentEvent.AgentEvent>) =>
       // The wall clock differs per run; the record's shape does not.
-      settled(events).map(({ result, durationMillis: _durationMillis, ...rest }) => ({
+      settled(events).map(({ result, identity, durationMillis: _durationMillis, ...rest }) => ({
         ...rest,
+        identity: { ...identity, session: "" },
         result: { ...result, value: { ...(result as { value: object }).value, stdout: "" } }
       }))
     expect(shape(placed.events)).toEqual(shape(local.events))
@@ -2319,7 +2599,7 @@ describe("Host.run with a box", () => {
     expect(system).not.toContain("Only this laptop's tree.")
     expect(system).toContain("- Only the box checkout.")
     expect(system).toContain("\n- bash (irreversible)")
-    expect(system).toContain("\n- read (sealed)")
+    expect(system).toContain("\n- read (irreversible)")
     expect(system).not.toMatch(/\n- (grep|glob) \(/)
   })
 
@@ -2424,7 +2704,7 @@ describe("Host.run memory", () => {
     writeFileSync(join(cwd, "needed.ts"), "export const needed = 1\n")
     writeFileSync(join(cwd, "other.ts"), "export const other = 2\n")
     const asked: Array<string> = []
-    const host = Host.make({ cwd, environment: {}, judge: judge(asked, withhold) })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: judge(asked, withhold) })
     const events: Array<AgentEvent.AgentEvent> = []
     try {
       const outcome = await host.run({
@@ -2489,7 +2769,7 @@ describe("Host.run memory", () => {
     const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-memory-"))
     roots.push(cwd)
     writeFileSync(join(cwd, "needed.ts"), "export const needed = 1\n")
-    const host = Host.make({ cwd, environment: {}, judge: Evaluator.layerUnavailable() })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: Evaluator.layerUnavailable() })
     const events: Array<AgentEvent.AgentEvent> = []
     try {
       await host.run({
@@ -2542,6 +2822,7 @@ describe("Host.run memory", () => {
     roots.push(cwd)
     writeFileSync(join(cwd, "needed.ts"), "export const needed = 1\n")
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: {},
       judge: Evaluator.layerScripted(() => ({ complete: { probability: 0.99 } }))
@@ -2585,7 +2866,7 @@ describe("Host.run memory", () => {
     roots.push(cwd)
     writeFileSync(join(cwd, "needed.ts"), "export const needed = 1\n")
     writeFileSync(join(cwd, "other.ts"), "export const other = 2\n")
-    const host = Host.make({ cwd, environment: {}, judge: judge([], false) })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: judge([], false) })
     try {
       const recalled = await host.memory!("Change the needed constant")
       expect(recalled.text).toContain("export const needed = 1")
@@ -2606,7 +2887,7 @@ describe("Host.run memory", () => {
     const down = Evaluator.layerScripted(() =>
       Effect.fail(new Evaluator.EvaluatorError({ code: "unreachable", message: "down" }))
     )
-    const host = Host.make({ cwd, environment: {}, judge: down })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: down })
     try {
       const recalled = await host.memory!("Change needed.ts")
       expect(recalled.text).toContain("export const needed = 1")
@@ -2668,7 +2949,7 @@ describe("Host.run approvals remember a run's answers", () => {
 
   test("a listed read declared read-only runs unasked, and a script declared so still asks", async () => {
     const cwd = repository()
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "ask" })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "ask" })
     const settled: Array<string> = []
     try {
       const cell = `${declared("git status --porcelain")}; ${declared("cat check.mjs")}; ${
@@ -2701,7 +2982,7 @@ describe("Host.run approvals remember a run's answers", () => {
 
   test("a denial holds for the run and not for the source's next run", async () => {
     const cwd = repository()
-    const host = Host.make({ cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "ask" })
+    const host = Host.make({ plugin: "supervised", cwd, environment: {}, judge: ScriptedJudge.layer, approvals: "ask" })
     const write = `ctx.call("write", { path: "NOTES.md", content: "hello" })`
     const cell = `await ${write}; await ${write}; ctx.done("tried")`
     try {
@@ -2752,6 +3033,7 @@ describe("background completion admission", () => {
     const cwd = mkdtempSync(join(tmpdir(), "tui-background-cap-"))
     roots.push(cwd)
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: { OPENAI_API_KEY: "k", SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}` },
       budget: { tokens: { max: 0 } },
@@ -2801,12 +3083,12 @@ test("background completions replay per project and charge the shared daily ledg
     ledger
   }
   const input = { id: "worker-caption", title: "task", prompt: "work", seat: "openai:gpt-6-luna" }
-  let host = Host.make(options)
+  let host = Host.make({ ...options, plugin: "supervised" })
   try {
     expect(await host.describe!(input)).toBe("A short caption")
     expect(calls).toBe(1)
     await host.dispose()
-    host = Host.make(options)
+    host = Host.make({ ...options, plugin: "supervised" })
     expect(await host.describe!({ seat: input.seat, prompt: input.prompt, title: input.title, id: input.id })).toBe(
       "A short caption"
     )
@@ -2814,7 +3096,7 @@ test("background completions replay per project and charge the shared daily ledg
     expect(await Effect.runPromise(ledger.total(new Date().toISOString().slice(0, 10)))).toBe(30)
     const otherCwd = mkdtempSync(join(tmpdir(), "tui-background-other-"))
     roots.push(otherCwd)
-    const other = Host.make({ ...options, cwd: otherCwd })
+    const other = Host.make({ plugin: "supervised", ...options, cwd: otherCwd })
     try {
       expect(await other.describe!(input)).toBe("A short caption")
       expect(calls).toBe(2)
@@ -2853,11 +3135,11 @@ test("monitor judgments replay their sealed reading after the host restarts", as
     })
   }
   const input = { id: "persisted-watch", watch: "finished", before: "pending", after: "done" }
-  let host = Host.make(options)
+  let host = Host.make({ ...options, plugin: "supervised" })
   try {
     expect(await host.monitor!.judge(input)).toBe(true)
     await host.dispose()
-    host = Host.make(options)
+    host = Host.make({ ...options, plugin: "supervised" })
     expect(await host.monitor!.judge({ after: input.after, before: input.before, watch: input.watch, id: input.id }))
       .toBe(true)
     expect(readings).toBe(1)
@@ -2888,7 +3170,7 @@ test("a paid monitor timeout replays its failure and reconciles usage once", asy
     })
   }
   const input = { id: "paid-timeout", watch: "finished", before: "pending", after: "done" }
-  let host = Host.make(options)
+  let host = Host.make({ ...options, plugin: "supervised" })
   try {
     await expect(host.monitor!.judge(input)).rejects.toMatchObject({
       _tag: "JevFailed",
@@ -2898,7 +3180,7 @@ test("a paid monitor timeout replays its failure and reconciles usage once", asy
     expect(readings).toBe(1)
     expect(await Effect.runPromise(ledger.total(new Date().toISOString().slice(0, 10)))).toBe(30)
     await host.dispose()
-    host = Host.make(options)
+    host = Host.make({ ...options, plugin: "supervised" })
     await expect(host.monitor!.judge(input)).rejects.toMatchObject({
       _tag: "JevFailed",
       code: "timeout",

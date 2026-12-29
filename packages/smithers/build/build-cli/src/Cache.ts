@@ -31,6 +31,7 @@ import { createHash, randomUUID } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as NodePath from "node:path"
+import { setTimeout as setTimeoutPromise } from "node:timers/promises"
 import * as NodeUtil from "node:util/types"
 import { isCobuildId, isOwnerNonce } from "./internal/CobuildProtocol.ts"
 import { errorCode, failureMessage, optionalOpenFlag } from "./internal/Fs.ts"
@@ -83,6 +84,7 @@ import {
   makeFastAdaptiveLimiter,
   readBoundedStreamBytes,
   RestoreBudgetExceeded,
+  type SharedJoinResult,
   type SharedWaiterOptions,
   type TransportResponse
 } from "./internal/RemoteCacheTransport.ts"
@@ -1159,20 +1161,9 @@ class RemoteCasFailure extends Data.TaggedError("smithers-build/RemoteCasFailure
 const isCallerAbort = (cause: unknown): boolean =>
   cause instanceof RestoreBudgetExceeded || cause instanceof LookupCancelled
 
-const abortableSleep = (milliseconds: number, signal?: AbortSignal): Promise<void> => {
-  if (signal?.aborted) return Promise.reject(signal.reason ?? new LookupCancelled({ reason: "aborted" }))
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = (): void => {
-      clearTimeout(timer)
-      reject(signal?.reason ?? new LookupCancelled({ reason: "aborted" }))
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort)
-      resolve()
-    }, milliseconds)
-    signal?.addEventListener("abort", onAbort, { once: true })
-  })
-}
+/** Waits out a delay, or returns at once when `signal` aborts; the caller checks which. */
+const sleepUntilAborted = (milliseconds: number, signal: AbortSignal | undefined): Promise<void> =>
+  setTimeoutPromise(milliseconds, undefined, { signal }).catch(() => undefined)
 
 const withDeadline = async <A>(
   operation: "get" | "put" | "findMissing",
@@ -1180,7 +1171,6 @@ const withDeadline = async <A>(
   run: (signal: AbortSignal) => Promise<A>,
   outerSignal?: AbortSignal
 ): Promise<A> => {
-  if (outerSignal?.aborted) throw outerSignal.reason ?? new LookupCancelled({ reason: "aborted" })
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   let onOuterAbort: (() => void) | undefined
@@ -1192,9 +1182,8 @@ const withDeadline = async <A>(
     }, milliseconds)
     if (outerSignal !== undefined) {
       onOuterAbort = (): void => {
-        const reason = outerSignal.reason ?? new LookupCancelled({ reason: "aborted" })
-        controller.abort(reason)
-        reject(reason)
+        controller.abort(outerSignal.reason)
+        reject(outerSignal.reason)
       }
       outerSignal.addEventListener("abort", onOuterAbort, { once: true })
     }
@@ -1628,6 +1617,7 @@ const checkWorkspace = async (
   entry: CachedResult,
   signal?: AbortSignal
 ): Promise<boolean> => {
+  // An aborted signal calls no listener, so nothing below would stop waiting for the check.
   if (signal?.aborted) return false
   let onAbort: (() => void) | undefined
   try {
@@ -1843,7 +1833,7 @@ interface DownloadOutcome {
 }
 
 interface UploadOutcome {
-  readonly status: number | "aborted"
+  readonly status: number
   readonly bytes: number
 }
 
@@ -1967,20 +1957,14 @@ class RemoteStore {
         }
         return outcome
       }
-      if (signal?.aborted) return "aborted"
       if (!canReadRemote(this.circuit)) return outcome
       const policy = outcome === "timeout" ? remoteTransferRetry.slow : remoteTransferRetry.busy
       const next = RetryPolicy.nextDelay(policy, attempt, { random: Math.random(), elapsedMs: waited })
       if (Option.isNone(next) || retryAfterMs > remoteTransferRetryBudgetMs - waited) return outcome
-      if (outcome === 429) this.telemetry.inc("retries429")
-      else if (outcome === "timeout") this.telemetry.inc("retriesTimeout")
+      this.telemetry.inc(outcome === 429 ? "retries429" : "retriesTimeout")
       const delay = Math.max(next.value, retryAfterMs)
       waited += delay
-      try {
-        await abortableSleep(delay, signal)
-      } catch {
-        return "aborted"
-      }
+      await sleepUntilAborted(delay, signal)
     }
   }
 
@@ -2006,11 +1990,12 @@ class RemoteStore {
     const hydrationController = new AbortController()
     let budgetTimer: ReturnType<typeof setTimeout> | undefined
     let missingFiles = 0
-    let totalBudgetMs: number | undefined
     let wasProbe = context.alreadyProbed
     let downloadedBytes = 0
     let downloadedCount = 0
     let hydrationFailed = false
+    // Every abort of `hydrationController` first records why, here or in
+    // `hydrationFailed`, so its signal alone says whether this restore goes on.
     const cancelledWrites: Array<Promise<void>> = []
     let abortReason:
       | { readonly _tag: "adaptive_skip"; readonly plan: RestorePlan }
@@ -2025,8 +2010,13 @@ class RemoteStore {
     }
     context.signal?.addEventListener("abort", onCallerAbort, { once: true })
 
+    const stopped = (): HydrateOutcome | undefined =>
+      abortReason?._tag === "budget_exceeded"
+        ? { ...abortReason, downloadedBytes, artifactCount: missingFiles }
+        : abortReason
+
     const ensurePlan = (missingCount: number): boolean => {
-      if (missingFiles > 0) return abortReason === undefined && !hydrationFailed
+      if (missingFiles > 0) return true
       missingFiles = Math.max(1, missingCount)
       const elapsedSoFar = Math.max(0, performance.now() - context.startedAtMs)
       const plan = this.economics.planHydration(
@@ -2038,20 +2028,18 @@ class RemoteStore {
         { ...context.hints, alreadyProbed: context.alreadyProbed },
         this.transfers.capacity()
       )
-      if (plan.action === "skip_slow_restore") {
-        abortReason = { _tag: "adaptive_skip", plan }
-        hydrationController.abort(new RestoreBudgetExceeded({ elapsedMs: elapsedSoFar, budgetMs: plan.budgetMs ?? 0 }))
-        return false
-      }
-      if (plan.action === "budget_exceeded") {
-        abortReason = { _tag: "budget_exceeded", elapsedMs: elapsedSoFar, budgetMs: plan.budgetMs ?? 0 }
-        hydrationController.abort(new RestoreBudgetExceeded({ elapsedMs: elapsedSoFar, budgetMs: plan.budgetMs ?? 0 }))
+      if (plan.action !== "proceed") {
+        // Only a restore with a budget is ever skipped or cut off.
+        const spent = { elapsedMs: elapsedSoFar, budgetMs: plan.budgetMs! }
+        abortReason ??= plan.action === "skip_slow_restore"
+          ? { _tag: "adaptive_skip", plan }
+          : { _tag: "budget_exceeded", ...spent }
+        hydrationController.abort(new RestoreBudgetExceeded(spent))
         return false
       }
       wasProbe = wasProbe || plan.probe
       if (plan.budgetMs !== undefined) {
-        totalBudgetMs = elapsedSoFar + plan.budgetMs
-        const budgetCap = totalBudgetMs
+        const budgetCap = elapsedSoFar + plan.budgetMs
         budgetTimer = setTimeout(() => {
           const elapsedMs = Math.max(0, performance.now() - context.startedAtMs)
           abortReason ??= { _tag: "budget_exceeded", elapsedMs, budgetMs: budgetCap }
@@ -2061,34 +2049,14 @@ class RemoteStore {
       return true
     }
 
-    const scopedWork: OutputCas.Limiter = async (run) => {
-      if (abortReason !== undefined || hydrationFailed || hydrationController.signal.aborted) {
-        throw hydrationController.signal.reason ?? new LookupCancelled({ reason: "aborted" })
-      }
-      return this.work(
-        async (release) => {
-          if (abortReason !== undefined || hydrationFailed || hydrationController.signal.aborted) {
-            throw hydrationController.signal.reason ?? new LookupCancelled({ reason: "aborted" })
-          }
-          return run(release)
-        },
-        ticket,
-        hydrationController.signal
-      )
-    }
+    // The limiter refuses aborted work before it waits and again before it runs.
+    const scopedWork: OutputCas.Limiter = (run) => this.work(run, ticket, hydrationController.signal)
 
     try {
       const fetchBlob = async (digest: string, missingCount: number, releaseWork?: () => void) => {
-        if (abortReason !== undefined || hydrationFailed || hydrationController.signal.aborted) return false
-        if (!ensurePlan(missingCount)) return false
-        if (totalBudgetMs !== undefined) {
-          const elapsedMs = Math.max(0, performance.now() - context.startedAtMs)
-          if (elapsedMs >= totalBudgetMs) {
-            abortReason ??= { _tag: "budget_exceeded", elapsedMs, budgetMs: totalBudgetMs }
-            hydrationController.abort(new RestoreBudgetExceeded({ elapsedMs, budgetMs: totalBudgetMs }))
-            return false
-          }
-        }
+        // The restore can end between the limiter's check and this call. A plan
+        // made then would start a budget timer that nothing clears.
+        if (hydrationController.signal.aborted || !ensurePlan(missingCount)) return false
         // One hydration-level budgetTimer aborts hydrationController.signal for
         // every in-flight blob of this restore without allocating a timer per blob.
         const joined = await this.downloads.runOrJoin(
@@ -2099,26 +2067,7 @@ class RemoteStore {
             startedAtMs: context.startedAtMs
           }
         )
-        if (joined._tag === "budget_exceeded") {
-          abortReason ??= { _tag: "budget_exceeded", elapsedMs: joined.elapsedMs, budgetMs: joined.budgetMs }
-          hydrationController.abort(
-            new RestoreBudgetExceeded({ elapsedMs: joined.elapsedMs, budgetMs: joined.budgetMs })
-          )
-          return false
-        }
-        if (joined._tag === "cancelled") {
-          if (hydrationFailed && abortReason === undefined) return false
-          if (joined.reason instanceof RestoreBudgetExceeded) {
-            abortReason ??= {
-              _tag: "budget_exceeded",
-              elapsedMs: joined.reason.elapsedMs,
-              budgetMs: joined.reason.budgetMs
-            }
-          } else {
-            abortReason ??= { _tag: "cancelled", reason: joined.reason }
-          }
-          return false
-        }
+        if (joined._tag !== "resolved") return false
         if (joined.coalesced) {
           this.telemetry.inc("coalescedDownloads")
           if (joined.value.ok) this.telemetry.addBytes("savedByDedup", joined.value.bytes)
@@ -2142,43 +2091,12 @@ class RemoteStore {
         return false
       }
       const ok = await OutputCas.hydrate(cas, output, fetchBlob, scopedWork, { emptyAtStart: context.emptyAtStart })
-      if (abortReason !== undefined) {
-        if (abortReason._tag === "adaptive_skip") return abortReason
-        if (abortReason._tag === "cancelled") return abortReason
-        return {
-          _tag: "budget_exceeded",
-          elapsedMs: abortReason.elapsedMs,
-          budgetMs: abortReason.budgetMs,
-          downloadedBytes,
-          artifactCount: missingFiles
-        }
-      }
-      return ok ? { _tag: "hydrated", downloadedBytes, downloadedCount, wasProbe } : { _tag: "failed" }
+      return stopped() ??
+        (ok ? { _tag: "hydrated", downloadedBytes, downloadedCount, wasProbe } : { _tag: "failed" })
     } catch (cause) {
-      if (abortReason !== undefined) {
-        if (abortReason._tag === "adaptive_skip") return abortReason
-        if (abortReason._tag === "cancelled") return abortReason
-        return {
-          _tag: "budget_exceeded",
-          elapsedMs: abortReason.elapsedMs,
-          budgetMs: abortReason.budgetMs,
-          downloadedBytes,
-          artifactCount: missingFiles
-        }
-      }
+      const outcome = stopped()
+      if (outcome !== undefined) return outcome
       if (hydrationFailed) return { _tag: "failed" }
-      if (cause instanceof RestoreBudgetExceeded) {
-        return {
-          _tag: "budget_exceeded",
-          elapsedMs: cause.elapsedMs,
-          budgetMs: cause.budgetMs,
-          downloadedBytes,
-          artifactCount: missingFiles
-        }
-      }
-      if (isCallerAbort(cause) || context.signal?.aborted) {
-        return { _tag: "cancelled", reason: context.signal?.reason ?? cause }
-      }
       if (cause instanceof OutputCas.OutputLimitError) this.skipLimit()
       else this.degrade("GET", { cause })
       return { _tag: "failed" }
@@ -2286,13 +2204,12 @@ class RemoteStore {
       if (status === "aborted") return { ok: false, bytes: 0 }
       if (status === 429) {
         this.skipBusy()
-        if (this.telemetry.enabled) this.telemetry.emit({ kind: "busy", key: digest, durationMs: 0, detail: "cas_get" })
+        this.telemetry.emit({ kind: "busy", key: digest, durationMs: 0, detail: "cas_get" })
       } else if (status !== 404) {
         this.degrade("GET", { status: status as number })
       }
       return { ok: false, bytes: 0 }
     } catch (cause) {
-      if (isCallerAbort(cause) || groupSignal.aborted) return { ok: false, bytes: 0 }
       this.degrade("GET", { cause })
       return { ok: false, bytes: 0 }
     } finally {
@@ -2393,9 +2310,11 @@ class RemoteStore {
           return { ok: false, leaseLost: true, uploadedBytes }
         }
         const digest = missing[index]!
-        const joined = await this.uploads.runOrJoin(
+        // An upload has no waiter signal or budget, so it is never abandoned
+        // and its join always resolves.
+        const joined = (await this.uploads.runOrJoin(
           digest,
-          async (groupSignal): Promise<UploadOutcome> =>
+          (): Promise<UploadOutcome> =>
             this.work(async () => {
               const bytes = await OutputCas.readBlob(cas, digest)
               // Zero-copy view onto the verified Buffer avoids allocating and
@@ -2424,21 +2343,18 @@ class RemoteStore {
                         cancelBody(response.body)
                       }
                       return { status: response.status, retryAfter: response.headers.get("retry-after") }
-                    }, groupSignal),
-                  0,
-                  groupSignal
-                )
+                    })
+                ) as number
                 if ((putStatus === 200 || putStatus === 201) && this.telemetry.enabled) {
                   this.telemetry.addPhaseMs("uploadMs", performance.now() - reqStart)
                   this.telemetry.addBytes("uploaded", bytes.byteLength)
                 }
-                return { status: putStatus as number | "aborted", bytes: bytes.byteLength }
+                return { status: putStatus, bytes: bytes.byteLength }
               } finally {
                 endUploadSpan()
               }
             })
-        )
-        if (joined._tag !== "resolved") return { ok: false, uploadedBytes }
+        )) as Extract<SharedJoinResult<UploadOutcome>, { readonly _tag: "resolved" }>
         const putStatus = joined.value.status
         if (joined.coalesced) {
           this.telemetry.inc("coalescedUploads")
@@ -2448,7 +2364,6 @@ class RemoteStore {
           uploadedBytes += joined.value.bytes
           continue
         }
-        if (putStatus === "aborted") return { ok: false, uploadedBytes }
         if (putStatus === 401 || putStatus === 403) this.denyPublication()
         else if (putStatus === 429) this.skipBusy()
         else this.degrade("PUT", { status: putStatus })
@@ -2616,8 +2531,6 @@ class RemoteStore {
     const joined = await this.metadataGets.runOrJoin(
       key,
       async (groupSignal): Promise<Fetched> => {
-        if (!canReadRemote(this.circuit)) return { _tag: "miss" }
-        if (groupSignal.aborted) return { _tag: "aborted" }
         const endSpan = this.telemetry.beginRemoteSpan()
         const reqStart = performance.now()
         this.telemetry.inc("metadataRequests")
@@ -2701,9 +2614,7 @@ class RemoteStore {
           if (fetched._tag === "entry" || fetched._tag === "miss") this.lookupTimeouts = 0
           if (fetched._tag === "busy") {
             this.skipBusy()
-            if (this.telemetry.enabled) {
-              this.telemetry.emit({ kind: "busy", key, durationMs: performance.now() - reqStart, detail: "ac_get" })
-            }
+            this.telemetry.emit({ kind: "busy", key, durationMs: performance.now() - reqStart, detail: "ac_get" })
           } else if (fetched._tag === "degrade") {
             this.degrade("GET", fetched.status === undefined ? undefined : { status: fetched.status })
           }
@@ -2819,12 +2730,10 @@ class RemoteStore {
         prepared = await this.work(async () => {
           if (!canPublishRemote(this.circuit)) return undefined
           const value = await OutputCas.prepare(casDir, result.output)
-          const remoteResult = value.digests.length === 0 ? result : {
-            ...result,
-            output: value.output,
-            storedAt: remoteFileResultTimestamp
-          }
-          return encodeEnvelope(remoteResult, value.digests)
+          return encodeEnvelope(
+            { ...result, output: value.output, storedAt: remoteFileResultTimestamp },
+            value.digests
+          )
         })
         if (this.telemetry.enabled) this.telemetry.addPhaseMs("prepareMs", performance.now() - prepareStart)
       }
@@ -3041,7 +2950,7 @@ export const openCache = async (opts: OpenCacheOptions): Promise<CacheStore> => 
       })
       .catch(() => undefined)
       .finally(() => {
-        if (inflightLocalWrites.get(entry) === write) inflightLocalWrites.delete(entry)
+        inflightLocalWrites.delete(entry)
         if (telemetry.enabled) telemetry.addPhaseMs("localWriteMs", performance.now() - writeStart)
       })
     inflightLocalWrites.set(entry, write)
@@ -3073,11 +2982,14 @@ export const openCache = async (opts: OpenCacheOptions): Promise<CacheStore> => 
   ): null => {
     if (telemetry.enabled) {
       const elapsed = performance.now() - startedAt
-      const saved = Math.max(0, (plan.predictedRestoreMs ?? 0) - (plan.expectedExecutionMs ?? 0))
+      // A restore is skipped only by comparing these two costs.
+      const predictedMs = plan.predictedRestoreMs!
+      const expectedMs = plan.expectedExecutionMs!
+      const saved = Math.max(0, predictedMs - expectedMs)
       telemetry.addLookupMs(elapsed)
       telemetry.inc("adaptiveSkips")
       telemetry.inc("misses")
-      if (plan.estimatedBytes > 0) telemetry.addBytes("avoidedBySkip", plan.estimatedBytes)
+      telemetry.addBytes("avoidedBySkip", plan.estimatedBytes)
       telemetry.addAdaptiveSavingsMs(saved)
       if (target !== undefined && label !== undefined) {
         telemetry.recordTargetOutcome({ target, label, outcome: "adaptive_skip", estimatedMsSaved: saved })
@@ -3096,9 +3008,7 @@ export const openCache = async (opts: OpenCacheOptions): Promise<CacheStore> => 
       telemetry.logAdaptiveDecision(
         "adaptive_skip",
         label ?? key,
-        `predicted ${Math.round(plan.predictedRestoreMs ?? 0)}ms vs recent local ${
-          Math.round(plan.expectedExecutionMs ?? 0)
-        }ms`
+        `predicted ${Math.round(predictedMs)}ms vs recent local ${Math.round(expectedMs)}ms`
       )
     }
     economics?.recordPendingMiss(key)

@@ -1,14 +1,13 @@
 # Contributing
 
-Read [AGENTS.md](AGENTS.md) and [the rulings](apps/mvp/docs/rulings.md) first:
-the rulings are the source of truth for what we build, and the app being built
-is [`apps/mvp`](apps/mvp/AGENTS.md). Track work in the maintainer app
-([`apps/mvp/docs/work/`](apps/mvp/docs/work/)); don't open GitHub issues for
-our own work (rulings §18, settled).
+Start with [AGENTS.md](AGENTS.md) and [the rulings](apps/mvp/docs/rulings.md).
+The rulings define what we build in [`apps/mvp`](apps/mvp/AGENTS.md).
+Track our own work in [the maintainer app](apps/mvp/docs/work/).
+Keep it out of GitHub issues (rulings §18).
 
-Development and maintenance of this repository commit and push directly to
-append-only `main` with jj; open no pull requests for it, and never rewrite
-`main`. There is no `mythical` stack now; it comes later (rulings TODO-2).
+Use jj to push development and maintenance changes directly to append-only
+`main`. Do not open pull requests for this repository or rewrite `main`.
+The `mythical` stack is planned for later (rulings TODO-2).
 Update the work note and the documentation from real completion evidence. The
 landing steps are in [LAND.md](LAND.md).
 
@@ -33,8 +32,8 @@ keys even when the version is identical. On a pnpm upgrade, update both
 
 Repository flow tests that select an explicit Node runtime also declare
 `imports: ["vibelang/register"]`, matching `.smithers/WORKSPACE.ts`. An explicit
-runtime replaces the workspace default, including its preloads; omitting the
-source loader prevents the tests from importing migrated workspace sources.
+runtime replaces the workspace default, including its preloads. Without the
+source loader, tests cannot import migrated workspace sources.
 Standalone Node children that run the source build CLI also pass `--import` with
 `import.meta.resolve("vibelang/register")`. A parent's `--import` flag does not carry
 through `spawn` or `spawnSync`, and fixtures run outside the repository's cwd.
@@ -53,10 +52,9 @@ pnpm --filter @smithers/site run check:docs
 pnpm docs:check
 ```
 
-`pnpm test` is the one that catches the most, and it stops at the first
-failing package — so a green partial run proves less than it looks like it
-does. `pnpm --recursive --if-present --no-bail run test` reports every
-package instead of the first casualty.
+`pnpm test` stops at the first failing package. To see results for all
+packages that define a test script, run
+`pnpm --recursive --if-present --no-bail run test`.
 
 ## Updating documentation
 
@@ -73,8 +71,8 @@ and verify package tarballs with `pnpm docs:check`. Preview the main docs locall
 `pnpm --filter @smithers/site run dev` and open `/docs/`. Commit generated
 content with its source changes.
 
-Regeneration does not publish the app's repository Wiki; [the wiki recipe](.smithers/wiki/README.md)
-tracks its distinct generation, review, and Cloud publication receipts.
+Publish the repository Wiki separately. Follow [the wiki recipe](.smithers/wiki/README.md)
+to generate and review it and record Cloud publication receipts.
 
 Cloud's gates use `.github/ci-known-red.json` with `--known-red` where declared
 in `.github/scripts/ci/cloud.sh`. A successful gate with that option means no new
@@ -113,15 +111,15 @@ The cost is that one edit lands in several places. If you change:
 
 | What                                          | Also update                                                                                                                                                                            |
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm-workspace.yaml` package membership      | `packages/smithers/flows/test/vitestCoverageIsolation.test.ts` (the coverage-universe policy pin); lockfile inputs are derived automatically. Nesting a package inside another has its own recipe below                                                    |
+| `pnpm-workspace.yaml` package membership      | `packages/smithers/flows/test/vitestCoverageIsolation.test.ts` (the coverage-universe policy pin). Lockfile inputs are derived automatically. Nesting a package inside another has its own recipe below                                                    |
 | root `package.json` scripts                   | `packages/smithers/flows/test/vitestCoverageIsolation.test.ts` (the aggregator roster)                                                                                                          |
 | root `PACKAGE.ts` CI jobs, steps, or triggers | the generated workflows `ci.yml` and `platform.yml` (build `//:ci` and `//:platformCi` in write mode), `packages/repo-targets/test/CiShards.test.ts` (shard ownership), and the release gate inventory `.smithers/flows/release/release-gates.mjs`, which must run or explicitly exclude every CI gate |
 | `.github/workflows/release.yml`               | the same suite, plus `.smithers/flows/release/release-rehearsal.test.mjs`, `.smithers/flows/release/pack-release.test.mjs`, which compares the release workflow's toolchain steps against the generated `ci.yml`, and `.smithers/flows/release/release-gates.test.mjs`, which requires one `release/gates` step and no copied gate |
-| any `PACKAGE.ts` target set — adding, renaming or removing a target, or changing its declared inputs or outputs (a new test file reached by a glob counts) | `.smithers/target-index.json`, with `pnpm run target-index`. Nothing about it is hand-written: the script writes it and `smthrs lint '//:targetIndex'` drift-checks it. See “The target index” |
-| `CHANGELOG.md` release sections               | nothing by hand inside a `<!-- commits:… -->` block — `pnpm exec smithers-build run '//:changelog'` writes it and `lint '//:changelog'` drift-checks it. See “Cutting a release”         |
+| any addition, rename, removal or input/output change to a `PACKAGE.ts` target (a new test file reached by a glob counts) | `.smithers/target-index.json`, with `pnpm run target-index`. The script writes it and `smthrs lint '//:targetIndex'` drift-checks it. See “The target index” |
+| `CHANGELOG.md` release sections               | Leave the `<!-- commits:… -->` block to the generator. `pnpm exec smithers-build run '//:changelog'` writes it and `lint '//:changelog'` drift-checks it. See “Cutting a release”         |
 
-Miss one and CI reports a generated file as a hand edit, which is exactly
-what it should do — it cannot tell your deliberate change from a stray one.
+If you miss a generated file, CI reports drift. Regenerate it and review
+the diff alongside the source change.
 
 ### The target index
 
@@ -152,7 +150,7 @@ committed result so a stale index fails the build.
 
 The root `PACKAGE.ts` intentionally contains declarations only, with its
 explanatory prose kept here. Nothing in that file is a command. Jobs declare
-the toolchain a runner provides and the targets they invoke; `GithubCiGen`
+the toolchain a runner provides and the targets they invoke. `GithubCiGen`
 derives checkout, installation, tool setup, and every
 `pnpm exec smithers-build <verb> <pattern>` argv. A gate must therefore become a target
 in the package that owns it before CI can invoke it, matching Bazel's rule that
@@ -167,8 +165,8 @@ targets, so a membership or dependency edit forces resolution before linking
 `node_modules`. `PackageDefaults` applies `BuildAndCheckTypeScriptPackage` from the private `@smthrs/repo-targets` package to each
 directory under `packages/`, at any of the three nesting depths, that has a
 `package.json` and no BUILD file, synthesizing
-the conventional `lib`, `check`, `test`, `lint`, `fmt`, and `docs` targets;
-packages with a different layout carry their own BUILD file.
+the conventional `lib`, `check`, `test`, `lint`, `fmt`, and `docs` targets.
+Packages with a different layout carry their own BUILD file.
 
 The CI declaration has several deliberate operational constraints:
 
@@ -183,11 +181,11 @@ The CI declaration has several deliberate operational constraints:
 - `actionlint` checks every workflow named by the declaration so GitHub-only
   expression-context failures surface in review, not in a scheduled run.
   The script targets include the browser contract and release
-  pack-and-smoke chain; the agent eval suite and typecheck are offline and
+  pack-and-smoke chain. The agent eval suite and typecheck are offline and
   baseline-gated. CI also lint-checks its own generated workflow so the file
   describing the pipeline is not exempt from drift enforcement.
-- The `apps-e2e` lane is separate because it boots Wrangler and a real Chrome;
-  nothing under `apps/` needs jj. The Ubuntu runner's Chrome path is asserted
+- The `apps-e2e` lane is separate because it boots Wrangler and a real Chrome.
+  Nothing under `apps/` needs jj. The Ubuntu runner's Chrome path is asserted
   because `BrowserLaunch.ts` probes that fixed candidate list. Screenshots in
   `/tmp` and launch-checklist reports under `apps/reports` are collected under
   one artifact root.
@@ -198,12 +196,12 @@ The CI declaration has several deliberate operational constraints:
 - `rust-toolchain.toml` is the shared pin for the Rust jobs. The WebAssembly
   lane rebuilds `packages/smithers/flows/jj/wasm/flows_jj.wasm` without a build cache and
   requires byte-for-byte equality with the committed artifact. Its Linux host
-  triple is part of that reproducibility contract; `build-wasm.mjs` refuses a
+  triple is part of that reproducibility contract. `build-wasm.mjs` refuses a
   different host explicitly rather than producing a misleading byte diff.
 - The fault-injection matrix selects packages that declare a `faults` target
   with `Smithers.FaultSuite`. The nightly reliability workflow runs
-  `test '//packages/...:faults' --jobs 1`; ordinary push/PR CI does not run it.
-  Release retains its fault gate; see
+  `test '//packages/...:faults' --jobs 1`. Ordinary push/PR CI does not run it.
+  Release retains its fault gate. See
   [the durability inventory](packages/smithers/test/faults/README.md).
   A case injects a real fault into a real process and reads the result out of
   durable state: it
@@ -211,8 +209,8 @@ The CI declaration has several deliberate operational constraints:
   because a suite that passes against a stub proves nothing about the product
   and this tier exists precisely to catch what unit suites cannot. Crash cases
   `SIGKILL` a real operating-system process and resume in a fresh one against a
-  SQLite file on disk; the served cases spawn `smthrs serve` — the bin
-  `@smthrs/cli` declares — and cross a real socket; the time-travel cases drive
+  SQLite file on disk. The served cases spawn `smthrs serve` from
+  `@smthrs/cli` and cross a real socket. The time-travel cases drive
   a real Jujutsu workspace. Cross-process cases speak one protocol on stdout and
   nothing else: `SMITHERS_ENGINE_HANDSHAKE=<phase>:<nonce>` before any work
   (`probe` and `execute` are distinct so an admission probe can never be
@@ -232,11 +230,11 @@ The CI declaration has several deliberate operational constraints:
   `bunTest` target with `Smithers.BunSuite`. Those targets are `test`-kind
   targets inside their own package, so the required `test` job
   (`ci '//packages/...'`) and the `packages` OS matrix
-  (`test '//packages/...'`) already plan them and both jobs install Bun; there
+  (`test '//packages/...'`) already plan them and both jobs install Bun. There
   is no separate Bun job. `packages/smithers/build/targets/src/BunSuite.ts` records which
   packages must not declare it and why. The browser lane remains a standalone
   contract until a real browser-runner suite exists. macOS and Windows package
-  suites are advisory until they establish a stable green history; known
+  suites are advisory until they establish a stable green history. Known
   Windows path failures are not chased in that lane.
 
 The package policy in `pnpm-workspace.yaml` is equally deliberate.
@@ -250,16 +248,15 @@ Packages under `packages/` follow the structure and conventions in the Effect re
 
 ## A PACKAGE.ts file declares targets, never commands
 
-`PACKAGE.ts` says what the workspace has. It never says how to run it. A raw argv
-in a BUILD file — a `run:` string, a bare executable name, a shell fragment — is
-a gate the build system does not know about: unplanned, unkeyed, uncached, not
-addressable by label, and not runnable locally by the name CI uses. It also pins
-the interpreter and the package manager at the call site, so the workspace can no
-longer switch either by editing one declaration.
+`PACKAGE.ts` declares the workspace targets. A raw command in a BUILD file
+can be a `run:` string, a bare executable name or a shell fragment. The build
+system cannot plan, key or cache that command, and a contributor cannot run it
+locally by its CI label. Hardcoding the interpreter or package manager there
+also prevents the workspace from switching tools in one declaration.
 
 Argv rendering belongs in target implementations. `PackageManager.install()`
-renders `pnpm install --frozen-lockfile --ignore-scripts`; `Runtime.test()`
-renders `node --test`; `RustToolchain.install()` renders
+renders `pnpm install --frozen-lockfile --ignore-scripts`. `Runtime.test()`
+renders `node --test`. `RustToolchain.install()` renders
 `rustup toolchain install`. A declaration passes the toolchain in and the
 implementation asks it for the argv.
 
@@ -283,7 +280,7 @@ Linux x86-64 the target verifies a pinned download if Lean is missing.
 
 Bazel is the prior art: a `BUILD` file has no way to write a command at all,
 every check is a test target, and CI is one verb over the graph. If a gate does
-not fit an existing target type, add a target type; `ToolBuild` is the
+not fit an existing target type, add a target type. `ToolBuild` is the
 deliberate escape hatch and using it is something to justify in review. The full
 rule, with examples, is in
 [`packages/smithers/build/docs/workspace/writing-build-files.md`](packages/smithers/build/docs/workspace/writing-build-files.md).
@@ -296,14 +293,14 @@ package sits inside `packages/smithers`, the CLI everything ships behind:
 
 ```
 packages/
-  smithers/                 @smthrs/cli — the `smthrs` executable (alias `smithers`)
+  smithers/                 @smthrs/cli  the `smthrs` executable (alias `smithers`)
     control/ gateway/ mcp/ notifications/ migrate/
-    flows/                  @smthrs/flows — the engine, and what it is made of
+    flows/                  @smthrs/flows  the engine, and what it is made of
       flow/ engine/ engine-store/ journal/ run-store/ step-cache/ plan/
       artifacts/ database/ canonical/ crypto/ keys/ capability/ kernel/
       sync/ time-travel/ core/ patterns/ jj/ sandbox/ observability/
       platform-node/ platform-bun/ platform-browser/
-    agent/                  @smthrs/agent — the agent loop and its parts
+    agent/                  @smthrs/agent  the agent loop and its parts
       harness/ model/ memory/ registry/ plugin/ std/ fs/ chain/ scorers/
       evals/ triggers/ integrations/
     build/                  the build graph
@@ -314,7 +311,7 @@ packages/
 ```
 
 Nesting is directories and nothing else. Every npm name, version, dist-tag,
-and the published set are what they were when the tree was flat; the roster is
+and the published set are what they were when the tree was flat. The roster is
 `publishedPackages` in `.smithers/flows/release/pack-release.mjs`, and
 only target labels move, from `//packages/canonical:test` to
 `//packages/smithers/flows/canonical:test`.
@@ -328,7 +325,7 @@ parent's `src`, never inside it.
 Nothing enumerates packages by hand. Every gate and release script reads
 membership through `packages/repo-targets/scripts/workspace-packages.mjs`, which expands the
 `pnpm-workspace.yaml` globs and returns `{ dir, name, manifestPath, manifest }`
-for each member; `libraryPackages()` narrows that to the members under
+for each member. `libraryPackages()` narrows that to the members under
 `packages/`. Publication order tiebreaks on a directory's last segment, so a
 move never reorders a release.
 
@@ -336,9 +333,8 @@ move never reorders a release.
 
 To move `packages/<child>` under `packages/<parent>`:
 
-1. `git mv packages/<child> packages/<parent>/<child>` — the move must keep
-   history, because a package's log is the reason its code looks the way it
-   does.
+1. Move the package with `git mv packages/<child> packages/<parent>/<child>`
+   to preserve the history that explains its design.
 2. In the moved `PACKAGE.ts`, set every `cwd` to the new path, and re-anchor
    any `../../PACKAGE.ts` import of the root declaration to the new depth.
    Sibling imports (`../plan/PACKAGE.ts`) survive a move that keeps the
@@ -375,8 +371,8 @@ To move `packages/<child>` under `packages/<parent>`:
    of restoring it.
 10. Run `pnpm exec smithers-build ci '//packages/<parent>/...'`, which covers
     both packages, `pnpm exec smithers-build test '//packages/repo-targets/...'`, and
-    `pnpm exec dprint fmt` in every package whose docs quote a path that moved
-    — a markdown table's padding is part of its formatting.
+    `pnpm exec dprint fmt` in every package whose docs quote a path that moved.
+    A Markdown table's padding is part of its formatting.
 
 ## Landing changes
 
@@ -393,25 +389,28 @@ The helper runs tests with pipefail before any VCS mutation and records
 records its reason instead. Require exit zero and `LANDED <sha>`: that receipt
 requires a post-push fetch and ancestry verification against remote main.
 
-Deployment is a separate operation against the landed revision: `apps/mvp`
-deploys with Alchemy (`pnpm run deploy`; `pnpm deploy` is pnpm's own command;
-[infrastructure](apps/mvp/docs/infrastructure.md)).
+Deploy `apps/mvp` separately from the landed revision. Run `pnpm run deploy`
+to invoke Alchemy. The shorter `pnpm deploy` invokes pnpm's own command.
+See [infrastructure](apps/mvp/docs/infrastructure.md).
 Retain the deployment receipt before claiming production is current.
 
 ## Working with the pinned jj fork
 
-The Rust crates build against `jj-lib` from [smithersai/jj](https://github.com/smithersai/jj), a fork that carries a short patch stack over jj-vcs/jj; its `SMITHERS.md` lists each patch and why. The root `Cargo.toml` pins it as a git dependency at one commit, `Cargo.lock` records that commit, and `cargo fetch` is the only setup. The native bundle builds the `jj` CLI from the same commit.
+The Rust crates build against `jj-lib` from [smithersai/jj](https://github.com/smithersai/jj), a fork that carries a short patch stack over jj-vcs/jj. Its `SMITHERS.md` lists each patch and why. The root `Cargo.toml` pins it as a git dependency at one commit, `Cargo.lock` records that commit, and `cargo fetch` is the only setup. The native bundle builds the `jj` CLI from the same commit.
 
 To change jj, land the change with its tests on the fork's `smithers` branch, bump the `rev` in the root `Cargo.toml`, run `cargo update -p jj-lib`, and rebuild `packages/smithers/flows/jj/wasm/flows_jj.wasm` with `node packages/smithers/flows/jj-wasm/build-wasm.mjs` in the same change. A scheduled flow in the fork rebases the stack onto jj-vcs/jj daily and proposes each rebase on an issue there.
 
 ## Cutting a release
 
-A release is one commit and one tag. The commit carries the version bump and
-the changelog section; the tag is what publishes. Pushing a `v*` tag starts
-`.github/workflows/release.yml`, which validates the tag, runs every gate,
-packs the publish set declared by `.smithers/flows/release/pack-release.mjs`, smoke-tests the tarballs, and publishes to npm.
-npm versions are immutable, so everything that can be proved before the push
-is proved before the push.
+Follow the [Smithers release procedure](.smithers/flows/release/release-resume.md)
+for source review, release gates, publication and recovery. The release
+commit carries the version bump and changelog. Pushing its `v*` tag starts
+[Release](.github/workflows/release.yml). Stable releases require every
+blocking gate before publication. For prereleases the candidate and gates
+run in parallel. A prerelease can reach `next` even if the gates lane fails,
+so inspect both lanes. The workflow packs the set declared by
+`.smithers/flows/release/pack-release.mjs` and smoke-tests installed packages.
+Check registry integrity and consumer tags against the candidate receipt.
 
 The installer archive jobs run from a source checkout without installing the
 workspace. Their release entry points load Node built-ins and the local
@@ -424,14 +423,14 @@ The npm consumer gate checks optional peers against the resolved dependency tree
 A peer required by a transitive dependency is part of that install. An installed
 package alone does not excuse an unrelated optional peer from the default-install check.
 
-"Every gate" is literal: the release workflow installs the toolchain the
-required CI `test` job installs — ripgrep, bubblewrap, Go, Foundry, the
-containerd image store — and then runs one step,
+The release workflow installs the same tools as the required CI `test`
+job, including ripgrep, bubblewrap, Go, Foundry and the containerd image
+store. It runs the gate inventory through one command,
 `smthrs flow start release/gates`. That flow runs the gate inventory in
 `.smithers/flows/release/release-gates.mjs`, one gate at a time on the
 repository's pinned Node: every gate of the generated `ci.yml` the inventory
 does not explicitly exclude, the full workspace aggregate, the fault matrix and
-the release-only targets. A red gate does not stop the rest; the step fails
+the release-only targets. A red gate does not stop the rest. The step fails
 naming every red gate. The workflow copies no gate, and
 `.smithers/flows/release/release-gates.test.mjs` fails when a `ci.yml` gate is
 neither in the inventory nor excluded, so a new release gate is a new inventory
@@ -443,10 +442,10 @@ the changed step into `release.yml` in the same commit.
 The order is bump → changelog → commit → tag → push the tag → `release.yml`
 publishes.
 
-From a maintainer's checkout, the `release/runbook` flow runs the same order as
-one durable run: `release/cut` (with `commit`), `release/rehearsal`,
+Agents use the Release workflow. For an interactive release from a
+maintainer's checkout, `release/runbook` runs `release/cut` (with `commit`), `release/rehearsal`,
 `release/pack`, `release/smoke` and `release/publish`. It asks before the cut
-and again, elevated, before publication; land the release commit and push its
+and again, elevated, before publication. Land the release commit and push its
 tag before you approve publication. The run's journal is the release record,
 so there is no separate log to keep:
 
@@ -457,11 +456,19 @@ pnpm exec smthrs runs list --flow release/runbook
 
 ### 1. Rehearse
 
-Dispatch the workflow at the version you are about to cut, with the dry run
-left on. It runs every gate, packs, and smoke-tests, and publishes nothing:
+To rehearse before the tag exists, start from a clean checkout of the
+prepared commit already on `main`. Use its full SHA as `sourceRef` and
+leave both archived candidate IDs empty. The workflow verifies ancestry,
+builds and smoke-tests the candidate, and skips publication.
 
-```sh
-gh workflow run release.yml -f releaseTag=v<version> -f dryRun=true
+```bash
+SOURCE_SHA="$(git rev-parse HEAD)"
+VERSION="$(node -p "require('./packages/ci/package.json').version")"
+node .smithers/flows/release/set-release-version.mjs --check "$VERSION" &&
+gh workflow run release.yml --ref main \
+  -f releaseTag="v$VERSION" \
+  -f sourceRef="$SOURCE_SHA" \
+  -F dryRun=true
 ```
 
 `node .smithers/flows/release/release-rehearsal.mjs --tag v<version>` runs the same workflow's
@@ -477,7 +484,7 @@ node .smithers/flows/release/release-rehearsal.mjs --tag v<version> \
 
 A version with no `--node` pin keeps the toolchain already on PATH, and the
 step's own `node --version` assertion fails when that toolchain is the wrong
-line. `--only` and `--skip` select steps by name; `--skip Pack --skip Build`
+line. `--only` and `--skip` select steps by name. `--skip Pack --skip Build`
 is the fast pass over the validation half.
 
 ### 2. Cut
@@ -493,7 +500,7 @@ three sources that repeat the version as a literal
 and regenerates the site's CLI data, `.smithers/factory.json` and
 `.smithers/target-index.json`. Bun imports pnpm settings while rebuilding its
 lockfile. Release preparation converts selectors such as `a@1>b` to npm's equivalent nested
-`overrides` in the root manifest; the pnpm selectors stay in
+`overrides` in the root manifest. The pnpm selectors stay in
 `pnpm-workspace.yaml`. This keeps npm commands and both frozen installs working.
 It then verifies each with the same check
 `release.yml` runs, including `smthrs lint '//:factoryProjection'` and
@@ -501,14 +508,15 @@ It then verifies each with the same check
 test since the last regeneration do not turn the drift gates red. It prints
 the three commands to run next and touches git not at all.
 
-Land the prepared version and changelog through the stack's upstream PR. The
-script's legacy `--commit` option commits and tags locally; it does not follow
-that landing policy. Neither form pushes.
+Land the reviewed version and changelog with jj on append-only `main`.
+The legacy `--commit` option commits and tags locally, before you can
+verify remote ancestry. Neither form pushes.
 
 ### 3. Publish the landed revision
 
-After the owner merges the release item, the release operator tags that exact
-landed commit and pushes only the tag:
+After verifying the release commit on remote `main` and completing the
+required checks, the release operator tags that exact commit and pushes
+only the tag.
 
 ```sh
 git tag v<version> <landed-commit>
@@ -526,7 +534,7 @@ halves, and only one of them is generated:
 ```md
 ## 1.0.0 (2026-09-03)
 
-The narrative — written by a person, never touched by the generator.
+A person writes this narrative. The generator leaves it untouched.
 
 <!-- commits:1.0.0 -->
 
@@ -565,9 +573,8 @@ copy carries no `.git`
 (`packages/smithers/build/build-cli/src/PackageTree.ts:1266`). With
 no history to read, the generator re-renders the block from its own contents,
 so the lint proves the block is canonically grouped, ordered, labelled, linked,
-and counted — the drift a hand edit introduces — and not that it still matches
-history. The gate that proves it against history is the `Release changelog
-section` step in `release.yml`, which runs `--check` in a full checkout at the
+and counted. It cannot compare the block to history. The `Release changelog
+section` step in `release.yml` runs `--check` in a full checkout at the
 tag and fails the release before anything is packed.
 
 There is no `//:cutRelease` target, because a cut takes the version as an
@@ -582,20 +589,20 @@ The cut is an operator command, and `//.smithers/flows:releaseCut` is its gate.
 
 `pnpm run lint` enforces this. The rules live in [`eslint.jsdoc.js`](eslint.jsdoc.js), which every package's `eslint.config.js` spreads in.
 
-- **Every module gets a header** — a block above the first statement, carrying prose and `@since`. It says what the module is for and why it is shaped the way it is, not what its exports are called. A blank line follows it; otherwise tsc can drop it from the `.d.ts`.
-- **Every exported declaration gets prose, `@category`, and `@since`.** The prose must let a reader learn what the thing IS and when to reach for it without opening the implementation. `packages/smithers/flows/flow/src/RetryPolicy.ts` is the bar; `packages/smithers/flows/kernel/src/GrantStore.ts` is the canonical service-module shape and `packages/smithers/flows/engine-store/src/internal/AttemptProbe.ts` the internal-module one.
+- **Every module gets a header.** Put a block with prose and `@since` above the first statement. Explain the module's purpose and design. Leave a blank line after the block so tsc retains it in the `.d.ts`.
+- **Every exported declaration gets prose, `@category`, and `@since`.** Explain what the export does and when to use it. See `packages/smithers/flows/flow/src/RetryPolicy.ts` for prose, `packages/smithers/flows/kernel/src/GrantStore.ts` for service modules and `packages/smithers/flows/engine-store/src/internal/AttemptProbe.ts` for internal modules.
 - **One tag per line.** `@since 0.1.0 @category models` on a single line parses as one `@since` tag whose description happens to contain the word `@category`, so the second tag silently does not exist.
-- **`@category` is a lowercase noun** — `models`, `constructors`, `layers`, `services`, `errors`, `schemas`, and the few narrower ones a module already uses.
-- **`@since` is `0.1.0`** for new code; nothing here has shipped. Code adapted from Effect v4 keeps the `4.0.0` it was written with, because that is the release it dates from.
-- **`@private` blocks drop `@category`** and need no prose — a private export belongs to no documented category. They still carry `@since`.
+- **`@category` is a lowercase noun.** Use `models`, `constructors`, `layers`, `services`, `errors`, `schemas`, and the few narrower ones a module already uses.
+- **`@since` is `0.1.0`** for new code. Code adapted from Effect v4 keeps the `4.0.0` it was written with, because that is the release it dates from.
+- **`@private` blocks drop `@category`** and need no prose. A private export belongs to no documented category. They still carry `@since`.
 - **There is no `@internal` tag.** Hiding a module is done three other ways, all of which survive a reader who ignores comments: put it under `internal/`, null its entry in the package `exports` map, and mark the declaration `@private`.
-- **Re-exports are not gated.** `export { x }` and `export * as Ns from "…"` document the module they point at; their prose belongs at the definition site.
+- **Re-exports are not gated.** `export { x }` and `export * as Ns from "…"` document the module they point at. Their prose belongs at the definition site.
 
 The full contributor guide lives with the rest of the documentation under [`apps/site/src/content/docs`](apps/site/src/content/docs). It covers what each gate proves, the prose rules for docs pages, the commit conventions including the `Docs:` and `Depends-on:` trailers, and the epic plan.
 
 ### Repository JSDoc gate
 
-`pnpm test:jsdoc` tests the rule; `pnpm lint:jsdoc` lints package source exports with the root `eslint.config.js`. CI runs both. New packages inherit the root source patterns automatically; explicit exclusions for the frontend UI packages live in that config with their scope rationale. Package ESLint configs continue to use `jsdocConvention` for local lint runs.
+`pnpm test:jsdoc` tests the rule. `pnpm lint:jsdoc` lints package source exports with the root `eslint.config.js`. CI runs both. New packages inherit the root source patterns automatically. Explicit exclusions for the frontend UI packages live in that config with their scope rationale. Package ESLint configs continue to use `jsdocConvention` for local lint runs.
 
 ## Developing in the cloud workspace
 

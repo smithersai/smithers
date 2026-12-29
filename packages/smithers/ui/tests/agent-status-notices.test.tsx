@@ -248,7 +248,7 @@ test("a launch toast without a Hide action advertises only available controls", 
 
 test("toast shortcuts invoke available actions and leave absent or blocked actions alone", async () => {
   const calls: string[] = [];
-  const press = async (key: string, target = $("[data-slot=toast]")!) => {
+  const press = async (key: string, target: EventTarget = $("[data-slot=toast]")!) => {
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     await act(async () => target.dispatchEvent(event));
     return event.defaultPrevented;
@@ -264,6 +264,49 @@ test("toast shortcuts invoke available actions and leave absent or blocked actio
   expect(calls).toHaveLength(5);
   await render(<Toast tone="working" onHide={noop} />);
   for (const key of ["o", "e", "a", "r"]) expect(await press(key)).toBe(false);
+});
+
+test("shortcut-only toasts join stack navigation without adding a stop to passive notices", async () => {
+  const before = document.createElement("button");
+  document.body.append(before);
+  before.focus();
+  const calls: string[] = [];
+  const press = async (key: string, altKey = false) => {
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
+    const event = new KeyboardEvent("keydown", { key, code, altKey, bubbles: true, cancelable: true });
+    await act(async () => {
+      document.activeElement!.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+  };
+  try {
+    await render(
+      <ToastStack max={4}>
+        <Toast tone="done" />
+        <Toast tone="working" onRead={() => calls.push("read")} />
+        <Toast tone="waiting" onHide={noop} />
+        <Toast tone="needs_you" onExpand={() => calls.push("expand")} onAnswer={() => calls.push("answer")} />
+      </ToastStack>,
+    );
+    const targets = $$("[data-toast-focus]");
+    expect(targets).toHaveLength(3);
+    await press("t", true);
+    expect(document.activeElement).toBe(targets[0]);
+    expect(targets[0]!.getAttribute("aria-keyshortcuts")).toBe("R");
+    await press("r");
+    await press("ArrowDown");
+    expect(document.activeElement).toBe(targets[1]);
+    await press("ArrowDown");
+    expect(document.activeElement).toBe(targets[2]);
+    expect(targets[2]!.getAttribute("aria-keyshortcuts")).toBe("E A");
+    await press("e");
+    await press("a");
+    expect(calls).toEqual(["read", "expand", "answer"]);
+    await press("Escape");
+    expect(document.activeElement).toBe(before);
+  } finally {
+    before.remove();
+  }
 });
 
 test("the toast stack keeps keyboard focus through navigation, overflow and an unavailable destination", async () => {

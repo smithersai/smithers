@@ -5,14 +5,20 @@ import { Effect, Layer, Schema, Semaphore } from "effect"
 import type { HttpClient } from "effect/http/HttpClient"
 import Research, { layer } from "../.smithers/flows/research/flow.ts"
 import type { Researchers } from "./agents.ts"
-import { initialize, readTree, snapshot } from "./store.ts"
-import { next, Request as ResearchRequest } from "./tree.ts"
+import { page } from "./page.ts"
+import { live as livePages } from "./pages.ts"
+import { markdown } from "./report.ts"
+import { initialize, readTree, snapshot, type Snapshot } from "./store.ts"
+import { Request as ResearchRequest } from "./tree.ts"
 
 export interface Env {
   readonly CAMPAIGN: string
   readonly TOPIC: string
   readonly MAX_RESEARCHERS: string
   readonly OPENAI_API_KEY: string
+  /** Days before a closed question is searched again. Empty or absent means never. */
+  readonly REVISIT_DAYS?: string
+  readonly CALL_TIMEOUT_MS?: string
   readonly TREES: {
     idFromName(name: string): unknown
     get(id: unknown): { fetch(request: Request): Promise<Response> }
@@ -36,8 +42,28 @@ export const worker = {
   async fetch(request: Request, env: Env) {
     const url = new URL(request.url)
     if (request.method !== "GET" || url.pathname !== "/") return new Response(null, { status: 404 })
-    return tree(env).fetch(new Request("https://tree/" + url.search))
+    return tree(env).fetch(new Request("https://tree/" + url.search, { headers: { accept: request.headers.get("accept") ?? "" } }))
   }
+}
+
+/** JSON unless the reader asks for something else, so existing service bindings keep their contract. */
+const respond = (report: Snapshot, request: Request, format: string | null) => {
+  const accept = request.headers.get("accept") ?? ""
+  const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
+  if (format === "md" || (!format && accept.includes("text/markdown"))) {
+    return new Response(markdown(report), { headers: { ...headers, "Content-Type": "text/markdown; charset=utf-8" } })
+  }
+  if (format === "html" || (!format && accept.includes("text/html"))) {
+    return new Response(page(report, Date.now()), {
+      headers: {
+        ...headers,
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "Referrer-Policy": "no-referrer"
+      }
+    })
+  }
+  return Response.json(report, { headers })
 }
 
 const storageOf = (raw: DurableObjectStorage): ExecutionObject.Storage => ({
@@ -75,13 +101,14 @@ export const researchObject = <E>(agents: (env: Env) => Layer.Layer<Researchers,
             return { ...data, active }
           }).pipe(Effect.provide(db))
         )
-        return Response.json(report, { headers: { "Cache-Control": "no-store" } })
+        return respond(report, request, url.searchParams.get("format"))
       }
       const time = Number(/^\/tick\/(\d+)$/u.exec(url.pathname)?.[1])
       if (request.method !== "POST" || !Number.isSafeInteger(time)) return new Response(null, { status: 400 })
       const payload = Schema.decodeUnknownSync(ResearchRequest)({
         topic: this.env.TOPIC,
-        maxResearchers: Number(this.env.MAX_RESEARCHERS)
+        maxResearchers: Number(this.env.MAX_RESEARCHERS),
+        ...(this.env.REVISIT_DAYS ? { revisitDays: Number(this.env.REVISIT_DAYS) } : {})
       })
       const result = await Effect.runPromise(
         Effect.gen(function*() {
@@ -91,7 +118,6 @@ export const researchObject = <E>(agents: (env: Env) => Layer.Layer<Researchers,
             if (last >= time) return "duplicate"
             const current = yield* readTree
             if (current && current.leads[0]?.question !== payload.topic) return "conflict"
-            if (current && !next(current)) return "finished"
           }
           const intent = yield* ExecutionObject.intent(Research, { executionId: `research-${time}`, payload })
           return yield* ExecutionObject.start(storage, intent, storage.put("research/last", time)).pipe(
@@ -112,7 +138,7 @@ export const researchObject = <E>(agents: (env: Env) => Layer.Layer<Researchers,
       const db = ObjectDatabase.layer(this.state.storage)
       const registration = Interpreter.layerWithImplementations(Research, layer).pipe(
         Layer.provideMerge(Action.layerImplementations),
-        Layer.provide(agents(this.env))
+        Layer.provide(Layer.merge(agents(this.env), livePages))
       )
       await Effect.runPromise(ExecutionObject.alarm(this.storage, {
         flows: [Research],

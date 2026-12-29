@@ -1,0 +1,85 @@
+html:is(.entering,.inside) { overflow: hidden }
+html.inside :is(.trees .cover, .trees .story, .trees header) { visibility: hidden }
+#agent-controls, #captions, #grove-space, #passage { position: fixed; color: var(--cream) }
+#agent-controls[hidden], #passage[hidden], #grove-space[hidden], #grove-space [hidden], #captions[hidden] { display: none !important }
+#agent-controls {
+  z-index: 7; inset: auto 22px 22px auto; display: flex; align-items: center; gap: 8px;
+  padding: 11px 16px; border-radius: 36px; border: 1px solid #e5ffca66;
+  font: 540 13px/1.4 var(--sans); cursor: pointer; background: #032d2ae8
+}
+#agent-controls i { width: 8px; height: 8px; border-radius: 50%; background: #d6fe84; box-shadow: 0 0 9px #9aed61 }
+#captions {
+  display: flex; align-items: center; gap: 13px; z-index: 10; bottom: max(84px, 10svh);
+  width: max-content; max-width: min(86vw, 700px); left: 50%; transform: translateX(-50%);
+  padding: 12px 10px 12px 21px; background: #052d29f7; border: 1px solid #ffe4a580; border-radius: 16px;
+  box-shadow: 0 6px 36px #011c2944; font: 500 clamp(16px,1.4vw,21px)/1.4 var(--sans); text-align: left
+}
+#captions span:first-child { color: #ffe4a5; font: 550 11px var(--mono); text-transform: uppercase; letter-spacing: .1em }
+#captions span:nth-child(2) { overflow-wrap: anywhere; min-width: 0; max-height: 42svh; overflow-y: auto }
+#captions button { font-size: 25px; padding: 0 8px; cursor: pointer }
+.entering :is(header, .pitch, .explore, .chapters, .rail, #agent-controls) { opacity: 0; transition: opacity .46s }
+#passage { inset: 0; z-index: 6; background: #041e20; overflow: hidden; animation: crossing 2.36s both }
+#passage img {
+  height: 100%; width: 100%; object-fit: cover; object-position: 50% 56%; filter: url(#chestnut);
+  transform-origin: 50% 62%; animation: through-trees 2.35s cubic-bezier(.56,0,.25,1) both
+}
+.pollen { position: absolute; inset: 0; perspective: 700px; perspective-origin: 50% 60%; overflow: hidden }
+.pollen i {
+  position: absolute; top: 60%; left: 50%; width: 3px; height: 5px; background: #fff8b6;
+  border-radius: 90% 20%; box-shadow: 0 0 8px 2px #e8c94673;
+  animation: pass-by 1.06s var(--delay) linear both
+}
+@keyframes crossing { 0%, 11% { opacity: 0 } 27%, 100% { opacity: 1 } }
+@keyframes through-trees {
+  0%, 21% { transform: scale(1.04) }
+  74% { opacity: 1 }
+  100% { transform: scale(4.6); opacity: 0 }
+}
+@keyframes pass-by {
+  from { transform: translate3d(var(--x),var(--y),-380px); opacity: 0 }
+  45% { opacity: .9 }
+  to { transform: translate3d(var(--x),var(--y),680px); opacity: 0 }
+}
+#grove-space {
+  z-index: 5; inset: 0; overflow: auto; overscroll-behavior: contain; background: #041e20;
+  font: 470 16px/1.5 var(--sans); color: #fffae7; text-align: left
+}
+#grove-space button { cursor: pointer; color: inherit; font: inherit }
+#grove-space button:disabled { opacity: .58; cursor: progress }
+.app-bar {
+  position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center;
+  padding: 20px var(--edge); gap: 20px; font-size: 14px; z-index: 1
+}
+.app-bar .stage { margin-left: auto; font: 500 12px/1.4 var(--mono); color: #f5dda4 }
+.app-bar button { min-height: 44px }
+#workspace { outline: none }
+#connect #use-browser { color: #196348; font-size: 14px }
+#connect #use-browser:hover { text-decoration: underline; text-underline-offset: 4px }
+:is(.inside, .entering) #use-browser, #connect:has(.confirm-pair:not([hidden]),.live) #use-browser { display: none }
+#grove-space .app-bar button, #captions button {
+  display: inline-block; border: 0; background: transparent; color: inherit; padding: 6px
+}
+#grove-space .app-bar button:hover { color: #dbf98a }
+#grove-space #workspace-connect {
+  padding-inline: 16px; border: 1px solid #d0ecaf77; border-radius: 24px 32px 25px 36px;
+  color: #edffd8; background: #0b382ea8
+}
+#grove-space #workspace-connect:hover { background: #1a573e }
+@media (prefers-reduced-motion:no-preference) {
+  #workspace { animation: arrive .8s backwards }
+  #workspace .desk { animation: emerge .65s .12s backwards }
+  @keyframes arrive { from { opacity: 0 } }
+}
+@media(max-width: 580px) {
+  #agent-controls { font-size: 11px; padding: 9px 10px; right: 10px; bottom: 16px }
+  #captions { padding-left: 12px; gap: 6px }
+  .app-bar { font-size: 13px; gap: 8px; padding: 12px 10px }
+  .app-bar .stage { display: none }
+  .app-bar #back-home { margin-right: auto }
+  #grove-space #workspace-connect { padding-inline: 11px }
+}
+@media(max-width: 360px) {
+  .app-bar { gap: 4px }
+  #back-home span { font-size: 0 }
+  #back-home span::after { content: "Grove"; font-size: 13px }
+}

@@ -570,29 +570,12 @@ export const layerWith = (
           return Option.some(decoded.value)
         })
 
-      const load = (runId: JournalEvent.RunId): Effect.Effect<Loaded, Journal.JournalError> =>
+      const fold = (
+        runId: JournalEvent.RunId,
+        base: Loaded,
+        fresh: ReadonlyArray<JournalEvent.Entry>
+      ): Effect.Effect<Loaded, Journal.JournalError> =>
         Effect.gen(function*() {
-          const base: Loaded = folded.get(runId) ?? {
-            state: NotificationState.empty(capacity),
-            admissions: HashMap.empty(),
-            promotions: HashMap.empty(),
-            cursor: undefined
-          }
-          const fresh: Array<JournalEvent.Entry> = []
-          let after = base.cursor === undefined ? undefined : JournalEvent.Seq.make(base.cursor)
-          while (true) {
-            // `after` is an exact-optional property upstream, so an explicit
-            // `undefined` is not the same as an absent key.
-            const page = yield* journal.entries({
-              runId,
-              eventTypes: [NotificationEvent.AdmittedEventType, NotificationEvent.PromotedEventType],
-              ...(after === undefined ? {} : { after }),
-              limit: 512
-            })
-            fresh.push(...page.entries)
-            if (!page.hasMore || page.entries.length === 0) break
-            after = page.entries.at(-1)!.seq
-          }
           if (fresh.length === 0) return base
 
           let state = base.state
@@ -631,6 +614,32 @@ export const layerWith = (
           const loaded: Loaded = { state, admissions, promotions, cursor }
           yield* journal.whenCommitted(Effect.sync(() => folded.put(runId, loaded)))
           return loaded
+        })
+
+      const load = (runId: JournalEvent.RunId): Effect.Effect<Loaded, Journal.JournalError> =>
+        Effect.gen(function*() {
+          const base: Loaded = folded.get(runId) ?? {
+            state: NotificationState.empty(capacity),
+            admissions: HashMap.empty(),
+            promotions: HashMap.empty(),
+            cursor: undefined
+          }
+          const fresh: Array<JournalEvent.Entry> = []
+          let after = base.cursor === undefined ? undefined : JournalEvent.Seq.make(base.cursor)
+          while (true) {
+            // `after` is an exact-optional property upstream, so an explicit
+            // `undefined` is not the same as an absent key.
+            const page = yield* journal.entries({
+              runId,
+              eventTypes: [NotificationEvent.AdmittedEventType, NotificationEvent.PromotedEventType],
+              ...(after === undefined ? {} : { after }),
+              limit: 512
+            })
+            fresh.push(...page.entries)
+            if (!page.hasMore || page.entries.length === 0) break
+            after = page.entries.at(-1)!.seq
+          }
+          return yield* fold(runId, base, fresh)
         })
 
       /**
@@ -775,6 +784,7 @@ export const layerWith = (
               }
             })
           )
+          let settled: Loaded
           if (receipt._tag === "Accepted") {
             // Checked on the committed row, inside the transaction, because
             // the journal's redactor is configurable and only the row says
@@ -806,8 +816,14 @@ export const layerWith = (
                 path: rewritten
               })
             }
+            // The guard and insert share a serialized journal transaction. This
+            // validated row is the only new notification since the guard read.
+            // Publish the fold only when the outermost transaction commits.
+            settled = yield* fold(runId, loaded, [entry.value])
+          } else {
+            settled = yield* load(runId)
           }
-          const committed = Option.getOrUndefined(HashMap.get((yield* load(runId)).admissions, admitted.id))
+          const committed = Option.getOrUndefined(HashMap.get(settled.admissions, admitted.id))
           if (committed === undefined) {
             // Only reachable when the emit deduped against an entry this
             // queue did not write, so nothing was committed and there is

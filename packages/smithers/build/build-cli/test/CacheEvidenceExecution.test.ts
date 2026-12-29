@@ -722,6 +722,52 @@ describe("a confined run", () => {
     expect(await declared.run("test")).toEqual({ test: "hit" })
   })
 
+  confinedIt("answers a confined run another commit's runner may wait for", async () => {
+    const { run } = await fixture({
+      confinement: "default",
+      variables: () => ({ SMITHERS_COBUILD_CONTEXT: "evidence-1" })
+    })
+    expect(await run("test")).toEqual({ test: "ran" })
+    expect(await run("test")).toEqual({ test: "hit" })
+  })
+
+  confinedIt("measures a tree its key names twice once after a run", async () => {
+    const { environment, index, label, planned } = await fixture({ confinement: "default" })
+    const run = async () => {
+      const made = await planned(["test"])
+      const node = made.nodes.get(label("test"))!
+      // Two directories of a package can lead to one installed tree.
+      const twice = {
+        ...node,
+        keyMaterial: {
+          ...node.keyMaterial,
+          inputs: { ...node.keyMaterial.inputs as object, again: structuredClone(node.keyMaterial.inputs) }
+        }
+      } as typeof node
+      const summary = await withPath(environment.PATH, () =>
+        Effect.runPromise(
+          executeEffect({
+            ...made,
+            nodes: new Map(made.nodes).set(twice.label, twice),
+            workList: made.workList.map((each) => each.label === twice.label ? twice : each)
+          }, {
+            index,
+            cacheDirectory: ".flows",
+            verb: "auto",
+            patterns: [label("test")],
+            environment
+          }).pipe(Effect.provideService(ExecutionServices, {
+            ...executionServicesLive,
+            // The node is written by hand, so a run that measures it again gets it as it is.
+            replanner: () => ({ plan: (each) => Promise.resolve(each), close: () => Promise.resolve() })
+          }))
+        ))
+      return summary.results.map((result) => result.error ?? result.notStored ?? result.status)
+    }
+    expect(await run()).toEqual(["ran"])
+    expect(await run()).toEqual(["hit"])
+  })
+
   confinedIt("never reuses a run whose tool is missing", async () => {
     const { root, inPackage, run, write } = await fixture()
     await Fs.rm(Path.join(root, inPackage("node_modules/.bin/vitest")))
@@ -1380,7 +1426,7 @@ describe("the dependency outputs an evidence run can read", () => {
   })
 
   it("cover every transitive dependency once: directories, files and a cargo build's products", () => {
-    type Node = Parameters<typeof dependencyOutputPaths>[0]
+    type Node = Parameters<typeof sandboxRequest>[0]
     const node = (
       dependencies: ReadonlyArray<string>,
       outDirs: ReadonlyArray<string> = [],

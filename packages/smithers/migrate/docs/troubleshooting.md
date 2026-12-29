@@ -203,6 +203,10 @@ you to name the model instead.
 the environment. No model id is hard coded anywhere in this package, so a key
 alone does not say which model to spend it on.
 
+`No route is configured for the claude-code provider` means you ran
+`smithers-migrate`, which has API-key routes only. Run
+`smthrs migrate --apply --seat claude-code:<model>` instead.
+
 ## io
 
 **What happened.** A file or directory could not be read or written, or the

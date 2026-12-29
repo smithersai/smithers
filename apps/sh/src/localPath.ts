@@ -1,4 +1,4 @@
-import project from "../../site/src/data/project.json" with { type: "json" }
+import project from "@smithers/site/project.json" with { type: "json" }
 
 const { cli, terminal } = project.install
 
@@ -27,7 +27,7 @@ export const LOCAL_STEPS = [
   },
   {
     id: "start", title: "Start in your repo",
-    command: terminal.start, copies: "start command", note: "Add --approve ask to confirm each edit and command.",
+    command: terminal.start, copies: "start command", note: "Smithers asks before editing files or running commands.",
   },
   {
     id: "task", title: "Ask for something you can check",

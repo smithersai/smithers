@@ -62,7 +62,11 @@ A caller who goes away interrupts the body read and the model call however the h
 
 ## Failures
 
-Turn failures are tagged errors (`ResolveFailed`, `ProducerUnreachable`, `ProviderStartRefused`, `CommitRefused`, `ReceiptMismatch`, `StreamTooLarge`) with fixed messages and status codes only. The HTTP answer carries one of `turn_failed`, `provider_quota`, `provider_auth` or `cancelled`, never provider text.
+Turn failures are tagged errors (`ResolveFailed`, `ProducerUnreachable`, `ProviderStartRefused`, `CommitRefused`, `ReceiptMismatch`, `StreamTooLarge`) with fixed messages and status codes only. No HTTP answer carries provider text.
+
+When a turn or selection fails, `POST /v1/chat/turn` and `POST /v1/context/select` answer `502` with a `code` of `turn_failed`, `provider_quota`, `provider_auth` or `cancelled`.
+
+When a model call fails, `POST /v1/model/stream` answers `502` with the `code` `stream_failed`, the `stage` it stopped at (`resolve` or `stream`) and a `failure` class such as `ResolveFailed`, `ModelFailure` or `StreamTooLarge`. A `ModelFailure` also carries a `providerCode`, such as `rate_limited`, `quota_exceeded` or `authentication`.
 
 See [docs/host-tools.md](docs/host-tools.md) for the host-owned tools and install origin rules.
 

@@ -85,6 +85,19 @@ const run = <A, E>(
   effect: Effect.Effect<A, E, Scope.Scope | TestClock.TestClock | (EffectDigest.Digest | SecureRandom.SecureRandom)>
 ) => Effect.runPromise(withCrypto(Effect.scoped(effect).pipe(Effect.provide(TestClock.layer()))))
 
+/**
+ * Runs `effect` while the clock moves. Two incarnations share one SQLite file,
+ * so a write can find the other's transaction open, and the writer sleeps
+ * before it tries again. On a clock nobody advances that sleep never ends.
+ */
+const whileTimePasses = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.raceFirst(
+    effect,
+    Effect.forever(
+      Effect.andThen(Effect.promise(() => new Promise((resolve) => setImmediate(resolve))), TestClock.adjust(10))
+    )
+  )
+
 let directory: string
 let filename: string
 beforeEach(async () => {
@@ -607,7 +620,7 @@ describe("an adopted attempt's fence", () => {
       const secondContext = yield* incarnation(second)
       const secondRuntime = yield* Effect.provide(FlowRuntime.FlowRuntime, secondContext)
       const answer = { executionId: "answer", payload: {} }
-      expect(yield* Effect.provide(EngineStore.drive(Answer, answer), secondContext))
+      expect(yield* whileTimePasses(Effect.provide(EngineStore.drive(Answer, answer), secondContext)))
         .toEqual({ _tag: "Settled", status: "completed" })
       const settled = yield* secondRuntime.poll(Answer, "answer")
 
@@ -615,7 +628,7 @@ describe("an adopted attempt's fence", () => {
       // Its drive then ends on the lost fence, and a drive joined to it
       // reports what the store holds: the run the second incarnation settled.
       yield* Deferred.succeed(releaseFirst, undefined)
-      expect(yield* Effect.provide(EngineStore.drive(Answer, answer), firstContext))
+      expect(yield* whileTimePasses(Effect.provide(EngineStore.drive(Answer, answer), firstContext)))
         .toEqual({ _tag: "Settled", status: "completed" })
 
       const text = yield* Effect.provide(

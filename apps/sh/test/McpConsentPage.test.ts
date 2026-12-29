@@ -10,30 +10,34 @@ const details: McpConsentDetails = {
   redirectUri: "http://127.0.0.1:4555/callback", state: "a+b", codeChallenge: "z".repeat(43),
   codeChallengeMethod: "S256", repoScope: "github/evmts/tevm", scopes: ["mcp:read", "mcp:write"],
 }
-const search = "?" + new URLSearchParams({
-  response_type: "code", client_id: details.clientId, redirect_uri: details.redirectUri, state: details.state!,
+const searchFor = (redirectUri: string) => "?" + new URLSearchParams({
+  response_type: "code", client_id: details.clientId, redirect_uri: redirectUri, state: details.state!,
   code_challenge: details.codeChallenge, code_challenge_method: "S256", repo: "evmts/tevm", scope: details.scopes.join(" "),
 })
+const search = searchFor(details.redirectUri)
 const authorize = MCP_OAUTH_AUTHORIZE_ROUTE + search
-const callback = (decision: "approve" | "deny") => details.redirectUri + "?" + new URLSearchParams({
+const callback = (decision: "approve" | "deny", redirectUri = details.redirectUri) => redirectUri + "?" + new URLSearchParams({
   state: details.state!, iss: location.origin, ...(decision === "approve" ? { code: "one-time" } : { error: "access_denied" }),
 })
 
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  document.body.replaceChildren()
   history.replaceState({}, "", "/")
 })
 
-async function review(account: Response, consent?: Response, decision?: Response, extra = "") {
-  history.replaceState({}, "", MCP_CONSENT_PATH + search + extra)
+async function review(account: Response, consent?: Response, decision?: Response, { extra = "", redirectUri = details.redirectUri } = {}) {
+  const query = searchFor(redirectUri)
+  history.replaceState({}, "", MCP_CONSENT_PATH + query + extra)
   const root = document.createElement("div")
+  document.body.append(root)
   const navigate = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
   const calls: Array<{ path: string; init: RequestInit }> = []
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     calls.push({ path, init })
     if (path === SESSION_ROUTE) return account
-    if (path === authorize) return init.method === "POST" ? decision : consent
+    if (path === MCP_OAUTH_AUTHORIZE_ROUTE + query) return init.method === "POST" ? decision : consent
     throw Error("Unexpected route")
   })
   await mountMcpConsent(root)
@@ -51,10 +55,22 @@ it("keeps the complete OAuth request through sign-in without starting a decision
 })
 
 it("reports a failed sign-in and removes the failure marker for the retry", async () => {
-  const { root } = await review(Response.json({ signedIn: false }), undefined, undefined, "&sign_in=failed")
+  const { root } = await review(Response.json({ signedIn: false }), undefined, undefined, { extra: "&sign_in=failed" })
   expect(root.textContent).toContain("Couldn't sign in.")
   const retry = root.querySelector<HTMLAnchorElement>("a.cloud-action")!
   expect(new URL(retry.href).searchParams.get("return")).toBe(MCP_CONSENT_PATH + search)
+})
+
+it("names the receiving editor in the review and return link", async () => {
+  const redirectUri = "vscode://callback/oauth/finish"
+  const href = callback("approve", redirectUri)
+  const { root, navigate } = await review(
+    Response.json(session), Response.json({ ...details, redirectUri }), Response.json({ redirectTo: href }), { redirectUri },
+  )
+  expect(root.textContent).toContain("vscode://callback")
+  root.querySelectorAll("button")[1]!.click()
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce())
+  expect(root.querySelector("a.cloud-action")).toMatchObject({ textContent: "Return to vscode://callback", href })
 })
 
 it.each(["approve", "deny"] as const)("reviews the person, scope, role and destination before a single %s", async decision => {
@@ -82,7 +98,7 @@ it.each(["approve", "deny"] as const)("reviews the person, scope, role and desti
   expect(new Headers(calls[2]!.init.headers).get("content-type")).toBe("application/json")
   const fallback = root.querySelector<HTMLAnchorElement>("a.cloud-action")!
   expect(navigate.mock.contexts[0]).toBe(fallback)
-  expect(fallback).toMatchObject({ href, rel: "noreferrer" })
+  expect(fallback).toMatchObject({ textContent: "Return to 127.0.0.1:4555", href, rel: "noreferrer" })
   fallback.click()
   expect(calls.filter(call => call.init.method === "POST")).toHaveLength(1)
 })
@@ -104,19 +120,47 @@ it.each([
   expect(navigate).not.toHaveBeenCalled()
 })
 
-it.each(["denied", "other host", "state", "issuer", "missing callback", "expired session"])(
+it.each(["invalid_request", "invalid_client", "invalid_scope", "invalid_redirect_uri"])(
+  "does not link back to a rejected request (%s)", async code => {
+    const { root } = await review(Response.json(session), Response.json({ code }, { status: 400 }))
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("Start again from your agent")
+    expect(root.querySelector("a.cloud-action, button")).toBeNull()
+  },
+)
+
+it.each([
+  { status: 401, code: "authentication", label: "Sign in with GitHub" },
+  { status: 503, code: "unavailable", label: "Review request" },
+])("focuses the recovery action after a $status submission", async ({ status, code, label }) => {
+  const { root, navigate } = await review(Response.json(session), Response.json(details), Response.json({ code }, { status }))
+  const cancel = root.querySelector("button")!
+  cancel.focus()
+  cancel.click()
+  await vi.waitFor(() => expect(root.querySelector("button")).toBeNull())
+  const recovery = root.querySelector<HTMLAnchorElement>("a.cloud-action")!
+  expect(recovery.textContent).toBe(label)
+  expect(document.activeElement).toBe(recovery)
+  expect(recovery.getAttribute("aria-describedby")).toBe(root.querySelector("p")!.id)
+  if (status === 503) expect(recovery.pathname + recovery.search).toBe(MCP_CONSENT_PATH + search)
+  expect(navigate).not.toHaveBeenCalled()
+})
+
+it.each(["denied", "other host", "state", "issuer", "missing callback", "interrupted"])(
   "does not navigate on an invalid approval response (%s)", async problem => {
     const href = callback("approve")
     const targets: Record<string, string> = {
       denied: callback("deny"), "other host": href.replace("127.0.0.1", "localhost"),
       state: href + "&state=other", issuer: href.replace("iss=", "unexpected="),
     }
-    const response = problem === "expired session" ? new Response(null, { status: 401 })
+    const response = problem === "interrupted" ? new Response(null)
       : Response.json({ redirectTo: targets[problem] })
     const { root, navigate } = await review(Response.json(session), Response.json(details), response)
     root.querySelectorAll("button")[1]!.click()
     await vi.waitFor(() => expect(root.querySelector("button")).toBeNull())
-    expect(root.querySelector("a.cloud-action")?.textContent).toBe(problem === "expired session" ? "Sign in with GitHub" : "Review request")
+    const alert = root.querySelector('[role="alert"]')
+    expect(alert?.textContent).toContain("Start again from your agent")
+    expect(document.activeElement).toBe(alert)
+    expect(root.querySelector("a.cloud-action")).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
   },
 )

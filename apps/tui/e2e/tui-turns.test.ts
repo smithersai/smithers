@@ -32,7 +32,7 @@ describe("esc", () => {
     await tui.until((screen) => screen.includes("esc Interrupt"), 10_000, "running turn")
     await tui.press(key.escape)
     const screen = await tui.until((screen) => screen.includes("■ stopped") && idle(screen), 5_000, "stopped turn")
-    expect(screen).toContain("Ask Smithers to change this repository")
+    expect(screen).toContain("Ask Smithers a question or paste code")
   }, 60_000)
 
   it("cancels a running shell command", async () => {
@@ -248,12 +248,24 @@ describe("! shell commands", () => {
     const { tui, cwd, sessions } = await start()
     await tui.type("!ls && echo done-$((1+1))")
     await tui.press(key.enter)
-    const screen = await tui.until((screen) => screen.includes("done-2"), 10_000, "shell output")
+    // The open-session marker is an empty sibling of the journal. Output
+    // can also reach the screen before the writer appends the shell record.
+    const screen = await tui.until(
+      (screen) => {
+        if (!screen.includes("done-2")) return false
+        const folder = sessionFolder(sessions)
+        const file = readdirSync(folder).find((name) => name.endsWith(".jsonl"))
+        return file !== undefined && Session.load(join(folder, file)).at(-1)?.type === "shell"
+      },
+      10_000,
+      "shell output and persisted command"
+    )
     expect(screen).toContain("$ ls && echo done-$((1+1))")
     expect(screen).toContain("check.mjs")
     const folder = sessionFolder(sessions)
-    const [file] = readdirSync(folder)
-    const records = readFileSync(join(folder, file!), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+    const journals = readdirSync(folder).filter((name) => name.endsWith(".jsonl"))
+    expect(journals).toHaveLength(1)
+    const records = readFileSync(join(folder, journals[0]!), "utf8").trim().split("\n").map((line) => JSON.parse(line))
     expect(records.at(-1)).toMatchObject({
       type: "shell",
       excluded: false,
@@ -388,7 +400,8 @@ describe("turns", () => {
     await successfulAnswer(started, "Printed")
     // Markdown lays the answer out after its first frame; a program under a second shows no time (b3043817c8).
     const folded = await tui.until(
-      (screen) => /Printed the requested lines\.\s*\n\s+ctrl\+o program(?: · \d+m?s)?\s*\n/.test(screen),
+      (screen) =>
+        /Printed the requested lines\.\s*\n\s+ctrl\+o program(?: · \d+m?s)? · \/save-flow to reuse\s*\n/.test(screen),
       5_000,
       "folded answer"
     )
@@ -494,6 +507,7 @@ describe("turns", () => {
     expect(Session.load(file)).toContainEqual({
       type: "user",
       at: expect.any(Number),
+      by: "user",
       text: "remember this deep project"
     })
     await first.tui.stop()

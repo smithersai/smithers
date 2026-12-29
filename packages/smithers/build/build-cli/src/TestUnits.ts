@@ -488,17 +488,15 @@ export const discover = async (options: {
   const packageDirectories = new Map<string, string | undefined>()
   if (dependencies.length > 0 && universe.builtPackages.length > 0) {
     const nodeModulesDirs = await ancestorNodeModules(index.root, row.packagePath)
-    if (nodeModulesDirs.length > 0) {
-      const resolved = await Effect.runPromise(
-        Effect.forEach(
-          universe.builtPackages,
-          (name) =>
-            Effect.promise(async () => [name, await workspacePackage(index.root, nodeModulesDirs, name)] as const),
-          { concurrency: 16 }
-        )
+    const resolved = await Effect.runPromise(
+      Effect.forEach(
+        universe.builtPackages,
+        (name) =>
+          Effect.promise(async () => [name, await workspacePackage(index.root, nodeModulesDirs, name)] as const),
+        { concurrency: 16 }
       )
-      for (const [name, directory] of resolved) packageDirectories.set(name, directory)
-    }
+    )
+    for (const [name, directory] of resolved) packageDirectories.set(name, directory)
   }
 
   const dependenciesOfScc = computeSccDependencies(graph, {
@@ -1191,7 +1189,9 @@ export const run = async (options: {
     const reportDir = await NodeFs.mkdtemp(NodePath.join(NodeOs.tmpdir(), "smthrs-unit-batch-"))
     let reportCounter = 0
 
-    const recordUnitResult = (unit: Unit, passed: boolean, durationMs: number, error?: string): Result => {
+    /** The row of one unit: passed, or failed with `error`. */
+    const recordUnitResult = (unit: Unit, durationMs: number, error?: string): Result => {
+      const passed = error === undefined
       log(`${passed ? "ran" : "failed"} ${unit.label} ${durationMs}ms`)
       return {
         label: unit.label,
@@ -1200,7 +1200,7 @@ export const run = async (options: {
         durationMs,
         target: "Vitest",
         attempts: [{ passed, durationMs }],
-        ...(passed ? {} : { error: tail(error ?? "") })
+        ...(passed ? {} : { error: tail(error) })
       }
     }
 
@@ -1230,20 +1230,17 @@ export const run = async (options: {
         const unit = batch[0]!
         const verdict = verification.verdicts.get(unit)!
         if (verification.reportValid && !verification.globalFailure && verdict.status === "passed") {
-          return [recordUnitResult(unit, true, verdict.durationMs > 0 ? verdict.durationMs : wallMs)]
+          return [recordUnitResult(unit, verdict.durationMs > 0 ? verdict.durationMs : wallMs)]
         }
         const errorText = verdict.status === "failed"
           ? verdict.error
           : outcome.passed
-          ? `${outcome.output}\n${
-            verification.failureReason ??
-              (verdict.status === "unaccounted" ? verdict.reason : "batch report verification failed")
-          }`
+          // A run that exits zero and does not settle its unit always names the reason.
+          ? `${outcome.output}\n${verification.failureReason!}`
           : outcome.output
         return [
           recordUnitResult(
             unit,
-            false,
             verdict.status === "failed" && verdict.durationMs > 0 ? verdict.durationMs : wallMs,
             errorText
           )
@@ -1252,27 +1249,25 @@ export const run = async (options: {
 
       if (verification.reportValid && !verification.globalFailure) {
         const settled: Array<Result> = []
-        const unaccounted: Array<Unit> = []
+        const unaccounted: Array<{ readonly unit: Unit; readonly reason: string }> = []
         for (const unit of batch) {
           const verdict = verification.verdicts.get(unit)!
           if (verdict.status === "passed") {
-            settled.push(recordUnitResult(unit, true, verdict.durationMs))
+            settled.push(recordUnitResult(unit, verdict.durationMs))
           } else if (verdict.status === "failed") {
-            settled.push(recordUnitResult(unit, false, verdict.durationMs, verdict.error))
+            settled.push(recordUnitResult(unit, verdict.durationMs, verdict.error))
           } else {
-            unaccounted.push(unit)
+            unaccounted.push({ unit, reason: verdict.reason })
           }
         }
         if (unaccounted.length === 0) return settled
         if (outcome.passed || options.signal?.aborted) {
-          for (const unit of unaccounted) {
-            const verdict = verification.verdicts.get(unit)!
-            const reason = verdict.status === "unaccounted" ? verdict.reason : "unit unaccounted in batch report"
-            settled.push(recordUnitResult(unit, false, wallMs, `${outcome.output}\n${reason}`))
+          for (const { reason, unit } of unaccounted) {
+            settled.push(recordUnitResult(unit, wallMs, `${outcome.output}\n${reason}`))
           }
           return settled
         }
-        for (const unit of unaccounted) {
+        for (const { unit } of unaccounted) {
           settled.push(...await runBatch([unit]))
         }
         return settled
@@ -1284,11 +1279,8 @@ export const run = async (options: {
           const verdict = verification.verdicts.get(unit)!
           const detail = verdict.status === "failed"
             ? verdict.error
-            : `${outcome.output}\n${
-              verification.failureReason ??
-                (verdict.status === "unaccounted" ? verdict.reason : "batch report verification failed")
-            }`
-          return recordUnitResult(unit, false, wallMs, detail)
+            : `${outcome.output}\n${verification.failureReason!}`
+          return recordUnitResult(unit, wallMs, detail)
         })
       }
 
@@ -1299,7 +1291,7 @@ export const run = async (options: {
         if (verdict.status === "failed") {
           // Never retry a unit that already failed in the batch.
           settled.push(
-            recordUnitResult(unit, false, verdict.durationMs > 0 ? verdict.durationMs : wallMs, verdict.error)
+            recordUnitResult(unit, verdict.durationMs > 0 ? verdict.durationMs : wallMs, verdict.error)
           )
         } else {
           retryIndividually.push(unit)

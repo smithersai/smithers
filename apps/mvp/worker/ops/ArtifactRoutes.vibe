@@ -66,5 +66,6 @@ export const read = <R, E2, R2, R3>(
     })
   }, () => succeed(missing))
   try Metric.update(Metric.withAttributes(reads, { status: String(response.status) }), 1)
+  try (logInfo("artifact.read") |> annotateLogs(%, { status: response.status }))
   return response
 }, "artifact.read")

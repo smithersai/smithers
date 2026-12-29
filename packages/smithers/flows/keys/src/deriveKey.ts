@@ -25,6 +25,17 @@ type Position = "root" | "member" | "element"
 
 const strippedUrl = "URL without a serializer cannot be keyed"
 
+// Records already probed and found not to be URLs. An object never gains a
+// URL's internal slots, so a negative answer holds and reuse skips the throw.
+const knownNotUrls = new WeakSet<object>()
+
+const isUrl = (value: object): boolean => {
+  if (knownNotUrls.has(value)) return false
+  if (isNativeUrl(value)) return true
+  knownNotUrls.add(value)
+  return false
+}
+
 // Unboxes a wrapper from its internal slot. `instanceof` would miss a
 // cross-realm wrapper and accept a slotless `Object.create(Number.prototype)`.
 const unbox = (value: object, brand: NativeBrand | undefined): unknown => {
@@ -73,11 +84,11 @@ const checkedMaterial = (input: unknown, refuse: (reason: string) => never): unk
       if (brand !== undefined && plainPrototype) refuse("unsupported collection cannot be keyed")
     }
     // A URL keeps its address in internal slots. Without its prototype it has
-    // no serializer and no own keys, so every address would key as `{}`. The
-    // probe throws for any other object, so a record under `Object.prototype`
-    // waits until its keys are read and pays only when it has none.
+    // no inherited serializer, so its address would be dropped and different
+    // URLs could share a key. A record under `Object.prototype` may carry its
+    // own toJSON, so it is probed only when its keys are read.
     const mayBeUrl = !array && !native
-    if (mayBeUrl && prototype === null && isNativeUrl(value)) refuse(strippedUrl)
+    if (mayBeUrl && prototype === null && isUrl(value)) refuse(strippedUrl)
 
     const existing = views.get(value)
     if (existing !== undefined) {
@@ -103,7 +114,7 @@ const checkedMaterial = (input: unknown, refuse: (reason: string) => never): unk
         ...(array ? {} : {
           ownKeys: () => {
             const keys = Object.keys(value)
-            if (mayBeUrl && keys.length === 0 && isNativeUrl(value)) refuse(strippedUrl)
+            if (mayBeUrl && isUrl(value)) refuse(strippedUrl)
             return keys
           },
           getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true })
@@ -120,7 +131,7 @@ const checkedMaterial = (input: unknown, refuse: (reason: string) => never): unk
  * Derives the current flow-key format from structured input.
  *
  * The input is serialized with {@link Canonical}, hashed as UTF-8 SHA-256
- * through the injected Effect `Crypto` service, and prefixed with `key1_`.
+ * through the injected Effect `Digest` service, and prefixed with `key1_`.
  * Callers should include a stable domain and version in structured key
  * material when identities from different protocols must not overlap.
  *
@@ -131,8 +142,8 @@ const checkedMaterial = (input: unknown, refuse: (reason: string) => never): unk
  *
  * @param input - Canonical key material. Redacted values, invalid dates,
  * non-finite numbers, and array elements that JSON would coerce to null are refused.
- * @returns An effect requiring Crypto that produces a validated version-one key
- * or fails with KeyDerivationError. A missing Crypto service is a defect.
+ * @returns An effect requiring Digest that produces a validated version-one key
+ * or fails with KeyDerivationError. A missing Digest service is a defect.
  * @category derivation
  * @since 1.0.0
  */

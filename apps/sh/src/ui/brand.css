@@ -87,6 +87,23 @@ code { display: block; font: 12px var(--sm-mono); margin-top: 4px; color: var(--
 .pair { grid-template-columns: 1fr 1fr; background: linear-gradient(90deg, #fff 50%, #141521 50%) }
 footer { font-size: 14px; padding-top: 16px; font-weight: 540 }
 
+#cards {
+  display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  gap: clamp(24px, 5vw, 64px); align-items: center;
+}
+#card-preview { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line) }
+.card-links { margin-top: 16px }
+.card-links a { display: inline-block; padding: 10px 14px 10px 0; color: var(--link); text-decoration: underline }
+.card-picker { margin-top: 20px }
+.card-picker label { display: block; font-size: 14px; font-weight: 580 }
+.card-picker select {
+  display: block; margin: 6px 0 14px; width: min(100%, 280px); min-height: 44px; border-radius: 8px;
+  padding: 0 10px; font: 16px var(--sm-sans); color: inherit; background: var(--sm-surface); border: 1px solid var(--sm-rule);
+}
+.card-picker a { width: fit-content }
+.all-cards { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; color: var(--link); font-size: 14px; font-weight: 540 }
+.all-cards:hover { text-decoration: underline }
+
 @media(max-width: 840px) {
   .board { padding-inline: 12px }
   .board h3 { left: 14px }
@@ -102,7 +119,7 @@ footer { font-size: 14px; padding-top: 16px; font-weight: 540 }
   .intro { margin: 32px 0; flex-wrap: wrap }
   .row { display: grid; gap: 16px }
   fieldset { justify-self: start }
-  .boards, .rules, .specimens { grid-template-columns: 1fr }
+  #cards, .boards, .rules, .specimens { grid-template-columns: 1fr }
   .boards { margin-top: 16px; gap: 12px }
   .board img { height: clamp(124px, 36vw, 200px) }
   .wordmark img { width: min(74%, 310px) }
@@ -115,6 +132,7 @@ footer { font-size: 14px; padding-top: 16px; font-weight: 540 }
   .palette strong { font-size: 13px }
 }
 @media(max-width: 380px) {
+  nav { font-size: 12px }
   .palette strong, code { font-size: 11px }
   .downloads a { gap: 3px; padding-inline: 7px }
   .board h3 { font-size: 12px }

@@ -17,6 +17,18 @@ export interface AuthConfig {
 export const isAuthFetcher = (v: unknown): v is AuthUpstreamFetcher =>
   typeof v === "object" && v !== null && typeof (v as { fetch?: unknown }).fetch === "function"
 
+/**
+ * The GitHub logins `MAINTAINER_LOGINS` names. Unset or blank names nobody: a login in source belongs to whoever holds or
+ * registers that GitHub account. Development sign-in has no GitHub accounts, so there it names the default "will".
+ */
+export const maintainerLogins = (configured: unknown, allowDevLogin: boolean): ReadonlySet<string> =>
+  new Set(
+    (typeof configured === "string" && configured.trim() ? configured : allowDevLogin ? "will" : "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  )
+
 export const workerAuthConfig = (env: Readonly<Record<string, unknown>>): AuthConfig => {
   const secret = env["SESSION_SECRET"]
   if (typeof secret !== "string" || secret.length === 0) throw new Error("Worker session signing secret is unavailable")
@@ -29,23 +41,15 @@ export const workerAuthConfig = (env: Readonly<Record<string, unknown>>): AuthCo
       ? env["GITHUB_CLIENT_SECRET"]
       : undefined
   const chatApi = isAuthFetcher(env["CHAT_API"]) ? env["CHAT_API"] : undefined
-  const maintainersRaw =
-    typeof env["MAINTAINER_LOGINS"] === "string"
-      ? env["MAINTAINER_LOGINS"]
-      : "will,williamcory,evmts,fucory,roninjin10"
+  const allowDevLogin = env["AUTH_DEV_MODE"] === "true" && !ghClientId && !chatApi
 
   return {
     sessionSecret: secret,
     ...(ghClientId ? { githubClientId: ghClientId } : {}),
     ...(ghClientSecret ? { githubClientSecret: ghClientSecret } : {}),
     ...(chatApi ? { chatApi } : {}),
-    maintainerLogins: new Set(
-      maintainersRaw
-        .split(",")
-        .map((s) => s.trim().toLowerCase())
-        .filter(Boolean),
-    ),
-    allowDevLogin: env["AUTH_DEV_MODE"] === "true" && !ghClientId && !chatApi,
+    maintainerLogins: maintainerLogins(env["MAINTAINER_LOGINS"], allowDevLogin),
+    allowDevLogin,
   }
 }
 
@@ -191,15 +195,16 @@ const authenticateViaChatApi = (
         personId?: string
         login?: string
         role?: string | null
+        roleConfirmed?: boolean
       }
       if (data.signedIn === false) return null
       if (data.signedIn !== true || typeof data.login !== "string" || !data.login || typeof data.personId !== "string" || !data.personId) {
         console.warn(JSON.stringify({ event: "auth.chat_api_invalid_session" }))
         return undefined
       }
+      // An unconfirmed role is the last one GitHub gave. It may since have been revoked, so it grants nothing here.
       const isMaint =
-        data.role === "admin" ||
-        data.role === "maintainer" ||
+        (data.roleConfirmed !== false && (data.role === "admin" || data.role === "maintainer")) ||
         config.maintainerLogins.has(data.login.toLowerCase())
       return {
         id: `gh:${data.personId}`,

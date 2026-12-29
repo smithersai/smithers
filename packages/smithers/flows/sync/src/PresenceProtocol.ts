@@ -34,6 +34,9 @@ import { fits, participantOf, rosterFrame } from "./internal/PresenceWire.ts"
 /**
  * The largest state one participant may hold: 1 KiB of UTF-8.
  *
+ * The encoded frame must also fit {@link maxFrameBytes}: JSON escaping can make
+ * a state within this limit too large to send.
+ *
  * @category constants
  * @since 1.0.0-rc.17
  */

@@ -1019,6 +1019,20 @@ describe("shortcuts", () => {
     expect(tab.count(Metric.withAttributes(composerOpens, { via: "shortcut" }))).toBe(2)
   })
 
+  test("the terminal shortcut and the page share one composer and one focus request", async () => {
+    const tab = await bound()
+    tab.actions.toggleComposer("shortcut")
+    expect(tab.composer()?.open).toBe(true)
+    expect(tab.actions.takeComposerFocus()).toBe(true)
+    expect(tab.actions.takeComposerFocus()).toBe(false)
+    expect(tab.press({ key: "k", ctrlKey: true })).toBe(true)
+    expect(tab.composer()?.open).toBe(false)
+    tab.press({ key: "k", metaKey: true })
+    tab.actions.toggleComposer("shortcut")
+    expect(tab.composer()).toMatchObject({ open: false, focusRequested: false })
+    expect(tab.count(Metric.withAttributes(composerOpens, { via: "shortcut" }))).toBe(2)
+  })
+
   test("typing immediately after the shortcut keeps every character before the input mounts", async () => {
     const tab = await bound()
     tab.press({ key: "k", metaKey: true })

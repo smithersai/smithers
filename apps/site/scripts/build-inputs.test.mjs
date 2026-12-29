@@ -15,7 +15,7 @@ const { Package } = await import("../PACKAGE.ts")
 const { PackageIndex } = await import("../../../packages/smithers/build/build-cli/src/PackageIndex.ts")
 const { plan } = await import("../../../packages/smithers/build/build-cli/src/internal/PackagePlanner.ts")
 
-test("the site build key tracks stylesheets, fonts and screenshots", async () => {
+test("the site build key tracks the product menu, panorama, styles, fonts and screenshots", async () => {
   const root = mkdtempSync(join(tmpdir(), "smithers-site-inputs-"))
   const put = (path, content) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
@@ -28,6 +28,8 @@ test("the site build key tracks stylesheets, fonts and screenshots", async () =>
     ]) put(path, path.endsWith(".json") ? "{}" : "")
     const screenshot = "apps/site/docs/app/images/settings.light.webp"
     const assets = [
+      "packages/smithers/ui/design/product-menu.js",
+      "packages/smithers/ui/design/flow-panorama.svg",
       "packages/smithers/ui/design/type.css",
       "apps/site/src/styles/starlight.css",
       "apps/site/src/styles/navigation.css",

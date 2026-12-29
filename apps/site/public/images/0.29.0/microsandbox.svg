@@ -1,53 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
   <defs>
     <radialGradient id="glow" cx="80%" cy="0%" r="70%">
-      <stop offset="0%" stop-color="#4C8DFF" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#4C8DFF" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#bdb3ff" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#bdb3ff" stop-opacity="0"/>
     </radialGradient>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4C8DFF"/>
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#bdb3ff"/>
     </marker>
   </defs>
-  <rect width="1600" height="900" fill="#0C0E16"/>
+  <rect width="1600" height="900" fill="#141521"/>
   <rect width="1600" height="900" fill="url(#glow)"/>
 
-  <text font-size="22" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF" letter-spacing="5"><tspan x="96" y="128">MICROSANDBOX PROVIDER</tspan></text>
-  <text font-size="52" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="800"><tspan x="96" y="200">A microVM per run. Open source, top to bottom.</tspan></text>
+  <text font-size="22" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff" letter-spacing="5"><tspan x="96" y="128">MICROSANDBOX PROVIDER</tspan></text>
+  <text font-size="52" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="800"><tspan x="96" y="200">A microVM per run. Open source, top to bottom.</tspan></text>
 
   <!-- host side -->
-  <rect x="96" y="292" width="452" height="304" rx="16" fill="#141826" stroke="#232838" stroke-width="2"/>
-  <text x="128" y="342" font-size="22" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6B7280" letter-spacing="3">YOUR MACHINE</text>
-  <text x="128" y="400" font-size="30" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">Smithers run</text>
-  <rect x="128" y="432" width="388" height="60" rx="8" fill="#0C0E16" stroke="#232838" stroke-width="2"/>
-  <text x="152" y="470" font-size="24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF">&lt;Sandbox&gt; child workflow</text>
-  <text x="128" y="542" font-size="24" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#9CA3B4">createMicrosandboxSandboxProvider()</text>
+  <rect x="96" y="292" width="452" height="304" rx="16" fill="#1b1c2b" stroke="#3c3e55" stroke-width="2"/>
+  <text x="128" y="342" font-size="22" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#898eab" letter-spacing="3">YOUR MACHINE</text>
+  <text x="128" y="400" font-size="30" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">Smithers run</text>
+  <rect x="128" y="432" width="388" height="60" rx="8" fill="#141521" stroke="#3c3e55" stroke-width="2"/>
+  <text x="152" y="470" font-size="24" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff">&lt;Sandbox&gt; child workflow</text>
+  <text x="128" y="542" font-size="24" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#b4b6cb">createMicrosandboxSandboxProvider()</text>
 
   <!-- channel -->
-  <line x1="556" y1="444" x2="1036" y2="444" stroke="#4C8DFF" stroke-width="3" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
-  <rect x="612" y="404" width="372" height="42" rx="8" fill="#0C0E16"/>
-  <text x="798" y="434" font-size="23" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF" text-anchor="middle">host ↔ guest filesystem</text>
-  <text x="798" y="492" font-size="22" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280" text-anchor="middle">request in, result back</text>
+  <line x1="556" y1="444" x2="1036" y2="444" stroke="#bdb3ff" stroke-width="3" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <rect x="612" y="404" width="372" height="42" rx="8" fill="#141521"/>
+  <text x="798" y="434" font-size="23" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff" text-anchor="middle">host ↔ guest filesystem</text>
+  <text x="798" y="492" font-size="22" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab" text-anchor="middle">request in, result back</text>
 
   <!-- microVM side -->
-  <rect x="1044" y="292" width="460" height="304" rx="16" fill="#141826" stroke="#4C8DFF" stroke-width="2"/>
-  <text x="1076" y="342" font-size="22" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#4C8DFF" letter-spacing="3">MICROVM</text>
-  <text x="1076" y="400" font-size="30" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">Its own Linux kernel</text>
-  <rect x="1076" y="432" width="396" height="60" rx="8" fill="#0C0E16" stroke="#232838" stroke-width="2"/>
-  <text x="1100" y="470" font-size="24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#9CA3B4">isolated workspace</text>
-  <text x="1076" y="542" font-size="24" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#9CA3B4">booted per run, torn down after</text>
+  <rect x="1044" y="292" width="460" height="304" rx="16" fill="#1b1c2b" stroke="#bdb3ff" stroke-width="2"/>
+  <text x="1076" y="342" font-size="22" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#bdb3ff" letter-spacing="3">MICROVM</text>
+  <text x="1076" y="400" font-size="30" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">Its own Linux kernel</text>
+  <rect x="1076" y="432" width="396" height="60" rx="8" fill="#141521" stroke="#3c3e55" stroke-width="2"/>
+  <text x="1100" y="470" font-size="24" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#b4b6cb">isolated workspace</text>
+  <text x="1076" y="542" font-size="24" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#b4b6cb">booted per run, torn down after</text>
 
-  <line x1="96" y1="668" x2="1504" y2="668" stroke="#232838" stroke-width="2"/>
+  <line x1="96" y1="668" x2="1504" y2="668" stroke="#3c3e55" stroke-width="2"/>
 
-  <text x="96" y="726" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">No daemon</text>
-  <text x="96" y="762" font-size="23" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280">nothing long-lived to babysit</text>
+  <text x="96" y="726" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">No daemon</text>
+  <text x="96" y="762" font-size="23" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab">nothing long-lived to babysit</text>
 
-  <text x="576" y="726" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">No hosted service</text>
-  <text x="576" y="762" font-size="23" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280">runs on the machine you already have</text>
+  <text x="576" y="726" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">No hosted service</text>
+  <text x="576" y="762" font-size="23" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab">runs on the machine you already have</text>
 
-  <text x="1096" y="726" font-size="27" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#E7E9EE" font-weight="600">No vendor account</text>
-  <text x="1096" y="762" font-size="23" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280">open source, end to end</text>
+  <text x="1096" y="726" font-size="27" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#f5f4ff" font-weight="600">No vendor account</text>
+  <text x="1096" y="762" font-size="23" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab">open source, end to end</text>
 
-  <rect x="96" y="812" width="16" height="16" rx="4" fill="#4C8DFF"/>
-  <text x="124" y="826" font-size="26" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#6B7280">smithers.sh</text>
-  <text x="1504" y="826" font-size="26" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#6B7280" text-anchor="end">0.29.0</text>
+  <rect x="96" y="812" width="16" height="16" rx="4" fill="#bdb3ff"/>
+  <text x="124" y="826" font-size="26" font-family="Geist, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#898eab">smithers.sh</text>
+  <text x="1504" y="826" font-size="26" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#898eab" text-anchor="end">0.29.0</text>
 </svg>

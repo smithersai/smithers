@@ -42,8 +42,8 @@ export const rendering = (report: Try.Report): Presentation.Rendering => ({
   human: [
     Try.render(report),
     "",
-    "To work on your own code, open its directory and run smthrs tui.",
-    "It needs a model and shows how to connect one.",
+    "In your project directory, run smthrs code --plugin workspace.",
+    "Connect a model there. Review each edit and command before approving.",
     "",
     "Without a model, run smthrs pack try to preview the prompt a built-in",
     "flow would send about the failure above. It writes nothing.",
@@ -52,7 +52,7 @@ export const rendering = (report: Try.Report): Presentation.Rendering => ({
     guides
   ].join("\n"),
   next: [
-    { command: "tui", description: "Open the terminal agent in your repository; it needs a model" },
+    { command: "code --plugin workspace", description: "Open the coding agent in this project" },
     preview(report)
   ]
 })

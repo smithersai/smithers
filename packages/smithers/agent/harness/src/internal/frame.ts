@@ -605,7 +605,10 @@ export const taskText = (window: ContextWindow.ContextWindow): string =>
   window.segments
     .filter((segment) => segment.zone === "prefix" && segment.kind === "instructions")
     .flatMap((segment) => segment.content)
-    .map((part) => "text" in part && typeof part.text === "string" ? part.text : "")
+    .map((part) => {
+      if ("role" in part && part.role === "user") return part.content.map((text) => text.text).join("")
+      return "text" in part && typeof part.text === "string" ? part.text : ""
+    })
     .filter((text) => text !== "")
     .join("\n\n")
 

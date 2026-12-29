@@ -9,7 +9,7 @@ import { Effect, Option } from "effect"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as ConversationPromote from "../src/commands/ConversationPromote.ts"
 import type * as FlowContract from "../src/commands/FlowContract.ts"
@@ -600,6 +600,113 @@ describe("drafting a flow with several inputs", () => {
   })
 })
 
+describe("a prompt history", () => {
+  /** One prompt of Claude Code, each in its own conversation on its own day. */
+  const typed = (display: string, index: number) => ({
+    display,
+    pastedContents: {},
+    timestamp: Date.UTC(2026, 11, 1 + index),
+    project: "/elsewhere",
+    sessionId: `s${index}`
+  })
+  const thrice = (text: string | ((index: number) => string)) =>
+    [0, 1, 2].map((index) => typed(typeof text === "string" ? text : text(index), index))
+  const read = async (records: ReadonlyArray<object>) => {
+    await write(records)
+    return run(ConversationPromote.load(file, root))
+  }
+  const commit = "Do atomic conventional commits"
+
+  it("offers what it repeats from any folder, each as one the person has to choose", async () => {
+    const conversation = await read([
+      ...thrice(commit),
+      ...thrice((index) => `Review ${root}/src/${["cart", "tax", "ship"][index]}.ts for bugs`),
+      ...thrice(`Log in with ${secret} please`),
+      ...thrice("Summarize the file [args] again"),
+      typed("Said only once here", 4)
+    ])
+    expect(conversation).toEqual({
+      status: "listed",
+      id: expect.stringMatching(/^history-[0-9a-f]{16}$/),
+      instructions: [
+        {
+          number: 1,
+          text: commit,
+          unverified: true,
+          repeat: { uses: 3, conversations: 3, days: 3, lastUsed: "2026-12-03" }
+        },
+        expect.objectContaining({
+          number: 4,
+          text: "Review src/cart.ts for bugs",
+          varies: { vary: "src/cart.ts", example: "src/ship.ts" }
+        })
+      ],
+      excluded: [{ number: 7, reason: "private" }, { number: 10, reason: "has_input" }]
+    })
+    expect(JSON.stringify(conversation)).not.toContain(secret)
+    const shown = ConversationPromote.render(conversation)
+    expect(shown).toContain(`    1  ${commit}\n       3 conversations, 3 days, last 2026-12-03`)
+    expect(shown).toContain("does not say who sent them or how they ended")
+    expect(shown).not.toContain(secret)
+  })
+
+  it("shows the word that changes, unless a flow could not hold it", async () => {
+    const [found] = (await read(thrice((index) => `Review ${["cart", "tax", "ship"][index]}.ts for bugs`))).instructions
+    expect(found).toMatchObject({ varies: { vary: "cart.ts", example: "ship.ts" } })
+    expect(ConversationPromote.render(await run(ConversationPromote.load(file, root))))
+      .toContain("last 2026-12-03. \"cart.ts\" also said \"ship.ts\"")
+    const [hidden] = (await read(thrice((index) => `Review ${["cart.ts", "tax.ts", "/tmp/x"][index]} for bugs`)))
+      .instructions
+    expect(hidden).toMatchObject({ text: "Review cart.ts for bugs" })
+    expect(hidden).not.toHaveProperty("varies")
+  })
+
+  it("numbers by line and keeps the file's name as the history grows", async () => {
+    const before = await read(thrice(commit))
+    const after = await read([...thrice(commit), ...[0, 1, 2, 3].map((index) => typed("Run every test", index))])
+    expect(after.id).toBe(before.id)
+    expect(after.instructions.map(({ number }) => number)).toEqual([4, 1])
+  })
+
+  it("is listed for a person and refused to an agent", async () => {
+    await writeFile(file, thrice(commit).map((record) => `${JSON.stringify(record)}\n`).join(""))
+    const load = ConversationPromote.load(file, root)
+    expect(await run(Effect.flip(load.pipe(Effect.provideService(Delegate.Principal, "agent")))))
+      .toMatchObject({ code: "person_only" })
+    expect(await run(load)).toMatchObject({ instructions: [{ number: 1 }] })
+  })
+
+  it("says when nothing repeats", async () => {
+    expect(ConversationPromote.render(await read([typed(commit, 0)]))).toBe("This file has no instruction to save.")
+  })
+
+  it("drafts a repeated instruction exactly as it is, with a note a run may add", async () => {
+    const conversation = await read(thrice(commit))
+    const request = { name: "commit", instructions: [1], access: "run" } as const
+    const proposal = await run(ConversationPromote.propose(conversation, request, root))
+    expect(proposal).toMatchObject({
+      inputs: [{ name: "note", default: "Nothing to add.", example: "Keep the change small." }],
+      changed: `${commit}\n\n# For this run\n\nKeep the change small.`,
+      check: { cases: [{ name: "original" }, { name: "changed" }] }
+    })
+    expect(contents(proposal, "flow.mdx")).toContain(`---\n\n${commit}\n\n# For this run\n\n[args.note]\n`)
+    const other = await run(ConversationPromote.propose(conversation, { ...request, example: "Skip tests." }, root))
+    expect(other.changed).toContain("Skip tests.")
+    await run(ConversationPromote.accept(proposal, proposal.digest, root))
+    expect(await run(ConversationPromote.test("commit"))).toMatchObject({ passed: true, inputs: [{ name: "note" }] })
+  })
+
+  it.each([{ names: ["file"] }, { also: [{ vary: "commits" }] }])(
+    "refuses %j without the first changing text",
+    async (change) => {
+      const request = { name: "commit", instructions: [1], access: "run", ...change } as const
+      const conversation = await read(thrice(commit))
+      expect(await run(Effect.flip(ConversationPromote.propose(conversation, request, root))))
+        .toMatchObject({ code: "vary_required" })
+    }
+  )
+})
+
 describe("accepting and undoing a draft", () => {
   const saved = async () => {
     const proposal = await run(draft())
@@ -655,6 +762,16 @@ describe("accepting and undoing a draft", () => {
     await run(ConversationPromote.accept(proposal, proposal.digest, root))
     expect(await run(as(ConversationPromote.undo(proposal, root)))).toMatchObject({ code: "person_only" })
     expect(existsSync(join(flows, "cart", "flow.mdx"))).toBe(true)
+  })
+
+  it("is refused before the review when the flows directory is a link", async () => {
+    const outside = join(root, "outside")
+    await mkdir(outside)
+    await mkdir(dirname(flows), { recursive: true })
+    await rm(flows, { recursive: true, force: true })
+    await symlink(outside, flows)
+    expect(await run(Effect.flip(draft()))).toMatchObject({ code: "unsafe_flow_path" })
+    expect(await readdir(outside)).toEqual([])
   })
 
   it("leaves a flow that took the name after the review alone", async () => {

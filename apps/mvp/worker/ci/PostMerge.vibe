@@ -17,11 +17,6 @@
 
 import { FLOW_NAME, type RunRequest } from "./RepoFlow.vibe"
 
-export const postMergeDispatches = Metric.counter("smithers_post_merge_dispatches", {
-  description: "Post-merge flows planned and dispatched after a default-branch merge, by flow and outcome",
-  incremental: true,
-})
-
 /** Default post-merge flow order when a factory declares multiple hooks. */
 export const POST_MERGE_ORDER: ReadonlyArray<string> = [
   "backpressure-audit",

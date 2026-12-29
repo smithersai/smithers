@@ -7,6 +7,9 @@
  * and the three error shapes `errorCode` has to normalize — would otherwise go
  * unasserted. A serverless or locked-down bundle looks exactly like this.
  */
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import * as BrowserJj from "@smthrs/jj/browser/BrowserJj"
 import { Effect, FileSystem, Layer, Path, PlatformError, Sink, Stream } from "effect"
 import { ChildProcessSpawner, make as makeSpawner } from "effect/process/ChildProcessSpawner"
@@ -105,6 +108,42 @@ runHostContract(
     // A thrown tagged value carries it as a bare `_tag`.
     path: { expected: "failure", code: "NoFileUrls" },
     childProcess: { expected: "failure", code: "NotFound" },
+    jj: { expected: "failure", code: "not_installed" },
+    httpClient: { expected: "failure", code: "TransportError" }
+  }
+)
+
+/** A host that starts processes but refuses pipelines, as the adaptation guide's example declares. */
+const layerSpawnerWithoutPipelines = Layer.effect(
+  ChildProcessSpawner,
+  Effect.map(ChildProcessSpawner, (spawner) =>
+    makeSpawner((command) =>
+      command._tag === "PipedCommand"
+        ? Effect.fail(PlatformError.badArgument({
+          module: "NoPipelineHost",
+          method: "spawn",
+          description: "pipelines are unsupported"
+        }))
+        : spawner.spawn(command)
+    ))
+).pipe(
+  Layer.provide(NodeChildProcessSpawner.layer),
+  Layer.provide(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))
+)
+
+runHostContract(
+  "NoPipelineHost",
+  Layer.mergeAll(
+    layerFileSystemUnsupported,
+    layerPathUnsupported,
+    layerSpawnerWithoutPipelines,
+    BrowserJj.layerUnsupported,
+    HttpClient.layerNoop()
+  ),
+  {
+    fileSystem: { expected: "failure", code: "NotFound" },
+    path: { expected: "failure", code: "NoFileUrls" },
+    childProcess: { expected: "success", pipeline: { expected: "failure", code: "BadArgument" } },
     jj: { expected: "failure", code: "not_installed" },
     httpClient: { expected: "failure", code: "TransportError" }
   }

@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { workspacePackages } from "../../../packages/repo-targets/scripts/workspace-packages.mjs"
 import { Package } from "../PACKAGE.ts"
-import { bunNativeTests, nativeTests } from "./coding-native-gate.mjs"
+import { bundleArgs, bunNativeTests, nativeTests, sourceArgs } from "./coding-native-gate.mjs"
 
 test("coding gates track source-only groups at every Smithers package boundary", () => {
   const metadata = Target.metadata(Package.codingPolicy)
@@ -34,12 +34,12 @@ test("coding gates track source-only groups at every Smithers package boundary",
   assert.ok(metadata.inputs.some((input) => input._tag === "PnpmWorkspace" && input.path === "//pnpm-workspace.yaml"))
 })
 
-// A rebased stack replays these verdicts, so their declarations must name what
-// the fixtures read: `coding-host.test.ts` loads the project configuration.
-test("the fast coding checks replay unchanged verdicts over their declared inputs", () => {
+// These fixtures also read host state. Keep the project inputs for selection,
+// but never reuse a verdict on those declarations alone.
+test("coding checks track project inputs without promising unconditional cache reuse", () => {
   for (const target of [Package.codingPolicy, Package.codingRuntime]) {
     const metadata = Target.metadata(target)
-    assert.equal(metadata.cacheable, true)
+    assert.equal(metadata.cacheable, false)
     assert.ok(
       metadata.inputs.some((input) => input._tag === "File" && input.path === "//.smithers/coding-project.json")
     )
@@ -98,6 +98,32 @@ test("every flows fixture belongs to a declared gate; native targets stay separa
   }
   assert.ok(!bunNativeTests.includes("wiki-citation-uncertainty.test.ts"))
   assert.ok(bunNativeTests.includes("coding-native.test.ts"))
+  assert.ok(ordinary.includes("moved-off-agent-dispatch-driver.test.ts"))
+  for (const tests of [nativeTests, bunNativeTests]) assert.ok(tests.includes("moved-off-agent-dispatch.test.ts"))
+})
+
+test("every native source fixture names a real path under the hidden flows directory", () => {
+  for (const fixture of bunNativeTests) {
+    assert.deepEqual(sourceArgs(fixture, true), ["test", `./.smithers/flows/test/${fixture}`])
+  }
+  for (const fixture of nativeTests) {
+    assert.deepEqual(sourceArgs(fixture, false), [
+      "--import",
+      "vibelang/register",
+      "--experimental-strip-types",
+      "--test",
+      "--test-concurrency=1",
+      `./.smithers/flows/test/${fixture}`
+    ])
+  }
+})
+
+test("the bundle acceptance child can load the deployment builder under each runtime", () => {
+  const entry = ".smithers/flows/test/coding-host-bundle.mjs"
+  for (const mode of ["plan", "request"]) {
+    assert.deepEqual(bundleArgs(mode, false), ["--import", "vibelang/register", entry, mode])
+    assert.deepEqual(bundleArgs(mode, true), [entry, mode])
+  }
 })
 
 test("Node-hosted security checks belong to the required native gate, never a cached ordinary runner", () => {

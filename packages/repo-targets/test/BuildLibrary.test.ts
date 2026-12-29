@@ -17,6 +17,7 @@ import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { afterEach, expect, it } from "vitest"
 import {
+  assertSelfContainedDeclarations,
   buildLibrary,
   copyCommonJsDeclarations,
   copyInputDeclarations,
@@ -425,6 +426,19 @@ it("rewrites each patched-only JsonValueSchema reference to the type of Schema.J
   expect(() => portableEffectDeclarations("p: Outer.Schema.JsonValueSchema;", "x.d.ts")).toThrow(
     /x\.d\.ts still names JsonValueSchema/
   )
+})
+
+it("refuses a declaration that names a module outside dist", () => {
+  const dist = join(scratch(), "dist")
+  write(join(dist, "esm/deep/ok.d.ts"), "export * from \"../index.ts\"\n/** See import(\"../../../src/a.ts\"). */\n")
+  write(join(dist, "esm/index.d.ts"), "export type A = import(\"effect\").Effect.Effect<import(\"./deep/ok.ts\").A>\n")
+  expect(() => assertSelfContainedDeclarations(dist)).not.toThrow()
+  // The declaration path uses the host separator. The module specifier keeps its source spelling.
+  const file = join(dist, "esm/Pnpm.d.ts")
+  write(file, "export declare const I: typeof import(\"../../src/PackageManager.ts\").E\n")
+  expect(() => assertSelfContainedDeclarations(dist)).toThrow(`${file}: ../../src/PackageManager.ts`)
+  write(file, "export type R = import('../../src/Install.ts').Requires\n")
+  expect(() => assertSelfContainedDeclarations(dist)).toThrow(`${file}: ../../src/Install.ts`)
 })
 
 it("emits Schema.Json fields in declarations without the patched-only JsonValueSchema", async () => {

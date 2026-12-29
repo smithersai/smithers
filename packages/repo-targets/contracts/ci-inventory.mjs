@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process"
 import { channel } from "node:diagnostics_channel"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { availableParallelism } from "node:os"
 import { dirname, resolve } from "node:path"
 
 import { openPackageIndex } from "@smthrs/build-cli/Cli"
@@ -239,6 +240,19 @@ export function runnerHost(os) {
   throw new Error("Unknown CI runner " + os)
 }
 
+const platformsOf = (job) => job.strategy?.matrix?.include ?? [{ os: job["runs-on"], advisory: false }]
+
+/** One command as one runner's host plans it. Jobs that run the same command on the same host share its plan. */
+const selectionOf = ({ verb, pattern, additionalPatterns = [], skipOtherHosts }, platform) => {
+  const patterns = [pattern, ...additionalPatterns]
+  const host = runnerHost(platform.os)
+  const identity = `${host} ${verb} ${patterns.join(" ")}` + (skipOtherHosts ? " --skip-other-hosts" : "")
+  return { identity, verb, patterns, host, skipOtherHosts }
+}
+
+// Each planner holds the whole package index, so more than three costs memory for little time.
+const plannerCount = () => Math.max(1, Math.min(3, availableParallelism() - 1))
+
 export async function resolveInventory() {
   if (plannerHasCredentials()) {
     const planner = createPlanner()
@@ -259,18 +273,51 @@ export async function resolveInventory() {
   }
   const index = await openPackageIndex({ workspace: root })
   const selections = new Map()
-  const selectionErrors = []
+  const failures = new Map()
   const rows = []
-  const planner = createPlanner({ inventoryRoot: root })
+  const planners = []
   try {
     // Every real command is planned, including aggregate CI, build, test, docs and lint.
+    const wanted = new Map()
+    for (const { job } of jobs.values()) {
+      for (const step of job.steps ?? []) {
+        const invocation = targetInvocation(step.run)
+        if (!invocation) continue
+        for (const platform of platformsOf(job)) {
+          const selection = selectionOf(invocation, platform)
+          if (!wanted.has(selection.identity)) wanted.set(selection.identity, selection)
+        }
+      }
+    }
+    // One planner is one busy core. Several share the queue, and the rows below keep the workflow's order.
+    const queue = [...wanted.values()]
+    const work = async (planner) => {
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+        const { identity, verb, patterns, host, skipOtherHosts } = next
+        console.error(`Resolving CI selection: ${identity}`)
+        try {
+          const started = performance.now()
+          const plan = await planner.inventoryPlan(verb, patterns, root, { host, skipOtherHosts })
+          console.error(JSON.stringify({ ciSelection: identity, cliDurationMs: performance.now() - started }))
+          selections.set(identity, plan)
+        } catch (error) {
+          // Retain the other real selections for diagnosis; neither this CLI
+          // nor the repo-contract test can pass with an unresolved command.
+          console.error(JSON.stringify({ ciSelection: identity, status: "failed", error: String(error) }))
+          failures.set(identity, String(error))
+          selections.set(identity, { roots: [], targets: [] })
+        }
+      }
+    }
+    for (let i = 0; i < Math.min(queue.length, plannerCount()); i++) planners.push(createPlanner({ inventoryRoot: root }))
+    await Promise.all(planners.map(work))
+    const selectionErrors = [...wanted.keys()].filter((command) => failures.has(command))
+      .map((command) => ({ command, error: failures.get(command) }))
     for (const [jobId, { job, trigger }] of jobs) {
       for (const step of job.steps ?? []) {
         const invocation = targetInvocation(step.run)
         if (!invocation) continue
         const { verb, pattern, additionalPatterns = [] } = invocation
-        const patterns = [pattern, ...additionalPatterns]
-        const platforms = job.strategy?.matrix?.include ?? [{ os: job["runs-on"], advisory: false }]
         // Read setup-node's pinned release from its version file as well as inline versions.
         const runtimes = job.steps.flatMap((entry) =>
           entry.with?.["node-version"] ?
@@ -287,25 +334,8 @@ export async function resolveInventory() {
           if (!channel) throw new Error("Rust tier has no pinned channel")
           runtimes.push(`Rust ${channel}`)
         }
-        for (const platform of platforms) {
-          const host = runnerHost(platform.os)
-          const identity = host + " " + `${verb} ${patterns.join(" ")}` + (invocation.skipOtherHosts ? " --skip-other-hosts" : "")
-          if (!selections.has(identity)) {
-            console.error(`Resolving CI selection: ${identity}`)
-            try {
-              const started = performance.now()
-              const plan = await planner.inventoryPlan(verb, patterns, root, { host, skipOtherHosts: invocation.skipOtherHosts })
-              console.error(JSON.stringify({ ciSelection: identity, cliDurationMs: performance.now() - started }))
-              selections.set(identity, plan)
-            } catch (error) {
-              // Retain the other real selections for diagnosis; neither this CLI
-              // nor the repo-contract test can pass with an unresolved command.
-              console.error(JSON.stringify({ ciSelection: identity, status: "failed", error: String(error) }))
-              selectionErrors.push({ command: identity, error: String(error) })
-              selections.set(identity, { roots: [], targets: [] })
-            }
-          }
-          const plan = selections.get(identity)
+        for (const platform of platformsOf(job)) {
+          const plan = selections.get(selectionOf(invocation, platform).identity)
           for (const selected of plan.targets) {
             const metadata = selected
             if (
@@ -346,17 +376,17 @@ export async function resolveInventory() {
       }
     }
     // A failed selection discards its child. Preserve that command's diagnostic.
-    if (selections.size > 0 && selectionErrors.length === 0) await planner.verifyInventory()
+    if (selectionErrors.length === 0) await Promise.all(planners.map((planner) => planner.verifyInventory()))
     return {
       schemaVersion: 1,
       node: process.version,
       platform: process.platform,
       selectionErrors,
-      selections: [...selections].map(([command, plan]) => ({ command, roots: plan.roots })),
+      selections: [...wanted.keys()].map((command) => ({ command, roots: selections.get(command).roots })),
       rows
     }
   } finally {
-    await planner.close()
+    await Promise.all(planners.map((planner) => planner.close()))
   }
 }
 

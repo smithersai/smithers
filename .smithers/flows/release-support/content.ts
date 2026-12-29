@@ -89,25 +89,61 @@ const xml = (text: string) =>
       "'": "&apos;"
     })[char]!)
 
-/** Native SVG cards, as in the old release-content workflow. No image service. */
-export const renderCard = (version: string, analysis: Analysis): string => {
-  const lines = [analysis.title, ...analysis.highlights.slice(0, 4)].flatMap((line) => {
-    const words = line.split(/\s+/)
-    const wrapped: Array<string> = []
-    for (const word of words) {
-      if (!wrapped.length || wrapped.at(-1)!.length + word.length > 66) wrapped.push(word)
-      else wrapped[wrapped.length - 1] += ` ${word}`
-    }
-    return wrapped.slice(0, 2)
-  }).slice(0, 8)
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
-<rect width="1600" height="900" fill="#111827"/>
-<text x="96" y="130" fill="#5eead4" font-family="sans-serif" font-size="36">SMITHERS ${xml(version)}</text>
+/** The files a release card embeds, so it looks the same wherever it is opened. */
+export const cardAssets = {
+  logo: "packages/smithers/ui/design/logos/primary/Smithers-dark.svg",
+  font: "packages/ci/scripts/site/fonts/Geist.woff2"
+}
+
+/** Breaks `text` into at most `max` lines of about `width` characters. A cut line ends in an ellipsis. */
+const wrap = (text: string, width: number, max: number): Array<string> => {
+  const lines: Array<string> = []
+  for (const word of text.trim().split(/\s+/)) {
+    if (!lines.length || lines.at(-1)!.length + 1 + word.length > width) lines.push(word)
+    else lines[lines.length - 1] += ` ${word}`
+  }
+  return lines.length > max ? [...lines.slice(0, max - 1), `${lines[max - 1]}…`] : lines
+}
+
+/** Native SVG cards in Smithers Paper's dark palette. No image service. */
+export const renderCard = (version: string, analysis: Analysis, assets: { logo: string; font: Uint8Array }): string => {
+  const title = wrap(analysis.title, 34, 3)
+  const top = 316 + title.length * 88
+  let room = Math.floor((790 - top) / 48) + 1
+  const highlights = analysis.highlights.slice(0, 4).flatMap((highlight) => {
+    const lines = wrap(highlight, 72, 2)
+    if (lines.length > room) return []
+    room -= lines.length
+    return lines.map((line, index) => ({ line, first: index === 0 }))
+  })
+  // The lettering is outlined. Nesting the file keeps its own viewBox.
+  const logo = assets.logo.trim().replace(
+    /width="[^"]*" height="[^"]*"/,
+    "x=\"96\" y=\"88\" width=\"280\" height=\"72\""
+  )
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Geist, system-ui, sans-serif">
+<style>@font-face{font-family:Geist;src:url(data:font/woff2;base64,${
+    Buffer.from(assets.font).toString("base64")
+  });font-weight:100 900}</style>
+<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="12" cy="12" r="1.6" fill="#34354d"/></pattern></defs>
+<rect width="1600" height="900" fill="#141521"/>
+<rect width="1600" height="900" fill="url(#dots)"/>
+${logo}
+<text x="1504" y="136" fill="#bdb3ff" font-size="34" font-weight="500" text-anchor="end">${xml(version)}</text>
 ${
-    lines.map((line, index) =>
-      `<text x="96" y="${250 + index * 66}" fill="#f9fafb" font-family="sans-serif" font-size="34">${xml(line)}</text>`
+    title.map((line, index) =>
+      `<text x="96" y="${300 + index * 88}" fill="#f5f4ff" font-size="80" font-weight="690" letter-spacing="-3">${
+        xml(line)
+      }</text>`
     ).join("\n")
   }
-<text x="96" y="830" fill="#9ca3af" font-family="sans-serif" font-size="28">smithers.sh</text>
+${
+    highlights.map(({ first, line }, index) => {
+      const y = top + index * 48
+      const port = first ? `<circle cx="104" cy="${y - 11}" r="6" fill="#ffdc3d"/>` : ""
+      return `${port}<text x="132" y="${y}" fill="#b4b6cb" font-size="34">${xml(line)}</text>`
+    }).join("\n")
+  }
+<text x="96" y="844" fill="#bdb3ff" font-size="28" font-weight="500">smithers.sh</text>
 </svg>\n`
 }

@@ -277,7 +277,24 @@ test("whole patch later-stale and exchange refusals leave earlier bytes and ledg
       assert.equal(yield* fs.exists(join(root, "a")), false)
       assert.equal(yield* fs.exists(join(root, "b")), false)
       assert.equal(yield* fs.readFileString(join(root, "added")), "added\n")
-      assert.equal(yield* fs.readFileString(join(root, "moved")), "moved\n")
+      // An add terminates its line. An update or move preserves the original final newline.
+      const moved = join(root, "moved")
+      const added = join(root, "added")
+      assert.equal(yield* fs.readFileString(moved), "moved")
+      yield* call(ApplyPatch.run({
+        input: `*** Begin Patch
+*** Update File: ${added}
+@@
+-added
++changed
+*** Update File: ${moved}
+@@
+-moved
++changed
+*** End Patch`
+      }))
+      assert.equal(yield* fs.readFileString(added), "changed\n")
+      assert.equal(yield* fs.readFileString(moved), "changed")
       yield* call(Write.run({ path: join(root, "moved"), content: "own move" }))
       yield* call(Write.run({ path: join(root, "b"), content: "own deletion" }))
     }).pipe(Effect.provide(NodeServices.layer))
@@ -443,9 +460,9 @@ test("installed coding std tools use daemon single and batch clients and validat
 *** End Patch`
       }))
       assert.equal(calls.at(-1)![1], "write-files")
-      assert.equal(yield* fs.readFileString(path), "hello\n")
+      assert.equal(yield* fs.readFileString(path), "hello")
       assert.equal(yield* fs.exists(added), false)
-      assert.equal(yield* fs.readFileString(join(root, "moved")), "world\n")
+      assert.equal(yield* fs.readFileString(join(root, "moved")), "world")
       yield* call(ApplyPatch.run({
         input: `*** Begin Patch
 *** Delete File: ${path}
@@ -469,7 +486,7 @@ test("installed coding std tools use daemon single and batch clients and validat
       assert.equal(stale.code, "stale_read")
       assert.equal(stale.path, "b")
       assert.equal(stale.base_digest, "absent")
-      assert.equal(yield* fs.readFileString(moved), "world\n")
+      assert.equal(yield* fs.readFileString(moved), "world")
       assert.equal(yield* fs.exists(added), false)
       // An application failure reports its prefix and revokes old read authority.
       reply = JSON.stringify({ writes: [], failure: { index: 0, preflight: false, code: 12 } })
@@ -558,7 +575,7 @@ test("installed coding std tools use daemon single and batch clients and validat
       })
       assert.equal(accepted.outcome, "success")
       assert.equal(yield* fs.exists(moved), false)
-      assert.equal(yield* fs.readFileString(added), "world\n")
+      assert.equal(yield* fs.readFileString(added), "world")
     }).pipe(Effect.provide(NodeServices.layer))
   )
 })

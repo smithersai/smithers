@@ -1,5 +1,5 @@
 /**
- * The variables panel: what the realm holds, stated every frame.
+ * The variables panel: what the realm holds, and what each frame changed.
  *
  * A run's memory is not a JSON document the cell filed — it is the set of names
  * the realm is holding, and the model can only act on what the prompt says about
@@ -135,17 +135,28 @@ const marked = (entry: Stamp, frame: number): string => {
  * `frame` is the frame whose cell just ran, which is what `new` and `changed`
  * are relative to.
  *
+ * `since` is the first frame an earlier panel in the window does not cover.
+ * The window keeps every frame's panel (see `CellTurn`), so a later one lists
+ * only the names bound or changed from that frame on: listing them all again
+ * would cost a run of n frames n copies of its longest-lived names. Zero lists
+ * every name.
+ *
  * @category conversions
  * @since 0.1.0
  */
 export const render = (options: {
   readonly ledger: Ledger
   readonly frame: number
+  readonly since?: number | undefined
 }): string => {
   if (options.ledger.length === 0) {
     return "Your realm holds no names yet. Anything a cell declares at the top level is still bound in every later cell of this run."
   }
-  const ordered = [...options.ledger].sort((left, right) => left.frame - right.frame)
+  const since = options.since ?? 0
+  const moved = options.ledger.filter((entry) => entry.frame >= since)
+  const held = `Your realm holds ${options.ledger.length} name${options.ledger.length === 1 ? "" : "s"}`
+  if (moved.length === 0) return `${held}, none bound or changed since the last list.`
+  const ordered = moved.sort((left, right) => left.frame - right.frame)
   const listed = ordered.slice(Math.max(0, ordered.length - bound))
   const uncounted = ordered.length - listed.length
   const lines = listed.map((entry) =>
@@ -156,7 +167,9 @@ export const render = (options: {
     )
   )
   return [
-    `Names your realm holds (${options.ledger.length}), least recently bound first. Read and compute with these instead of fetching them again:`,
+    since > 0
+      ? `${held}. Bound or changed since the last list:`
+      : `Names your realm holds (${options.ledger.length}), least recently bound first. Read and compute with these instead of fetching them again:`,
     ...lines,
     ...(uncounted > 0
       ? [`- … and ${uncounted} older name${uncounted === 1 ? "" : "s"} not listed here; they are still bound.`]

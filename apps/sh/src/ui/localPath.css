@@ -54,6 +54,7 @@
   min-width: 0;
   padding: 10px 0 10px 14px;
   font: 13px/1.5 var(--font-mono);
+  font-variant-ligatures: none;
   overflow-wrap: anywhere;
 }
 /* The static page has no Copy button beside the command. */

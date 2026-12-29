@@ -69,7 +69,7 @@ export function WorkflowExecutionView({
                 data-selected={selected ? "true" : "false"}
                 style={{
                   borderRadius: "8px",
-                  border: selected ? "2px solid var(--brand, #0f766e)" : "1px solid var(--border, #d8d0c2)",
+                  border: selected ? "2px solid var(--brand, #4438bc)" : "1px solid var(--border, rgba(24, 25, 41, 0.08))",
                   padding: "10px 12px",
                   display: "flex",
                   flexDirection: "column",
@@ -108,7 +108,7 @@ export function WorkflowExecutionView({
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                     {(node.dependsOn ?? []).length > 0 ? (
-                      <span style={{ fontSize: "12px", color: "var(--text-muted, #665f54)" }}>
+                      <span style={{ fontSize: "12px", color: "var(--text-muted, #595f72)" }}>
                         After: {node.dependsOn!.join(", ")}
                       </span>
                     ) : null}

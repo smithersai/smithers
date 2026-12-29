@@ -36,6 +36,7 @@ import * as BoundedEvents from "../internal/BoundedEvents.ts"
 import * as Failure from "../internal/Failure.ts"
 import * as FeaturedFlows from "../internal/FeaturedFlows.ts"
 import { flowArgs, missingProject, start } from "../internal/FlowProject.ts"
+import * as FlowSkill from "../internal/FlowSkill.ts"
 import * as RunListing from "../internal/RunListing.ts"
 import * as NodeControl from "../NodeControl.ts"
 import * as TriggerPlans from "../operator/TriggerPlans.ts"
@@ -462,16 +463,60 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
         }, {
           render: (report) => ({
             human: FlowContract.describe(report),
-            next: [startSaved(report.flow, lastInput(report))]
+            next: [
+              startSaved(report.flow, lastInput(report)),
+              {
+                command: `flow skill ${Presentation.quote(report.flow)} --for claude`,
+                description: "Review it as a skill for Claude Code, or use --for codex. Writes nothing"
+              }
+            ]
           })
         })
     })
+    .command("skill", {
+      description:
+        "Export a tested Markdown flow as a skill for Claude Code or Codex; writes nothing until you pass the reviewed --digest",
+      // Accepting an export is a person's decision, so no part of it is a served tool.
+      mcp: false,
+      args: flowArgs,
+      options: options.extend({
+        for: z.enum(["claude", "codex"]).describe("Agent that loads the skill"),
+        name: z.string().min(1).optional().describe("Skill name. Defaults to the flow's name"),
+        description: z.string().min(1).optional().describe(
+          "What the skill does and when to use it. Defaults to the flow's description"
+        ),
+        global: z.boolean().optional().describe("Write it to your home folder, for every project"),
+        digest: z.string().optional().describe("Digest of the skill you reviewed; writes exactly those files")
+      }),
+      run: (c) =>
+        guard(c, async () => {
+          requireLocal("flow skill", c.options, runtime)
+          const { description, digest, for: agent, global, name } = c.options
+          const { root } = Bridge.configuration(c.options, runtime)
+          return Bridge.local(
+            Effect.gen(function*() {
+              yield* checks(c.options, runtime)
+              const proposal = yield* FlowSkill.propose(c.args.flow, { agent, description, global, name }, root)
+              return digest === undefined ? proposal : yield* FlowSkill.accept(proposal, digest, root)
+            }).pipe(
+              Effect.provideService(Delegate.Principal, Delegate.principalOf(runtime.environment ?? process.env))
+            ),
+            c.options,
+            runtime
+          )
+        }, { render: (value) => ({ human: FlowSkill.render(value), next: [] }) })
+    })
     .command("draft", {
       description:
-        "Draft a reusable flow from a terminal conversation; writes nothing until you pass the reviewed --digest",
+        "Draft a reusable flow from a terminal conversation, or from what you repeat in Claude Code or Codex; " +
+        "writes nothing until you pass the reviewed --digest",
       // Accepting a draft is a person's decision, so no part of it is a served tool.
       mcp: false,
-      args: z.object({ conversation: z.string().min(1).describe("Conversation file (.jsonl)") }),
+      args: z.object({
+        conversation: z.string().min(1).describe(
+          "Conversation file, or the history.jsonl of Claude Code or Codex"
+        )
+      }),
       options: options.extend({
         name: z.string().min(1).optional().describe(
           "New flow name: letters, digits, '-' and '_'. Without it, lists the instructions you can choose"
@@ -479,6 +524,7 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
         instructions: z.string().optional().describe("Instruction numbers to keep, such as 1,3"),
         vary: z.array(z.string()).optional().describe(
           "Text in those instructions that changes between runs; it becomes the args input. " +
+            "Without it, they stay as they are and a run may add a note. " +
             "Repeat it to give each text its own named input, which keeps the old text when a run leaves it out"
         ),
         example: z.array(z.string()).optional().describe(
@@ -509,19 +555,32 @@ export const createFlowCli = (runtime: Bridge.Runtime = {}) =>
               if (name === undefined) return conversation
               const instructions = (c.options.instructions ?? "").split(",").map((each) => each.trim())
               const [first, ...also] = texts.map((vary, index) => ({ vary, example: example[index] }))
-              if (access === undefined || first === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
+              if (access === undefined || instructions.some((each) => !/^\d+$/.test(each))) {
                 return yield* new CliError.UsageError({
-                  message: "A draft needs --instructions (numbers such as 1,3), --vary and --access"
+                  message: "A draft needs --instructions (numbers such as 1,3) and --access"
                 })
               }
-              if ([example, names ?? []].some(({ length }) => length !== 0 && length !== texts.length)) {
+              // Without --vary the one input is the run's note, which may have its own example.
+              if (
+                example.length !== 0 && example.length !== Math.max(1, texts.length) ||
+                names !== undefined && names.length !== 0 && names.length !== texts.length
+              ) {
                 return yield* new CliError.UsageError({
                   message: "Give one --example and one --as for each --vary, in the same order, or leave them out"
                 })
               }
               const proposal = yield* ConversationPromote.propose(
                 conversation,
-                { ...first, also, names, name, instructions: instructions.map(Number), access, description, model },
+                {
+                  ...(first ?? { example: example[0] }),
+                  also,
+                  names,
+                  name,
+                  instructions: instructions.map(Number),
+                  access,
+                  description,
+                  model
+                },
                 root
               )
               return digest === undefined ? proposal : yield* ConversationPromote.accept(proposal, digest, root)

@@ -2,11 +2,13 @@ import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
 
 // The download and the browser run the same small, deliberately bounded exercise.
 // The input is one row of three fields. There are no embedded commas or newlines.
-const fixture = String.raw`
+const cases = String.raw`
 const header = ["Name", "Note", "Seats"]
 const empty = { row: 'Ada,"",7', expected: ["Ada", "", "7"] }
 const quotes = { row: 'Eli,"Say ""hi""",4', expected: ["Eli", 'Say "hi"', "4"] }
 
+`
+const fixture = cases + String.raw`
 const unescapeQuotes = field => field.replaceAll('""', '"')
 
 function parse(row, revision) {
@@ -26,8 +28,25 @@ function checkHeader() {
 }
 `
 
-export const download = `import test from "node:test"
-import assert from "node:assert/strict"
+const imports = `import test from "node:test"
+import assert from "node:assert/strict"`
+
+// A new file, separate from the answer and independent of the editable row.
+export const practice = `${imports}
+${cases}
+// Run node --test repair.test.mjs. Edit only parse, then run the same command.
+// Each row has three columns. Fields may contain doubled quotes but no commas or newlines.
+function parse(row) {
+  const fields = row.split(",").map(field => field.replace(/^"|"$/g, ""))
+  return fields.filter(Boolean)
+}
+
+test("Column order", () => assert.deepEqual(header, ["Name", "Note", "Seats"]))
+test("Empty field", () => assert.deepEqual(parse(empty.row), empty.expected))
+test("Doubled quotes", () => assert.deepEqual(parse(quotes.row), quotes.expected))
+`
+
+export const download = `${imports}
 ${fixture}
 const revision = Number(process.env.REVISION ?? 2)
 assert.ok([0, 1, 2].includes(revision))
@@ -77,6 +96,7 @@ function preview() {
     target.className = values[i] === undefined || (valid && expected[i] !== values[i])
       ? "wrong" : values[i] === "" ? "blank" : ""
   }
+  el("previewHint").classList.toggle("sr", !manual)
   set("previewHint", values.length > 3 ? "Showing the first three fields" :
     manual ? "Your row · sample tests stay fixed" : "Edit the row to try your own values")
 }
@@ -123,20 +143,30 @@ el("restore").addEventListener("click", () => {
   row.focus()
 })
 for (const button of document.querySelectorAll("[data-target]")) {
+  const command = el(button.dataset.target)
+  // Keep flags and package versions together when the command wraps.
+  for (const [index, word] of command.textContent.split(" ").entries()) {
+    if (index === 0) command.replaceChildren()
+    else command.append(" ")
+    const token = document.createElement("span")
+    token.textContent = word
+    command.append(token)
+  }
   button.addEventListener("click", async () => {
-    const command = el(button.dataset.target)
+    const status = el(button.getAttribute("aria-describedby"))
     try {
       await navigator.clipboard.writeText(command.textContent)
       button.dataset.copied = "true"
-      set("copyStatus", "Copied to clipboard")
-      setTimeout(() => { delete button.dataset.copied; set("copyStatus", "") }, 2000)
+      status.textContent = "Copied to clipboard"
+      setTimeout(() => { delete button.dataset.copied; status.textContent = "" }, 2000)
     } catch {
       const selection = window.getSelection()
       selection.selectAllChildren(command)
-      set("copyStatus", "Command selected. Copy it with your keyboard.")
+      status.textContent = "Selected. Copy it with your keyboard."
     }
   })
 }
+document.querySelector('a[href="#terminal"]').addEventListener("click", () => el("terminal").click())
 for (const kind of ["terminal", "sdk"]) {
   el(kind).addEventListener("click", () => {
     for (const key of ["terminal", "sdk"]) {

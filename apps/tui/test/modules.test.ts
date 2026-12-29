@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Context from "../src/context.ts"
@@ -162,6 +171,41 @@ describe("context", () => {
     expect(Context.vcs(nested)).toBe("git")
   })
 
+  it("names a repository's files, opening each directory that fits whole", () => {
+    const root = mkdtempSync(join(tmpdir(), "tui-files-"))
+    const write = (path: string) => {
+      mkdirSync(join(root, path, ".."), { recursive: true })
+      writeFileSync(join(root, path), "")
+    }
+    for (const path of ["package.json", "src/deep/a.js", "test/a.test.js", "node_modules/x/index.js", "odd,\nname"]) {
+      write(path)
+    }
+    // Not a repository: a home directory's names stay the person's own.
+    expect(Context.files(root)).toBeUndefined()
+    mkdirSync(join(root, ".git"))
+    expect(Context.files(root)).toEndWith(
+      `: "odd,\\nname", package.json, src/deep/a.js, test/a.test.js.`
+    )
+    // A chain of single directories costs a visit each, and the walk gives up on it.
+    write(`deep/${"d/".repeat(300)}end.js`)
+    expect(Context.files(root)!.match(/deep\/(?:d\/)*/)?.[0]).toBe(`deep/${"d/".repeat(200)}`)
+    rmSync(join(root, "deep"), { recursive: true })
+    for (let index = 0; index < 70; index++) write(`src/many/${index}.js`)
+    const large = Context.files(root)!
+    expect(large).toContain("src/many/, ")
+    expect(large).not.toContain("src/many/1.js")
+    for (let index = 0; index < 70; index++) write(`top-${index}`)
+    expect(Context.files(root)).toEndWith(" More names here are not listed.")
+    expect(Context.files(root)!.split(": ")[1]!.split(", ")).toHaveLength(60)
+    // A link in the repository that points out of it names nothing on the other side.
+    const outside = mkdtempSync(join(tmpdir(), "tui-files-outside-"))
+    writeFileSync(join(outside, "private.txt"), "")
+    symlinkSync(outside, join(root, "src", "link"))
+    expect(Context.files(join(root, "src", "link"))).toBeUndefined()
+    expect(Context.files(join(root, "src"))).toContain("link")
+    expect(Context.files(join(root, "src"))).not.toContain("private.txt")
+  })
+
   it("tells the next turn about earlier exchanges and shell commands", () => {
     const [, ...rest] = Context.system("/nowhere-at-all", [
       { kind: "exchange", user: "fix it", answer: "fixed" },
@@ -307,6 +351,14 @@ describe("replay", () => {
     const calls = recorded.trim().split("\n").filter((line) => JSON.parse(line).event._tag === "model-requested").length
     expect(replies).toHaveLength(calls)
     expect(replies.every((reply) => reply.at(-1)?.delta.type === "settle")).toBe(true)
+  })
+
+  it("replays a context overflow as the failure the harness compacts on, and no failure it retried", () => {
+    const line = (event: object) => JSON.stringify({ at: 0, event })
+    const failed = (code: string) => [line({ _tag: "model-requested" }), line({ _tag: "model-failed", code })]
+    const [overflowed, retried] = Replay.replies([...failed("context_overflow"), ...failed("transport")].join("\n"))
+    expect(overflowed?.map(({ failure }) => failure?.code)).toEqual(["context_overflow"])
+    expect(retried).toEqual([])
   })
 })
 

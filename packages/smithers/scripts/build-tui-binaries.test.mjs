@@ -324,6 +324,21 @@ test("zembedWasmPlugin intercepts zembed and returns the wrapper module", () => 
   assert.ok(zembedWasmBootstrap("/real/zembed/zembed-cell.wasm").includes("with { type: \"file\" }"))
 })
 
+test("a single-file Node host compiles zembed once without a sidecar and honors a caller module", () =>
+  withTempDir(async (dir) => {
+    writeFileSync(join(dir, "entry.mjs"), "export const Runtime = { create: options => options }")
+    const file = join(dir, "wrapper.mjs")
+    writeFileSync(file, zembedWrapperSource({ entrySpecifier: "./entry.mjs", wasmBytes: MINIMAL_WASM }))
+    const { Runtime } = await import(pathToFileURL(file).href)
+    const options = { module: new WebAssembly.Module(MINIMAL_WASM) }
+    assert.equal(await Runtime.create(options), options)
+    const [first, second] = await Promise.all([Runtime.create({ sandbox: {} }), Runtime.create()])
+    assert.ok(first.module instanceof WebAssembly.Module)
+    assert.deepEqual(first.sandbox, {})
+    assert.notEqual(first.module, options.module)
+    assert.equal(first.module, second.module)
+  }))
+
 test("zembedWrapperSource lazily compiles embedded WASM, caches it, retries failures, and preserves exports", () =>
   withTempDir(async (dir) => {
     const wasmFile = join(dir, "zembed-cell.wasm")

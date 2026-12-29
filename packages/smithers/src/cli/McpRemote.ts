@@ -14,6 +14,7 @@ import { homedir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
 import type { Readable, Writable } from "node:stream"
 import * as CliError from "../CliError.ts"
+import { notice } from "../internal/BrowserPage.ts"
 import { forwardFrames, writeLine } from "./McpRemoteStdio.ts"
 
 const DEFAULT_ORIGIN = "https://smithers.sh"
@@ -313,7 +314,7 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
     const state = parsed.searchParams.get("state")
     if (oauthError) {
       res.writeHead(400, { "content-type": "text/html; charset=utf-8" })
-      res.end("<!doctype html><html><body><h2>Authorization denied</h2><p>You can close this tab.</p></body></html>")
+      res.end(notice("Authorization denied", "You can close this tab."))
       rejectCallback(
         new CliError.Refused({
           fault: "user",
@@ -336,9 +337,7 @@ export const loginMcpRemote = async (options: McpLoginOptions = {}): Promise<Mcp
       return
     }
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" })
-    res.end(
-      "<!doctype html><html><body><h2>Connected to Smithers</h2><p>You can close this tab and return to your terminal.</p></body></html>"
-    )
+    res.end(notice("Connected to Smithers", "You can close this tab and return to your terminal."))
     resolveCallback({ code, state })
   })
 

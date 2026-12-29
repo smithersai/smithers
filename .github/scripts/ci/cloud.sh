@@ -421,6 +421,8 @@ gate_tools() {
     repository-tests) echo 'js jj' ;;
     canary-tests|debugger-tests|flows|flows-egress|flows-coding-host-size) echo 'js' ;;
     flows-repository|flows-fixtures) echo 'js jj' ;;
+    factory) echo 'js jj rust' ;;
+    sites) echo 'js' ;;
     flows-lint) echo 'js' ;;
     swebench-lint) echo 'js' ;;
     jsdoc) echo 'js' ;;
@@ -438,20 +440,19 @@ gate_tools() {
     project-copy) echo 'js' ;;
     maintainer-site) echo 'js jj' ;;
     research) echo 'js' ;;
+    mvp-static) echo 'js' ;;
+    vibelang-app) echo 'js' ;;
     site) echo 'js' ;;
     docs) echo 'js' ;;
     review-eval) echo 'js' ;;
     review-check) echo 'js' ;;
-    platform-drift) echo 'js' ;;
+    drift-generated) echo 'js' ;;
+    drift-hygiene) echo 'js' ;;
+    fmt|docs-drift|conflict-markers|tracked-hygiene|drift-ci|platform-drift) echo 'js' ;;
     workflow-drift) echo 'js' ;;
     factory-drift) echo 'js' ;;
     target-index) echo 'js' ;;
-    fmt) echo 'js' ;;
-    docs-drift) echo 'js' ;;
     api-baseline) echo 'js' ;;
-    conflict-markers) echo 'js' ;;
-    tracked-hygiene) echo 'js' ;;
-    drift-ci) echo 'js' ;;
     tui) echo 'js jj rust' ;;
     tui-e2e) echo 'js jj rust' ;;
     rust-lint) echo 'js rust' ;;
@@ -511,7 +512,8 @@ bootstrap_for() {
 }
 
 # Gate commands come from ci.yml and platform.yml, and the drift
-# gates from .github/workflows/drift.yml (fmt through drift-ci). Remote cache
+# gates from .github/workflows/drift.yml (drift-generated, drift-hygiene and
+# api-baseline). Remote cache
 # credentials are optional for checks; no task receives publishing credentials.
 # Docker integration cases retain their existing no-daemon skip behavior.
 # Omitted: credentialed cache publishing/model reviews, the macOS/Windows
@@ -599,6 +601,12 @@ run_gate() {
     repository-tests)
       pnpm exec smthrs test '//apps/debugger:test' '//.smithers/flows:fixtures' '//.smithers/flows:pack' '//apps/sh:canaryTest' '//.smithers/flows:egress' '//.smithers/flows:codingHostSize' '//.smithers/flows:repository' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
       ;;
+    factory)
+      pnpm exec smthrs test '//.smithers/flows:automation' '//.smithers/flows:coding' '//.smithers/flows:codingConfigBun' '//.smithers/flows:codingHostBundle' '//.smithers/flows:codingNative' '//.smithers/flows:codingPolicy' '//.smithers/flows:codingRuntime' '//.smithers/flows:coverageSnapshotFormat' '//.smithers/flows:customerJourneyCli' '//.smithers/flows:customerOnboardingEval' '//.smithers/flows:exampleVerify' '//.smithers/flows:issueSweep' '//.smithers/flows:issueSweepRunner' '//.smithers/flows:issueSweepVm' '//.smithers/flows:issuesFileTree' '//.smithers/flows:landFarm' '//.smithers/flows:memory' '//.smithers/flows:provider' '//.smithers/flows:quality' '//.smithers/flows:recording' '//.smithers/flows:testCoverage' '//.smithers/flows:wiki' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    sites)
+      pnpm exec smthrs test '//apps/sh:test' '//apps/sh:canaryCheck' '//apps/sh:openSourceTest' '//apps/ci-site:test' '//apps/factory-site:test' '//apps/bazel-site:links' '//apps/patterns-site:links' '//demos:test' '//demos:check' '//demos:lint' '//evals/authoring:validatorTest' '//:fuzz' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
     flows-lint)
       pnpm exec smthrs lint '//.smithers/flows/...' --known-red '.github/ci-known-red.json' --verbose
       ;;
@@ -650,6 +658,12 @@ run_gate() {
     research)
       pnpm exec smthrs ci '//apps/research/...' --known-red '.github/ci-known-red.json' --verbose
       ;;
+    mvp-static)
+      pnpm exec smthrs test '//apps/mvp:typecheck' '//apps/mvp:lint' '//apps/mvp:failureLintTests' '//apps/mvp:workerIoLintTests' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    vibelang-app)
+      pnpm exec smthrs test '//apps/vibelang:typecheck' '//apps/vibelang:test' --jobs 2 --known-red '.github/ci-known-red.json' --verbose
+      ;;
     site)
       pnpm exec smthrs ci '//apps/site/...' --known-red '.github/ci-known-red.json' --verbose
       ;;
@@ -662,8 +676,11 @@ run_gate() {
     review-check)
       pnpm exec smthrs build '//.smithers/flows/review/seeded-bugs:check' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    platform-drift)
-      pnpm exec smthrs lint '//:platformCi' --known-red '.github/ci-known-red.json' --verbose
+    drift-generated)
+      pnpm exec smthrs lint '//...:fmt' '//:targetIndex' '//:factoryProjection' '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
+      ;;
+    drift-hygiene)
+      pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' '//packages/repo-targets:trackedHygiene' '//:driftCi' '//:platformCi' '//:ci' --known-red '.github/ci-known-red.json' --verbose
       ;;
     workflow-drift)
       pnpm exec smthrs lint '//:ci' --known-red '.github/ci-known-red.json' --verbose
@@ -679,23 +696,8 @@ run_gate() {
       fi
       pnpm exec smthrs lint '//:targetIndex' --known-red '.github/ci-known-red.json' --verbose
       ;;
-    fmt)
-      pnpm exec smthrs lint '//...:fmt' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    docs-drift)
-      pnpm exec smthrs lint '//:docsDrift' --known-red '.github/ci-known-red.json' --verbose
-      ;;
     api-baseline)
       pnpm exec smthrs build '//.smithers/flows:apiBaseline' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    conflict-markers)
-      pnpm exec smthrs lint '//packages/repo-targets:conflictMarkers' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    tracked-hygiene)
-      pnpm exec smthrs lint '//packages/repo-targets:trackedHygiene' --known-red '.github/ci-known-red.json' --verbose
-      ;;
-    drift-ci)
-      pnpm exec smthrs lint '//:driftCi' --known-red '.github/ci-known-red.json' --verbose
       ;;
     tui)
       native_jj_export
@@ -728,38 +730,38 @@ run_gate() {
       pnpm exec smthrs test '//packages/smithers:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-2)
-      pnpm exec smthrs test '//packages/ci:testNative' '//packages/effect-electric:*' '//packages/effect-tanstack-db:*' '//packages/smithers/agent/chain:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/build:*' '//packages/smithers/mcp:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/ci:testNative' '//packages/effect-code-storage:*' '//packages/smithers/agent/chain:*' '//packages/smithers/flows/core:*' '//packages/smithers/gateway:*' '//packages/smithers/mcp:*' '//packages/smithers/ui/ui-css:*' '//packages/smithers/ui/ui-styleguide:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-3)
-      pnpm exec smthrs test '//packages/ci:testRest' '//packages/smithers/agent/registry:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/ui/views:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/ci:launcherBuild' '//packages/ci:testRest' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/app-state:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/jj-wasm:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/platform-bun:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-4)
-      pnpm exec smthrs test '//packages/ci:launcherBuild' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/regression:*' '//packages/smithers/agent/scorers:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' '//packages/smithers/ui/repo-view:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/ci:circular' '//packages/rpc:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/harness/benchmarks/harbor:*' '//packages/smithers/agent/regression:*' '//packages/smithers/build/build-cli:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/platform-node:*' '//packages/smithers/flows:*' '//packages/smithers/ui/repo-view:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-5)
-      pnpm exec smthrs test '//packages/ci:testReplay' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/model:*' '//packages/smithers/flows/crypto:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/migrate:*' '//packages/smithers/ui/terminal-frame:*' '//packages/smthrs-deprecation:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/ci:testReplay' '//packages/errors:*' '//packages/smithers/agent/harness/benchmarks/swebench:*' '//packages/smithers/agent/integrations:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/build/infra:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/merge-queue:*' '//packages/smithers/flows/platform-cloudflare:*' '//packages/smithers/migrate:*' '//packages/testing:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-6)
-      pnpm exec smthrs test '//packages/effect-code-storage:*' '//packages/errors:*' '//packages/smithers/build/infra:*' '//packages/smithers/control:*' '//packages/smithers/flows/artifacts:*' '//packages/smithers/flows/core:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/flow:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/platform-bun:*' '//packages/smithers/ui/ui-styleguide:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/effect-electric:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/control:*' '//packages/smithers/flows/engine-store:*' '//packages/smithers/flows/jj:*' '//packages/smithers/flows/journal:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/ui/terminal-frame:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-7)
-      pnpm exec smthrs test '//packages/ci:circular' '//packages/fuzz:*' '//packages/smithers/agent/harness/benchmarks/ale:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/agent/triggers:*' '//packages/smithers/app-state:*' '//packages/smithers/build/targets:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/observability:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/ui/ui-css:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/smithers/agent/registry:*' '//packages/smithers/build/targets:*' '//packages/smithers/build:*' '//packages/smithers/flows/capability:*' '//packages/smithers/flows/engine:*' '//packages/smithers/flows/kernel:*' '//packages/smithers/flows/keys:*' '//packages/smithers/flows/platform-browser:*' '//packages/smithers/flows/secrets:*' '//packages/smithers/ui/views:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-8)
-      pnpm exec smthrs test '//packages/rpc:*' '//packages/smithers/agent/fs:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent:*' '//packages/smithers/flows/plan:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/gateway:*' '//packages/smithers/notifications:*' '//packages/smithers/ui:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/effect-tanstack-db:*' '//packages/smithers/agent/harness-detect:*' '//packages/smithers/agent/harness/benchmarks/cell-comparison:*' '//packages/smithers/agent/harness:*' '//packages/smithers/agent/model:*' '//packages/smithers/agent/std:*' '//packages/smithers/agent:*' '//packages/smithers/flows/run-store:*' '//packages/smithers/flows/sandbox:*' '//packages/smithers/notifications:*' '//packages/smithers/ui:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     packages-9)
-      pnpm exec smthrs test '//packages/ci:testCli' '//packages/repo-targets:*' '//packages/smithers/agent/evals:*' '//packages/smithers/agent/memory:*' '//packages/smithers/agent/model-host:*' '//packages/smithers/agent/std:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/canonical:*' '//packages/smithers/flows/plan-store:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
+      pnpm exec smthrs test '//packages/ci:testCli' '//packages/fuzz:*' '//packages/repo-targets:*' '//packages/smithers/agent/plugin:*' '//packages/smithers/app-core:*' '//packages/smithers/flows/database:*' '//packages/smithers/flows/patterns:*' '//packages/smithers/flows/step-cache:*' '//packages/smithers/flows/sync:*' '//packages/smithers/flows/time-travel:*' --jobs 2 --known-red '.github/ci-known-red.json' --skip-other-hosts --verbose
       ;;
     cloud-contract)
-      bun test ./.github/scripts/ci/cloud.test.ts
+      bun test ./.github/scripts/ci/cloud.test.ts ./.github/scripts/ci/environment-nix.test.ts
       ;;
     *)
-      local target
+      local target verb=test
       if target=$(release_target "$1"); then
         target="//.smithers/flows:$target"
       else
-        # The local shortcuts select one member of the repository plan.
+        # The local shortcuts select one member of a shared plan.
         case "$1" in
           canary-tests) target='//apps/sh:canaryTest' ;;
           debugger-tests) target='//apps/debugger:test' ;;
@@ -768,10 +770,16 @@ run_gate() {
           flows-coding-host-size) target='//.smithers/flows:codingHostSize' ;;
           flows-repository) target='//.smithers/flows:repository' ;;
           flows-fixtures) target='//.smithers/flows:fixtures' ;;
+          fmt) verb=lint target='//...:fmt' ;;
+          docs-drift) verb=lint target='//:docsDrift' ;;
+          conflict-markers) verb=lint target='//packages/repo-targets:conflictMarkers' ;;
+          tracked-hygiene) verb=lint target='//packages/repo-targets:trackedHygiene' ;;
+          drift-ci) verb=lint target='//:driftCi' ;;
+          platform-drift) verb=lint target='//:platformCi' ;;
           *) echo "Unknown Cloud CI gate: $1" >&2; return 2 ;;
         esac
       fi
-      pnpm exec smthrs test "$target" --known-red '.github/ci-known-red.json' --verbose
+      pnpm exec smthrs "$verb" "$target" --known-red '.github/ci-known-red.json' --verbose
       ;;
   esac
 }

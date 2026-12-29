@@ -28,7 +28,8 @@ export default defineConfig({
           },
           url: "http://127.0.0.1:4173/api/session",
           reuseExistingServer: false,
-          timeout: 60_000,
+          // A cold VibeLang cache compiles the whole server first: about 40 s alone, plus the build.
+          timeout: 180_000,
         },
       }),
 })

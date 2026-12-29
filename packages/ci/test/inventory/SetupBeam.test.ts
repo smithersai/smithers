@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readSetup } from "../../src/inventory/Setup.vibe"
+import { needsItsRunner, readSetup } from "../../src/inventory/Setup.vibe"
 
 const uses = "erlef/setup-beam@v1"
 const pin = "0123456789abcdef0123456789abcdef01234567"
@@ -44,6 +44,22 @@ describe("readSetup for Beam", () => {
     })
   })
 
+  it("reads the newest release of a series and a value nested in the matrix", () => {
+    const otp = "${{ matrix.pair.otp }}"
+    for (
+      const [version, elixir] of [["27.x", "1.17.x"], ["27.3.x", "1.x"], [otp, "${{matrix.pair.elixir}}"]] as const
+    ) {
+      expect(readSetup(uses, { "otp-version": version, "elixir-version": elixir })).toEqual({
+        tools: [{ name: "beam", version }, { name: "elixir", version: elixir }]
+      })
+    }
+    expect(readSetup("shivammathur/setup-php@v2", { "php-version": "8.x" })).toEqual({
+      tools: [{ name: "php", version: "8.x" }]
+    })
+    expect(readSetup("shivammathur/setup-php@v2", { "php-version": "${{ matrix.php.version }}" })?.problem)
+      .toBeUndefined()
+  })
+
   it("rejects related actions with missing or unreviewed refs", () => {
     for (
       const action of [
@@ -64,7 +80,22 @@ describe("readSetup for Beam", () => {
     }
   })
 
-  it("requires a mapping with an OTP version and rejects every extra option", () => {
+  it("keeps strict matching, rebar3 and Gleam versions with OTP", () => {
+    const strict = { "version-type": "strict" }
+    const setup = readSetup(uses, { "otp-version": "28.3.1", "elixir-version": "1.20.1", ...strict })
+    expect(setup).toEqual({
+      tools: [{ name: "beam", version: "28.3.1", with: strict }, { name: "elixir", version: "1.20.1" }]
+    })
+    expect(needsItsRunner(setup!.tools[0]!)).toBe(false)
+    const more = { "gleam-version": "1.16.0", "rebar3-version": "3.24" }
+    const [beam] = readSetup(uses, { "otp-version": "28", ...more })!.tools
+    expect(beam).toEqual({ name: "beam", version: "28", with: more })
+    expect(needsItsRunner(beam!)).toBe(true)
+    expect(readSetup(uses, { "otp-version": "28", "rebar3-version": "nightly" })).toEqual(invalid)
+    expect(readSetup(uses, { "otp-version": "28", "version-type": "exact" })).toEqual(invalid)
+  })
+
+  it("requires a mapping with an OTP version and rejects every unread option", () => {
     for (const inputs of [undefined, null, false, "27", [], ["27"], {}, { "elixir-version": "1.18.4" }]) {
       expect(readSetup(uses, inputs)).toEqual(invalid)
     }
@@ -129,7 +160,10 @@ describe("readSetup for Beam", () => {
         "27..3",
         "27.",
         "v27",
-        "27.x",
+        "x",
+        "27.x.1",
+        "27.X",
+        "027.x",
         ">=27",
         "latest",
         "27 28",
@@ -145,7 +179,8 @@ describe("readSetup for Beam", () => {
         "${{ matrix.otp || '27' }}",
         "${{ format('{0}', matrix.otp) }}",
         "${{ matrix['otp'] }}",
-        "${{ matrix.versions.otp }}",
+        "${{ matrix.versions..otp }}",
+        "${{ matrix.versions.0 }}",
         "${{ matrix.* }}",
         "${{ matrix.27 }}",
         "${{ matrix. }}",

@@ -107,13 +107,25 @@ it("validates reusable inputs and accepts scalar and list trigger forms", () => 
       [{ count: 2, extra: true }, "undeclared"],
       [["x"], "must be a mapping"],
       [{ count: "${{ github.sha }}" }, "known only while"],
-      [{ count: "${{ vars.N }}" }, "must be a number"]
+      [{ count: "${{ secrets.N }}" }, "must be a number"]
     ] as const
   ) {
     const result = call(given, { on, jobs })
     expect(result).toHaveLength(1)
     expect(result[0]?.unsupported.some((entry) => entry.detail.includes(why))).toBe(true)
   }
+  // A value only the running workflow knows is no mistake in the file. It keeps out the jobs that read it.
+  const pending = call({ count: "${{ vars.N }}", label: "${{ vars.LABEL }}" }, {
+    on,
+    jobs: {
+      ...jobs,
+      reads: { steps: [{ run: "echo ${{ inputs.label }}" }] },
+      gated: { if: "inputs.count > 1", steps: [] }
+    }
+  })
+  expect(pending.map((job) => job.unsupported.map((entry) => entry.feature)))
+    .toEqual([[], [], ["expression"], ["condition"]])
+  expect(pending[2]?.unsupported[0]?.detail).toContain("workflow input label is vars.LABEL, and ")
   expect(
     call({}, { on: { workflow_call: { inputs: { bad: null, invalid: { type: "unknown" } } } }, jobs })[0]?.unsupported
   ).toHaveLength(2)

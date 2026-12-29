@@ -1,0 +1,42 @@
+.fs .reader { grid-template-columns: 210px minmax(0,710px); margin-inline: auto; max-width: 1030px; padding-inline: 16px }
+.fs .outline { padding: 0; border: 0; display: grid; gap: 2px; justify-content: stretch }
+.fs nav.outline a, .fs .jump a { display: block; padding: 10px 14px; color: var(--muted); font-weight: 480; min-height: 40px; border-left: 1px solid var(--line) }
+.fs :is(nav.outline,.jump) a[aria-current] { color: var(--green); border-left: 2px solid; background: var(--soft) }
+.fs .docs { font-size: 17px; line-height: 1.62 }
+.fs .docs a:not(.jump a) { color: var(--green); text-decoration: underline; text-decoration-thickness: 1px }
+.fs .docs a:hover { text-decoration-thickness: 2px }
+.fs .docs h2 { margin-top: 1.65em }
+.fs .docs h3 code { background: none; padding: 0 }
+.fs .docs li p { margin-block: 0 }
+.fs .docs :not(pre) > code { box-decoration-break: clone; line-height: 1.4 }
+.fs .docs code.command { display: inline-block; max-width: calc(100% - .8em) }
+.fs .docs pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.fs .docs pre code { font-size: inherit; letter-spacing: -.02em }
+.fs .docs .line { display: inline-block; vertical-align: top; width: 100% }
+.fs .docs .sh .line { padding-left: 2ch }
+.fs .docs .sh .line:not(.comment)::before { content: "$ "; color: var(--panel-prompt); margin-left: -2ch }
+.fs .docs pre .word { display: inline-block; max-width: 100% }
+.fs .docs .tree .line { padding-left: 4ch; text-indent: -4ch }
+.fs .docs .tree .word { text-indent: 0 }
+.fs .docs .table-wrap { overflow-x: auto }
+.fs .docs .table-wrap + p { text-wrap: balance; color: var(--muted); font-size: 14px }
+
+.fs .docs pre:has(+ pre.text) { margin-bottom: 0; border-radius: var(--r-1) var(--r-1) 0 0 }
+.fs .docs pre.text { background: var(--surface); color: var(--lead); border: 1px solid var(--line) }
+.fs .docs pre + pre.text { margin-top: 0; border-radius: 0 0 var(--r-1) var(--r-1) }
+.fs .docs table { display: table }
+.fs .docs :is(td,th) { min-width: 0; overflow-wrap: anywhere }
+.fs .docs tr > :last-child { padding-right: 0 }
+.fs .docs td code { background: none; padding: 0 }
+
+@media (max-width: 960px) {
+  .fs .outline { display: none }
+  .fs .reader { max-width: 740px }
+  .fs .jump { margin-top: 0; border-top: 0; padding-top: 0 }
+}
+@media (max-width: 560px) {
+  .fs .docs { font-size: 16px }
+  .fs .docs :is(td,th) { padding-right: 8px; font-size: 13px }
+  .fs .docs pre { padding: 14px; font-size: 13px }
+  .fs .docs td code { line-height: 1.35 }
+}

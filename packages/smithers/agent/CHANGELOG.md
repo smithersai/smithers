@@ -2,7 +2,23 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Show the return fields of list and search calls. The shell example is now a complete JavaScript cell.
+
+- Code Mode keeps the request in a user message across cells. A host that provides the shell flow also supplies an example call.
+
+- Workspace cells now see the object that each standard file and shell call
+  accepts. In particular, `apply_patch` takes `{ input: patch }`.
+
 ### Added
+
+- Hosts that measure a live tree without snapshots can now pass
+  `mutations: "irreversible"` to `StandardFlows.filesystem`. Use
+  `Agent.Options.frameScopedReads` to limit reuse of reads that can see
+  paths outside the measurement.
+
+- The default agent runs code cells with a short transcript. Hosts can omit the registry and supply an optional `authorize` callback. Bind the platform digest and secure random services when using `Agent.run` directly.
 
 - Add Estimate, EstimateMonitor, and SideQuestion namespaces for pre-flight resource estimation with turn count, token usage, and wall-clock time tracking.
 
@@ -48,6 +64,12 @@
   failure crossing a span opened inside a step records only its tag and code.
 
 ### Fixed
+
+- `AgentSession` and markdown children resolve their fallback seats on demand
+  too. A launch checks only the first seat of the list, so a backup with no
+  credential no longer refuses a run whose primary works, and a child no
+  longer fails with `flow_failed` over a backup it never needed. A run that
+  needed the backup reports it as `AgentAction` does (#5473).
 
 - Refuse a new retry after the engine stopped an irreversible action without
   a key, including retries from an earlier step.

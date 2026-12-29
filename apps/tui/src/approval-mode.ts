@@ -3,10 +3,7 @@ export type Mode = "ask" | "all" | "deny"
 
 export const environmentKey = "SMITHERS_TUI_APPROVE"
 
-/**
- * Every call runs unasked by default. `--approve` (winning) or
- * `SMITHERS_TUI_APPROVE` set to `ask` or `deny` turns the gate on.
- */
+/** Optional workspace actions ask interactively and default to denied in print mode. */
 export const mode = (
   env: Readonly<Record<string, string | undefined>>,
   options: { readonly print: boolean; readonly flag?: string | undefined }
@@ -14,7 +11,7 @@ export const mode = (
   const [value, name, joiner] = options.flag !== undefined
     ? [options.flag, "--approve", " "]
     : [env[environmentKey], environmentKey, "="]
-  if (value === undefined || value === "") return "all"
+  if (value === undefined || value === "") return options.print ? "deny" : "ask"
   if (value !== "ask" && value !== "all" && value !== "deny") {
     return { error: `${name} must be ask, all or deny` }
   }
@@ -24,7 +21,7 @@ export const mode = (
 
 /**
  * Whether `all` was asked for by name, with `--approve all` or
- * `SMITHERS_TUI_APPROVE=all`, rather than reached by default. Only a named
+ * `SMITHERS_TUI_APPROVE=all`. Only a named
  * `all` lets a wrapped vendor worker bypass its own permissions and sandbox.
  */
 export const explicitAll = (

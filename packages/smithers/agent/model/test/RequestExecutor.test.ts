@@ -2412,6 +2412,28 @@ describe("RequestExecutor", () => {
       expect(span.name).toContain(`POST ${redactedUrl}`)
     })
 
+    it("hands a host's span namer the template a newer Effect passes beside the request", async () => {
+      type Namer = (...args: [HttpClientRequest.HttpClientRequest, ...Array<unknown>]) => string
+      const received: Array<Parameters<Namer>> = []
+      const { telemetry } = await traced(
+        (attempted) =>
+          Effect.gen(function*() {
+            // The tested Effect passes the request alone. Call the namer as Effect 4.2 does.
+            const name: Namer = yield* HttpClient.SpanNameGenerator
+            name(attempted, { template: "/v1/:resource" })
+            return response(attempted, { status: 200, body: "{}" })
+          }),
+        (...args: Parameters<Namer>) => {
+          received.push(args)
+          return args[0].method
+        }
+      )
+
+      expect(received.at(-1)?.slice(1)).toEqual([{ template: "/v1/:resource" }])
+      expect(received.at(-1)?.[0].url).toBe(redactedUrl)
+      for (const secret of secrets) expect(telemetry).not.toContain(secret)
+    })
+
     it("records a defect on the span as its class name alone, and fails the caller with it", async () => {
       const defect = new Error("client bug")
       const { exit, spanFailure } = await traced(() => Effect.die(defect))
@@ -3159,5 +3181,33 @@ describe("response start", () => {
     const failure = expectModelError(error)
     expect(failure.code).toBe("transport")
     expect(failure.retryable).toBe(true)
+  })
+
+  it.each([
+    ["http://localhost:8080/v1/chat/completions", 300_000],
+    ["http://127.0.0.1:8080/v1/chat/completions", 300_000],
+    ["http://[::1]:8080/v1/chat/completions", 300_000],
+    ["https://localhost.example.com/v1/chat/completions", 60_000],
+    ["https://127.0.0.1.example.com/v1/chat/completions", 60_000]
+  ])("waits for a slow local server and not for a remote one: %s", async (url, bound) => {
+    let settled = false
+    const never = HttpClient.make(() => Effect.never)
+    const error = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const executor = yield* RequestExecutor.makeWith(RequestExecutor.fixed(never), { maxRetries: 0 })
+          const fiber = yield* execute(executor, Request.post(url)).pipe(
+            Effect.flip,
+            Effect.tap(() => Effect.sync(() => (settled = true))),
+            Effect.forkChild
+          )
+          yield* TestClock.adjust(bound - 1)
+          expect(settled).toBe(false)
+          yield* TestClock.adjust(1)
+          return yield* Fiber.join(fiber)
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(HttpClient.TracerDisabledWhen, () => true))
+      )
+    )
+    expect(expectModelError(error).message).toContain(`within ${bound / 1000} s`)
   })
 })

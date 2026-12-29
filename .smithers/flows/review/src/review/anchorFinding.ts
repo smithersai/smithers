@@ -43,8 +43,12 @@ function normalizeCodeLine(value: string) {
   return value.trim().replace(/^[+-]/, "").trim()
 }
 
+/** A snippet's lines without leading or trailing blanks; interior blanks stay, because the diff has them too. */
 function splitAndNormalizeCode(value: string) {
-  return value.split("\n").map(normalizeCodeLine).filter(Boolean)
+  const lines = value.split("\n").map(normalizeCodeLine)
+  while (lines[0] === "") lines.shift()
+  while (lines.at(-1) === "") lines.pop()
+  return lines
 }
 
 function extractSideLines(hunk: Hunk, newSide: boolean): Array<IndexedLine> {

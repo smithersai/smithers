@@ -118,8 +118,14 @@ process.stdout.write(JSON.stringify({ refused, deceptive, imports: globalThis.re
     encoding: "utf8",
     timeout: 60_000
   }))
-  assert.match(result.refused, /coding host does not provide "@smthrs\/unbundled"/)
-  assert.match(result.deceptive, /coding host does not provide "@smthrs\/unbundled\/evil\/package.json"/)
+  // Node passes the requested specifier to its loader. Bun resolves both
+  // requests to index.js and reports the name of the owning package.
+  const refusal = (name: string) => `The coding host does not provide "${name}"; import one of its public entry points`
+  assert.equal(result.refused, refusal("@smthrs/unbundled"))
+  assert.equal(
+    result.deceptive,
+    refusal("Bun" in globalThis ? "@smthrs/unbundled" : "@smthrs/unbundled/evil/package.json")
+  )
   assert.equal(result.imports, 0)
   assert.equal(result.data, "@smthrs/unbundled", "package metadata remains repository data")
   assert.equal(result.ordinary, "pinned dependency", "ordinary dependencies resolve from the source checkout")

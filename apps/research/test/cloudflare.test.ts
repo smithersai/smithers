@@ -20,6 +20,8 @@ interface Snapshot {
   tree: Tree | null
   findings: { claim: string; url: string; score: number; sightings: number }[]
   rounds: { stage: string; received: number; failed: number }[]
+  answer: unknown
+  answers: { run: string; outcome: string; searched: number }[]
 }
 
 // Fixed model transcripts at the network boundary. The worker, provider codec, ModelStep,
@@ -209,6 +211,15 @@ test("Cloudflare cron admits once, streams rankings and synthesizes closed child
   assert.equal(second.tree?.leads[0]?.status, "finished")
   assert.deepEqual(reviews, [0, 1, 0])
   await tick(3000)
+  // A closed question still rereads its sources. It has none to reread here, so the pass costs nothing.
+  const closed = async (): Promise<Snapshot> => {
+    const data = await read()
+    if (!data.active && data.answers[0]?.run === "research-3000") return data
+    await pause(50)
+    return closed()
+  }
+  const last = await closed()
+  assert.deepEqual([last.answers[0]?.outcome, last.answers[0]?.searched, last.answer], ["unsupported", 0, null])
   assert.equal(requests.length, 114)
   const searches = requests.filter((r) => r.tools)
   assert.equal(new Set(searches.map((r) => r.input[0]?.content[0]?.text)).size, 105)

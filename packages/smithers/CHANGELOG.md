@@ -4,6 +4,8 @@
 
 ### Added
 
+- The terminal now journals code cells in SQLite. Use `--plugin workspace` for project tools or `--plugin supervised` for the coordinator and workers.
+
 - Use `smthrs code` or `smthrs tui` with `--record` to print the latest
   session's change record as a single JSON document without a model call.
   The launcher accepts an optional `record` flag. Existing callers can
@@ -112,6 +114,8 @@
   of serving the retired `list_flows`/`run_flow` tools.
 
 ### Fixed
+
+- When continuing a stopped turn, the terminal keeps one cell in bare Code Mode or two with the workspace plugin. The full journal stays on disk.
 
 - Local `runs list` and `runs show` flag an exited worker while preserving the
   recorded status. When an irreversible write has no receipt, `runs resume`

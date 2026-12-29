@@ -67,8 +67,14 @@ const alarm = (object: Effect.Success<ReturnType<typeof started>>) =>
     Effect.map(([writes, [written, outcome]]) => ({ writes, events: written.events, outcome }))
   )
 
+/**
+ * A drive of two steps. A step that begins more than a second after the run's
+ * last heartbeat writes one more, so a slow machine may add one for each.
+ */
+const driveTransactions = [10, 11, 12]
+
 describe.skipIf(!Postgres.direct.available)(`one alarm's writes over ${Postgres.direct.label}`, () => {
-  it.live("one alarm of a not-found clone, on an installed schema, writes in 14 transactions, none schema-wide", () => {
+  it.live("one alarm of a not-found clone, on an installed schema, writes in 10 transactions, none schema-wide", () => {
     const schema = Postgres.freshSchema()
     const counter = { transactions: 0 }
     return Effect.gen(function*() {
@@ -85,9 +91,10 @@ describe.skipIf(!Postgres.direct.available)(`one alarm's writes over ${Postgres.
       expect(writes.transactions).toBe(counter.transactions)
       expect(writes.schemaWide).toBe(0)
       // One per entry wrote 38. The node records ride with the run's next
-      // write: what is left is admission, claim, activation, the resume, each
-      // step's heartbeat, start, pre-image and finish, and the settlement.
-      expect(counter.transactions).toBe(14)
+      // write: what is left is admission, claim, activation, the resume, the
+      // plan record, each step's start and finish, and the settlement. A step
+      // commits its pre-image with its start.
+      expect(driveTransactions).toContain(counter.transactions)
     }).pipe(Effect.ensuring(Effect.promise(() => Postgres.dropSchema(schema))))
   })
 
@@ -131,7 +138,7 @@ describe.skipIf(!Postgres.direct.available)(`one alarm's writes over ${Postgres.
       for (const each of yield* Fiber.join(running)) {
         expect(each.outcome._tag).toBe("Settled")
         expect(each.events).toBe(38)
-        expect(each.writes.transactions).toBe(14)
+        expect(driveTransactions).toContain(each.writes.transactions)
         expect(each.writes.schemaWide).toBe(0)
       }
     }).pipe(Effect.scoped, Effect.ensuring(Effect.promise(() => Postgres.dropSchema(schema))))

@@ -347,6 +347,151 @@ describe("artifact and entry publication frontiers", () => {
       }).pipe(Effect.provide(Layer.mergeAll(TestStores.layer(), jj, boundary)), Effect.scoped)
     ))
 
+  // A drive that reports which outermost transaction each store write joined.
+  const observed = (options: {
+    readonly shared?: boolean
+    readonly put?: (cache: CacheStore.Service) => CacheStore.Service["put"]
+    readonly emitDurable?: (journal: Journal.Service) => Journal.Service["emitDurable"]
+  }) =>
+    Effect.gen(function*() {
+      const cache = yield* CacheStore.CacheStore
+      const attempts = yield* AttemptStore.AttemptStore
+      const journal = yield* Journal.Journal
+      const local = ArtifactStore.makeMemory()
+      yield* local.put(bytes)
+      const steps: Array<string> = []
+      const put = options.put?.(cache) ?? cache.put
+      let depth = 0
+      let transactions = 0
+      const drive = (execute: ActionPersistence.Dependencies["execute"]) =>
+        dispatch(execute).pipe(
+          Effect.provideService(Journal.Journal, {
+            ...journal,
+            ...(options.emitDurable === undefined ? {} : { emitDurable: options.emitDurable(journal) }),
+            transact: (body, writeOptions) =>
+              Effect.suspend(() => {
+                if (depth++ === 0) transactions++
+                return journal.transact(body, writeOptions)
+              }).pipe(Effect.ensuring(Effect.sync(() => {
+                depth--
+              })))
+          }),
+          Effect.provideService(AttemptStore.AttemptStore, {
+            ...attempts,
+            finish: (row, owner) =>
+              Effect.suspend(() => {
+                steps.push(`finish in ${transactions}`)
+                return attempts.finish(row, owner)
+              })
+          }),
+          Effect.provideService(CacheStore.CacheStore, {
+            ...cache,
+            put: (entry) =>
+              Effect.suspend(() => {
+                steps.push(`cache in ${transactions}`)
+                return put(entry)
+              })
+          }),
+          options.shared !== true ? (effect) => effect : Effect.provideService(ArtifactSync.ArtifactSync, {
+            ...ArtifactSync.make({ local, remote: ArtifactStore.makeMemory() }),
+            publish: () =>
+              Effect.sync(() => {
+                steps.push(depth === 0 ? "publish outside" : "publish inside")
+              })
+          })
+        )
+      const events = Effect.map(
+        journal.entries({ runId: "publication" as never, limit: 50 }),
+        (page) =>
+          page.entries.map((entry) =>
+            (entry.payload as { action?: string }).action ?? entry.eventType.split(".").at(-1)
+          )
+      )
+      const attempt = attempts.get({ runId: "publication", stepKeyDigest: sha256("publication"), attempt: 1 })
+      return { attempt, cached: cache.get(sha256("publication")), drive, events, steps }
+    })
+  const withLocalStores = <A, E>(
+    body: Effect.Effect<
+      A,
+      E,
+      Layer.Success<ReturnType<typeof TestStores.layer>> | Effect.Services<ReturnType<typeof dispatch>>
+    >
+  ) =>
+    withCrypto(
+      Effect.andThen(activate("publication"), body).pipe(
+        Effect.provide(Layer.mergeAll(TestStores.layer(), jj, boundary)),
+        Effect.scoped
+      )
+    )
+
+  it.effect("commits a completion and its cache row together when no shared tier has to publish first", () =>
+    withLocalStores(Effect.gen(function*() {
+      const { drive, events, steps } = yield* observed({})
+      expect(yield* drive(() => Effect.succeed("settled"))).toBe("settled")
+      expect(steps).toEqual(["finish in 2", "cache in 2"])
+      expect(yield* events).toEqual([
+        "attempt-started",
+        "snapshot-identified",
+        "attempt-finished",
+        "recorded",
+        "admitted"
+      ])
+    })))
+
+  it.effect("publishes artifacts between the completion and its cache row when a shared tier is configured", () =>
+    withLocalStores(Effect.gen(function*() {
+      const { drive, steps } = yield* observed({ shared: true })
+      expect(yield* drive(() => Effect.succeed("settled"))).toBe("settled")
+      expect(steps).toEqual(["finish in 2", "publish outside", "cache in 3"])
+    })))
+
+  it.effect("a cache row that cannot commit leaves the completion it joined durable", () =>
+    withLocalStores(Effect.gen(function*() {
+      const broken = new CacheStore.CacheStoreError({ code: "persistence_failed", message: "cache unavailable" })
+      const { attempt, cached, drive, events, steps } = yield* observed({ put: () => () => Effect.fail(broken) })
+      expect(yield* drive(() => Effect.succeed("settled"))).toBe("settled")
+      expect(steps).toEqual(["finish in 2", "cache in 2", "cache in 3"])
+      expect(Option.getOrThrow(yield* attempt)).toMatchObject({ state: "succeeded", outcome: "settled" })
+      expect(yield* cached).toEqual(Option.none())
+      // The row's own provenance rolled back with it, and the refusal is journaled.
+      expect(yield* events).toEqual(["attempt-started", "snapshot-identified", "attempt-finished", "unpublished"])
+      expect(yield* dispatch(() => Effect.die("body repeated"))).toBe("settled")
+      expect(Option.getOrThrow(yield* cached)).toMatchObject({ result: "settled" })
+    })))
+
+  it.effect("records a cache row by itself when it could not join the completion", () =>
+    withLocalStores(Effect.gen(function*() {
+      const busy = new CacheStore.CacheStoreError({ code: "persistence_failed", message: "cache busy" })
+      let refused = false
+      const { cached, drive, events, steps } = yield* observed({
+        put: (cache) => (entry) =>
+          Effect.suspend(() => {
+            if (refused) return cache.put(entry)
+            refused = true
+            return Effect.fail(busy)
+          })
+      })
+      expect(yield* drive(() => Effect.succeed("settled"))).toBe("settled")
+      expect(steps).toEqual(["finish in 2", "cache in 2", "cache in 3"])
+      expect(Option.getOrThrow(yield* cached)).toMatchObject({ result: "settled" })
+      expect((yield* events).slice(3)).toEqual(["recorded", "admitted"])
+    })))
+
+  it.effect("a journal failure beside the completion is raised after the completion is durable", () =>
+    withLocalStores(Effect.gen(function*() {
+      const { attempt, cached, drive } = yield* observed({
+        emitDurable: (journal) => (input, emitter) =>
+          (input.payload as { action?: string }).action === "admitted"
+            ? Effect.fail(new Journal.JournalError({ code: "sink_failed", message: "journal unavailable" }))
+            : journal.emitDurable(input, emitter)
+      })
+      expect(yield* Effect.flip(drive(() => Effect.succeed("settled")))).toMatchObject({ code: "sink_failed" })
+      expect(Option.getOrThrow(yield* attempt)).toMatchObject({ state: "succeeded", outcome: "settled" })
+      expect(yield* cached).toEqual(Option.none())
+      expect(yield* dispatch(() => Effect.die("body repeated"))).toBe("settled")
+      expect(Option.getOrThrow(yield* cached)).toMatchObject({ result: "settled" })
+    })))
+
   it.effect("a transient host refusal preserves a legacy completion without a finish timestamp", () =>
     withCrypto(
       Effect.gen(function*() {

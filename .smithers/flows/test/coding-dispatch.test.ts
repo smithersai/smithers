@@ -148,7 +148,7 @@ const agentHost = (
         registry,
         flows,
         limits: { memoryBytes: 128 * 1024 * 1024, steps: 25_000_000, calls: 8 },
-        capabilityEnvelope: flows.length === 0 ? [] : [new CapabilityPattern({ action: "*", resource: "*" })],
+        capabilityEnvelope: flows.length === 0 ? [] : [new CapabilityPattern({ action: "*", resource: "**" })],
         maxFrames: 6
       }
     })

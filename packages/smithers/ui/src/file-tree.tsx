@@ -192,6 +192,7 @@ function FileTreeLevel(props: LevelProps) {
           <div className="sui-file-tree-row" data-slot="file-tree-row" key={`file:${node.path}`}>
             <button
               title={node.path}
+              aria-current={active ? "true" : undefined}
               {...nodeButtonProps}
               type="button"
               className={cn("sui-file-tree-file", nodeClassName)}

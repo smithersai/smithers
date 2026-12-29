@@ -48,13 +48,20 @@ export const withRealFixture = <A, E>(
 ): Effect.Effect<A, E> =>
   Effect.acquireUseRelease(
     Effect.promise(async () => {
-      const directory = await mkdtemp(join(tmpdir(), prefix))
-      const repository = join(directory, "repository")
-      execFileSync("jj", ["git", "init", repository], { stdio: "ignore" })
+      // jj appends a 128-character operation ID under .jj/repo. Leave room
+      // for it even with a Windows runner's long temporary directory.
+      const directory = await mkdtemp(join(tmpdir(), process.platform === "win32" ? "tt-" : prefix))
+      const repository = join(directory, "r")
       const previousCwd = process.cwd()
       const previousEditor = process.env.JJ_EDITOR
+      try {
+        execFileSync("jj", ["git", "init", repository], { stdio: ["ignore", "ignore", "pipe"] })
+        process.chdir(repository)
+      } catch (error) {
+        await rm(directory, { recursive: true, force: true })
+        throw error
+      }
       process.env.JJ_EDITOR = "true"
-      process.chdir(repository)
       return { directory, repository, previousCwd, previousEditor }
     }),
     ({ directory, repository }) => body({ databaseFile: join(directory, "flows.sqlite"), directory, repository }),

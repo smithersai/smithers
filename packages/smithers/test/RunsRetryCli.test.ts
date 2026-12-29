@@ -201,13 +201,32 @@ export default Flow.make("parallel", {
     const runId: string = started.json.runId
     const writes = async () => (await readFile(log, "utf8")).trim().split("\n").sort()
     const once = ["Blocked", "First", "Second"]
+    let stopped: Awaited<ReturnType<typeof command>>
     try {
       await expect.poll(writes, { interval: 100, timeout: 60_000 }).toEqual(once)
     } finally {
-      const stopped = await command(["cancel", runId])
-      expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0)
+      // Checked after this block, so a failed poll is reported as itself.
+      stopped = await command(["cancel", runId])
     }
+    // The detached host can settle before or after the cancel returns. The
+    // receipt says which, and the exit status must match that receipt.
+    expect(stopped, stopped.stdout + stopped.stderr).toMatchObject(
+      stopped.json?._tag === "Terminal"
+        ? { code: 130, json: { _tag: "Terminal", runId, status: "cancelled" } }
+        : { code: 0, json: { _tag: "Accepted", runId } }
+    )
+    // An accepted cancel is only a request. The followed log ends once the
+    // host has committed the terminal status.
+    const followed = await command(["runs", "logs", runId, "--follow"])
+    expect(followed.code, followed.stdout + followed.stderr).toBe(0)
+    expect(followed.json.map((event: { readonly kind: string }) => event.kind)).toContain("control.run.cancelled")
     expect((await command(["runs", "show", runId])).json.status).toBe("cancelled")
+    // Now the host has settled first, so this cancel must answer Terminal.
+    const again = await command(["cancel", runId])
+    expect(again, again.stdout + again.stderr).toMatchObject({
+      code: 130,
+      json: { _tag: "Terminal", runId, status: "cancelled" }
+    })
     // A buggy retry would now finish and append all three writes again.
     await writeFile(release, "")
     for (const from of [[], ["--from", "Blocked"], ["--from", "First"]]) {

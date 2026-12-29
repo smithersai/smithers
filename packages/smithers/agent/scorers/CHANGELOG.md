@@ -8,6 +8,8 @@ are history, not the release that carries it.
 
 ## [Unreleased]
 
+## [1.0.0-rc.31] - 2026-12-29
+
 ### Fixed
 
 - `diffSize` and `touchedFiles` now handle quoted filenames followed by a

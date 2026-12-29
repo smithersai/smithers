@@ -67,6 +67,7 @@ const test = Smithers.Shell.Test({
     Smithers.glob("examples/**/*.vibe"),
     Smithers.file("package.json"),
     Smithers.file("PACKAGE.ts"),
+    Smithers.file("README.md"),
     Smithers.file("vitest.config.ts")
   ],
   timeout: "20m",

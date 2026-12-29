@@ -200,6 +200,9 @@ export const defaultMaxWaitSeconds = 3_600
  * tree that may since have changed. Inputs, outputs, and failures are the
  * same.
  *
+ * `mutations: "irreversible"` keeps reads sealed for a host that measures
+ * its tree but cannot restore a snapshot around a write.
+ *
  * `mutations: false` offers only `read`, `ls`, `glob` and `grep`, for a host
  * that has no way to apply an edit: a tool the host cannot run is never
  * offered.
@@ -210,15 +213,21 @@ export const defaultMaxWaitSeconds = 3_600
 export const filesystem = (
   services: Context.Context<FileSystem.FileSystem | Path.Path>,
   search: Search.Search = PortableSearch.make(services),
-  options?: { readonly remote?: boolean | undefined; readonly mutations?: boolean | undefined }
+  options?: { readonly remote?: boolean | undefined; readonly mutations?: boolean | "irreversible" | undefined }
 ): FlowBinding.Source => {
   const searchServices = Context.add(services, Search.Search, search)
-  const declared = <F extends { readonly effects: object }>(flow: F): F =>
-    options?.remote === true ? { ...flow, effects: { ...flow.effects, tier: "irreversible" } } : flow
+  const mutating = new Set<string>([Write.flow.name, Edit.flow.name, ApplyPatch.flow.name])
+  const declared = <F extends { readonly name: string; readonly effects: object }>(flow: F): F =>
+    options?.remote === true || (options?.mutations === "irreversible" && mutating.has(flow.name))
+      ? { ...flow, effects: { ...flow.effects, tier: "irreversible" } }
+      : flow
   const bindings = [
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Read.flow),
+        flow: {
+          ...declared(Read.flow),
+          description: "{path, offset?, limit?} returns {content, startLine, endLine, truncated}. Lines start at 1."
+        },
         handler: (input, call) => Read.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Read.activity,
@@ -228,7 +237,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Write.flow),
+        flow: {
+          ...declared(Write.flow),
+          description: "{path, content} creates or overwrites a UTF-8 file. Prefer edit for small changes."
+        },
         handler: (input, call) => Write.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Write.activity,
@@ -238,7 +250,11 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Edit.flow),
+        flow: {
+          ...declared(Edit.flow),
+          description:
+            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString}. Returns the edited hunk."
+        },
         handler: (input, call) => Edit.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
         activity: Edit.activity,
@@ -248,7 +264,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(ApplyPatch.flow),
+        flow: {
+          ...declared(ApplyPatch.flow),
+          description: "{input} takes a patch string starting with *** Begin Patch and ending with *** End Patch."
+        },
         handler: (input, call) =>
           ApplyPatch.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
@@ -259,7 +278,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Ls.flow),
+        flow: {
+          ...declared(Ls.flow),
+          description: "{path} returns {entries} with name and kind. Use path '.' for the working directory."
+        },
         handler: Ls.run,
         publicError: publicRefusal,
         activity: Ls.activity,
@@ -269,7 +291,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Glob.flow),
+        flow: {
+          ...declared(Glob.flow),
+          description: "{pattern, root?, limit?} finds files and returns {paths, truncated}."
+        },
         handler: Glob.run,
         publicError: publicSearchError,
         activity: Glob.activity,
@@ -279,7 +304,10 @@ export const filesystem = (
     ),
     FlowBinding.provide(
       FlowBinding.make({
-        flow: declared(Grep.flow),
+        flow: {
+          ...declared(Grep.flow),
+          description: "{pattern, root?, limit?, fixedStrings?} returns {matches} with file, line and text."
+        },
         handler: Grep.run,
         publicError: publicSearchError,
         activity: Grep.activity,
@@ -288,7 +316,6 @@ export const filesystem = (
       searchServices
     )
   ]
-  const mutating = new Set<string>([Write.flow.name, Edit.flow.name, ApplyPatch.flow.name])
   return FlowBinding.source(
     filesystemSource,
     options?.mutations === false ? bindings.filter((binding) => !mutating.has(binding.descriptor.name)) : bindings
@@ -364,7 +391,10 @@ export const shell = (
   FlowBinding.source(shellSource, [
     FlowBinding.provide(
       FlowBinding.make({
-        flow: Bash.flow,
+        flow: {
+          ...Bash.flow,
+          description: "{command} or {script, interpreter} returns {exitCode, stdout, stderr}."
+        },
         // Never route the coding terminal binding through Exec or Container.
         handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(
           Bash.name,

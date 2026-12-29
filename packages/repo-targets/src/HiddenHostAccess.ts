@@ -26,7 +26,9 @@
  * module every `getBuiltinModule` call is reported, and so are two shapes a
  * bundler resolves nothing for at all: a read of the ambient `process`, `Bun`
  * or `Deno` global (a free name, or a property of `globalThis`), and a
- * `node:` or `bun:` module specifier written as a string.
+ * `node:` or `bun:` module specifier written as a string. A specifier that is
+ * only compared, as in `name === "node:fs"` or `name.startsWith("node:")`, is
+ * not reported, because the comparison loads nothing.
  *
  * Node loads this module directly through type stripping, so it uses only
  * erasable TypeScript.
@@ -95,6 +97,21 @@ const hostGlobals: ReadonlySet<string> = new Set(["process", "Bun", "Deno"])
 
 /** A `node:` or `bun:` module specifier. */
 const hostModule = /^(?:node|bun):/
+
+const equality = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken
+])
+
+/** Whether a string is only compared: `name === "node:fs"` or `name.startsWith("node:")`. A comparison yields a boolean and loads nothing. */
+const isCompared = (node: ts.Node): boolean => {
+  const { parent } = node
+  if (ts.isBinaryExpression(parent)) return equality.has(parent.operatorToken.kind)
+  return ts.isCallExpression(parent) && parent.expression !== node &&
+    ts.isPropertyAccessExpression(parent.expression) && parent.expression.name.text === "startsWith"
+}
 
 const isGlobalObject = (node: ts.Expression): node is ts.Identifier =>
   ts.isIdentifier(node) && node.text === "globalThis"
@@ -213,7 +230,7 @@ export const hiddenHostAccess = (
     } else if (readsGlobalProperty(node, free)) {
       const module = governs()
       if (module !== undefined) report(node, "ambient-global", module)
-    } else if (ts.isStringLiteralLike(node) && hostModule.test(node.text)) {
+    } else if (ts.isStringLiteralLike(node) && hostModule.test(node.text) && !isCompared(node)) {
       const module = governs()
       if (module !== undefined) report(node, "host-module", module)
     }

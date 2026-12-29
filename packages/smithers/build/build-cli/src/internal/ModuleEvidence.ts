@@ -42,7 +42,7 @@ export const schemaVersion = "smthrs-module-evidence/1"
  * @since 1.0.0
  * @private
  */
-export const typescriptAdapterVersion = "smthrs-ts-compiler-evidence/1"
+export const typescriptAdapterVersion = "smthrs-ts-compiler-evidence/2"
 
 /**
  * Version tag for the additive Vite module graph evidence adapter.
@@ -475,7 +475,7 @@ const canonicalJson = (value: unknown): string =>
     const record = entry as Record<string, unknown>
     const sorted: Record<string, unknown> = {}
     for (const key of Object.keys(record).sort(byCodeUnit)) {
-      if (record[key] !== undefined) sorted[key] = record[key]
+      sorted[key] = record[key]
     }
     return sorted
   })
@@ -747,13 +747,12 @@ const resolveTypeScriptLibInfo = (): { readonly dir: string; readonly libs: Read
     // The native libraries belong to the pinned compiler's optional dependency.
     // Anchor lookup at its manifest so nested and hoisted installs agree.
     const compiler = req.resolve("typescript-7/package.json")
-    const platformPkg = findPackageJSON(`@typescript/typescript-${process.platform}-${process.arch}`, compiler)
-    if (platformPkg) {
-      dir = NodeFs.realpathSync(NodePath.join(NodePath.dirname(platformPkg), "lib"))
-      for (const name of NodeFs.readdirSync(dir)) {
-        const match = /^lib\.(.+)\.d\.ts$/i.exec(name)
-        if (match !== null) libs.add(match[1]!.toLowerCase())
-      }
+    // A host with no such package throws here, as a missing manifest does.
+    const platformPkg = findPackageJSON(`@typescript/typescript-${process.platform}-${process.arch}`, compiler)!
+    dir = NodeFs.realpathSync(NodePath.join(NodePath.dirname(platformPkg), "lib"))
+    for (const name of NodeFs.readdirSync(dir)) {
+      const match = /^lib\.(.+)\.d\.ts$/i.exec(name)
+      if (match !== null) libs.add(match[1]!.toLowerCase())
     }
   } catch {
     // Fallback lib set above stays valid when platform package layout differs.
@@ -1778,13 +1777,9 @@ export const collectTypeScriptEvidence = async (
       const missingTypes = new Set<string>()
       const missingLibs = new Set<string>()
       for (const diag of semanticDiags) {
-        if (diag.code === 2688) {
-          const m = /'([^']+)'/.exec(diag.text)
-          if (m !== null) missingTypes.add(m[1]!)
-        } else if (diag.code === 2726) {
-          const m = /'([^']+)'/.exec(diag.text)
-          if (m !== null) missingLibs.add(m[1]!)
-        }
+        const missing = diag.code === 2688 ? missingTypes : diag.code === 2726 ? missingLibs : undefined
+        // Both messages quote the one name that was not found.
+        if (missing !== undefined) { for (const [, name] of diag.text.matchAll(/'([^']+)'/g)) missing.add(name!) }
       }
 
       for (const ref of sf.typeReferenceDirectives) {
@@ -1826,15 +1821,17 @@ export const collectTypeScriptEvidence = async (
             typeOnly: true
           })
         } else {
-          const typesPkg = `@types/${ref.fileName}`
-          const matchedPkg = [...fileInfoByPath.values()].find(
-            (info): info is Extract<ProgramFileInfo, { readonly kind: "package" }> =>
-              info.kind === "package" && (info.packageName === typesPkg || info.packageName === ref.fileName)
-          )
-          if (matchedPkg !== undefined) {
+          // DefinitelyTyped publishes the types of `@scope/name` as `@types/scope__name`.
+          const typesPkg = `@types/${ref.fileName.replace(/^@([^/]+)\//, "$1__")}`
+          const provider = [...fileInfoByPath.values()].flatMap((info) =>
+            info.kind === "package" && (info.packageName === typesPkg || info.packageName === ref.fileName)
+              ? [info.packageName]
+              : []
+          ).slice(0, 1)
+          for (const packageName of provider) {
             edges.push({
               from: fromRel,
-              to: matchedPkg.packageName,
+              to: packageName,
               status: "package",
               kind: "compiler-triple-slash",
               specifier: ref.fileName,
@@ -1845,7 +1842,7 @@ export const collectTypeScriptEvidence = async (
               specifier: ref.fileName,
               status: "package",
               targets: [],
-              packageName: matchedPkg.packageName,
+              packageName,
               verifiedClosed: true,
               source: "typescript-compiler",
               typeOnly: true
@@ -1880,93 +1877,49 @@ export const collectTypeScriptEvidence = async (
       const visitedAst = new Set<ts.Node>()
       const fileIsExternalModule = hasTopLevelModuleSyntax(sf)
 
+      /** Records a specifier the source spells out. An expression, or what a syntax error left there, names no module. */
+      const probe = (node: ts.Node, isTypeOnly: boolean, kind: EvidenceEdgeKind): void => {
+        const specifier = literalStringOf(node)
+        if (specifier !== undefined) specifierProbes.push({ node, specifier, isTypeOnly, kind })
+      }
+
       const walkAst = (node: ts.Node): void => {
         if (visitedAst.has(node)) return
         visitedAst.add(node)
 
         if (ts.isImportDeclaration(node)) {
-          const text = literalStringOf(node.moduleSpecifier)
-          if (text !== undefined) {
-            const clause = node.importClause
-            const isTypeOnly = (node.kind as ts.SyntaxKind) === ts.SyntaxKind.JSImportDeclaration ||
-              clause !== undefined && (
-                  clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
-                  (clause.name === undefined &&
-                    clause.namedBindings !== undefined &&
-                    ts.isNamedImports(clause.namedBindings) &&
-                    clause.namedBindings.elements.length > 0 &&
-                    clause.namedBindings.elements.every((el) => el.isTypeOnly))
-                )
-            specifierProbes.push({ node: node.moduleSpecifier, specifier: text, isTypeOnly, kind: "compiler-module" })
-          }
+          const clause = node.importClause
+          const isTypeOnly = (node.kind as ts.SyntaxKind) === ts.SyntaxKind.JSImportDeclaration ||
+            clause !== undefined && (
+                clause.phaseModifier === ts.SyntaxKind.TypeKeyword ||
+                (clause.name === undefined &&
+                  clause.namedBindings !== undefined &&
+                  ts.isNamedImports(clause.namedBindings) &&
+                  clause.namedBindings.elements.length > 0 &&
+                  clause.namedBindings.elements.every((el) => el.isTypeOnly))
+              )
+          probe(node.moduleSpecifier, isTypeOnly, "compiler-module")
         } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined) {
-          const text = literalStringOf(node.moduleSpecifier)
-          if (text !== undefined) {
-            specifierProbes.push({
-              node: node.moduleSpecifier,
-              specifier: text,
-              isTypeOnly: node.isTypeOnly,
-              kind: "compiler-module"
-            })
-          }
+          probe(node.moduleSpecifier, node.isTypeOnly, "compiler-module")
         } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-          const text = literalStringOf(node.moduleReference.expression)
-          if (text !== undefined) {
-            specifierProbes.push({
-              node: node.moduleReference.expression,
-              specifier: text,
-              isTypeOnly: node.isTypeOnly,
-              kind: "compiler-module"
-            })
-          }
+          probe(node.moduleReference.expression, node.isTypeOnly, "compiler-module")
         } else if (ts.isImportTypeNode(node)) {
-          if (ts.isLiteralTypeNode(node.argument)) {
-            const text = literalStringOf(node.argument.literal)
-            if (text !== undefined) {
-              specifierProbes.push({
-                node: node.argument.literal,
-                specifier: text,
-                isTypeOnly: true,
-                kind: "compiler-jsdoc"
-              })
-            }
-          }
+          probe(ts.isLiteralTypeNode(node.argument) ? node.argument.literal : node.argument, true, "compiler-jsdoc")
         } else if (ts.isJSDocImportTag(node)) {
-          const text = literalStringOf(node.moduleSpecifier)
-          if (text !== undefined) {
-            specifierProbes.push({
-              node: node.moduleSpecifier,
-              specifier: text,
-              isTypeOnly: true,
-              kind: "compiler-jsdoc"
-            })
-          }
+          probe(node.moduleSpecifier, true, "compiler-jsdoc")
         } else if (
           ts.isModuleDeclaration(node) &&
           fileIsExternalModule &&
           ts.isStringLiteral(node.name) &&
           !node.name.text.includes("*")
         ) {
-          specifierProbes.push({
-            node: node.name,
-            specifier: node.name.text,
-            isTypeOnly: true,
-            kind: "compiler-augmentation"
-          })
+          probe(node.name, true, "compiler-augmentation")
         } else if (
           ts.isCallExpression(node) &&
           node.expression.kind === ts.SyntaxKind.ImportKeyword &&
           node.arguments[0] !== undefined
         ) {
-          const text = literalStringOf(node.arguments[0])
-          if (text !== undefined) {
-            specifierProbes.push({
-              node: node.arguments[0],
-              specifier: text,
-              isTypeOnly: false,
-              kind: "compiler-module"
-            })
-          }
+          probe(node.arguments[0], false, "compiler-module")
         } else if (ts.isIdentifier(node)) {
           symbolProbeNodes.push(node)
         }
@@ -2024,17 +1977,19 @@ export const collectTypeScriptEvidence = async (
                 source: "typescript-compiler",
                 typeOnly: true
               })
-            } else if (targets.packages.length > 0) {
-              resolvedSpecifiers.push({
-                from: fromRel,
-                specifier: probe.specifier,
-                status: "package",
-                targets: [],
-                packageName: targets.packages[0]!,
-                verifiedClosed: true,
-                source: "typescript-compiler",
-                typeOnly: true
-              })
+            } else {
+              for (const packageName of targets.packages.slice(0, 1)) {
+                resolvedSpecifiers.push({
+                  from: fromRel,
+                  specifier: probe.specifier,
+                  status: "package",
+                  targets: [],
+                  packageName,
+                  verifiedClosed: true,
+                  source: "typescript-compiler",
+                  typeOnly: true
+                })
+              }
             }
           } else {
             // Runtime value imports must resolve to a non-declaration workspace file

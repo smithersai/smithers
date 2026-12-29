@@ -1465,6 +1465,137 @@ describe("PACKAGE.ts branches", () => {
     await expect(Fs.stat(NodePath.join(root, "retired-app"))).rejects.toMatchObject({ code: "ENOENT" })
   })
 
+  it("starts no watch cycle for a file a target writes", async () => {
+    const root = await packageFixture()
+    const source = await Fs.readFile(NodePath.join(root, "PACKAGE.ts"), "utf8")
+    await write(
+      root,
+      "PACKAGE.ts",
+      source.replace(
+        "const good =",
+        `const fetched = S.Fetch({ url: "https://example.invalid/tool", sha256: "${
+          "0".repeat(64)
+        }", out: "fetched/tool" })
+const good =`
+      ).replace("targets: { good,", "targets: { fetched, good,")
+    )
+    const stop = new AbortController()
+    let said = ""
+    const reached = async (text: RegExp) => {
+      for (let tries = 0; !text.test(said); tries += 1) {
+        if (tries > 600) throw new Error(`no ${text} in: ${said}`)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    }
+    const watching = serve(root, ["watch", "test", "//:good"], true, (config) => ({
+      ...config,
+      signal: stop.signal,
+      stderr: {
+        ...config.stderr!,
+        write: (text) => {
+          said += text
+        }
+      }
+    }))
+    try {
+      await reached(/Watch cycle 1 complete/)
+      await write(root, "fetched/tool", "bytes")
+      // The tree is scanned again every second, whatever the notifier reports.
+      await new Promise((resolve) => setTimeout(resolve, 2_500))
+      expect(said).not.toContain("Watch cycle 2")
+      await write(
+        root,
+        "README.md",
+        "# Fixture\n\nThis edit is one the watch answers with another cycle of its target.\n"
+      )
+      // A notifier can report one edit twice, and the second report replaces the cycle the first one started.
+      await reached(/Watch cycle [23] complete/)
+    } finally {
+      stop.abort()
+      await watching
+    }
+  }, 120_000)
+
+  it.each([
+    ["smithers.sh private", "read and publish", "org/example", "writer"],
+    ["configured", "read only", undefined, undefined]
+  ])("says which peer cache a plan has: %s, %s", async (channel, mode, loginRepo, writer) => {
+    const root = await packageFixture()
+    const workspace = NodePath.join(root, "WORKSPACE.ts")
+    await Fs.writeFile(
+      workspace,
+      (await Fs.readFile(workspace, "utf8")).replace(
+        "https://example.invalid/fixture.git",
+        "https://github.com/org/example.git"
+      )
+    )
+    const host = { peer: true, loginRepo, read: () => "reader", write: () => writer }
+    // A plan asks no peer, so neither address is contacted.
+    const result = await serve(root, ["test", "//:good", "--plan", "--format", "json"], false, (config) => ({
+      ...config,
+      environment: { PATH: process.env["PATH"], HOME: root, SMITHERS_AUDIENCE: "agent" },
+      cacheHost: host,
+      cacheUrl: loginRepo === undefined
+        ? "http://127.0.0.1:1"
+        : `https://smithers.sh/api/repos/${loginRepo}/peer-cache`
+    }))
+    expect(result.exitCode, result.envelope).toBe(0)
+    expect(result.stderr).toContain(`smthrs: peer cache active (${channel}, ${mode})\n`)
+    // No credential, no peer: the binding alone never falls back to a declared cache.
+    const without = await serve(root, ["test", "//:good", "--plan", "--format", "json"], false, (config) => ({
+      ...config,
+      environment: { PATH: process.env["PATH"], HOME: root, SMITHERS_AUDIENCE: "agent" },
+      cacheHost: { ...host, read: () => undefined, write: () => undefined },
+      cacheUrl: "http://127.0.0.1:1"
+    }))
+    expect(without.exitCode, without.envelope).toBe(0)
+    expect(without.stderr).not.toContain("peer cache")
+  })
+
+  it("judges each benchmark against its baseline and names every regression", async () => {
+    const root = await packageFixture()
+    const workspace = NodePath.join(root, "WORKSPACE.ts")
+    await Fs.writeFile(workspace, (await Fs.readFile(workspace, "utf8")).replace("\"26\"", "\">=26\""))
+    const manifest = NodePath.join(root, "PACKAGE.ts")
+    await Fs.writeFile(
+      manifest,
+      (await Fs.readFile(manifest, "utf8")).replace(
+        "const good =",
+        "const perf = S.NodeBench({ entry: S.file(\"bench.mjs\"), srcs: [S.file(\"bench.mjs\")] })\nconst good ="
+      ).replace("targets: { good,", "targets: { perf, good,")
+    )
+    const metric = (name: string) =>
+      `console.log('BENCH_METRIC ' + JSON.stringify({ name: "${name}", meanMs: 50, hz: 20 }))\n`
+    await write(root, "bench.mjs", metric("boot") + metric("stop"))
+    const baseline = (hz: number) =>
+      write(
+        root,
+        "baseline.json",
+        JSON.stringify({
+          results: [{
+            label: "//:perf",
+            status: "ran",
+            benchmarks: ["boot", "stop"].map((name) => ({ name, meanMs: 1000 / hz, hz }))
+          }]
+        })
+      )
+    const args = ["bench", "//:perf", "--compare", "baseline.json", "--fail-on-regression", "5", "--no-cache"]
+    await baseline(20)
+    const steady = await serve(root, args, false)
+    expect(steady.exitCode, steady.envelope + steady.stderr).toBe(0)
+    await baseline(1000)
+    const said = "2 benchmarks regressed by more than 5%: //:perf (boot: -98.0%), //:perf (stop: -98.0%)"
+    const slower = await serve(root, args, false)
+    expect(slower.exitCode).toBe(1)
+    expect(slower.envelope).toContain(said)
+    // A person reads it on the terminal, and an embedder with no exit hook still gets the failure.
+    const embedded = await serve(root, args, true, ({ exit: _exit, ...config }) => config)
+    expect(embedded.stderr).toContain(said)
+    expect(embedded.exitCode).toBe(1)
+    const person = await serve(root, args, true)
+    expect(person.recorded).toBe(1)
+  }, 120_000)
+
   it("shows human watch progress without duplicating successful child envelopes", async () => {
     const root = await packageFixture()
     const good = await serve(root, ["watch", "test", "//:good", "--once"], true)

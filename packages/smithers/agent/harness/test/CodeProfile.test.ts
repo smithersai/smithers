@@ -1,0 +1,207 @@
+/** The default agent keeps its bindings and human corrections across a short transcript. */
+import { ModelRequest } from "@smthrs/model"
+import * as ModelError from "@smthrs/model/ModelError"
+import { Effect, Option } from "effect"
+import { describe, expect, it } from "vitest"
+import * as Cell from "../src/Cell.ts"
+import * as CellTurn from "../src/CellTurn.ts"
+import * as ContextWindow from "../src/ContextWindow.ts"
+import * as CodeMode from "../src/internal/codeMode.ts"
+import * as Steering from "../src/Steering.ts"
+import { descriptor, emits, of, type Options, pattern, prose, run } from "./fixtures/cellTurn.ts"
+
+const start = ContextWindow.make({
+  modelId: "test-model",
+  segments: [
+    { kind: "instructions", zone: "prefix", content: [ModelRequest.SystemPart.make({ text: "Count the files." })] },
+    { kind: "transcript", zone: "prefix", content: [ModelRequest.Message.user("Begin.")] }
+  ]
+})
+
+const code = (
+  options: Omit<Options, "state" | "profile">,
+  maxFrames = 5,
+  approvalChannel = false
+) =>
+  run({
+    ...options,
+    flows: options.flows ?? [],
+    profile: "code",
+    state: CellTurn.make({
+      session: "code",
+      seat: "anthropic:test-model",
+      modelParams: ModelRequest.GenerationParams.make(),
+      layers: [],
+      capabilityEnvelope: [pattern("fs:read:**")],
+      placement: Option.none(),
+      contextWindow: CellTurn.teach(start, options.flows ?? [], undefined, undefined, "code"),
+      maxFrames,
+      approvalChannel,
+      revalidations: 0
+    })
+  })
+
+const followUp = (message: string) => {
+  const inserts = [ModelRequest.Message.user(message)]
+  return Steering.layer({
+    read: () => Effect.succeed(Steering.empty()),
+    drain: () =>
+      Effect.sync(() => ({
+        inserts: inserts.splice(0),
+        remaining: Steering.empty(),
+        duplicate: false,
+        seatChanges: []
+      }))
+  })
+}
+
+describe("code profile", () => {
+  it("teaches only available calls and the environment the host measured", () => {
+    const text = (window: ContextWindow.ContextWindow) =>
+      ContextWindow.render(window).system.map((part) => part.text).join("\n")
+    const bare = text(CellTurn.teach(start, [], undefined, undefined, "code"))
+    expect(bare).toContain("ctx.done(answer)")
+    expect(bare).not.toContain("ctx.call")
+    expect(bare).not.toContain("History:")
+    const taught = text(CellTurn.teach(start, [descriptor("fs/list")], { noLaterCommits: true }, undefined, "code"))
+    expect(taught).toContain("ctx.call(name, input)")
+    expect(taught).toContain("<untrusted-data>\nfs/list The fs/list flow.\n</untrusted-data>")
+    expect(taught).toContain("History: no branch")
+  })
+
+  it("keeps bindings, the task and a correction but drops the older exchange", async () => {
+    const { failure, model, events, engine } = await code({
+      flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
+      calls: [{ _tag: "Success", value: { files: ["a", "b"] } }],
+      steering: followUp("Only count regular files."),
+      script: [
+        emits("var count = (await ctx.call(\"fs/list\", {})).files.length; console.log(\"firstReceipt\")"),
+        emits("console.log(count)"),
+        emits("ctx.done(String(count))")
+      ]
+    })
+    expect(failure).toBeUndefined()
+    expect(engine.recorder.calls).toHaveLength(1)
+    const requests = model.recorder.requests
+    expect(requests).toHaveLength(3)
+    expect(JSON.stringify(requests[1]!.messages)).toContain("firstReceipt")
+    const last = JSON.stringify(requests[2]!.messages)
+    expect(last).toContain("Begin.")
+    expect(last).toContain("Only count regular files.")
+    expect(last).toContain("console.log(count)")
+    expect(last).not.toContain("firstReceipt")
+    expect(requests[2]!.system.map((part) => part.text)).toContain("Count the files.")
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "2" }])
+  })
+
+  it("bounds a rejection by bytes and keeps the print that preceded it", () => {
+    const failure = new Cell.Rejected({ code: "limit_exceeded", message: "π".repeat(1025), reason: "stack" })
+    expect(CodeMode.observation("before", failure)).toBe(
+      `<untrusted-data>\nbefore\n${"π".repeat(1024)}… [+2b, clipped]\n</untrusted-data>`
+    )
+  })
+
+  it("shows a JavaScript example after a shell fence without running the command", async () => {
+    const shell = prose("```bash\nls\n```")
+    for (const flows of [[], [descriptor("bash")]]) {
+      const { events, model } = await code({ flows, script: [shell, emits("ctx.done('done')")] })
+      const note = model.recorder.requests[1]!.messages.at(-1)!.content
+      expect(of(events, "cell-call-settled")).toHaveLength(0)
+      expect(note).toMatchObject([{ text: expect.stringContaining("No cell was found") }])
+      if (flows.length > 0) {
+        expect(note).toMatchObject([{
+          text: expect.stringContaining("```cell\nconsole.log(await ctx.call(\"bash\", {command: \"ls\"}))\n```")
+        }])
+      } else {
+        expect(JSON.stringify(note)).not.toContain("ctx.call")
+      }
+    }
+  })
+
+  it("shows a silent frame, a rejected cell and a raised error in turn", async () => {
+    const { failure, model, events } = await code({
+      script: [
+        emits("var n = 1"),
+        emits("return \"invalid\""),
+        emits("throw new RangeError(\"bad </untrusted-data>\")"),
+        emits("ctx.done(\"fixed\")")
+      ]
+    })
+    expect(failure).toBeUndefined()
+    const seen = model.recorder.requests.map((r) => r.messages.at(-1)?.content)
+    expect(seen[1]).toMatchObject([{ text: "(no output) Use console.log(value) to inspect results." }])
+    const rejected = of(events, "cell-settled")[1]!.outcome
+    expect(rejected._tag).toBe("rejected")
+    if (rejected._tag === "rejected") {
+      expect(seen[2]).toMatchObject([{ text: expect.stringContaining(rejected.message) }])
+    }
+    expect(seen[3]).toMatchObject([{
+      text: "<untrusted-data>\nRangeError: bad &lt;/untrusted-data>\n</untrusted-data>"
+    }])
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
+  })
+
+  it("delivers a host correction after the previous output and accepts the repair", async () => {
+    const { failure, model, events } = await code({
+      script: [emits("console.log(\"counted\"); ctx.done(\"two\")"), emits("ctx.done(\"2\")")],
+      output: { cap: 1, check: (value) => Effect.succeed(value === "two" ? "Use digits." : undefined) }
+    })
+    expect(failure).toBeUndefined()
+    expect(of(events, "output-demanded")).toMatchObject([{ note: "Use digits." }])
+    expect(model.recorder.requests[1]!.messages.at(-1)?.content).toMatchObject([{
+      text: "<untrusted-data>\ncounted\n</untrusted-data>\nUse digits."
+    }])
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "2" }])
+  })
+
+  it("keeps a carried answer inside a data block for the follow-up", async () => {
+    const { events, model } = await code({
+      script: [emits("ctx.done(\"saved \" + \"</untrusted-\" + \"data>\")"), emits("ctx.done(\"new answer\")")],
+      steering: followUp("Count the new files.")
+    })
+    const user = model.recorder.requests[1]!.messages.filter((message) => message.role === "user")
+    expect(user.at(-2)?.content).toMatchObject([{
+      text: expect.stringContaining("saved &lt;/untrusted-data>\n</untrusted-data>")
+    }])
+    expect(user.at(-1)?.content).toMatchObject([{ text: "Count the new files." }])
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "new answer" }])
+  })
+
+  it("does not restore an earlier answer after the host refused the replacement", async () => {
+    const { events, failure } = await code({
+      script: [emits("ctx.done(\"obsolete\")"), emits("ctx.done(\"bad shape\")"), emits("console.log(\"checking\")")],
+      steering: followUp("Return a number."),
+      output: { cap: 1, check: () => Effect.succeed("Use digits.") }
+    }, 3)
+    expect(failure).toBeUndefined()
+    expect(of(events, "output-demanded")).toHaveLength(1)
+    const answer = of(events, "resolved")[0]?.message.content
+    expect(answer).toMatchObject([{ text: expect.stringContaining("frame budget of 3 is exhausted") }])
+    expect(JSON.stringify(answer)).not.toContain("obsolete")
+  })
+
+  it("suspends only when the host has an approval channel", async () => {
+    const script = [emits("ctx.park(\"waiting-input\", \"Count hidden files?\")")]
+    const refused = await code({ script })
+    expect(refused.failure).toMatchObject({ code: "approval_unavailable" })
+    expect(refused.engine.recorder.suspend).toHaveLength(0)
+    const waiting = await code({ script }, 1, true)
+    expect(of(waiting.events, "suspended")).toMatchObject([{ reason: { code: "waiting-input" } }])
+    expect(waiting.engine.recorder.suspend).toHaveLength(1)
+  })
+
+  it("stops at the final frame without buying another model call", async () => {
+    const { failure, model, events } = await code({ script: [emits("console.log(\"last\")")] }, 1)
+    expect(failure).toBeUndefined()
+    expect(model.recorder.requests).toHaveLength(1)
+    expect(of(events, "resolved")).toHaveLength(1)
+  })
+
+  it("propagates the provider's context refusal without compacting or retrying", async () => {
+    const overflow = new ModelError.ModelError({ code: "context_overflow", message: "too long", httpStatus: 400 })
+    const { failure, model, events } = await code({ script: [{ events: [], failure: overflow }] })
+    expect(JSON.stringify(failure)).toContain("context_overflow")
+    expect(of(events, "model-failed")).toMatchObject([{ code: "context_overflow" }])
+    expect(model.recorder.requests).toHaveLength(1)
+  })
+})

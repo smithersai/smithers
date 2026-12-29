@@ -30,7 +30,7 @@ const host: Host.Host = {
   dispose: async () => {},
   run: (input) => {
     log(`run ${input.prompt}`)
-    input.runtime?.publish({
+    input.runtime?.publish?.({
       kind: "panel",
       placement: "tab",
       panel: {

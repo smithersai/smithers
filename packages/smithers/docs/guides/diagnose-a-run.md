@@ -151,6 +151,30 @@ what ends the wait:
   `smthrs runs cancel <run-id>`, or run the flow from the host program that
   registers its delegates.
 
+## Did it change anything outside?
+
+A worker can die after a request leaves and before the answer is stored. List
+the run's outside effects before you resume it or start the work again:
+
+```bash
+smthrs runs effects <run-id>
+```
+
+```text
+run-1 · failed
+1 effect may or may not have happened. Check before you start this work again.
+
+unknown Send  2026-12-28 17:17:39 UTC
+        Check the destination. Smithers will not run it again, because it has no idempotency key.
+
+1 sealed step also started. Smithers records no effect for a sealed step, so a write inside one is not listed.
+```
+
+`runs show` offers this command first when a worker was lost.
+[The CLI reference](../reference/cli/README.md) defines each outcome and
+verdict. To make the next lost answer find itself, write through
+[`Action.once`](../../flows/flow/docs/guides/implement-an-action.md).
+
 ## Where did the time and tokens go?
 
 ```bash
@@ -338,6 +362,8 @@ Reports go to `https://bug.smithers.sh/api/bugs` unless
 - [Output and exit codes](../concepts/output-and-exit-codes.md): the status
   each of these commands exits on.
 - [Script the CLI](./script-the-cli.md): answering a park from a script.
+- [Move a run to another machine](./move-a-run-to-another-machine.md): finish a
+  stopped run in another checkout.
 - [CLI reference](../reference/cli/README.md): `smthrs runs` and `smthrs doctor`.
 
 A terminal root is readable after its native result has been copied into the control journal. A detached child does not hold that read open; its later events keep flowing until it finishes. Rewinding the root requires fresh evidence from the new journal generation.

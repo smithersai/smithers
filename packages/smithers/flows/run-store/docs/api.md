@@ -254,20 +254,33 @@ const recoverClaim: (
 ```
 
 Clears an exact stale claim after matching its claimant and liveness evidence.
-The claim must be older than `heartbeatStaleAfter` relative to `nowMs`.
+The claim must be older than `heartbeatStaleAfter` relative to `nowMs`, unless
+the evidence is `same-host-pid-dead` about a pid other than the observer's: a
+process that is gone can never activate its claim, so the claim is cleared at
+once.
 `claimedAtMs` is compared against the row and is not bound by the skew allowance,
 because the store issued it.
 
 #### heartbeat
 
 ```ts
-const heartbeat: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
+const heartbeat: (
+  runId: string,
+  owner: OwnerId,
+  nowMs: number,
+  options?: { readonly freshForMs?: number }
+) => Effect<HeartbeatOutcome, RunStoreError>
 const reconfirm: (runId: string, owner: OwnerId, nowMs: number) => Effect<HeartbeatOutcome, RunStoreError>
 ```
 
 Renews the owner's lease. The write is `MAX(heartbeat_at_ms, nowMs)`, so a
 reading behind the persisted stamp still reports `Updated` without moving the
 lease backwards.
+
+`freshForMs` lets a caller that heartbeats often skip the write. When `owner`
+holds the lease and its persisted heartbeat is at most `freshForMs` old,
+`heartbeat` reports `Updated` from reads alone. Keep the value well under
+`heartbeatStaleAfter`, because a peer may judge the lease stale that much sooner.
 
 #### transitionOwned
 

@@ -24,6 +24,7 @@ import {
   setDraft,
   show,
   takeComposerFocus,
+  toggleComposer,
   type Via,
 } from "./actions"
 import { ChatStore } from "./store"
@@ -76,6 +77,7 @@ export interface ChatActions {
   /** Asks from a form or a view: its submit label or event label, with the view and the values (docs/features/views.md). */
   readonly askFromView: (text: string, from: FromView) => Promise<AskResult>
   readonly openComposer: (via: Via) => void
+  readonly toggleComposer: (via: Via) => void
   readonly closeComposer: () => void
   /** Consume an opening's focus request when the frontend input mounts. */
   readonly takeComposerFocus: () => boolean
@@ -214,6 +216,7 @@ export class Chat extends Context.Service<Chat, { readonly queries: ChatQueries;
           ask: (text) => runAsync(ask(text)),
           askFromView: (text, from) => runAsync(ask(text, from)),
           openComposer: (via) => run(openComposer(via)),
+          toggleComposer: (via) => run(toggleComposer(via)),
           closeComposer: () => run(closeComposer),
           takeComposerFocus: () => run(takeComposerFocus),
           setDraft: (text) => runAsync(setDraft(text)),

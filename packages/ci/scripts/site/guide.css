@@ -54,6 +54,8 @@
 .docs li::marker { color: var(--accent); font-weight: bold }
 .docs pre { font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
 .docs pre code { font: inherit }
+/* Geist Mono joins -- and // otherwise. Keep this below the font shorthands, which reset it. */
+.docs :is(pre, code) { font-variant-ligatures: none }
 .docs img, .docs .doc-svg, .docs svg[role="img"] { display: block; width: 100%; max-width: 640px; height: auto; margin: 20px 0; border-radius: var(--r-3) }
 .docs img { border: 1px solid var(--line) }
 .docs :not(pre) > code { font-size: .88em; background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 4px; padding: .08em .26em }

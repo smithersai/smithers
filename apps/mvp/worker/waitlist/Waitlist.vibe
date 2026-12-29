@@ -11,6 +11,7 @@ import {
 } from "../../src/features/waitlist/contract.ts"
 import { Sessions } from "../Actor.vibe"
 import { readBounded } from "../Body.vibe"
+import { codeOf } from "../ErrorCode.ts"
 
 const CONTROL_CHARS = /[\u0000-\u001F\u007F]/
 const GITHUB_OWNER_SEGMENT = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/
@@ -67,6 +68,14 @@ function normalizeNote(raw: unknown): string | undefined {
 const json = (status: number, body: unknown) =>
   HttpServerResponse.jsonUnsafe(body, { status, headers: NO_STORE })
 
+/** Counts one join request and writes its `waitlist.join` line. */
+const recordJoin = (outcome: string, errorCode?: string) =>
+  Effect.andThen(
+    Metric.update(Metric.withAttributes(waitlistJoins, { outcome }), 1),
+    logWithLevel(outcome === "submitted" ? "Info" : outcome === "unavailable" ? "Error" : "Warn")("waitlist.join")
+      |> annotateLogs(%, { outcome, ...(errorCode === undefined ? {} : { errorCode }) }),
+  )
+
 const joinRequest = effect {
   const request = try HttpServerRequest.HttpServerRequest
   if (request.method !== "POST") {
@@ -79,12 +88,12 @@ const joinRequest = effect {
     const hasAuth = request.headers.authorization !== undefined || request.headers[DEVICE_PERSON_HEADER] !== undefined
       || request.cookies[SESSION_COOKIES.secure] !== undefined || request.cookies[SESSION_COOKIES.local] !== undefined
     if (hasAuth) {
-      try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "authentication" }), 1)
+      try recordJoin("authentication")
       return json(401, { error: "authentication" })
     }
   }
   if (Option.isSome(actorOpt) && actorOpt.value.act !== undefined) {
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "person_only" }), 1)
+    try recordJoin("person_only")
     return json(403, { error: "person_only" })
   }
   const signedIn = Option.isSome(actorOpt)
@@ -93,18 +102,18 @@ const joinRequest = effect {
   const rawBody = try result(readBounded(request, WAITLIST_MAX_BODY_BYTES))
   if (rawBody._tag === "Failure") {
     const tooLarge = rawBody.failure.reason === "too_large"
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "rejected" }), 1)
+    try recordJoin("rejected")
     return json(tooLarge ? 413 : 400, { error: tooLarge ? "too_large" : "invalid_body" })
   }
 
   const parsed = try result(Effect.try((): unknown => JSON.parse(rawBody.success)))
   if (parsed._tag === "Failure") {
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "invalid_json" }), 1)
+    try recordJoin("invalid_json")
     return json(400, { error: "invalid_json" })
   }
   const payload = parsed.success
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "invalid_payload" }), 1)
+    try recordJoin("invalid_payload")
     return json(400, { error: "invalid_payload" })
   }
 
@@ -112,7 +121,7 @@ const joinRequest = effect {
   const repoUrl = normalizeWaitlistUrl(record["repoUrl"])
   const workflowNote = normalizeNote(record["workflowNote"])
   if (repoUrl === undefined || workflowNote === undefined) {
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "invalid_url" }), 1)
+    try recordJoin("invalid_url")
     return json(400, { error: "invalid_repo_url" })
   }
 
@@ -135,13 +144,13 @@ const joinRequest = effect {
     repoUrl: row.normalized_url,
     position: Number(row.position),
   }
-  try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "submitted" }), 1)
+  try recordJoin("submitted")
   return json(200, response)
 }
 
 export const join = withSpan(effect {
-  return joinRequest catch effect () => {
-    try Metric.update(Metric.withAttributes(waitlistJoins, { outcome: "unavailable" }), 1)
+  return joinRequest catch effect (error) => {
+    try recordJoin("unavailable", codeOf(error))
     return json(503, { error: "unavailable" })
   }
 }, "waitlist.join")

@@ -7,6 +7,7 @@
  *
  * Pure: the caller passes the sources and acts on the chosen row's value.
  */
+import { clip } from "@smthrs/rpc/SubagentCard"
 import { display, fileLimit, mention, rankFiles } from "./complete.ts"
 import type * as Editor from "./editor.ts"
 import type * as Extension from "./extension.ts"
@@ -167,6 +168,10 @@ export interface Sources {
   >
 }
 
+/** A conversation's name, else the first line with text of what the person asked, on one row. */
+const sessionTitle = (session: Session.Summary): string =>
+  clip(display((session.name ?? session.firstPrompt).trim().split("\n")[0]!.trim()), 60)
+
 /** The saved-conversation rows `/resume` and `conversation:` both show. */
 export const sessionRows = (
   sessions: ReadonlyArray<Session.Summary>,
@@ -175,7 +180,7 @@ export const sessionRows = (
 ): Array<View.Row & { readonly file: string }> =>
   Fuzzy.filter(sessions, query, (session) => `${session.name ?? ""} ${session.firstPrompt}`).map((session) => ({
     key: session.file,
-    label: (session.name ?? session.firstPrompt).split("\n")[0]!.slice(0, 60),
+    label: sessionTitle(session),
     detail: session.parent === undefined
       ? View.ago(session.modified, now)
       : `fork · ${View.ago(session.modified, now)}`,

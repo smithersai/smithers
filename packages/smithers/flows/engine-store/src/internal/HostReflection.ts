@@ -36,6 +36,7 @@
  * @since 1.0.0
  */
 
+import { adoptTypePredicates } from "@smthrs/canonical"
 import * as Context from "effect/Context"
 /**
  * The part of a host this module reads.
@@ -139,6 +140,9 @@ const slotNativeError = (intrinsics: PortableIntrinsics): (value: unknown) => bo
 const builtinTypes = (source: BuiltinSource | undefined): Partial<Reflection> | undefined => {
   try {
     const types = source?.getBuiltinModule?.("node:util/types")
+    // Canonical JSON may not reach the host itself. With these it serializes a
+    // record it has not seen without 13 thrown errors.
+    adoptTypePredicates(types)
     return typeof types === "object" && types !== null ? types : undefined
   } catch {
     return undefined

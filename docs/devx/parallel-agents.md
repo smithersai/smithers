@@ -138,22 +138,27 @@ snapshot between it and the push. The verdict is the
 answer's last line only; prose never counts, and a session that ends without it
 writes no receipt.
 
+**Where a flow review runs.** `SMITHERS_REVIEW_PROJECT_ROOT` names a clean checkout
+of `main@origin` with its dependencies installed, other than the one being landed, so
+a lane can't supply the reviewer. Make it a workspace of the same repository, with
+`jj workspace add -r main@origin <path>`: a run reads only its own project's files,
+and a separate clone holds no unpushed commit.
+
 **What the land tool checks for a flow receipt.** The project root it names must
 still hold the run, and `smthrs runs output <run> result` must answer a completed
 `review` run whose pinned target commit is the receipt's commit and whose verdict
 is the receipt's (`pass` is PASS, `fail` is FAIL). The tool recomputes the
 commit's diff hash from the repository being landed, so a receipt that moves an
-old run onto new content refuses. Run state lives in the project's `.flows/`, so
-a flow receipt proves itself only while the workspace that ran it exists: review
-and land from the same workspace. `runs output` does not name the model that
-reviewed, so the receipt records none and the gate checks none; the operator's
-`SMITHERS_SEATS` chose it, and only the run's raw `runs logs` events show it.
+old run onto new content refuses. Run state lives in the trusted checkout's
+`.flows/`, so a flow receipt proves itself only while that checkout exists and
+`SMITHERS_REVIEW_PROJECT_ROOT` still names it. The run's input pins the reviewer:
+`openai:gpt-6-astra`, or the approved seat `SMITHERS_LAND_REVIEW_SEAT` names. The
+gate refuses any other.
 
 **Reviewers.** Astra by default. `--model gpt-6.1-sol` when Astra is unavailable; the
 receipt records the model the session ran. Fable is not accepted: a Claude session
-has no read-only sandbox record and a different format. With both Codex models out,
-use the override, or the review flow (`--flow`) on the seats `SMITHERS_SEATS`
-pins.
+has no read-only sandbox record and a different format. The review flow (`--flow`)
+takes the same two models, so with both out, use the override.
 
 **What it doesn't prove.** This is not cryptographic. Someone who forges a
 rollout file too can forge a receipt, and someone who deletes a FAIL receipt

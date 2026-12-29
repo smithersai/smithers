@@ -103,7 +103,7 @@ export function WaitlistCard({
             ) : null}
 
             {status === "error" && errorMessage ? (
-              <div role="alert" data-slot="waitlist-error" style={{ fontSize: "12.5px", color: "var(--danger, #a4442a)" }}>
+              <div role="alert" data-slot="waitlist-error" style={{ fontSize: "12.5px", color: "var(--danger, #b12842)" }}>
                 {errorMessage}
               </div>
             ) : null}

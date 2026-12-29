@@ -111,6 +111,41 @@ const ended = (tab: Tab, at: number): Tab => {
   const { driver, ...rest } = tab
   return { ...rest, drivers: [...tab.drivers ?? [], { ...driver, to: at }] }
 }
+/** What a run that never answered had done, as an earlier exchange the next run can continue from. */
+export const unfinished = (
+  prompt: string,
+  transcript: Transcript.Transcript,
+  lead: string,
+  lastError?: string,
+  plugin?: Host.Host["plugin"]
+): Extract<Context.Entry, { kind: "exchange" }> => {
+  const all = transcript.items.filter((item) => item.kind === "cell")
+  // Limit only what the next model sees. The journal retains every step.
+  const cells = plugin === "code" ? all.slice(-1) : plugin === "workspace" ? all.slice(-2) : all
+  const output = cells.map((item) =>
+    `Step ${item.index} output: ${item.printed.slice(-4_000)}${
+      item.error === undefined ? "" : `\nError: ${item.error.slice(-1_000)}`
+    }`
+  ).join("\n")
+  const sources = cells.slice(-6).map((item) => `Step ${item.index} source: ${item.source.slice(-1_000)}`).join("\n")
+  const notes = transcript.items.flatMap((item) =>
+    item.kind === "user" && item.queued !== undefined ?
+      [`User: ${item.text}`] :
+      item.kind === "error"
+      ? [`Error: ${item.text}`]
+      : []
+  ).join("\n")
+  const truncated = output.length > 12_000 || sources.length > 5_000 || notes.length > 1_000 ||
+    cells.length < all.length || cells.length > 6 ||
+    cells.some((item) => item.source.length > 1_000 || item.printed.length > 4_000 || (item.error?.length ?? 0) > 1_000)
+  return {
+    kind: "exchange",
+    user: prompt,
+    answer: `${lead}\n${output.slice(-12_000)}\n${sources.slice(-5_000)}\n${notes.slice(-1_000)}${
+      lastError === undefined ? "" : `\nLast error: ${lastError.slice(-1_000)}`
+    }${truncated ? "\nPrior transcript truncated." : ""}`
+  }
+}
 /** What `agent.wait` returns per tab: its outcome so far, and an ask it holds for the waiting parent. */
 export type Waited = Pick<Tab, "id" | "status" | "answer" | "message"> & {
   readonly ask?: { readonly id: string; readonly question: string; readonly options?: ReadonlyArray<string> }
@@ -217,7 +252,10 @@ export class Workspace {
       chatSeat?: () => string
       /** A worker's status item or key, owned `runtime:<tab id>`; throws a one-line refusal. */
       contribute?: (owner: string, contribution: Extension.Contribution) => void
-      /** Print mode: no result card and no Ctrl+O, so a failure's copy keeps its setup instructions. */
+      /**
+       * Print mode has no screen: no result card and no Ctrl+O, so a failure's copy keeps its setup
+       * instructions, and no agent is offered `ui.publish`.
+       */
       cards?: false
     }
   ) {
@@ -658,34 +696,13 @@ export class Workspace {
     lastError?: string
   ): Extract<Context.Entry, { kind: "exchange" }> {
     const transcript = records.length === 0 ? this.transcript(tab.id) : Session.restore(records).transcript
-    const cells = transcript.items.filter((item) => item.kind === "cell")
-    const output = cells.map((item) =>
-      `Step ${item.index} output: ${item.printed.slice(-4_000)}${
-        item.error === undefined ? "" : `\nError: ${item.error.slice(-1_000)}`
-      }`
-    ).join("\n")
-    const sources = cells.slice(-6).map((item) => `Step ${item.index} source: ${item.source.slice(-1_000)}`).join("\n")
-    const notes = transcript.items.flatMap((item) =>
-      item.kind === "user" && item.queued !== undefined ?
-        [`User: ${item.text}`] :
-        item.kind === "error"
-        ? [`Error: ${item.text}`]
-        : []
-    ).join("\n")
-    const truncated = output.length > 12_000 || sources.length > 5_000 || notes.length > 1_000 ||
-      cells.length > 6 ||
-      cells.some((item) =>
-        item.source.length > 1_000 || item.printed.length > 4_000 || (item.error?.length ?? 0) > 1_000
-      )
-    return {
-      kind: "exchange",
-      user: tab.prompt,
-      answer: `Continue the same worker task from this prior run. Do not repeat completed steps.\n${
-        output.slice(-12_000)
-      }\n${sources.slice(-5_000)}\n${notes.slice(-1_000)}${
-        lastError === undefined ? "" : `\nLast error: ${lastError.slice(-1_000)}`
-      }${truncated ? "\nPrior transcript truncated." : ""}`
-    }
+    return unfinished(
+      tab.prompt,
+      transcript,
+      "Continue the same worker task from this prior run. Do not repeat completed steps.",
+      lastError,
+      this.options.host.plugin
+    )
   }
   private relaunch(tab: Tab): void {
     if (this.closed) return
@@ -848,6 +865,8 @@ export class Workspace {
     return this.options.host.credit?.account(seat) ?? routeOf(seat, [])
   }
   private async describe(tab: Tab): Promise<void> {
+    // Print mode shows no card, so it never pays a model to caption one.
+    if (this.options.cards === false) return
     const short = (text: string) => {
       const clean = text.replace(/\s+/g, " ").trim()
       if (clean.length <= 80) return clean
@@ -959,11 +978,13 @@ export class Workspace {
         ...(agent === undefined ? {} : { agent }),
         steering: steering.source,
         runtime: {
-          publish: (contribution) =>
-            this.contribute(tab, contribution, writer, (next) => {
-              this.transcripts.set(tab.id, next)
-              this.changed()
-            }),
+          ...(this.options.cards === false ? {} : {
+            publish: (contribution: Extension.Contribution) =>
+              this.contribute(tab, contribution, writer, (next) => {
+                this.transcripts.set(tab.id, next)
+                this.changed()
+              })
+          }),
           delegate: (request) => this.requestChild(tab, request),
           read: (id) => this.read(id.startsWith(`${tab.id}/`) ? id : `${tab.id}/${id}`),
           list: () => this.snapshot().tabs.filter((child) => child.parent === tab.id),

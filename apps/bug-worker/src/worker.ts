@@ -2,7 +2,7 @@ import type { BugWorkerDeps } from "./deps.ts";
 import type { BugWorkerEnv } from "./env.ts";
 import { bugReportSchema } from "./bugReportSchema.ts";
 import type { z } from "zod";
-import { admit, BUG_REPORTS_PER_HOUR, clientAddress, RATE_LIMIT_PER_HOUR, RateLimiterUnavailable } from "./checkRateLimit.ts";
+import { type Admission, admit, BUG_REPORTS_PER_HOUR, clientAddress, RATE_LIMIT_PER_HOUR, RateLimiterUnavailable } from "./checkRateLimit.ts";
 import { demoSubmissionSchema } from "./demoRequestSchema.ts";
 import type { DemoResult } from "./demoReceipt.ts";
 import { isOperator } from "./isOperator.ts";
@@ -16,8 +16,11 @@ export type { BugWorkerEnv, BugKv } from "./env.ts";
 export { RateLimiter } from "./RateLimiter.ts";
 
 const MAX_PAYLOAD_BYTES = 256 * 1024;
-/** A demo request is four short form fields; 16 KB holds the longest valid one. */
-const MAX_DEMO_REQUEST_BYTES = 16 * 1024;
+/**
+ * Holds the longest valid demo request as compact JSON: 5,848 characters across
+ * five fields, even when a client sends each as a six-byte unicode escape.
+ */
+const MAX_DEMO_REQUEST_BYTES = 36 * 1024;
 
 /** The most IDs one operator list answers; KV allows up to 1000. */
 const LIST_LIMIT = 100;
@@ -99,17 +102,17 @@ async function handlePostBug(request: Request, env: BugWorkerEnv, now: number): 
   // fetch handler becomes workerd's 1101 HTML page; answer a clean JSON error
   // instead. An operator skips both budgets, so triage can still file during
   // a flood that has spent the all-clients cap.
-  let admitted: "yes" | "client" | "all";
+  let admission: Admission;
   try {
-    admitted = await isOperator(request, env) ? "yes" : await admit(env, "bugs", request, now, BUG_REPORTS_PER_HOUR);
+    admission = await isOperator(request, env) ? { admitted: "yes", refund: async () => {} } : await admit(env, "bugs", request, now, BUG_REPORTS_PER_HOUR);
   } catch (error) {
     logFailure("bug_report.failed", route, failureCode(error));
     return json(503, { error: "storage unavailable" });
   }
-  if (admitted === "client") {
+  if (admission.admitted === "client") {
     return json(429, { error: `rate limit exceeded (${RATE_LIMIT_PER_HOUR} reports per hour per IP)` });
   }
-  if (admitted === "all") {
+  if (admission.admitted === "all") {
     logFailure("bug_report.global_limit", route, "global_limit");
     return json(429, { error: "rate limit exceeded (too many reports this hour; try again later)" });
   }
@@ -120,6 +123,8 @@ async function handlePostBug(request: Request, env: BugWorkerEnv, now: number): 
     await env.BUGS.put(`bug:${id}`, JSON.stringify(record));
   } catch {
     logFailure("bug_report.failed", route, "storage_unavailable");
+    // The report was not accepted, so it spends neither budget.
+    await admission.refund();
     return json(503, { error: "storage unavailable" });
   }
 

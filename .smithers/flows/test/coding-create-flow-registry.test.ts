@@ -150,7 +150,7 @@ test("a freshly imported repository carries the first-party issue and PR review 
       )
     }
     if (name === "pr-triage") {
-      assert.deepEqual(flow.descriptor.capabilities, ["fs:read:**", "fs:write:.triage/report.json", "proc:spawn:rg *"])
+      assert.deepEqual(flow.descriptor.capabilities, ["fs:read:**", "fs:write:.triage/report.json"])
       assert.match(flow.body.text, /Never execute code from the PR/)
       assert.match(flow.body.text, /Never\s+approve, merge, close, or assign the PR/)
       assert.equal(flow.descriptor.provenance.source, "repository-host")

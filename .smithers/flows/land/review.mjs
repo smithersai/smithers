@@ -424,7 +424,19 @@ const trustedReviewProject = (root) => {
   return project
 }
 
-export const runReviewProblem = (run, { runId, projectRoot, commitId, verdict, seat }, root) => {
+/** A separate clone does not hold an unpushed commit; a workspace of the same repository does. */
+const requireVisible = (projectRoot, commitId) => {
+  try {
+    jj(projectRoot, ["log", "--ignore-working-copy", "--no-graph", "-r", commitId, "-T", "commit_id"])
+  } catch (cause) {
+    throw new Error(
+      `The trusted review checkout ${projectRoot} cannot read ${commitId}. Make it a workspace of the gated repository: jj workspace add -r main@origin <path>`,
+      { cause }
+    )
+  }
+}
+
+export const runReviewProblem = (run, { runId, projectRoot, commitId, verdict, seat }) => {
   if (run === undefined) return `run ${runId} has no result in ${projectRoot}`
   if (run.flowName !== reviewFlow || run.outcome !== "success") {
     return `run ${runId} is not a completed ${reviewFlow} run`
@@ -432,10 +444,10 @@ export const runReviewProblem = (run, { runId, projectRoot, commitId, verdict, s
   const reviewed = run.value?.target?.ref
   if (reviewed !== commitId) return `run ${runId} reviewed ${reviewed ?? "no commit"}, not ${commitId}`
   if (
-    run.input?.repo !== realpathSync(root) || run.input?.commit !== commitId || run.input?.verify !== true
-    || run.input?.narrate !== false || run.value?.target?.repoDir !== realpathSync(root)
+    run.input?.repo !== projectRoot || run.input?.commit !== commitId || run.input?.verify !== true
+    || run.input?.narrate !== false || run.value?.target?.repoDir !== projectRoot
   ) {
-    return `run ${runId} did not verify the pinned commit in the gated checkout`
+    return `run ${runId} did not verify the pinned commit in the trusted review checkout`
   }
   if (!flowReviewSeats.includes(seat) || run.input?.reviewSeat !== seat) {
     return `run ${runId} did not pin an approved reviewer seat`
@@ -455,7 +467,7 @@ const flowProblem = (receipt, root) => {
     return "the run is outside the trusted review checkout"
   }
   trustedReviewProject(root)
-  const problem = runReviewProblem(readReviewRun(projectRoot, runId), receipt, root)
+  const problem = runReviewProblem(readReviewRun(projectRoot, runId), receipt)
   if (problem) return problem
   const hash = diffHash(root, receipt.commitId)
   if (hash !== receipt.diffHash) return `${receipt.commitId}'s diff is ${hash}, not ${receipt.diffHash}`
@@ -872,9 +884,10 @@ export const runReview = (root, revset, request, { model = reviewModel } = {}) =
 }
 
 /**
- * Run review from the host's trusted origin-main checkout, against a commit
- * in the gated checkout. Only completed verdicts with independent run
- * evidence earn receipts.
+ * Run review in the host's trusted origin-main checkout, on a commit of the
+ * gated checkout. A run reads no file outside its own project, so it reads the
+ * commit there, by the id that names its content in both. Only completed
+ * verdicts with independent run evidence earn receipts.
  */
 export const runFlowReview = (root, revset) => {
   root = realpathSync(root)
@@ -882,9 +895,10 @@ export const runFlowReview = (root, revset) => {
   const seat = flowReviewSeat()
   if (!flowReviewSeats.includes(seat)) throw new Error(`${seat} is not an approved review seat`)
   const targets = reviewTargets(root, revset)
+  for (const { commitId } of targets) requireVisible(projectRoot, commitId)
   const directory = reviewsDirectory()
   return targets.map((target) => {
-    const data = JSON.stringify({ repo: root, commit: target.commitId, verify: true, narrate: false, reviewSeat: seat })
+    const data = JSON.stringify({ repo: projectRoot, commit: target.commitId, verify: true, narrate: false, reviewSeat: seat })
     const start = spawnSync(smthrsCommand(), [
       "flow",
       "start",
@@ -940,7 +954,7 @@ export const runFlowReview = (root, revset) => {
           ? "did not complete"
           : `answered ${run.value?.verdict ?? "no verdict"} for ${run.value?.target?.ref ?? "no commit"}`
       }`
-      : runReviewProblem(run, receipt, root)
+      : runReviewProblem(run, receipt)
     if (problem !== undefined) {
       return { ...target, runId, verdict: "incomplete", problem: `${problem}; no receipt written` }
     }

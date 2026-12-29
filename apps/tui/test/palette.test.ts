@@ -121,6 +121,15 @@ describe("rows", () => {
     expect(rows("conversation:", { sessions: undefined })).toEqual([])
   })
 
+  it("titles a session by its first line with text, on one row without control characters", () => {
+    const label = (firstPrompt: string, name?: string) =>
+      Palette.sessionRows([{ file: "/s/c.jsonl", name, firstPrompt, modified: 0 }], "", 0)[0]!.label
+    expect(label("\n  \n  Fix the parser\nTypeError: x")).toBe("Fix the parser")
+    expect(label("Fix\tthe\u001b[31m parser")).toBe("Fix\\tthe\\u001b[31m parser")
+    expect(label("first prompt", "Chosen name")).toBe("Chosen name")
+    expect(label("a".repeat(80))).toBe(`${"a".repeat(59)}…`)
+  })
+
   it("lists the prefixes after ?", () => {
     expect(rows("?").map((row) => row.value)).toEqual([
       { kind: "prefix", prefix: "/" },

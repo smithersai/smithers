@@ -87,10 +87,12 @@ export interface TargetReport {
    */
   readonly rights?: ReadonlyArray<string> | undefined
   /**
-   * Why a stored result of this target was not reused: the first thing its
-   * run read that no longer holds what the run left there, such as
-   * `src/a.ts changed`. Present for a target reused from what its run read
-   * that had a stored result and ran again.
+   * Why a target with an earlier result ran again, such as `src/a.ts changed`.
+   * A target reused from what its run read names the first thing that no
+   * longer holds what the run left there. Any other target names what differs
+   * from the last result it stored or replayed in this cache: up to three
+   * files or targets, then a count. Absent for a first run, for a target
+   * whose result is never reused, and when no difference is known.
    */
   readonly notReused?: string | undefined
   /**
@@ -614,10 +616,10 @@ export const scheduleEffect = <E, R>(
             Queue.offerUnsafe(events, { _tag: "wake" })
           }
           const remainingMs = nextWakeAt - performance.now()
-          // Add 1ms cushion when positive so libuv's 1ms coarse timer does not
+          // Add a 1ms cushion so libuv's 1ms coarse timer does not
           // fire sub-millisecond early relative to `performance.now()` and spin
           // an extra wake iteration.
-          const delay = remainingMs <= 0 ? 0 : Math.ceil(remainingMs) + 1
+          const delay = Math.max(0, Math.ceil(remainingMs) + 1)
           // Keep the wake timer ref'd: when `active === 0 && deferred.size > 0`,
           // this timer is the only handle keeping a standalone CLI process alive
           // until the next deferred target retries. `Effect.ensuring` always clears it.

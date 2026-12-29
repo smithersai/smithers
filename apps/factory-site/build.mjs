@@ -485,6 +485,7 @@ export async function build(project = "tevm") {
 <meta name="twitter:image:alt" content="Smithers Factory">
 <link rel="canonical" href="https://factory.smithers.sh/${project}">
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(symbol)}">
+<link rel="apple-touch-icon" href="https://smithers.sh/apple-touch-icon.png">
 <style>${typography()}\n${readingFont()}\n${paper}\n${css}\n${plateStyles()}
 body.loading .page {display:none!important}
 .page[hidden], #projects[hidden], #open-projects[hidden]{display:none!important}

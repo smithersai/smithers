@@ -23,7 +23,7 @@ async function readDiskRule(label: string, path: string): Promise<RuleFile | nul
 async function ruleRevision(revisions: Revisions, input: OpenCodeReviewInput) {
   const mode = reviewMode(input)
   if (mode === "range") return revisions.forkPoint(input.from.trim(), input.to.trim())
-  if (mode === "commit") return revisions.parent(input.commit.trim())
+  if (mode === "commit") return (await revisions.parents(input.commit.trim()))[0] ?? null
   return "worktree"
 }
 

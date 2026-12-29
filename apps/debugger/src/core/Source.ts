@@ -58,6 +58,27 @@ const mask = (text: string, keep: { readonly strings: boolean } = { strings: fal
   const blank = (from: number, to: number) => {
     for (let k = from; k < to && k < out.length; k++) if (out[k] !== "\n") out[k] = " "
   }
+  // Whether the `/` at `i` opens a regex literal, read from the code before it. When unsure it is division.
+  const opensRegex = (i: number): boolean => {
+    let k = i - 1
+    while (k >= 0 && /\s/.test(out[k]!)) k -= 1
+    if (k < 0) return true
+    const before = out.slice(Math.max(0, k - 15), k + 1).join("")
+    if (/[\w$]$/.test(before)) return /(?:^|[^\w$.])(?:return|typeof|case|throw|yield|await|void|else|try)$/.test(before)
+    return /[(,=:[!&|?{;+\-*%~^<>]$/.test(before) && !/(?:\+\+|--|[\w$)\]]!)$/.test(before)
+  }
+  // The closing `/` of the regex literal opening at `i`, or -1 when there is none on its line.
+  const regexEnd = (i: number): number => {
+    if (!opensRegex(i)) return -1
+    let inClass = false
+    for (let k = i + 1; k < text.length && text[k] !== "\n"; k++) {
+      if (text[k] === "\\") k += 1
+      else if (text[k] === "[") inClass = true
+      else if (text[k] === "]") inClass = false
+      else if (text[k] === "/" && !inClass) return k
+    }
+    return -1
+  }
   // Scans code from `i` until `stop` closes it (a template's `}`), or the end.
   const code = (from: number, stop: string | undefined): number => {
     let i = from
@@ -65,6 +86,7 @@ const mask = (text: string, keep: { readonly strings: boolean } = { strings: fal
     while (i < text.length) {
       const two = text.slice(i, i + 2)
       const c = text[i]!
+      const regex = c === "/" ? regexEnd(i) : -1
       if (two === "//") {
         const end = text.indexOf("\n", i)
         const next = end === -1 ? text.length : end
@@ -75,6 +97,9 @@ const mask = (text: string, keep: { readonly strings: boolean } = { strings: fal
         const next = end === -1 ? text.length : end + 2
         blank(i, next)
         i = next
+      } else if (regex !== -1) {
+        if (!keep.strings) blank(i + 1, regex)
+        i = regex + 1
       } else if (c === "\"" || c === "'") {
         let k = i + 1
         while (k < text.length && text[k] !== c && text[k] !== "\n") k += text[k] === "\\" ? 2 : 1
@@ -165,7 +190,8 @@ export const outline = (text: string): Outline => {
   let description: string | null = null
   if (root !== undefined) {
     const lines = text.split("\n").slice(root.line - 1, root.endLine).join("\n")
-    description = /\bdescription\s*:\s*(["'`])([^"'`\n]*)\1/.exec(lines)?.[2] ?? null
+    const literal = /\bdescription\s*:\s*(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/.exec(lines)?.[2]
+    description = literal?.replace(/\\(["'`\\])/g, "$1") ?? null
   }
   return { declarations, calls, description }
 }

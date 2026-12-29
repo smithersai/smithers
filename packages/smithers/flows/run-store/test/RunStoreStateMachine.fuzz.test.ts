@@ -603,7 +603,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
                 want = "NotFound"
               } else if (!claimMatches(run, token.claimant, token.claimedAtMs)) {
                 want = "ClaimChanged"
-              } else if (token.claimedAtMs >= nowMs - staleMs) {
+              } else if (token.claimedAtMs >= nowMs - staleMs && !provesDeath(evidence, observer)) {
                 want = "ClaimFresh"
               } else {
                 want = "Recovered"
@@ -823,7 +823,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
   // Lease generations and terminal absorption
   // -------------------------------------------------------------------------
 
-  it("an expired lease is reclaimed under a strictly newer generation, deposed owners stay fenced, and a settled run never runs again", async () => {
+  it("reclaim advances the lease generation, fences old owners and never restarts settled runs", async () => {
     const Barrage = Schema.Struct({
       actor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 })),
       action: Schema.Literals([
@@ -1038,7 +1038,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
 
               if (spec.abandonedClaim) {
                 // A claimant that dies between steal and activate blocks the run until its claim is recovered,
-                // and its claim is recoverable only once it is older than the cutoff.
+                // and lease evidence recovers its claim only once it is older than the cutoff.
                 const doomed = incarnation(800 + generation, claimant.hostId)
                 const taken: Evidence = { expectedOwner: holder, checkedAtMs: probedAt, kind: "lease-expired" }
                 expect(yield* seen(store.steal(runId, live, doomed, probedAt, taken), claimTag), `${label} doomed`)
@@ -1243,7 +1243,7 @@ describe("@smthrs/run-store state machine, lease generations and claim races", (
       () => Layer.mergeAll(storesLayer("insert"), TestClock.layer()),
       { seed: seed + 22, executions: ioExecutions }
     )
-  })
+  }, 120_000)
 
   // -------------------------------------------------------------------------
   // Claim races

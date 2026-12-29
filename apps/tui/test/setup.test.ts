@@ -8,11 +8,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { PassThrough } from "node:stream"
+import * as Log from "../src/log.ts"
 import * as Models from "../src/models.ts"
 import * as Setup from "../src/setup.ts"
 
 const scratch = mkdtempSync(join(tmpdir(), "tui-setup-"))
-afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+const previousSessions = process.env.SMITHERS_TUI_SESSION_DIR
+process.env.SMITHERS_TUI_SESSION_DIR = join(scratch, "sessions")
+afterAll(() => {
+  if (previousSessions === undefined) delete process.env.SMITHERS_TUI_SESSION_DIR
+  else process.env.SMITHERS_TUI_SESSION_DIR = previousSessions
+  rmSync(scratch, { recursive: true, force: true })
+})
 
 const signedIn = join(scratch, "signed-in")
 const signedOut = join(scratch, "signed-out")
@@ -55,11 +62,21 @@ describe("the setup menu", () => {
     expect(available).toBeUndefined()
   })
 
-  test("shows a practice repair that failed as a failure", async () => {
-    const failure = new Refused({ fault: "bug", code: "practice_recheck_failed", message: "The recheck failed." })
+  test.each(
+    [
+      ["practice_unavailable", "infra", "The practice repair could not run; it needs a writable TMPDIR."],
+      ["practice_check_unexpected", "bug", "The practice check did not fail as it should before the repair."],
+      ["practice_recheck_failed", "bug", "The practice repair did not pass its recheck."],
+      ["a_code_with_no_copy", "bug", "That command could not run."]
+    ] as const
+  )("shows %s as one sentence and keeps its raw text in the log", async (code, fault, sentence) => {
+    const raw = `raw ${code} at check.mjs:3`
+    const failure = new Refused({ fault, code, message: raw })
     const { screen } = await drive(["1", "q"], bare(signedOut), { practice: Effect.fail(failure) })
-    expect(screen).toContain("The recheck failed.")
+    expect(screen).toContain(`\n${sentence} Details: ${Log.path()}\n`)
+    expect(screen).not.toContain(raw)
     expect(screen).not.toContain("passed in a new process")
+    expect(readFileSync(Log.path(), "utf8")).toContain(raw)
   })
 
   test("uses a saved Codex login only once the person chooses it, for this session", async () => {
@@ -109,6 +126,28 @@ describe("the setup menu", () => {
 
   test("quits when input ends", async () => {
     expect((await drive([], bare(signedOut))).available).toBeUndefined()
+  })
+
+  test("Enter opens a model-free session without choosing a provider", async () => {
+    const { available, screen, unread } = await drive(["", "1"], bare(signedOut), { browse: true })
+    expect(screen).toContain("Press Enter to look around without a model")
+    expect(available?.defaultSeat).toBe(Models.unconnected)
+    expect(unread).toEqual(["1"])
+  })
+
+  test("opens without a model where a person can look around, and offers it nowhere else", async () => {
+    const environment = { ...bare(signedOut), SMITHERS_OPENAI_AUTH: "chatgpt" }
+    const { available, screen } = await drive(["2"], environment, { browse: true })
+    expect(screen).toContain("2  Look around first; connect a model later with /connect")
+    // An opt-in with no login behind it lists models that cannot answer, so none of them is kept.
+    expect(available).toMatchObject({
+      models: [],
+      defaultSeat: Models.unconnected,
+      workerSeat: Models.unconnected,
+      unjudged: true
+    })
+    expect(Models.delegable(available!.models)).toEqual([])
+    expect((await drive(["q"], environment)).screen).not.toContain("Look around")
   })
 })
 
@@ -201,7 +240,8 @@ describe("signing in from the menu", () => {
     const problem = await Effect.runPromise(
       Setup.runSignIn({ executable: join(scratch, "absent"), args: ["login"], command: "codex login" }, {})
     )
-    expect(problem).toStartWith("`codex login` could not start: ")
+    expect(problem).toBe(`\`codex login\` could not start. Details: ${Log.path()}`)
+    expect(readFileSync(Log.path(), "utf8")).toMatch(/"tag":"failure\.sign-in".*ENOENT/)
   })
 
   test("stops the sign-in when Smithers is told to stop", async () => {

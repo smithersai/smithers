@@ -35,11 +35,11 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
     "notification-settings"
   ],
   "alias-sign-in.spec.ts": [],
-  "answer-ordering.spec.ts": [],
   "api-reference.spec.ts": [],
   "background-progress.spec.ts": [
     "issues"
   ],
+  "branch-chat-attach.spec.ts": ["model:read"],
   "branch-count.spec.ts": [],
   "branch-load.spec.ts": [
     "model:read"
@@ -87,6 +87,7 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "cold-path.spec.ts": [
     "tracking"
   ],
+  "contributor-onboarding.spec.ts": [],
   "conversations.spec.ts": ["branch:octocat/spoon-knife/test-branch", "branch:octocat/spoon-knife/change-the-title"],
   "device-session.spec.ts": [],
   "device-storage-readonly.spec.ts": [],
@@ -205,7 +206,6 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "missing-items.spec.ts": [],
   "missing-repository.spec.ts": [],
   "mobile.spec.ts": ["stack", "model:read", "branch:octocat/spoon-knife/test-branch"],
-  "model-quota.spec.ts": ["model:read"],
   "model-toast.spec.ts": [
     "model:write"
   ],
@@ -214,7 +214,9 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
   ],
   "not-found.spec.ts": [],
   "notification-destinations.spec.ts": ["notification-feed"],
+  "notification-history.spec.ts": ["notification-feed"],
   "notification-overflow.spec.ts": ["notification-feed"],
+  "notification-recovery.spec.ts": ["notification-feed"],
   "notifications.spec.ts": [
     "model:read"
   ],
@@ -231,6 +233,9 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
   ],
   "private-availability.spec.ts": ["branch:octocat/spoon-knife/test-branch"],
   "pull-recovery.spec.ts": [],
+  "profile.spec.ts": [],
+  "projects-add.spec.ts": [],
+  "projects.spec.ts": [],
   "pull-review.spec.ts": ["model:read", "pull-review-fixture"],
   "pwa-update.spec.ts": [],
   "queue.spec.ts": [
@@ -311,6 +316,7 @@ export const SPEC_RESOURCES: Readonly<Record<string, ReadonlyArray<string>>> = {
   "todo-admission-refusal.spec.ts": [
     "stack"
   ],
+  "todo-coding-model.spec.ts": ["stack", "model:read"],
   "todo-progress.spec.ts": [
     "stack",
     "issues"

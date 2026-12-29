@@ -47,6 +47,7 @@ case "$FLOWS_FAKE_JJ" in
     line="$line$line$line$line"; line="$line$line$line$line"
     line="$line$line$line$line"; line="$line$line$line$line"
     while :; do printf '%s' "$line"; done ;;
+  latin1) /usr/bin/head -c 23068672 /dev/zero | LC_ALL=C /usr/bin/tr '\\000' '\\351' ;;
   signal) kill -9 $$ ;;
   slow) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"; : > "$FLOWS_FAKE_JJ_MARKER.started"; /bin/sleep 1; : > "$FLOWS_FAKE_JJ_MARKER" ;;
   orphan) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"
@@ -389,6 +390,14 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
       expect(error.code).toBe("unknown")
       expect(error.message).toContain("null bytes")
       expect(error).toMatchObject({ module: "NodeJj", method: "workspaceForget" })
+    }))
+
+  it.live("counts output that is not UTF-8 by the bytes it received", () =>
+    Effect.gen(function*() {
+      // 22 MiB of one Latin-1 byte decodes to 66 MiB of replacement characters.
+      process.env.FLOWS_FAKE_JJ = "latin1"
+      const text = yield* run(Effect.flatMap(Jj, (jj) => jj.status()))
+      expect(text).toHaveLength(22 * 1024 * 1024)
     }))
 
   it.live("stops a child that never stops printing, instead of buffering it", () =>

@@ -54,7 +54,7 @@
 }
 
 .wiki-note-btn[aria-current="page"] {
-  background: var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 12%, transparent));
+  background: var(--brand-soft, color-mix(in srgb, var(--brand) 12%, transparent));
   font-weight: 600;
 }
 

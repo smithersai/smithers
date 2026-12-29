@@ -156,7 +156,19 @@ const markPublication = (job: Job): Job => {
 export const assemble = (repository: string, commit: string, parts: ReadonlyArray<Parsed>): Inventory => {
   const toolchains = new Map<string, Toolchain>()
   for (const tool of parts.flatMap((part) => part.toolchains)) {
-    toolchains.set(JSON.stringify([tool.name, tool.source, tool.version, tool.job, tool.action, tool.whenNonEmpty]), tool)
+    toolchains.set(
+      JSON.stringify([
+        tool.name,
+        tool.source,
+        tool.version,
+        tool.job,
+        tool.action,
+        tool.whenNonEmpty,
+        tool.with,
+        tool.env
+      ]),
+      tool
+    )
   }
   const unsupported = parts.flatMap((part) => part.unsupported)
   return scrub({

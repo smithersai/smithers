@@ -175,8 +175,13 @@ export const makeFileSystem = (options: { readonly root: string; readonly store?
         ) {
           return yield* Effect.fail(fail("corrupt", "Execution snapshot lockfiles differ from its descriptor"))
         }
-        if (checkLockfiles && manifest.lockfileDigest !== (yield* lockfileDigest)) {
-          return yield* Effect.fail(fail("lockfile_changed", "Project lockfiles changed after admission"))
+        if (checkLockfiles) {
+          const currentLockfiles = yield* lockfileDigest.pipe(
+            Effect.mapError((cause) => fail("unavailable", "Cannot measure project lockfiles", cause))
+          )
+          if (manifest.lockfileDigest !== currentLockfiles) {
+            return yield* Effect.fail(fail("lockfile_changed", "Project lockfiles changed after admission"))
+          }
         }
         return { manifest, blob }
       }).pipe(

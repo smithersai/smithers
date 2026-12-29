@@ -38,6 +38,7 @@ import * as EngineLike from "./EngineLike.ts"
 import * as FailedCall from "./FailedCall.ts"
 import { HarnessError, HarnessErrorCode } from "./HarnessError.ts"
 import * as cellPrompt from "./internal/cellPrompt.ts"
+import * as CodeMode from "./internal/codeMode.ts"
 import { compactable, defaultKeepRecent, defaultReserve } from "./internal/compactable.ts"
 import * as compactionMarks from "./internal/compactionMarks.ts"
 import * as elide from "./internal/elide.ts"
@@ -488,11 +489,21 @@ export class State extends Schema.Class<State>("flows/harness/CellTurn/State")({
    * The newest call ordinal a state section already in the window listed.
    *
    * Every frame's section stays in the window (see `frozen`), so the next one
-   * lists only calls settled after this. Zero after a compaction, which may
-   * have replaced the sections that listed them, and on a state decoded from
-   * an older journal, whose window holds none.
+   * lists only calls settled after this. Zero when a compaction may have
+   * replaced the sections that listed them, and on a state decoded from an
+   * older journal, whose window holds none.
    */
   ledgerShown: NonNegativeSafeInt.pipe(
+    Schema.withConstructorDefault(Effect.succeed(0)),
+    Schema.withDecodingDefaultKey(Effect.succeed(0))
+  ),
+  /**
+   * The first frame the variables panels already in the window do not cover,
+   * so the next one lists only the names bound or changed from it on. Zero for
+   * the reasons {@link State.ledgerShown} is, and when the realm lost a name an
+   * earlier panel listed: the next panel then lists every name it does hold.
+   */
+  panelShown: NonNegativeSafeInt.pipe(
     Schema.withConstructorDefault(Effect.succeed(0)),
     Schema.withDecodingDefaultKey(Effect.succeed(0))
   ),
@@ -988,6 +999,12 @@ export interface Input {
   readonly contextWindowTokensFor?: ((seat: string) => Effect.Effect<number, HarnessError>) | undefined
   /** The flows this frame may call, already narrowed by seat visibility. */
   readonly flows: ReadonlyArray<Descriptor.FlowDescriptor>
+  /**
+   * Sealed flow names whose live inputs may change outside the measured tree.
+   * Keep their recorded answers within one session and frame, including replay
+   * of that frame. Other flows and immutable checkpoint reads keep their keys.
+   */
+  readonly frameScopedReads?: ReadonlyArray<string> | undefined
   /** Re-read and journal the callable catalog before each frame, including the first. */
   readonly refreshFlows?: Effect.Effect<ReadonlyArray<Descriptor.FlowDescriptor>, HarnessError> | undefined
   readonly limits?: Sandbox.Limits | undefined
@@ -1346,7 +1363,7 @@ export const teach = (
     }
   }
   const taught = (language === undefined
-    ? cellPrompt.make(projections, environment, stance, profile)
+    ? cellPrompt.make(projections, environment, stance, profile, contextWindow.modelId)
     : [workspaceLanguage.teaching(flows)]).map((section) =>
       ContextWindow.makeSegment({
         kind: "system",
@@ -1388,12 +1405,22 @@ const placementFrom = (state: State): Placement.Placement | undefined =>
 const keyMaterialFrom = (
   state: State,
   contextWindow: ContextWindow.ContextWindow,
-  request: ModelRequest.ModelRequest
+  request: ModelRequest.ModelRequest,
+  profile?: Profile
 ): KeyMaterial.KeyMaterial => ({
   version: "flows/key-material/v2",
   kind: "sealed",
   body: { _tag: "ModelCall", request },
-  inputs: [{ _tag: "Literal", value: { contextDigest: contextWindow.digest, journalVersion } }],
+  // Two code cells can print the same observation. Replay only the same
+  // frame, without putting a counter into the provider's prompt.
+  inputs: [{
+    _tag: "Literal",
+    value: {
+      contextDigest: contextWindow.digest,
+      journalVersion,
+      ...(profile === "code" ? { frame: state.frame } : {})
+    }
+  }],
   layers: [...new Set(state.layers)].sort(),
   capabilities: [...new Set(state.capabilityEnvelope.map(Capability.format))].sort(),
   effects: Effects.make({
@@ -1440,7 +1467,7 @@ const stateSection = (state: State): string => {
   // one this prompt is opening.
   const settled = CallLedger.render(state.callLedger, state.ledgerShown)
   return [
-    VariablesPanel.render({ ledger: state.panel, frame: state.frame - 1 }),
+    VariablesPanel.render({ ledger: state.panel, frame: state.frame - 1, since: state.panelShown }),
     ...(settled === undefined ? [] : [settled])
   ].join("\n\n")
 }
@@ -1794,9 +1821,9 @@ const bindingPathMiss = (
       elide.head(
         bindings.map((binding) => binding.name).join(", "),
         CallLedger.width * 4,
-        "the panel in the frame block lists them all"
+        "the name lists above have them all"
       )
-    }. The panel gives each one's type and size.`
+    }. The name lists above give each one's type and size.`
 }
 
 /** Asks again, inside the same frame, for a cell to replace one that did not parse. */
@@ -2641,6 +2668,11 @@ interface FrameClock {
   judgeMs: number
   compactionMs: number
   /**
+   * How many model calls of each purpose the frame has made, which numbers the
+   * next: a frame that asks again after a refusal opens no second call one.
+   */
+  readonly calls: { frame: number; compaction: number }
+  /**
    * Ends the record of the model call the frame is waiting on, when it is
    * waiting on one: what the run's own interruption handler calls, so a call
    * the run was interrupted in is recorded as one that did not settle.
@@ -2808,12 +2840,13 @@ const summarized = (
       toolChoice: "none",
       params: summaryRequest.params
     })
-    yield* requested(state, engine, request, "compaction", 1, emit)
+    const attempt = ++spent.calls.compaction
+    yield* requested(state, engine, request, "compaction", attempt, emit)
     const startedAt = yield* Clock.currentTimeMillis
     const reached = staged(startedAt)
     const { failing, hearing, settled: ended } = unsettled(
       state,
-      { attempt: 1, purpose: "compaction" },
+      { attempt, purpose: "compaction" },
       startedAt,
       reached,
       emit,
@@ -2958,7 +2991,7 @@ const MarksRecord = Schema.Array(compactionMarks.Marked)
  * first, then the answers the run stored for what they leave open, resolved
  * against the window. What is still unmarked is asked in one reading,
  * recorded under the prefix it marks, so a replay re-keys the same summary;
- * with nothing unmarked nothing is asked, and the stored answers, which
+ * with nothing unmarked, or after a refusal, nothing is asked, and the stored answers, which
  * each recorded drain rebuilds, resolve the same marks on replay. Undefined,
  * and every segment squashed, when that reading could not be judged, which
  * journals `decision-unjudged`.
@@ -2969,7 +3002,8 @@ const marked = (
   prefixLength: number,
   engine: EngineLike.EngineLike,
   emit: (event: AgentEvent.AgentEvent) => Effect.Effect<void>,
-  taskOf: (window: ContextWindow.ContextWindow) => string
+  taskOf: (window: ContextWindow.ContextWindow) => string,
+  overflowed: boolean
 ): Effect.Effect<
   {
     readonly marks: ReadonlyArray<compactionMarks.Marked> | undefined
@@ -2983,7 +3017,7 @@ const marked = (
     const failing = state.checks.filter((check) => check.failing).map((check) => check.label)
     const pinned = compactionMarks.pins(segments, prefixLength, facts, failing)
     const open = compactionMarks.unpinned(pinned)
-    const missing = open.filter((index) => facts[index]?.answer === undefined)
+    const missing = overflowed ? [] : open.filter((index) => facts[index]?.answer === undefined)
     const budget: compactionMarks.Budget = {
       contextWindow: state.contextWindowTokens,
       reserve: defaultReserve,
@@ -2997,7 +3031,9 @@ const marked = (
         Effect.orDie
       )
     const stored = new Map(open.flatMap((index) => {
-      const answer = facts[index]?.answer
+      // Keeping what is only useful is weighed against the declared size, which
+      // the provider has just refused: after a refusal only a pin keeps.
+      const answer = overflowed ? { remove: 0, keep: 0 } : facts[index]?.answer
       return answer === undefined ? [] : [[index, answer] as const]
     }))
     if (missing.length === 0) return { marks: yield* resolved(stored) }
@@ -3081,11 +3117,13 @@ const compacted = (
   emit: (event: AgentEvent.AgentEvent) => Effect.Effect<void>,
   judged: boolean,
   taskOf: (window: ContextWindow.ContextWindow) => string,
-  spent: FrameClock
+  spent: FrameClock,
+  /** The provider refused this window as too long, whatever size the host declared. */
+  overflowed = false
 ): Effect.Effect<State, HarnessError | Model.ModelFailure> =>
   Effect.gen(function*() {
     const startedAt = yield* Clock.currentTimeMillis
-    const over = Compaction.shouldCompact({
+    const over = overflowed || Compaction.shouldCompact({
       total: state.contextWindow.tokens.total,
       contextWindow: state.contextWindowTokens
     })
@@ -3093,17 +3131,35 @@ const compacted = (
     // A due compaction is this frame's alone, taken or not.
     const opened = due.length === 0 ? state : advance(state, { compactionDue: [] })
     if (!over && due.length === 0) return opened
-    const prefixLength = Compaction.selectPrefix(state.contextWindow)
+    // A refused window may hold less than a compaction usually keeps whole, so
+    // about half of it is kept at most.
+    const prefixLength = Compaction.selectPrefix(state.contextWindow, {
+      keepRecent: overflowed
+        ? Math.min(
+          defaultKeepRecent,
+          compactable(state.contextWindow.segments).reduce((sum, segment) => sum + segment.tokens.value, 0) / 2
+        )
+        : defaultKeepRecent
+    })
     // Nothing compactable is not a failure: a window that is all prefix has
     // already given up everything it can, and the frame proceeds as declared.
     if (prefixLength === 0) return opened
     const causes: ReadonlyArray<typeof AgentEvent.CompactionCause.Type> = [...(over ? ["budget" as const] : []), ...due]
     const facts = judged ? alignedFacts(state, compactable(state.contextWindow.segments)) : undefined
     const unaligned = judged && facts === undefined
-    const reading = facts === undefined ? undefined : yield* marked(state, facts, prefixLength, engine, emit, taskOf)
+    const reading = facts === undefined ? undefined : yield* marked(
+      state,
+      facts,
+      prefixLength,
+      engine,
+      emit,
+      taskOf,
+      overflowed
+    )
     const marks = reading?.marks
-    // An early compaction that would keep every segment gives nothing up.
-    if (!over && marks !== undefined && marks.every((mark) => mark.mark === "keep")) return opened
+    // An early compaction that would keep every segment gives nothing up, and
+    // after a refusal the provider would refuse the same window again.
+    if ((!over || overflowed) && marks !== undefined && marks.every((mark) => mark.mark === "keep")) return opened
     // `InvalidStep` is discharged as a defect, not surfaced as a typed failure.
     // Every call below receives the same immutable window, `selectPrefix`'s
     // own output, marks resolved one per prefix segment, and the state's
@@ -3156,9 +3212,24 @@ const compacted = (
     )
     return advance(opened, {
       contextWindow,
-      segmentFacts: factsAfter(state, prefixLength, marks?.map((mark) => mark.mark))
+      segmentFacts: factsAfter(state, prefixLength, marks?.map((mark) => mark.mark)),
+      // The sections the prefix held are gone, so the frame writes a whole one.
+      sectioned: false,
+      ledgerShown: 0,
+      panelShown: 0
     })
   })
+
+/** Whether a sealed step failed because the provider could not fit the request in the model's window. */
+const contextOverflowed = (error: HarnessError | Model.ModelFailure): boolean => {
+  let current: unknown = error
+  // A host may hand the refusal on inside its own error.
+  for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
+    if (current instanceof ModelError.ModelError) return current.code === "context_overflow"
+    current = current.cause
+  }
+  return false
+}
 
 /**
  * The step the controller takes after one frame settles.
@@ -3235,9 +3306,11 @@ const seal = (
 ): Effect.Effect<Sealed, HarnessError | Model.ModelFailure> =>
   Effect.gen(function*() {
     let contextWindow = state.contextWindow
+    const refused = spent.calls.frame
     // The refusal the attempt before this one met, which is why this one asks.
     let reask: Cell.RejectionCode | undefined
-    for (let attempt = 0;; attempt++) {
+    for (let attempt = refused;; attempt++) {
+      spent.calls.frame = attempt + 1
       const request = yield* Effect.fromResult(requestFrom(state, contextWindow))
       yield* requested(state, engine, request, "frame", attempt + 1, emit, reask)
       // Timed on the injected clock, never on ambient wall time, so a test that
@@ -3255,11 +3328,11 @@ const seal = (
       const events = yield* Stream.runCollect(
         (engine.sealStepWithEvents?.({
           request,
-          keyMaterial: keyMaterialFrom(state, contextWindow, request),
+          keyMaterial: keyMaterialFrom(state, contextWindow, request, input.profile),
           modelCallMs: state.modelCallMs
         }, emit) ?? engine.sealStep({
           request,
-          keyMaterial: keyMaterialFrom(state, contextWindow, request),
+          keyMaterial: keyMaterialFrom(state, contextWindow, request, input.profile),
           modelCallMs: state.modelCallMs
         })).pipe(
           Stream.tap(reached.note),
@@ -3314,7 +3387,7 @@ const seal = (
           boundary: "workspace-program:" + attempt
         })
       }
-      if (cell._tag === "Success" || attempt >= state.revalidations) {
+      if (cell._tag === "Success" || attempt - refused >= state.revalidations) {
         return { contextWindow, answer: settled.message, cell }
       }
       reask = cell.failure.code
@@ -3340,6 +3413,7 @@ interface Evaluated {
   /** The frame the realm settled, as the journal holds it. */
   readonly frame: typeof RecordedFrame.Type
   /** Every call the cell made, in the order they settled. */
+  readonly callCount: number
   readonly calls: ReadonlyArray<Frame.ObservedCall>
   /** Ids of the trees the cell pinned, oldest first. */
   readonly minted: ReadonlyArray<string>
@@ -3386,15 +3460,17 @@ const evaluate = (
     const restored = new Set<string>()
     /** Calls of this frame that may have written; see {@link callHandler}. */
     const tree: { writes: number; chain: string | undefined } = { writes: 0, chain: undefined }
+    const frameScope = { session: state.session, frame: state.frame }
     const live: Cell.LiveTree = Option.isSome(opened) && opened.value.complete
       ? { tree: opened.value.digest }
-      : { session: state.session, frame: state.frame }
+      : frameScope
     // The per-call ceiling this frame enforces, resolved once. It is applied
     // where the settlement is recorded rather than in the drive loop, so the
     // number a run armed and the number its journal holds are the same one.
     const callMs = Sandbox.withDefaults(sandbox.capabilities, input.limits).callMs ?? Sandbox.defaultLimits.callMs
     const totalMs = Sandbox.withDefaults(sandbox.capabilities, input.limits).totalMs
     let replaying = false
+    let callCount = 0
     const took = { callMs: 0 }
     const observing: Sandbox.Handler = (invocation) => {
       const handle = callHandler(
@@ -3407,7 +3483,7 @@ const evaluate = (
         performed,
         restored,
         tree,
-        live,
+        input.frameScopedReads?.includes(invocation.flow) ? { ...live, ...frameScope } : live,
         callMs,
         replaying,
         emit,
@@ -3446,6 +3522,8 @@ const evaluate = (
         ),
         Effect.tap((result) =>
           Effect.sync(() => {
+            callCount++
+            if (input.profile === "code") return
             const rendered = result.outcome === "success"
               ? JSON.stringify(result.value)
               : result.message ?? "failed"
@@ -3586,7 +3664,7 @@ const evaluate = (
         })
       }
     })
-    return { frame: settled, calls, minted, captures, restored, callMs: took.callMs }
+    return { frame: settled, callCount, calls, minted, captures, restored, callMs: took.callMs }
   })
 
 /**
@@ -3654,11 +3732,6 @@ interface Settling {
   readonly printed: string
   /** The state every continuing exit carries; see `Frame.account`. */
   readonly facts: Frame.StateChanges
-  /**
-   * Whether this frame opened on a compaction, which may have replaced the
-   * state sections that listed the run's earlier calls.
-   */
-  readonly compacted: boolean
   /** Whether the frame changed files, and the labels of the checks it ran. */
   readonly written: { readonly mutated: boolean; readonly checks: ReadonlyArray<string> }
   /** Where the frame's time has gone, read when its turn closes. */
@@ -3691,7 +3764,7 @@ const drain = (settling: Settling, wouldIdle: boolean): Effect.Effect<Steering.D
           // provenance: a nudge never changes the completion brake's task.
           // See `internal/supervision`.
           Effect.flatMap((record) =>
-            wouldIdle
+            wouldIdle || settling.input.profile === "code"
               ? Effect.succeed(record)
               : settling.supervision.take(state.frame, {
                 ledger: state.monitorLedger,
@@ -3789,6 +3862,8 @@ const continuing = (
   const transcripts = (window: ContextWindow.ContextWindow): number =>
     window.segments.filter((segment) => segment.kind === "transcript").length
   const frame = settling.state.frame
+  const holding = new Set((settling.facts.panel ?? settling.state.panel).map((entry) => entry.name))
+  const lost = settling.state.panel.some((entry) => !holding.has(entry.name))
   const reasks = transcripts(contextWindow) - transcripts(settling.state.contextWindow) - 1
   // A drain's marks answer segments the frame opened on; the frame's own
   // segments go after them, unmarked.
@@ -3800,7 +3875,8 @@ const continuing = (
     interventions: 0,
     // What this frame's section listed; see `frozen`. After a compaction it
     // lists the whole ledger again.
-    ledgerShown: settling.compacted ? 0 : CallLedger.settled(settling.state.callLedger),
+    ledgerShown: CallLedger.settled(settling.state.callLedger),
+    panelShown: lost ? 0 : frame,
     ...settling.facts,
     contextWindow,
     segmentFacts: [
@@ -3849,6 +3925,21 @@ const resumed = (
     const { state } = settling
     const settings = yield* steered(state, drained.seatChanges, settling.input.contextWindowTokensFor)
     const inserts = delivered(drained)
+    if (settling.input.profile === "code") {
+      const output = ask === undefined ? text : [text, ask].filter(Boolean).join("\n")
+      const cell = elide.middle(assistantText(settling.answer), echo, "clipped")
+      const window = CodeMode.next(settling.contextWindow, cell, output, inserts)
+      return {
+        _tag: "Continue",
+        state: advance(state, {
+          ...settings,
+          ...settling.facts,
+          ...changes,
+          frame: state.frame + 1,
+          contextWindow: windowOn(state, settings.seat, window)
+        })
+      }
+    }
     const messages = ask === undefined
       ? [ModelRequest.Message.user(text), ...inserts]
       : inserts.length === 0
@@ -3879,6 +3970,176 @@ const observe = (
       : { _tag: "Done" }
   })
 
+/**
+ * A state whose window carries this frame's section. A run's first frame and
+ * one that compacted write their own, before anything reads the window; every
+ * other opens on the section the frame before it wrote. See `frozen`.
+ */
+const withOwnSection = (state: State): Result.Result<State, HarnessError> => {
+  if (state.sectioned) return Result.succeed(state)
+  const written = frozen(state.contextWindow, state)
+  if (written._tag === "Failure") return Result.fail(written.failure)
+  // A window with no tail gets a transcript segment for the section, written
+  // by the host like the opening transcript, so it gets its entry in
+  // `State.segmentFacts` too.
+  const transcripts = (window: ContextWindow.ContextWindow): number =>
+    window.segments.filter((segment) => segment.kind === "transcript").length
+  return Result.succeed(advance(state, {
+    contextWindow: written.success,
+    sectioned: true,
+    segmentFacts: [
+      ...state.segmentFacts,
+      ...new Array<compactionMarks.Facts>(transcripts(written.success) - transcripts(state.contextWindow))
+        .fill({ frame: state.frame, person: false, mutated: false, checks: [] })
+    ]
+  }))
+}
+
+const park = (exit: Settling, transition: Cell.Park): Effect.Effect<Step, HarnessError> =>
+  Effect.gen(function*() {
+    const { emit, state, steering } = exit
+    // Replay earlier empty drains until this attempt reaches a fresh answer.
+    const answered = yield* Effect.gen(function*() {
+      for (let rung = 0;; rung++) {
+        const drained = yield* steering.drain({
+          boundary: `${state.frame}:${exit.boundary}:park:${rung}`,
+          session: state.session,
+          wouldIdle: true,
+          park: { reason: transition.reason, message: transition.message }
+        })
+        const record = Steering.drainRecord(drained)
+        if (carries(record) || !drained.duplicate) return record
+      }
+    })
+    if (carries(answered)) {
+      yield* emit(
+        new AgentEvent.SteeringDrained({
+          eventType: eventType.steeringDrained,
+          messages: answered.inserts,
+          ...(answered.instructions === undefined ? {} : { instructions: answered.instructions })
+        })
+      )
+      const step = yield* resumed(exit, answered, {
+        pendingReadOnlyDemand: undefined,
+        readOnlyFrames: state.readOnlyFrames,
+        maxFrames: Frame.hasNextFrame(state) ? state.maxFrames : state.frame + 2
+      })
+      return yield* finish(exit, step)
+    }
+    return yield* finish(exit, {
+      _tag: "Suspend",
+      reason: new EngineLike.SuspendReason({
+        code: transition.reason,
+        message: transition.message
+      })
+    })
+  })
+
+const prepareTransition = (
+  exit: Settling,
+  transition: Cell.Continue | Cell.Complete,
+  readOnlyFrames: number
+): Effect.Effect<Step | Steering.DrainRecord, HarnessError> =>
+  Effect.gen(function*() {
+    const { answer, contextWindow, emit, engine, input, printed, state } = exit
+    const drained = yield* drain(exit, transition._tag === "complete" || !Frame.hasNextFrame(state))
+    if (transition._tag === "complete" && carries(drained)) {
+      const step = yield* resumed(
+        exit,
+        drained,
+        { bouncedCompletion: transition.output },
+        `${printed}\n\nThe completed answer before this follow-up:\n${
+          untrustedData(transition.output, "previous answer")
+        }`
+      )
+      return yield* finish(exit, step)
+    }
+    if (
+      transition._tag === "complete" && input.output !== undefined &&
+      state.outputDemands < input.output.cap && Frame.handBackRoom(state, readOnlyFrames)
+    ) {
+      // Ahead of the evidence demands and the claim brake: an answer the host
+      // cannot read is corrected before anything spends a demand judging it.
+      const check = input.output.check
+      const note = yield* engine.record({
+        name: "output-judgement",
+        identity: {
+          session: state.session,
+          frame: state.frame,
+          boundary: `output-judgement:${exit.boundary}`
+        },
+        success: Schema.NullOr(Schema.String),
+        execute: Effect.map(
+          Effect.suspend(() => check(transition.output, state.outputDemands, transition.value)),
+          (refused) => refused ?? null
+        )
+      })
+      if (note !== null) {
+        if (exit.live.value) yield* exit.offer
+        yield* emit(
+          new AgentEvent.OutputDemanded({
+            eventType: eventType.outputDemanded,
+            note,
+            nextFrame: state.frame + 1
+          })
+        )
+        yield* close(exit, "continue")
+        if (input.profile === "code") {
+          // The host refused the new answer. An earlier completion must not
+          // be restored if the correction spends the last frame.
+          return yield* resumed(
+            exit,
+            drained,
+            { outputDemands: state.outputDemands + 1, bouncedCompletion: undefined },
+            printed,
+            liveCellEcho,
+            note
+          )
+        }
+        // Shown what its own cell printed, as a continuing frame is, so the
+        // correction never costs the work that produced the answer.
+        return continuing(
+          exit,
+          appended(
+            contextWindow,
+            answer,
+            [ModelRequest.Message.user(printed), ModelRequest.Message.user(note)],
+            liveCellEcho
+          ),
+          false,
+          {
+            interventions: 1,
+            pendingReadOnlyDemand: undefined,
+            outputDemands: state.outputDemands + 1,
+            // An answer the host could not read is not worth restoring.
+            bouncedCompletion: undefined
+          }
+        )
+      }
+    }
+    return drained
+  })
+
+/** The default policy has no workspace observer, supervisor or completion judge. */
+const codeStep = (exit: Settling, outcome: Cell.Outcome): Effect.Effect<Step, HarnessError> =>
+  Effect.gen(function*() {
+    const transition = outcome._tag === "settled" ? outcome.transition : new Cell.Continue({})
+    if (outcome._tag === "settled") {
+      yield* exit.emit(new AgentEvent.TransitionApplied({ eventType: eventType.transitionApplied, transition }))
+    }
+    if (transition._tag === "park") {
+      if (exit.state.approvalChannel) return yield* park(exit, transition)
+      return yield* new HarnessError({ code: "approval_unavailable", message: transition.message })
+    }
+    const ready = yield* prepareTransition(exit, transition, 0)
+    if ("_tag" in ready) return ready
+    if (transition._tag === "complete" || !Frame.hasNextFrame(exit.state)) {
+      yield* close(exit, "resolved", transition._tag === "complete" ? transition.output : undefined)
+      return { _tag: "Done" }
+    }
+    return yield* finish(exit, yield* resumed(exit, ready))
+  })
+
 const frame = (
   input: Input,
   engine: EngineLike.EngineLike,
@@ -3894,47 +4155,46 @@ const frame = (
   Effect.gen(function*() {
     // Compaction happens before the turn opens, so the digest the turn records
     // is the one the sealed step is actually keyed on.
-    const compactedState = yield* timedAs(
+    const simple = input.profile === "code"
+    const compactedState = simple ? input.state : yield* timedAs(
       spent,
       "compactionMs",
       compacted(input.state, engine, emit, input.judged ?? false, taskOf, spent)
     )
-    // A run's first frame writes its own state section, before anything reads
-    // the window; every later one opens on the section the frame before it
-    // wrote. See `frozen`.
-    const sectioned = compactedState.sectioned
-      ? Result.succeed(compactedState.contextWindow)
-      : frozen(compactedState.contextWindow, compactedState)
-    // A window with no tail gets a transcript segment for the section, written
-    // by the host like the opening transcript, so it gets its entry in
-    // `State.segmentFacts` too.
-    const opening = (window: ContextWindow.ContextWindow): number =>
-      window.segments.filter((segment) => segment.kind === "transcript").length
-    const state = sectioned._tag === "Success"
-      ? advance(compactedState, {
-        contextWindow: sectioned.success,
-        sectioned: true,
-        segmentFacts: [
-          ...compactedState.segmentFacts,
-          ...new Array<compactionMarks.Facts>(
-            opening(sectioned.success) - opening(compactedState.contextWindow)
-          ).fill({ frame: compactedState.frame, person: false, mutated: false, checks: [] })
-        ]
-      })
-      : compactedState
+    const sectioned = simple ? Result.succeed(compactedState) : withOwnSection(compactedState)
+    const unsealed = sectioned._tag === "Success" ? sectioned.success : compactedState
 
     yield* emit(
       new AgentEvent.TurnOpened({
         eventType: eventType.turnOpened,
-        seat: state.seat,
-        modelParams: state.modelParams,
+        seat: unsealed.seat,
+        modelParams: unsealed.modelParams,
         activeToolNames: [],
-        contextDigest: state.contextWindow.digest
+        contextDigest: unsealed.contextWindow.digest
       })
     )
     if (sectioned._tag === "Failure") return yield* Effect.fail(sectioned.failure)
 
-    const { answer, cell: sealed, contextWindow } = yield* seal(input, sandbox, state, engine, emit, spent)
+    // The provider's own refusal is the last word on a window's size: a local
+    // server, or a model the catalog has not met, can hold less than the host
+    // declared. The frame compacts once and asks again. A window with nothing
+    // left to give up, or one refused a second time, fails as it did.
+    const { state, step } = yield* seal(input, sandbox, unsealed, engine, emit, spent).pipe(
+      Effect.map((step) => ({ state: unsealed, step })),
+      Effect.catchIf(contextOverflowed, (refusal) =>
+        Effect.gen(function*() {
+          if (simple) return yield* Effect.fail(refusal)
+          const smaller = yield* timedAs(
+            spent,
+            "compactionMs",
+            compacted(unsealed, engine, emit, input.judged ?? false, taskOf, spent, true)
+          )
+          if (smaller.contextWindow.digest === unsealed.contextWindow.digest) return yield* Effect.fail(refusal)
+          const reopened = yield* Effect.fromResult(withOwnSection(smaller))
+          return { state: reopened, step: yield* seal(input, sandbox, reopened, engine, emit, spent) }
+        }))
+    )
+    const { answer, cell: sealed, contextWindow } = step
     const settling = (
       boundary: string,
       printed: string,
@@ -3956,7 +4216,6 @@ const frame = (
       printed,
       facts,
       written,
-      compacted: compactedState.contextWindow.digest !== input.state.contextWindow.digest,
       spent
     })
 
@@ -3991,7 +4250,12 @@ const frame = (
         failureKey,
         failureFrames: failureKey === state.failureKey ? state.failureFrames + 1 : 1
       }, { mutated: false, checks: [] })
-      const step = yield* observe(rejected, rejection.message, {}, deadCellEcho)
+      const hint = input.profile === "code" && rejection.code === "no_cell" && input.flows.some((flow) =>
+          flow.name === "bash"
+        )
+        ? rejection.message + "\nNothing ran. For shell commands use this JavaScript form.\n" + CodeMode.shellExample
+        : rejection.message
+      const step = yield* observe(rejected, hint, {}, deadCellEcho)
       return yield* finish(rejected, step)
     }
 
@@ -4038,7 +4302,7 @@ const frame = (
     // The prior close predates the model wait. Measure again before this
     // frame so another worker's edits neither reuse stale reads nor count as
     // this frame's own mutations. A missing or bounded observer stays so.
-    const opened = state.workspace !== undefined &&
+    const opened = simple ? Option.none() : state.workspace !== undefined &&
         (Option.isNone(state.workspace) || !state.workspace.value.complete)
       ? state.workspace
       : yield* witness(engine, state, cell.digest, "open")
@@ -4058,7 +4322,7 @@ const frame = (
       )
     )
     const outcome = yield* Cell.decodeOutcome(ran.frame.outcome)
-    const printed = printsObservation(ran.frame.prints)
+    const printed = simple ? CodeMode.observation(ran.frame.prints, outcome) : printsObservation(ran.frame.prints)
     yield* emit(
       new AgentEvent.CellPrinted({
         eventType: eventType.cellPrinted,
@@ -4068,7 +4332,7 @@ const frame = (
     )
     // A partial prefix cannot provide a workspace digest. Carry it forward
     // without paying for another walk on this or later frames.
-    const closed = Option.isSome(opened) && !opened.value.complete
+    const closed = simple || (Option.isSome(opened) && !opened.value.complete)
       ? opened
       : yield* witness(engine, state, cell.digest, "close")
     yield* emit(
@@ -4084,18 +4348,55 @@ const frame = (
             ? "threw"
             : commentOnly(cell.text)
             ? "comment_only"
-            : ran.calls.length === 0
+            : ran.callCount === 0
             ? "no_call"
             : "calls",
-          calls: ran.calls.length,
+          calls: ran.callCount,
           callMs: ran.callMs
         }
       })
     )
 
-    // The frame's own record of what it did to the world, computed once and
-    // carried out through every exit: a raise, a refused park and a settled
-    // transition all continue the run on the same facts.
+    // A realm over its memory ceiling refused this frame before the cell ran,
+    // and it refuses every later one the same way: nothing can run to free
+    // the names it holds. Another frame would only pay for a model call whose
+    // cell is refused unrun, so the turn ends here, under its own name.
+    if (outcome._tag === "rejected" && outcome.reason === "memory") {
+      return yield* new HarnessError({
+        code: "realm_exhausted",
+        message: `The realm refused frame ${state.frame} and every later one: ${outcome.message}`
+      })
+    }
+
+    const exit = settling(cell.digest, printed, {}, { mutated: false, checks: [] })
+    if (simple) {
+      return yield* codeStep({
+        ...exit,
+        facts: {
+          truncatedOutputs: TruncatedOutput.retain(ran.captures),
+          checkpointIds: [...state.checkpointIds, ...ran.minted],
+          failureFrames: 0,
+          failureKey: ""
+        }
+      }, outcome)
+    }
+    return yield* supervisedStep(exit, cell, ran, outcome, opened, closed, compactedState, taskOf, readCompletion)
+  })
+
+/** Optional workspace accounting, supervision and completion checks. */
+const supervisedStep = (
+  base: Settling,
+  cell: Cell.Source,
+  ran: Evaluated,
+  outcome: Cell.Outcome,
+  opened: Option.Option<EngineLike.Observation>,
+  closed: Option.Option<EngineLike.Observation>,
+  compactedState: State,
+  taskOf: (window: ContextWindow.ContextWindow) => string,
+  readCompletion: typeof CompletionClaim.read
+): Effect.Effect<Step, HarnessError, Evaluator.Evaluator> =>
+  Effect.gen(function*() {
+    const { state, input, emit, answer, supervision, contextWindow, engine, spent, printed } = base
     const accounting = Frame.account({
       state,
       calls: ran.calls,
@@ -4138,12 +4439,11 @@ const frame = (
     // Read from the catalog this frame showed, so a skill the relevance gate
     // withheld is never reminded; a direct call restores it.
     const { capped: skillsCapped, ...offered } = Supervision.catalog(input.flows, accounting.facts.callLedger)
-    const exit = settling(
-      cell.digest,
-      printed,
-      { ...facts, failureFrames, failureKey },
-      { mutated, checks: accounting.frameChecks.map((check) => check.label) },
-      supervision.offer({
+    const exit: Settling = {
+      ...base,
+      facts: { ...facts, failureFrames, failureKey },
+      written: { mutated, checks: accounting.frameChecks.map((check) => check.label) },
+      offer: supervision.offer({
         frame: state.frame,
         digest: cell.digest,
         current: {
@@ -4174,23 +4474,12 @@ const frame = (
           }
           : {})
       })
-    )
+    }
 
     // Read-only discipline is armed for the whole frame, not for one exit: a
     // raise, a refused park and a settled transition all continue the run, and
     // each of them judges the frame by this cap.
     const cap = state.readOnlyCap
-
-    // A realm over its memory ceiling refused this frame before the cell ran,
-    // and it refuses every later one the same way: nothing can run to free
-    // the names it holds. Another frame would only pay for a model call whose
-    // cell is refused unrun, so the turn ends here, under its own name.
-    if (outcome._tag === "rejected" && outcome.reason === "memory") {
-      return yield* new HarnessError({
-        code: "realm_exhausted",
-        message: `The realm refused frame ${state.frame} and every later one: ${outcome.message}`
-      })
-    }
 
     if (outcome._tag !== "settled") {
       // The frame settled no transition, but it either changed the workspace
@@ -4295,75 +4584,7 @@ const frame = (
           message: `The run requires an answer but has no approval channel: ${transition.message}`
         })
       }
-      // The drain on the park path, and the only thing that can ever answer an
-      // honored park.
-      //
-      // A parked run resumes by re-executing its own frames, so it reaches this
-      // park again with the same cell, the same transition, and the same
-      // question. One boundary per park would hand every later attempt the
-      // first attempt's empty answer, the run would park again, and the
-      // operator's message would sit in the durable queue for the life of the
-      // run — woken, replayed, re-parked, forever. That is what makes
-      // `waiting-input` unanswerable today.
-      //
-      // So the park has a LADDER of boundaries and walks it. Every rung the
-      // queue has answered before hands back exactly what it handed back then,
-      // which is what keeps a replay identical; the walk stops at the first
-      // rung this run has never consulted, which is the one read a resumed
-      // attempt is entitled to perform for real. One rung is consumed per
-      // attempt, so a steer admitted while the run was parked is delivered by
-      // the rung the resume reaches, and every attempt after that replays the
-      // delivery rather than draining a queue that no longer holds it.
-      //
-      // The queue is the record here, and deliberately: `EngineLike.record`
-      // would freeze the rung's answer, and a frozen `duplicate` tells every
-      // later attempt it was the first, which is the loop this is closing.
-      const answered = yield* Effect.gen(function*() {
-        for (let rung = 0;; rung++) {
-          const drained = yield* steering.drain({
-            boundary: `${state.frame}:${cell.digest}:park:${rung}`,
-            session: state.session,
-            // A park IS the run going idle, which is the condition a queued
-            // follow-up was admitted to wait for. The continue path passes
-            // false because a continuing run is not idle; this is the boundary
-            // that owes those messages their delivery.
-            wouldIdle: true,
-            // What the park asks, so a source with a person on the other end
-            // can put the question to them and answer this drain.
-            park: { reason: transition.reason, message: transition.message }
-          })
-          const record = Steering.drainRecord(drained)
-          if (carries(record) || !drained.duplicate) return record
-        }
-      })
-      if (carries(answered)) {
-        yield* emit(
-          new AgentEvent.SteeringDrained({
-            eventType: eventType.steeringDrained,
-            messages: answered.inserts,
-            ...(answered.instructions === undefined ? {} : { instructions: answered.instructions })
-          })
-        )
-        // The park was answered, so the run carries on rather than waiting for
-        // an answer it has already been given. The frame is judged as an
-        // honored park still is — waiting is not evasion — so the read-only
-        // streak is carried rather than advanced.
-        const step = yield* resumed(exit, answered, {
-          pendingReadOnlyDemand: undefined,
-          readOnlyFrames: state.readOnlyFrames,
-          // An answer to the final frame's question needs one frame to act on
-          // it. Replaying this delivery derives the same extension.
-          maxFrames: Frame.hasNextFrame(state) ? state.maxFrames : state.frame + 2
-        })
-        return yield* finish(exit, step)
-      }
-      return yield* finish(exit, {
-        _tag: "Suspend",
-        reason: new EngineLike.SuspendReason({
-          code: transition.reason,
-          message: transition.message
-        })
-      })
+      return yield* park(exit, transition)
     }
 
     // Read-only discipline, applied to every frame that settled a decision.
@@ -4389,67 +4610,9 @@ const frame = (
       return yield* readOnlyCapFailure(cap, readOnlyFrames)
     }
 
-    const drained = yield* drain(exit, transition._tag === "complete" || !Frame.hasNextFrame(state))
-    if (transition._tag === "complete" && carries(drained)) {
-      const step = yield* resumed(
-        exit,
-        drained,
-        { bouncedCompletion: transition.output },
-        `${printed}\n\nThe completed answer before this follow-up:\n${transition.output}`
-      )
-      return yield* finish(exit, step)
-    }
-    if (
-      transition._tag === "complete" && input.output !== undefined &&
-      state.outputDemands < input.output.cap && Frame.handBackRoom(state, readOnlyFrames)
-    ) {
-      // Ahead of the evidence demands and the claim brake: an answer the host
-      // cannot read is corrected before anything spends a demand judging it.
-      const check = input.output.check
-      const note = yield* engine.record({
-        name: "output-judgement",
-        identity: {
-          session: state.session,
-          frame: state.frame,
-          boundary: `output-judgement:${cell.digest}`
-        },
-        success: Schema.NullOr(Schema.String),
-        execute: Effect.map(
-          Effect.suspend(() => check(transition.output, state.outputDemands, transition.value)),
-          (refused) => refused ?? null
-        )
-      })
-      if (note !== null) {
-        if (exit.live.value) yield* exit.offer
-        yield* emit(
-          new AgentEvent.OutputDemanded({
-            eventType: eventType.outputDemanded,
-            note,
-            nextFrame: state.frame + 1
-          })
-        )
-        yield* close(exit, "continue")
-        // Shown what its own cell printed, as a continuing frame is, so the
-        // correction never costs the work that produced the answer.
-        return continuing(
-          exit,
-          appended(
-            contextWindow,
-            answer,
-            [ModelRequest.Message.user(printed), ModelRequest.Message.user(note)],
-            liveCellEcho
-          ),
-          false,
-          {
-            interventions: 1,
-            pendingReadOnlyDemand: undefined,
-            outputDemands: state.outputDemands + 1,
-            // An answer the host could not read is not worth restoring.
-            bouncedCompletion: undefined
-          }
-        )
-      }
-    }
+    const ready = yield* prepareTransition(exit, transition, readOnlyFrames)
+    if ("_tag" in ready) return ready
+    const drained = ready
     if (transition._tag === "complete") {
       // The completion's own evidence, judged once per demand; see
       // `Frame.judgeCompletion` for the five demands, their order, and the
@@ -4757,7 +4920,7 @@ export const run = (
     const emit = (event: AgentEvent.AgentEvent): Effect.Effect<void> =>
       Effect.flatMap(AgentEvent.Observer, (observe) => observe(event)).pipe(
         Effect.andThen(Effect.sync(() => {
-          if (event._tag !== "steering-drained") return
+          if (input.profile === "code" || event._tag !== "steering-drained") return
           const text = (event.instructions ?? event.messages).flatMap<ModelRequest.ContentPart>((message) =>
             message.content
           )
@@ -4774,7 +4937,7 @@ export const run = (
     // The supervisor reads the task the completion brake reads: the stated
     // task and every later instruction the run accepted from the person.
     const taskOf = (window: ContextWindow.ContextWindow): string => completionTask(Frame.taskText(window), instructions)
-    const monitors = input.monitors ?? Monitor.defaults()
+    const monitors = input.monitors ?? (input.profile === "code" ? [] : Monitor.defaults())
     const judged = input.judged ?? false
     const pinned = input.pinned ?? []
     let active: { readonly frame: number; readonly spent: FrameClock } | undefined
@@ -4835,7 +4998,7 @@ export const run = (
       }
       // The supervisor's fiber, on this loop's scope: it reads snapshots the
       // frames offer and the loop never waits for it. See `Supervisor`.
-      const supervision = yield* Supervision.open({
+      const supervision = input.profile === "code" ? Supervision.none : yield* Supervision.open({
         session: current.session,
         engine,
         emit,
@@ -4898,7 +5061,8 @@ export const run = (
           modelMs: 0,
           cellMs: 0,
           judgeMs: 0,
-          compactionMs: 0
+          compactionMs: 0,
+          calls: { frame: 0, compaction: 0 }
         }
         active = { frame: current.frame, spent }
         const catalog = input.refreshFlows === undefined ? input.flows : yield* engine.record({

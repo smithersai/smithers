@@ -394,7 +394,7 @@ const requestOf = (root: string, input: ReplayInput): ReplayRequest => ({
  * with Smithers build is replayed by its own targets, fast mode is not measured over some jobs only, and every id
  * must name a job of the CI.
  */
-const jobRefusal = (input: ReplayInput, read: Inventory): string | undefined => {
+const jobRefusal = (input: ReplayInput, read: Inventory, workspace: string | undefined): string | undefined => {
   if (input.variant.length > 0) {
     if (input.job.length !== 1) return "--variant requires exactly one --job"
     if (new Set(input.variant.map(([key]) => key)).size !== input.variant.length) {
@@ -404,7 +404,6 @@ const jobRefusal = (input: ReplayInput, read: Inventory): string | undefined => 
     if (Option.isSome(input.cache)) return "--variant uses a local cache. Leave --cache out"
   }
   if (input.job.length === 0) return undefined
-  const workspace = ownWorkspace(read)
   if (workspace !== undefined) {
     return `--job cannot select a workflow job because ${workspace} defines a Smithers workspace. Omit --job and --variant to replay its targets, or use --targets to select a subset.`
   }
@@ -561,9 +560,18 @@ const wroteLine = (file: string | undefined): string =>
 function commandOf<R>(root: string, directory: string, parts: Parts<R>, status: Ref.Ref<number>) {
   const settle = (code: number) => Ref.set(status, code)
 
+  // Only a job selector needs a workspace lookup. Keep the conditional
+  // suspension separate from the decision so V8 counts both outcomes of
+  // that decision across calls with and without a selector.
+  effect function workspaceForJobs(input: ReplayInput) {
+    if (input.job.length === 0) return undefined
+    return try Native.committedWorkspace(root)
+  }
+
   /** True when the jobs asked for cannot be replayed as asked (`jobRefusal`): it has said why and set the exit code. */
   effect function refusesJobs(input: ReplayInput, read: Inventory) {
-    const why = jobRefusal(input, read)
+    const workspace = try workspaceForJobs(input)
+    const why = jobRefusal(input, read, workspace)
     if (why === undefined) return false
     try Console.error(`${Surface.name}: ${usageMessage(why)}`)
     try settle(Surface.exitCodes.usage)

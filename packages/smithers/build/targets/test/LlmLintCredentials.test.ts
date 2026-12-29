@@ -358,6 +358,7 @@ it.each([
   ],
   ["uppercase password", "export const DB_PASSWORD = \"UPPERCASE42\"\n", "UPPERCASE42"],
   ["short password", "export const DB_PASSWORD = \"p4ss\"\n", "p4ss"],
+  ["one-letter URL password", "export const DSN = \"http://u:p@db\"\nexport const apple = 1\n", "u:p@"],
   ["dotenv key", "API_KEY=short-secret\n", "short-secret"],
   ["hash inside an unquoted value", "DB_PASSWORD=Hx8#1kPq0LmN3aa\n", "1kPq0LmN3aa"],
   ["ampersand inside an unquoted value", "DB_PASSWORD=ab1&cd34ef\n", "cd34ef"]
@@ -385,6 +386,10 @@ it.each([
   })))
   const delivered = await Fs.readFile(record, "utf8")
   expect(delivered).not.toContain(credential)
+  if (label === "one-letter URL password") {
+    expect(delivered).toContain("http://u<credential:url-password:1>db")
+    expect(delivered).toContain("export const apple = 1")
+  }
   if (label === "a fetch mode word under another name") {
     expect(delivered).toContain(String.raw`\"password\": \"<credential:`)
   }

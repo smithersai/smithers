@@ -14,7 +14,7 @@ Run `smithers-ci [command] [flags]` from anywhere in a Git checkout.
 Smithers finds the repository root and works on the whole project.
 
 - **Inspect CI** with `smithers-ci inventory`.
-- [Verify the graph](../getting-started/quickstart.md#verify-the-build-graph), then **pilot one pair** with `bunx smithers-ci@1.0.0-rc.29 --commits 1`.
+- [Verify the graph](../getting-started/quickstart.md#verify-the-build-graph), then **pilot one pair** with `bunx smithers-ci@1.0.0-rc.30 --commits 1`.
   Specify the count explicitly on older releases, which may default to 20.
 - **Prioritize live checks** with [Predictive CI](../predictive-ci.md).
   Check for `predict` in your build's help before using those examples.
@@ -43,6 +43,24 @@ Check that your build supports `smithers-ci setup --help` and `smithers-ci repro
   supported jobs from Actions instead.
   Each script runs independently and always runs fresh. Setup refuses to
   replace conflicting files.
+- In a trusted Bun workspace, `smithers-ci setup --bun` writes build, lint,
+  test and dev tasks for each package. They run every time until
+  `.smithers/build.json` says what each can reuse:
+
+  ```json
+  {
+    "inputs": ["tsconfig.base.json", ".eslintrc"],
+    "outputs": { "packages/web": ["dist"] },
+    "reusable": ["lint"]
+  }
+  ```
+
+  `inputs` names files outside the package that its tasks read. `outputs`
+  names the directories a package's build writes, so a hit restores them.
+  `reusable` accepts `lint` and `test`. A pass is reused until a file in the
+  package, a declared input or a build it depends on changes. A failure
+  always runs again. List a task only if nothing else can change its result:
+  a test that calls a live service must keep running.
 - Run `smithers-ci reproduce [COMMIT_SHA] [--json]` in a trusted checkout
   with the original dependencies installed. Without a SHA, the revision,
   working tree and runtime must match the last recorded failure. With a
@@ -750,6 +768,7 @@ what the job names.
 | `changes-machine`      | changes the machine it runs on: WHAT                                                                                                     |
 | `checkout`             | requests WHAT from actions/checkout, which this replay cannot reproduce                                                                  |
 | `computed-name`        | sets a Make variable whose name is computed                                                                                              |
+| `concurrent-steps`     | runs steps at the same time, and a replay runs them one after another; the job stays in your CI as it is                                 |
 | `condition`            | runs only when a condition holds that a replay cannot check                                                                              |
 | `condition-false`      | does not run on this kind of change                                                                                                      |
 | `conditional`          | depends on a Make conditional                                                                                                            |

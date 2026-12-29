@@ -32,8 +32,8 @@ export const migrationUrl = "https://smithers.sh/migration/1.0"
  * gone.
  *
  * `anchor` differs from `name` only for a sub-verb group, where the whole
- * group is documented under its parent (`worktrees list` links to
- * `#worktrees`).
+ * group is documented under its parent (`agents list` links to
+ * `#agents`).
  *
  * @category models
  * @since 1.0.0
@@ -93,7 +93,6 @@ export const removedVerbs: ReadonlyArray<RemovedVerb> = [
     "tree",
     "timeline"
   ]),
-  removedGroup("Time travel and checkpoints", timeTravel, "worktrees", ["list", "prune"]),
   ...removed("Run control", control, ["hijack"]),
   // Bare `gateway` survives as the `serve` alias, so only the two subcommands
   // are removed. They are a group rather than plain verbs for exactly that

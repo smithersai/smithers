@@ -9,6 +9,17 @@ import { digest, stackPath } from "./repository.mjs"
 import { seed } from "./store.mjs"
 
 const recipe = ({ rev, order, author, at, base, ...spec }) => spec
+/** What a manifest asks for, whatever its layout or annotations. */
+const rulesOf = (manifest) => digest(JSON.stringify(seed(JSON.parse(manifest)).map(recipe)))
+/** Whether this workspace handed out the recipe Git tracks. One it cannot read is someone else's. */
+function handedOut(app, tree) {
+  if (!tree.files.has(stackPath)) return false
+  try {
+    return app.issued(rulesOf(tree.read(stackPath)))
+  } catch {
+    return false
+  }
+}
 
 function manifestFor(tree, changes) {
   const original = tree.files.has(stackPath) ? tree.read(stackPath) : null
@@ -63,7 +74,9 @@ function checked(app, snapshot, { preview = false, portable = false } = {}) {
   if (
     !portable &&
     app.seedBase !== base &&
-    app.repo.snapshot(app.seedBase).files.get(stackPath)?.oid !== tree.files.get(stackPath)?.oid
+    app.repo.snapshot(app.seedBase).files.get(stackPath)?.oid !== tree.files.get(stackPath)?.oid &&
+    // A patch from this workspace landed. Any other change to the tracked recipe is someone else's.
+    !handedOut(app, tree)
   )
     throw new Error("The tracked recipe changed since this workspace opened. Review it in a fresh checkout.")
   const manifest = portable
@@ -117,7 +130,10 @@ export function tree(app) {
     const tree = execFileSync("git", ["-C", app.repo.root, "rev-parse", base + "^{tree}"], { encoding: "utf8" }).trim()
     return { tree, base, edition: snapshot.edition, paths: [] }
   }
-  return compose(app.repo, checked(app, snapshot), { outputs: true, persist: true })
+  const ready = checked(app, snapshot)
+  const result = compose(app.repo, ready, { outputs: true, persist: true })
+  app.issue(rulesOf(ready.manifest))
+  return result
 }
 
 function assertCurrent(snapshot, expected) {
@@ -130,13 +146,15 @@ export function proposal(app, expected, download = false) {
   if (typeof expected.outputs !== "boolean") throw new Error("Choose which files to include")
   const snapshot = app.snapshot()
   assertCurrent(snapshot, expected)
-  const result = compose(app.repo, checked(app, snapshot, { preview: !download }), { outputs: expected.outputs })
+  const ready = checked(app, snapshot, { preview: !download })
+  const result = compose(app.repo, ready, { outputs: expected.outputs })
   const current = app.snapshot()
   assertCurrent(current, expected)
   const { accepted, pending } = proposalStatus(current)
   if (download) {
     if (!accepted || result.digest !== expected.digest) throw new Error("The patch changed. Compare files again.")
     if (!result.patch) throw new Error("No files changed")
+    app.issue(rulesOf(ready.manifest))
     return result
   }
   const { patch, ...summary } = result

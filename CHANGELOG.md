@@ -3,6 +3,108 @@
 Read the [rc.29 release notes](https://github.com/smithersai/smithers/blob/main/apps/site/src/content/docs/changelogs/1.0.0-rc.29.md) for examples, or browse the full commit history below.
 The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the move from 0.x.
 
+## 1.0.0-rc.31 (2026-12-29)
+
+<!-- commits:1.0.0-rc.31 -->
+
+85 commits since [v1.0.0-rc.30](https://github.com/smithersai/smithers/commit/232838902a).
+
+### ✨ Features
+
+- **cli:** guide project setup and simplify the first coding session ([83a37422ea](https://github.com/smithersai/smithers/commit/83a37422ea6e4848fde3f31e46070876cf3f6de4))
+- **agent:** default to durable code cells in the SDK and terminal ([8445fc8dee](https://github.com/smithersai/smithers/commit/8445fc8dee24f5651ef4dc9af41dc2beb8e81394))
+
+### 🐛 Bug fixes
+
+- **harness:** show a valid cell after a rejected shell block ([abc5db97b1](https://github.com/smithersai/smithers/commit/abc5db97b1ff6c558a72708418566dcffc3d2225))
+- **agent:** keep Code Mode requests in the user role ([ced89850a8](https://github.com/smithersai/smithers/commit/ced89850a80f85b9998e8171457521cbe6cc8bb7))
+- **harness:** replay Code Mode model calls within their original frame ([4bb8246063](https://github.com/smithersai/smithers/commit/4bb8246063e6d8c814abeedc0fa51a8139cfb3d5))
+- **agent:** show workspace argument and result fields in cell calls ([bf5080f4c1](https://github.com/smithersai/smithers/commit/bf5080f4c16f364e7f614d1d4732e062c7a66a6b))
+- **ci:** index the host release fixture and format review path discovery ([924985cb3d](https://github.com/smithersai/smithers/commit/924985cb3d777c0843851abbca28c46083271c10))
+- **tui:** enforce the current approval policy for restored shell monitors ([49f873e5cf](https://github.com/smithersai/smithers/commit/49f873e5cf0d9dd4773223e9399c8aa8a271ba2c))
+- **cli:** resolve untagged history frames from a unique recorded lineage ([26ce4acc47](https://github.com/smithersai/smithers/commit/26ce4acc47b2a1172ebce1e1962ff98268f846a1))
+- **canary:** preserve the actual Cloud API failure in the diagnostic ([edc8639f4b](https://github.com/smithersai/smithers/commit/edc8639f4b10bbaf7d6c022e980647966cbd2e32))
+- **ci:** verify settled cancellation receipts and isolate replay tools from sibling suites ([b19ff4d85d](https://github.com/smithersai/smithers/commit/b19ff4d85d36fc72e5e11a211c9a4df89ae055dd))
+- **ci:** build the replay recorder for testRest and assert the coding cache policy ([9a4851f2d2](https://github.com/smithersai/smithers/commit/9a4851f2d2a75f8670f1e45846eef8727df9e82e))
+- **ci:** build the native recorder for replay cache assertions ([3f9e1ad121](https://github.com/smithersai/smithers/commit/3f9e1ad1211233ed5152e13122ae532416b048d2))
+- **ci:** require input proof for factory test reuse on every host ([9a6e1b6da8](https://github.com/smithersai/smithers/commit/9a6e1b6da86809a6757768e7d40e823d96e4b29d))
+- **build:** decode traced directory suffixes before classifying ENOTDIR ([987c58b19b](https://github.com/smithersai/smithers/commit/987c58b19bc6b676deabdfe1c2f4bba24f150329))
+- **factory:** provision Chromium for the release recording test ([9d237d4dfa](https://github.com/smithersai/smithers/commit/9d237d4dfa1d7e5b0911110656492582b0638d0b))
+- **ci:** reuse the exact WSL release already on Windows runners ([520eb3b9dc](https://github.com/smithersai/smithers/commit/520eb3b9dc40fcec76b1ed0fd8f80a8a50188377))
+- **build:** refuse cached results from unguarded strace and keep Trace.gitHeads ([f393b5ac39](https://github.com/smithersai/smithers/commit/f393b5ac39e3e17a6b600eb4ad5f63fe857d9a41))
+- **ci:** pass coverage campaign tests as explicit paths ([9d9697614b](https://github.com/smithersai/smithers/commit/9d9697614bc0b333a565a472444d860bd766521c))
+- **ci:** separate the optional workspace read from job validation ([2c17915ab4](https://github.com/smithersai/smithers/commit/2c17915ab4454749bcf153e4cd68016d3292ebfb))
+- **ci:** include the MVP runner in generated and release actionlint ([c00d86601b](https://github.com/smithersai/smithers/commit/c00d86601b41e35746828a74ae52bd05b6bdc864))
+- **build:** distinguish Git setup probes from object store reads ([03d4eae976](https://github.com/smithersai/smithers/commit/03d4eae976082ad0e4d01401df7b01a6f90c8e10))
+- **ci:** verify a pinned WSL installer before starting Ubuntu ([a2d310db21](https://github.com/smithersai/smithers/commit/a2d310db216ae53f39d7016660b69250442d2c5d))
+- **ci:** match the machine Git store and resolve the watchdog before launch ([8de2ebe931](https://github.com/smithersai/smithers/commit/8de2ebe931734f89ce9cfde9c21ea0e3babd6016))
+
+### 📦 Other changes
+
+- Separate unknown and empty Git indexes in observed move tests ([0f66c9b04f](https://github.com/smithersai/smithers/commit/0f66c9b04fc05e87b5bc621eb07c35093720841c))
+- Keep workflow fixtures faithful to native paths, permissions and process IDs ([7394a79894](https://github.com/smithersai/smithers/commit/7394a798944c12efbc83513d1cb5324800bf02e4))
+- Require the exact cancellation receipt and a fresh parked claim on resume ([c616879611](https://github.com/smithersai/smithers/commit/c61687961152e73f613c758f323dc60282acff52))
+- Keep jj rollback byte-exact and isolate the Linux machine ownership checks ([a37098ec38](https://github.com/smithersai/smithers/commit/a37098ec38c08bbb41377d51afd5eb1c430ebb5d))
+- Test Grove’s workspace and MCP in CI and keep local edits safe during imports ([7d6b118e7e](https://github.com/smithersai/smithers/commit/7d6b118e7e751c4b3abc0572a81490a0a49546e9))
+- Refresh public commands from matching npm packages ([73bec88ead](https://github.com/smithersai/smithers/commit/73bec88eadadc746c26800a758e43a4643be9a10))
+- Preserve literal filenames, rename precedence and repeated review sections ([80024d2e9e](https://github.com/smithersai/smithers/commit/80024d2e9eda1bef2b8cbfc74185a2523f611eb4))
+- Fix wrapped terminal link hover and scan each matching row once ([1ce0a91ed1](https://github.com/smithersai/smithers/commit/1ce0a91ed1d6d4d99c160747ae1639efb9177226))
+- Preserve keyboard focus on the selected calendar view in both themes ([ca6cf19637](https://github.com/smithersai/smithers/commit/ca6cf196374c4f0c77f6b3fdceff5bbbce9f6844))
+- Wrap calendar controls within narrow panels and cover keyboard selection ([892bd15780](https://github.com/smithersai/smithers/commit/892bd157809d517228612aaa33dcb62b3f4d60da))
+- Use POSIX fixture names in recorded strace calls across hosts ([0607d5ab0e](https://github.com/smithersai/smithers/commit/0607d5ab0e2a0fc9d9b9b0223f394cbd3b25ad26))
+- Include focusRing.ts in the generated UI and review targets ([649509a47f](https://github.com/smithersai/smithers/commit/649509a47ffd86f4ecbdc18cea1656f85df31828))
+- Keep terminal chat shortcuts out of the shell and count UTF-8 bytes before transfer ([4a8c05d004](https://github.com/smithersai/smithers/commit/4a8c05d0044c8af47a049e9917e7b727ca71ba80))
+- Keep the active repository file visible and preserve annotation keyboard input ([65c85c56e0](https://github.com/smithersai/smithers/commit/65c85c56e01bafc8f7a97261080ccaec48647143))
+- Isolate editor history by document and make review fields and diffs unambiguous ([59481d1571](https://github.com/smithersai/smithers/commit/59481d1571817b809a1b0dc5d7ff694f670e0f47))
+- Record the reviewed agent and harness declarations for frame-scoped reads ([74b59df85b](https://github.com/smithersai/smithers/commit/74b59df85bf33c07ae0bfcebaf834e689e0a8935))
+- Protect supervised terminal reads across model waits and test agent journal boundaries ([71dd63f74d](https://github.com/smithersai/smithers/commit/71dd63f74d722cff10043554beb070b18b04b7bb))
+- Include the text undo helper in the terminal coverage roster ([0d5353de96](https://github.com/smithersai/smithers/commit/0d5353de96da668d42072a4f158b1d35d81df6aa))
+- Preserve exact line endings on terminal undo and label permission-only changes ([1729e1447e](https://github.com/smithersai/smithers/commit/1729e1447e05374fd4e6ac2e5e41b245fbb498fb))
+- Show UTF-8 byte order marks in terminal write and deletion previews ([0b49aa05d3](https://github.com/smithersai/smithers/commit/0b49aa05d380b105ecf9d6b6cc70c2e63a4b6ddc))
+- Make the scheduling guide declare the script its sandbox runs ([891bd45b61](https://github.com/smithersai/smithers/commit/891bd45b6190b34fdb09f9fd67fd2ab652dad0d2))
+- **test(tui):** share compiler caches and hold the active session through contention ([4b2b25633d](https://github.com/smithersai/smithers/commit/4b2b25633deda4b2fdc4f9651807cf850f7ba8f7))
+- **test(cli):** preload the cancel caller before releasing the live host ([98d0f3f858](https://github.com/smithersai/smithers/commit/98d0f3f8584590f8ee6109e146bfbac96dfb5c15))
+- **test(smithers):** check turn owners without mocks and pin the revision example ([fa1f4dc6c9](https://github.com/smithersai/smithers/commit/fa1f4dc6c96a4a609e1776f47384d98d526ef5a8))
+- **test(tui):** opt workspace and coordinator fixtures into their plugins ([a67fd0a307](https://github.com/smithersai/smithers/commit/a67fd0a30714c9a1e914cbffc7f83ac93a5fcfa7))
+- **test(gateway):** budget the hundred-run SQLite projection on cold hosts ([01ec00cfa5](https://github.com/smithersai/smithers/commit/01ec00cfa58c329294094299509d110e7ff2fcab))
+- **test(tui):** include the compiled cache helper in the source roster ([c3f9e9322f](https://github.com/smithersai/smithers/commit/c3f9e9322f3182ebe1cb547cea56d9b07f7149aa))
+- Authenticate Grove MCP clients through WorkOS and pair with a short invitation ([dd65b6c994](https://github.com/smithersai/smithers/commit/dd65b6c994047aa9b4dccf11fcdc354e5ebed313))
+- **test(build):** shorten macOS scratch paths and wait for cold Go fixture startup ([3591bc5342](https://github.com/smithersai/smithers/commit/3591bc53422d88647c94ff94e6d2028caf4d2b62))
+- Open Grove workspaces directly and keep account sign-in optional ([f2509271a2](https://github.com/smithersai/smithers/commit/f2509271a23c64c680032d37858da6509179dc61))
+- **test(run-store):** give real lease generations the state machine I/O budget ([8413fdeb87](https://github.com/smithersai/smithers/commit/8413fdeb872fc0a77135c8eab2364d26e33af730))
+- **test(release):** record the reviewed private replay helper declaration ([187112227b](https://github.com/smithersai/smithers/commit/187112227b6eee4ab35ee2ee3ad98159e322bf20))
+- Refresh command help and the documentation index for SSH devices and Python ([0945161be0](https://github.com/smithersai/smithers/commit/0945161be097d9911fa3c5d4250f1ce1e0d1479d))
+- **test(platform):** model Windows link targets in WASI and bound repeated SQLite opens ([1f0c96dfa1](https://github.com/smithersai/smithers/commit/1f0c96dfa11de51330b499f9b58ca7658eb40097))
+- Keep the terminal start command in the README generator ([bc105acda4](https://github.com/smithersai/smithers/commit/bc105acda4d315071aa6ef3d5b98d82594751025))
+- **test(ci):** declare inputs for dependent macOS planning fixtures ([5d0fd87337](https://github.com/smithersai/smithers/commit/5d0fd87337cce2b5f9a391be95fa6231820c2711))
+- **test(factory):** validate running handoffs against the journal and original driver ([f11a7f8603](https://github.com/smithersai/smithers/commit/f11a7f8603c67d7d1ae38b0043ef55023deabb5e))
+- **test(ci):** cover both replay Git configurations and format the storage and sandbox cases ([26dde7e8b0](https://github.com/smithersai/smithers/commit/26dde7e8b0f0a0e1df90ac54636abd03a5dca247))
+- Open a project at install, connect SSH devices and streamline coding agent turns ([92ee58a87b](https://github.com/smithersai/smithers/commit/92ee58a87b474f15833da58493e01444fe3eacce))
+- **test(ci):** replay Go build cache writes with the guarded syscall tracer ([73fb845943](https://github.com/smithersai/smithers/commit/73fb845943b8bbb34ac95e5680e933c410a54f43))
+- Pair Grove through an approved tab invitation without copying agent credentials ([0a488167a0](https://github.com/smithersai/smithers/commit/0a488167a02059950a4a6e1436cac184a71b2935))
+- **test(build-cli):** cover turn permissions, blind writes and machine isolation on hosted workers ([1f75f8dbaa](https://github.com/smithersai/smithers/commit/1f75f8dbaab9d7ae66baa10954761d7444a7a733))
+- **test(smithers):** reuse system probes and budget cold admission and storage fuzzing ([9ea8f55f86](https://github.com/smithersai/smithers/commit/9ea8f55f86bfbe0057450ea12eb6978e177edf16))
+- Enter Grove from a paired tab with a guided WorkOS workspace preview ([06b43c2803](https://github.com/smithersai/smithers/commit/06b43c2803423ebb4b57d7fcaa780573421836fe))
+- Offer a read-only Git comparison and personalize the paired Grove page ([f5f673939c](https://github.com/smithersai/smithers/commit/f5f673939cc8329e5bb01a35deb81db6abf0defe))
+- Grow the three file systems from one repo and warm the forest canopy ([3386b8cb13](https://github.com/smithersai/smithers/commit/3386b8cb135de3178c5a8ded6daf171b531e183b))
+- Dismiss the Grove connection panel when an agent pairs ([f460ba4e2c](https://github.com/smithersai/smithers/commit/f460ba4e2cc0777a1a0365ff9859dd963cd1318c))
+- Show file systems blooming locally, in the cloud and in the browser ([97b52e45ed](https://github.com/smithersai/smithers/commit/97b52e45ed827e2db1f88fb07fb441dfd42bae76))
+- Illustrate Grove branch isolation and disk sharing with animated plants ([033d8ddbb2](https://github.com/smithersai/smithers/commit/033d8ddbb23efe115c840fdb0f4836cc8980208a))
+- Keep Grove’s leaf button surface stable on hover ([c1cdda6a15](https://github.com/smithersai/smithers/commit/c1cdda6a15bdadbca6d1227f47d938f00d42006f))
+- Connect coding agents to Grove tabs and animate the forest and pond ([9f9b4f0fec](https://github.com/smithersai/smithers/commit/9f9b4f0fec5cbc528b88f051c7c6bfc8568fd24c))
+- **test(build):** keep POSIX trace paths separate from host files ([eced7ec2b9](https://github.com/smithersai/smithers/commit/eced7ec2b9be234d176d553cf5bb6a6b51741cf5))
+- **test(factory):** check competing issue resumes against the live owner ([0aa8a1f10c](https://github.com/smithersai/smithers/commit/0aa8a1f10c81fdbf4dd5b121b7bf0c6876f2307c))
+- **test(factory):** isolate the competing writer in stack lease tests ([481b47c039](https://github.com/smithersai/smithers/commit/481b47c039213fe09489f4da582dc133698a56fe))
+- **ci(mvp):** check lock ownership and run the offline infrastructure suites ([5ce4f22bff](https://github.com/smithersai/smithers/commit/5ce4f22bffba2bdcf6228fb27b3a0b39821e72e5))
+- **ci(factory):** run review, proposal and import checks in the installed host ([ecc48ca913](https://github.com/smithersai/smithers/commit/ecc48ca91320efcfd08477a2347c7cef1dc06356))
+- **test(cli):** verify adoption and cancellation across a real parked restart ([0e29de025b](https://github.com/smithersai/smithers/commit/0e29de025b1bf964f0535456fb4bcb3f830b74da))
+- **ci:** require 34 factory, site and fuzz targets and audit test files ([30262823de](https://github.com/smithersai/smithers/commit/30262823decc2bbc7991e96ba9a9670e29d1046f))
+- **test(issues):** isolate the run store and validate both restart boundaries ([4fa07f9cb1](https://github.com/smithersai/smithers/commit/4fa07f9cb1061e6e51cb0e27b941d774f1a13656))
+- **test(ci):** keep uv cache settings on the requesting job at equal versions ([80066d1dd1](https://github.com/smithersai/smithers/commit/80066d1dd1dcfad0e39bd3c15208ed9361a4ed92))
+- **test(factory):** exercise live authority, planning and replay with valid inputs ([8c4de757c8](https://github.com/smithersai/smithers/commit/8c4de757c8fe6f1ee6e9ee8ef119d96edaffa0b7))
+
+<!-- /commits:1.0.0-rc.31 -->
+
 ## Unreleased
 
 Smithers Factory can now [compare a verified recipe with Git](apps/mvp/docs/features/executable-factory.md#review-a-git-patch)

@@ -314,9 +314,9 @@ text to share a digest.
 `digest` copies byte input when its Effect begins and before the host is
 called; `digestSync` copies during the call. Host output is copied and must
 contain exactly 32 bytes. `Buffer` is a `Uint8Array` and is accepted; other
-buffer and view types are not. The API is one-shot and requires the complete
-input plus its snapshot in memory. There is no incremental or streaming entry
-point, and nothing is zeroed after use.
+buffer and view types are not. Both are one-shot and hold the complete input
+plus its snapshot in memory. To hash input that does not fit, use
+[`digestStream`](#digeststream). Nothing is zeroed after use.
 
 Full detail is in [what a digest covers](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/crypto/docs/concepts/what-a-digest-covers.md),
 and the guarantees these rules add up to, along with what they do not cover,
@@ -347,7 +347,8 @@ whitespace inside a string literal is behavior, so normalizing before hashing
 could make two different functions share an identity.
 
 - Returns `{ _tag: "FunctionIdentity", algorithm, digest, resumeDigest }`,
-  where both digests are 64 lowercase hexadecimal characters.
+  where each digest is 64 lowercase hexadecimal characters. An undeclared
+  native or bound function has no `resumeDigest`.
 - `algorithm` is `sha256-source-captures/v5` when the operation was declared
   with [`Identity.capture`](#identitycapture), and `sha256-source-ephemeral/v4`
   otherwise. An undeclared closure folds in process-local, per-function
@@ -363,7 +364,7 @@ could make two different functions share an identity.
   `() => f(b, a)` share it when `a` and `b` are declared outside the function.
   Implicit `arguments` and recognized built-in and host names keep their
   spelling; see [resume identity compatibility](https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/crypto/docs/contract.md#callback-resume-identity-compatibility)
-  for the behavior and upgrade constraints. A native or bound function has none.
+  for the behavior and upgrade constraints.
 - **Throws** `TypeError("function identity requires a function")` for anything
   that is not a function.
 

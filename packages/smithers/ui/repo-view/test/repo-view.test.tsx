@@ -176,6 +176,92 @@ describe("RepoView", () => {
     expect(moves.slice(1)).toEqual([{ kind: "blob", path: "LICENSE" }, { kind: "blob", path: "README.md" }]);
   });
 
+  test("the sidebar includes explicit directories and merges them with paths as files arrive", async () => {
+    const tree = { state: "ready", paths: ["README.md"], directories: ["docs", "src/lib"] } as const;
+    const { element } = view({ location: { kind: "tree", path: "" }, tree });
+    await render(element());
+    expect(treeDirs()).toEqual([["docs", "false"], ["src", "false"]]);
+    expect(treeFiles()).toEqual(["README.md"]);
+    await click(all('[data-slot="file-tree-dir-toggle"]')[1]!);
+    expect(treeDirs()).toContainEqual(["lib", "false"]);
+    await render(element({ tree: { ...tree, paths: ["src/lib/a.ts"] }, location: { kind: "tree", path: "src/lib" } }));
+    expect(treeDirs()).toEqual([["docs", "false"], ["src", "true"], ["lib", "true"]]);
+    expect(treeFiles()).toEqual(["a.ts"]);
+  });
+
+  test("external navigation reveals the file but line and data updates preserve a manual collapse", async () => {
+    const toggles: Array<[string, boolean]> = [];
+    const { element, moves } = view({ location: { kind: "tree", path: "docs" }, onToggle: (...args) => toggles.push(args) });
+    await render(element());
+    const location = { kind: "blob", path: "src/middleware/json.ts" } as const;
+    await render(element({ location }));
+    expect(q('[data-slot="file-tree-file"][data-active]')?.title).toBe(location.path);
+    expect(treeDirs()).toContainEqual(["docs", "true"]);
+    await click(all('[data-slot="file-tree-dir-toggle"]').find((el) => el.textContent === "src")!);
+    await render(element({ location: { ...location, line: 2 }, file: text("one\ntwo") }));
+    expect(treeDirs()).toContainEqual(["src", "false"]);
+    await render(element({ location: { kind: "blob", path: "src/router.ts" } }));
+    expect(q('[data-slot="file-tree-file"][data-active]')?.title).toBe("src/router.ts");
+    expect(toggles).toEqual([["src", false]]);
+    expect(moves).toEqual([]);
+  });
+
+  test("a change of kind opens the directory at the same path unless the host controls expansion", async () => {
+    const { element } = view({ location: { kind: "blob", path: "src" } });
+    await render(element());
+    expect(treeDirs()).toContainEqual(["src", "false"]);
+    await render(element({ location: { kind: "tree", path: "src" } }));
+    expect(treeDirs()).toContainEqual(["src", "true"]);
+    await render(element({ location: { kind: "blob", path: "docs/guide.md" }, expanded: new Set(["src"]) }));
+    expect(treeDirs()).toContainEqual(["docs", "false"]);
+    expect(treeFiles()).not.toContain("guide.md");
+  });
+
+  test("a truncated tree shows the current file even when its path was omitted", async () => {
+    const tree = { state: "ready", paths: ["src/a.ts"], truncated: true } as const;
+    const location = { kind: "blob", path: "src/z.ts" } as const;
+    const { element } = view({ tree, location });
+    await render(element({ file: { state: "loading" } }));
+    expect(q('article [role="status"]')?.getAttribute("aria-label")).toBe("Loading src/z.ts");
+    expect(treeFiles()).toEqual(["a.ts"]);
+    await render(element({ file: text("const z = 1") }));
+    expect(q(".sui-code-view-plain")?.textContent).toBe("const z = 1");
+    expect(q("aside .sui-repo-note")?.textContent).toBe("More files not shown");
+    expect(treeFiles()).toEqual(["a.ts", "z.ts"]);
+    expect(q('[data-slot="file-tree-file"][data-active]')?.title).toBe(location.path);
+    await render(element({ location: { kind: "blob", path: "src/next.ts" }, file: { state: "failed", message: "Offline" } }));
+    expect(q('article [role="alert"]')?.textContent).toBe("Offline");
+    expect(q(".sui-code-view-plain")).toBeNull();
+    expect(treeFiles()).toEqual(["a.ts"]);
+    await render(element({ file: { state: "binary", size: 37 }, tree: { ...tree, paths: [location.path] } }));
+    expect(q("article .sui-repo-note")?.textContent).toBe("Binary file");
+    expect(treeFiles()).toEqual(["z.ts"]);
+  });
+
+  test("only a partial listing with a file result can override a missing path", async () => {
+    const tree = { state: "ready", paths: ["src/a.ts"], directories: ["docs"], truncated: true } as const;
+    const { element } = view({ tree, location: { kind: "blob", path: "other/z.ts" }, file: { state: "too-large", size: 100 } });
+    await render(element({ expanded: new Set() }));
+    expect(q("article .sui-repo-note")?.textContent).toBe("Too large to show");
+    expect(treeDirs()).toContainEqual(["other", "false"]);
+    expect(treeFiles()).toEqual([]);
+    await render(element({ tree: { ...tree, truncated: false } }));
+    expect(q(".sui-repo-content")?.textContent).toBe("Not found");
+    expect(treeDirs()).not.toContainEqual(["other", "true"]);
+    await render(element({ file: undefined }));
+    expect(q(".sui-repo-content")?.textContent).toBe("Not found");
+    for (const path of ["", "docs", "src", "src/a.ts/child"]) {
+      await render(element({ location: { kind: "blob", path } }));
+      expect(q(".sui-repo-content")?.textContent).toBe("Not found");
+    }
+    await render(element({ location: { kind: "tree", path: "other" } }));
+    expect(q(".sui-repo-content")?.textContent).toBe("Not found");
+    await render(element({ tree: { state: "loading" } }));
+    expect(q('[aria-label="Loading files"]')).not.toBeNull();
+    await render(element({ tree: { state: "failed", message: "Cannot list files" } }));
+    expect(q('[role="alert"]')?.textContent).toBe("Cannot list files");
+  });
+
   test("a host that controls the open directories decides what shows", async () => {
     const { element, moves } = view({ location: { kind: "blob", path: "src/middleware/json.ts" }, expanded: new Set(["docs"]) });
     await render(element({ file: { state: "loading" } }));
@@ -270,7 +356,7 @@ describe("RepoView", () => {
     expect(q('[data-testid="live-editor"]')).toBeNull();
     await render(element({ markdownMode: "preview", markdownPreview: null }));
     expect(q('[data-testid="live-editor"]')).toBeNull();
-    expect(q("textarea")!.readOnly).toBe(true);
+    expect(q<HTMLTextAreaElement>("textarea")!.readOnly).toBe(true);
     // Code files and a directory's README never take it.
     await render(element({ location: { kind: "blob", path: "src/router.ts" }, file: text("export {}\n") }));
     expect(q('[data-testid="live-editor"]')).toBeNull();

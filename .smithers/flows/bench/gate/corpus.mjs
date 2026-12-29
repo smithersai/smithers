@@ -26,7 +26,12 @@ function meter() {
   const probe = new DatabaseSync(":memory:")
   const statement = Object.getPrototypeOf(probe.prepare("SELECT 1"))
   probe.close()
-  const totals = { queries: 0, prepares: 0, execs: 0 }
+  const totals = { queries: 0, prepares: 0, execs: 0, writeTransactions: 0 }
+  // Every store write runs in a DurableWriter transaction, which opens with
+  // BEGIN IMMEDIATE. Each one ends in a synced commit, the largest cost of a
+  // step on a slow disk, and a statement count cannot show it.
+  const begins = (sql) => /^\s*BEGIN\s+IMMEDIATE\b/i.test(sql)
+  const beginStatements = new WeakSet()
   const originals = []
   for (const [prototype, method, key] of [
     [DatabaseSync.prototype, "prepare", "prepares"], [DatabaseSync.prototype, "exec", "execs"],
@@ -34,7 +39,13 @@ function meter() {
   ]) {
     const original = prototype[method]
     originals.push([prototype, method, original])
-    prototype[method] = function(...args) { totals[key]++; return Reflect.apply(original, this, args) }
+    prototype[method] = function(...args) {
+      totals[key]++
+      if (key === "queries" ? beginStatements.has(this) : key === "execs" && begins(args[0])) totals.writeTransactions++
+      const result = Reflect.apply(original, this, args)
+      if (key === "prepares" && begins(args[0])) beginStatements.add(result)
+      return result
+    }
   }
   return {
     snapshot: () => ({ ...totals }),

@@ -71,6 +71,46 @@ it.layer(NodeServices.layer, { excludeTestServices: true })("an inventory read f
       })
     })
 
+  it.effect("asks Julia, Dart and Crystal for their version, and never takes Neovim for Vim", () =>
+    effect {
+      const set = (id: string, uses: string, given = "") =>
+        `  ${id}:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}\n${given && `        with: { ${given} }\n`}      - run: make\n`
+      const inventory = try read(try repository({
+        ".github/workflows/ci.yml": "on: push\njobs:\n" +
+          set("crystal", "crystal-lang/install-crystal@v1", 'crystal: "1.10"') +
+          set("dart", "dart-lang/setup-dart@v1", "sdk: stable") +
+          set("julia", "julia-actions/setup-julia@v2", 'version: "1.6"') +
+          set("vim", "rhysd/action-setup-vim@v1", "version: v9.1.0100")
+      }))
+      const programs = {
+        crystal: "Crystal 1.11.2 [a1b2c3] (2024-01-18)",
+        dart: "Dart SDK version: 3.4.0 (stable) on linux_x64",
+        julia: "julia version 1.11.1"
+      }
+      const vim = { ...programs, vim: "VIM - Vi IMproved 9.1 (2024 Jan 02)", julia: "julia version 1.6.7" }
+      const here = try onThisMachine(inventory, { host: "linux", path: try toolbox({ ...programs, nvim: "NVIM v0.10.3" }) })
+      const withVim = try onThisMachine(inventory, { host: "linux", path: try toolbox(vim) })
+      const strict = try onThisMachine(inventory, { host: "linux", path: try toolbox(vim) }, ".", true)
+      try Effect.try(() => {
+        expect(here.toolVersions).toEqual([
+          { job: "ci.yml:crystal", tool: "crystal", asked: "1.10", found: "1.11.2" },
+          { job: "ci.yml:julia", tool: "julia", asked: "1.6", found: "1.11.1" }
+        ])
+        expect(notReplayed(here)).toEqual([
+          { job: "ci.yml:vim", reasons: [{ feature: missingTool, detail: "vim v9.1.0100" }] }
+        ])
+        // A strict replay runs what matches. It leaves out a channel, which names no version to compare.
+        expect(notReplayed(strict).map((entry) => entry.reasons[0]?.detail)).toEqual([
+          "crystal 1.10 (PATH has 1.11.2)",
+          "dart stable (PATH has 3.4.0)",
+          "vim v9.1.0100 (PATH has unknown)"
+        ])
+        // Vim prints only the start of the release a job asks for, so its version is not reported as another.
+        expect(withVim.toolVersions?.map((entry) => entry.tool)).toEqual(["crystal"])
+        expect(notReplayed(withVim)).toEqual([])
+      })
+    })
+
   it.effect("counts only executable files and refreshes their presence on each machine read", () =>
     effect {
       const fs = try FileSystem.FileSystem

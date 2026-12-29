@@ -1,5 +1,8 @@
 import { testRender } from "@opentui/react/test-utils"
 import { afterEach, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { act } from "react"
 import * as Approvals from "../src/approvals.ts"
 import * as View from "../src/view.tsx"
@@ -38,6 +41,32 @@ test.each([
   expect(rows[0]).toContain("? edit math.js  +1 −0")
   expect(rows[1]?.trim()).toBe(`+ ${visible}`)
   expect(rows[2]).toContain("y Allow once  n Deny change  a Allow edits this run")
+})
+
+test("a write that removes only the UTF-8 byte order mark shows the changed line", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tui-approval-bom-"))
+  try {
+    const path = "math.js"
+    writeFileSync(join(root, path), "\uFEFFold\n")
+    const preview = Approvals.preview("write", { path, content: "old\n" }, path, root)
+    if (preview === undefined) throw new Error("Missing write preview")
+    setup = await testRender(
+      <View.Approval
+        request={{ flow: "write", subject: path, preview }}
+        width={80}
+        choices={Approvals.choices({ action: "fs:write", flow: "write", always: true })}
+        armed
+        more={0}
+        lines={2}
+      />,
+      { width: 80, height: 24 }
+    )
+    await setup.renderOnce()
+    const rows = setup.captureCharFrame().split("\n").map((row) => row.trim()).filter(Boolean)
+    expect(rows.slice(0, 3)).toEqual(["? write math.js  +1 −1", "- [BOM]old", "+ old"])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test("a bash approval shows each line the shell runs on its own row, never one joined command", async () => {

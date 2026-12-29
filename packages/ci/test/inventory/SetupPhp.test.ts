@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { readSetup } from "../../src/inventory/Setup.vibe"
+import { needsItsRunner, readSetup } from "../../src/inventory/Setup.vibe"
 
 const uses = "shivammathur/setup-php@v2"
 const inputs = { "php-version": "8.3" }
@@ -64,11 +64,38 @@ describe("readSetup for Php", () => {
     }
   })
 
+  it("keeps literal extensions, settings, coverage drivers and tools", () => {
+    const given = {
+      coverage: "xdebug",
+      extensions: "dom, curl, redis-6.1.0, :opcache",
+      "ini-file": "development",
+      "ini-values": "memory_limit=-1, zend.assertions=1",
+      tools: "composer:v2, phpunit/phpunit:11.5"
+    }
+    const [tool] = readSetup(uses, { ...inputs, ...given })!.tools
+    expect(tool).toEqual({ name: "php", version: "8.3", with: given })
+    // A replay finds PHP and Composer on the machine, and cannot tell which extensions they have.
+    expect(needsItsRunner(tool!)).toBe(true)
+    for (
+      const [options, runner] of [
+        [{ tools: "composer:v2", coverage: "none" }, false],
+        [{ tools: "composer, phpunit" }, true],
+        [{ coverage: "pcov" }, true],
+        [{ extensions: "intl" }, true],
+        [{}, false]
+      ] as const
+    ) {
+      expect(needsItsRunner(readSetup(uses, { ...inputs, ...options })!.tools[0]!)).toBe(runner)
+    }
+  })
+
   it("reads only literal Composer and coverage opt-out requests", () => {
     expect(readSetup(uses, { ...inputs, TOOLS: "composer", Coverage: "none" })).toEqual({
-      tools: [{ name: "php", version: "8.3", phpComposer: true, phpCoverageNone: true }]
+      tools: [{ name: "php", version: "8.3", with: { coverage: "none", tools: "composer" } }]
     })
-    for (const tools of ["composer, phpunit", "composer:v2", "composer ", "${{ matrix.tools }}"]) {
+    for (
+      const tools of ["composer ", "${{ matrix.tools }}", "composer, ", "composer; id", "$(id)", "a".repeat(1_001)]
+    ) {
       expect(readSetup(uses, { ...inputs, tools, coverage: "none" })).toEqual(blocked)
     }
     expect(readSetup(uses, { ...inputs, tools: "composer", Tools: "composer" })).toEqual(blocked)
@@ -89,11 +116,11 @@ describe("readSetup for Php", () => {
         "__proto__"
       ]
     ) {
-      for (const value of [undefined, null, "", false, "none", "${{ secrets.TOKEN }}"]) {
+      for (const value of [undefined, null, "", false, "no ne", "${{ secrets.TOKEN }}"]) {
         expect(readSetup(uses, { ...inputs, [key]: value })).toEqual(blocked)
       }
     }
-    for (const coverage of [undefined, null, "", false, "pcov", "xdebug", "none ", "${{ secrets.TOKEN }}"]) {
+    for (const coverage of [undefined, null, "", false, "phpdbg", "xdebug4", "none ", "${{ secrets.TOKEN }}"]) {
       expect(readSetup(uses, { ...inputs, coverage, tools: "composer" })).toEqual(blocked)
     }
     expect(readSetup(uses, { ...inputs, "PHP-VERSION": "8.3" })).toEqual(blocked)
@@ -117,7 +144,7 @@ describe("readSetup for Php", () => {
     }
   })
 
-  it("blocks version ranges, shell fragments and expressions beyond matrix.KEY", () => {
+  it("blocks other version ranges, shell fragments and expressions beyond matrix.KEY", () => {
     for (
       const version of [
         "",
@@ -127,7 +154,8 @@ describe("readSetup for Php", () => {
         "8.03",
         "8.3.01",
         "8.3.1.2",
-        "8.x",
+        "8.X",
+        "8.x.1",
         "latest",
         "nightly",
         "v8.3",
@@ -148,7 +176,10 @@ describe("readSetup for Php", () => {
         "${{ env.PHP_VERSION }}",
         "${{ inputs.php }}",
         "${{ matrix.php || '8.3' }}",
-        "${{ matrix.php.version }}",
+        "${{ matrix.php.version. }}",
+        "${{ matrix.a.b.c.d.e }}",
+        "x.x",
+        "8.3.x",
         "${{ matrix['php'] }}",
         "${{ matrix.8php }}",
         "${{matrix.}}",

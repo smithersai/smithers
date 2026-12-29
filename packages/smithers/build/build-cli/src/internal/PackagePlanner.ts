@@ -699,8 +699,6 @@ interface ExecutableContext {
   readonly executableIdentities?: Map<string, Promise<unknown>> | undefined
   /** One plan's PATH lookups, by name and search path. */
   readonly pathLookups?: Map<string, string | undefined> | undefined
-  /** Shared stat-keyed file digest index, avoiding re-hashing unchanged large tool binaries. */
-  readonly digests?: SafeFs.DigestIndex | undefined
   /** The plan's host services; absent, the real host. */
   readonly services?: Pick<PlanningServices, "io" | "findOnPath"> | undefined
 }
@@ -746,11 +744,7 @@ const identifyExecutable = async (
   if (ancestors.has(resolved)) throw new Error(`cyclic executable interpreter: ${path}`)
   let digest = context.toolBytes.get(resolved)
   if (digest === undefined) {
-    digest = context.digests !== undefined && context.services?.io === undefined
-      ? SafeFs.digestFile(resolved, { digests: context.digests, what: `executable ${resolved}` }).then((value) =>
-        value ?? PackageTree.digestFileBytes(resolved)
-      )
-      : PackageTree.digestFileBytes(resolved)
+    digest = PackageTree.digestFileBytes(resolved)
     context.toolBytes.set(resolved, digest)
   }
   // Workspace installations stay relocatable; a host path selects a specific
@@ -2315,10 +2309,9 @@ const visit = async (
         const declLabel = declStack.pop()!
         if (seenDecl.has(declLabel)) continue
         seenDecl.add(declLabel)
-        const producer = context.nodes.get(declLabel)
-        if (producer === undefined) continue
-        if (producer.packagePath !== "") declarationOutDirs.push(producer.packagePath)
-        for (const outDir of producer.outDirs) declarationOutDirs.push(outDir)
+        // A target is planned after everything it waits for.
+        const producer = context.nodes.get(declLabel)!
+        declarationOutDirs.push(producer.packagePath, ...producer.outDirs)
         for (const next of producer.declarationDepLabels ?? []) declStack.push(next)
         for (const next of producer.dependencies) declStack.push(next)
       }
@@ -2359,25 +2352,15 @@ const visit = async (
     // A format check loads the plugins its configuration pins from files the build fetched and verified (see
     // DprintPlugins): the run is shown each one read-only, and `withDprintPlugins` put the pins in the key.
     if (rule === "Dprint") {
-      const plugins = (attrs as { readonly plugins?: ReadonlyArray<{ readonly sha256: string }> }).plugins
-      if (plugins === undefined) {
-        const config = attrMember(attrs, "config") as { readonly path?: unknown } | undefined
-        const reason = typeof config?.path === "string"
-          ? DprintPlugins.pins(
-            NodePath.join(
-              context.root,
-              ...Input.resolvePath(inputPackage(metadata, packagePath), config.path).split("/")
-            )
-          )
-          : undefined
-        if (typeof reason === "string") installedProblem ??= reason
-      }
-      for (const plugin of plugins ?? []) {
-        const kept = DprintPlugins.file(context.root, context.cacheDirectory, plugin.sha256)
-        const relative = Path.containedRelative(context.root, kept)
-        if (relative === undefined) {
-          if (!externalReads.includes(kept)) externalReads.push(kept)
-        } else if (!readSet.includes(posix(relative))) readSet.push(posix(relative))
+      const plugins = dprintPluginsOf(context, inputPackage(metadata, packagePath), attrs)
+      if (typeof plugins === "string") installedProblem ??= plugins
+      else {
+        for (const sha256 of new Set(plugins?.map((plugin) => plugin.sha256))) {
+          const kept = DprintPlugins.file(context.root, context.cacheDirectory, sha256)
+          const relative = Path.containedRelative(context.root, kept)
+          if (relative === undefined) externalReads.push(kept)
+          else readSet.push(posix(relative))
+        }
       }
     }
     const manifest = Input.resolvePath(toolCwd, "package.json")
@@ -4243,13 +4226,23 @@ const withFactory = (rule: string, attrs: unknown, factory: PackageIndexModule.P
  * says why the result is not reused.
  */
 const withDprintPlugins = (context: PlanContext, rule: string, packagePath: string, attrs: unknown): unknown => {
-  if (rule !== "Dprint" || typeof attrs !== "object" || attrs === null || "plugins" in attrs) return attrs
+  if (rule !== "Dprint" || typeof attrs !== "object" || attrs === null) return attrs
+  const plugins = dprintPluginsOf(context, packagePath, attrs)
+  return Array.isArray(plugins) ? { ...attrs, plugins } : attrs
+}
+
+/** The plugins a format check loads, why they cannot be read, or nothing for a declaration that names no configuration. */
+const dprintPluginsOf = (
+  context: PlanContext,
+  packagePath: string,
+  attrs: unknown
+): ReturnType<typeof DprintPlugins.pins> | undefined => {
+  const named = attrMember(attrs, "plugins")
+  if (named !== undefined) return named as ReturnType<typeof DprintPlugins.pins>
   const config = attrMember(attrs, "config") as { readonly path?: unknown } | undefined
-  if (typeof config?.path !== "string") return attrs
-  const plugins = DprintPlugins.pins(
-    NodePath.join(context.root, ...Input.resolvePath(packagePath, config.path).split("/"))
-  )
-  return typeof plugins === "string" ? attrs : { ...attrs, plugins }
+  return typeof config?.path === "string"
+    ? DprintPlugins.pins(NodePath.join(context.root, ...Input.resolvePath(packagePath, config.path).split("/")))
+    : undefined
 }
 
 /** The segment characters `Input.expandGlob` treats as pattern syntax when it finds a static prefix. */
@@ -5198,15 +5191,13 @@ export const replanner = (
         if (vitestMeta !== undefined) {
           const dependencies = JSON.stringify(completed.map((ran) => [ran.label, ran.keyPreview]))
           const previous = unitPlans.get(context)
-          if (
-            vitestMeta.kind === "unit" && previous?.parent === vitestMeta.parentLabel &&
-            previous.dependencies === dependencies
-          ) {
-            const sibling = previous.siblings.get(node.label)
-            if (sibling !== undefined) {
-              context.nodes.set(node.label, sibling)
-              return sibling
-            }
+          const sibling = vitestMeta.kind === "unit" && previous?.parent === vitestMeta.parentLabel &&
+              previous.dependencies === dependencies
+            ? previous.siblings.get(node.label)
+            : undefined
+          if (sibling !== undefined) {
+            context.nodes.set(node.label, sibling)
+            return sibling
           }
           context.nodes.delete(vitestMeta.parentLabel)
           const settledUnits = vitestMeta.kind === "unit"

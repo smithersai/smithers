@@ -10,7 +10,7 @@
  * Outside a repository only the working directory is read: a parent such as
  * `/tmp` or `$HOME` never supplies instructions.
  */
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, opendirSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 
@@ -71,6 +71,62 @@ export const vcsRule = (cwd: string): string => {
   return found === "jj" ? jjRule : found === "git" ? gitRule : noVcsRule
 }
 
+/** Most names `files` lists. */
+const listed = 60
+/** Most names it reads from the working directory to choose those. */
+const surveyed = 1_000
+/** Most directories it opens below the working directory. */
+const visited = 200
+const unlisted = new Set([".git", ".jj", "node_modules", ".DS_Store"])
+
+/** A directory's names, sorted, reading at most one more than `most`; none when it cannot be read. */
+const namesIn = (directory: string, most: number): ReadonlyArray<string> => {
+  const names: Array<string> = []
+  try {
+    const handle = opendirSync(directory)
+    try {
+      for (let entry = handle.readSync(); entry !== null && names.length <= most; entry = handle.readSync()) {
+        if (!unlisted.has(entry.name)) names.push(`${entry.name}${entry.isDirectory() ? "/" : ""}`)
+      }
+    } finally {
+      handle.closeSync()
+    }
+  } catch { /* It stays a name of its own. */ }
+  return names.sort()
+}
+
+/**
+ * The repository files a worker would otherwise spend its first calls finding:
+ * the working directory's names, then those of each directory that fits whole.
+ * Outside a repository nothing is listed: a home directory's names are the
+ * person's own. A link is a name, never opened.
+ */
+export const files = (cwd: string): string | undefined => {
+  let root: string
+  try {
+    root = realpathSync(cwd)
+  } catch {
+    return undefined
+  }
+  // The real directory decides: a link inside a repository can point out of it.
+  if (vcs(root) === undefined) return undefined
+  const top = namesIn(root, surveyed)
+  if (top.length === 0) return undefined
+  const names = top.slice(0, listed)
+  let visits = 0
+  for (let at = 0; at < names.length && visits < visited;) {
+    const name = names[at]!
+    if (name.endsWith("/")) visits++
+    const room = listed - names.length + 1
+    const inside = name.endsWith("/") ? namesIn(join(root, name), room) : []
+    if (inside.length === 0 || inside.length > room) at++
+    else names.splice(at, 1, ...inside.map((each) => `${name}${each}`))
+  }
+  const shown = names.map((name) => /[\p{C},"]/u.test(name) ? JSON.stringify(name) : name).join(", ")
+  const rest = top.length > listed ? " More names here are not listed." : ""
+  return `Files when this run started, where a name ending in / is a directory: ${shown}.${rest}`
+}
+
 const text = (entry: Entry): string =>
   entry.kind === "exchange"
     ? `User: ${entry.user}\nYou answered: ${entry.answer}`
@@ -103,10 +159,8 @@ export const system = (cwd: string, history: ReadonlyArray<Entry>): Array<string
     `You are a coding agent working in ${cwd}. Read before you change, keep edits small, and verify with the repository's own commands. Paths are relative to ${cwd}.`
   ]
   parts.push(vcsRule(cwd))
-  if (history.length > 0) {
-    parts.push(
-      "The conversation so far, oldest first:\n\n" + history.map(text).join("\n\n")
-    )
-  }
-  return parts
+  return [...parts, ...conversation(history)]
 }
+
+export const conversation = (history: ReadonlyArray<Entry>): Array<string> =>
+  history.length === 0 ? [] : ["The conversation so far, oldest first:\n\n" + history.map(text).join("\n\n")]

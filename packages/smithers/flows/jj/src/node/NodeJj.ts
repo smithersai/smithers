@@ -45,7 +45,9 @@ import { lstatSync, realpathSync, statSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
+import { StringDecoder } from "node:string_decoder"
 import { stripVTControlCharacters } from "node:util"
+import { cutText } from "../internal/cutText.ts"
 import { quoteGitPatchPaths } from "../internal/gitPatchPaths.ts"
 import { JjInternalFault } from "../internal/JjInternalFault.ts"
 import { NodeJjHost, type NodeJjHostService } from "../internal/NodeJjHost.ts"
@@ -108,13 +110,7 @@ const commandLimit = 512
  */
 const reportedLimit = 4096
 
-/**
- * `text` cut to `limit` characters. The ellipsis is part of the budget, so a
- * recorded field never exceeds the limit this module names.
- */
-const bounded = (text: string, limit: number): string => text.length > limit ? `${text.slice(0, limit - 1)}…` : text
-
-const commandOf = (args: ReadonlyArray<string>): string => bounded(`jj ${args.join(" ")}`, commandLimit)
+const commandOf = (args: ReadonlyArray<string>): string => cutText(`jj ${args.join(" ")}`, commandLimit)
 
 /**
  * jj's revision vocabulary, anchored so a diagnostic about a PATH rather than a
@@ -177,7 +173,7 @@ const classify = (method: string, args: ReadonlyArray<string>, output: Output): 
     module: MODULE,
     method,
     command: commandOf(args),
-    message: `jj ${method}: ${bounded(reported, reportedLimit)}`
+    message: `jj ${method}: ${cutText(reported, reportedLimit)}`
   })
 }
 
@@ -777,16 +773,16 @@ const jj = (binary: Binary): Run => (method, args, cwd) =>
       settled = true
       resume(outcome)
     }
-    // `setEncoding` puts Node's own `StringDecoder` on the stream, so a
-    // multibyte code point split across two chunks decodes once rather than
-    // becoming two replacement characters. `layerSpawner` gets that property
-    // from `Stream.decodeText`, and the two layers must not disagree.
-    child.stdout?.setEncoding("utf8")
-    child.stderr?.setEncoding("utf8")
+    // One decoder per stream, so a multibyte code point split across two
+    // chunks decodes once rather than becoming two replacement characters.
+    // `layerSpawner` gets that property from `Stream.decodeText`, and the two
+    // layers must not disagree.
+    const stdoutDecoder = new StringDecoder("utf8")
+    const stderrDecoder = new StringDecoder("utf8")
     // Past the ceiling the child is stopped rather than read further: leaving
     // it running would keep filling a buffer nobody will ever look at. The
-    // count is of BYTES received, not of decoded characters, so it matches the
-    // spawner runner, which counts before it decodes.
+    // count is of BYTES received, before decoding, so it matches the spawner
+    // runner: a byte that is not UTF-8 decodes to three.
     let stdoutBytes = 0
     let stderrBytes = 0
     const bound = (bytes: number): void => {
@@ -794,14 +790,14 @@ const jj = (binary: Binary): Run => (method, args, cwd) =>
       child.kill("SIGKILL")
       finish(Effect.fail(outputTooLarge(method, args)))
     }
-    child.stdout?.on("data", (chunk: string) => {
-      stdout += chunk
-      stdoutBytes += Buffer.byteLength(chunk, "utf8")
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += stdoutDecoder.write(chunk)
+      stdoutBytes += chunk.length
       bound(stdoutBytes)
     })
-    child.stderr?.on("data", (chunk: string) => {
-      stderr += chunk
-      stderrBytes += Buffer.byteLength(chunk, "utf8")
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += stderrDecoder.write(chunk)
+      stderrBytes += chunk.length
       bound(stderrBytes)
     })
     child.on("error", (error: NodeJS.ErrnoException) =>
@@ -810,7 +806,12 @@ const jj = (binary: Binary): Run => (method, args, cwd) =>
       // The signal is half the termination diagnosis: a killed child has a null
       // exit code, and discarding the signal leaves a silent kill with an empty
       // error message (review finding flows-jj/robustness/2).
-      finish(Effect.succeed({ stdout, stderr, exitCode: exitCode ?? 1, signal })))
+      finish(Effect.succeed({
+        stdout: stdout + stdoutDecoder.end(),
+        stderr: stderr + stderrDecoder.end(),
+        exitCode: exitCode ?? 1,
+        signal
+      })))
     return Effect.callback<void>((done) => {
       settled = true
       // Close our pipes even if a wrapper left a descendant holding its ends.
@@ -1244,12 +1245,13 @@ const operations = (spawn: Run, repositoryRoot?: string) => {
             "-r",
             revision,
             "--template",
-            "json(target.path()) ++ \"\\n\""
+            "if(status == \"renamed\", json(source.path()) ++ \"\\n\") ++ json(target.path()) ++ \"\\n\""
           ]).pipe(
             // Read paths from jj's JSON template, not `--name-only`: that output
             // is relative to the cwd (`../top.txt` from a nested directory) and
             // splits a file name holding a newline into two paths. The template
-            // renders workspace-relative paths, the same ones `diff` reports.
+            // renders workspace-relative paths, the same ones `diff` reports. A
+            // rename touches two paths, so it prints both.
             Effect.flatMap((names) =>
               Effect.try({
                 try: () =>

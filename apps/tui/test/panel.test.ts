@@ -172,6 +172,7 @@ const workspaceOver = (scripts: Readonly<Record<string, Script>>) => {
   roots.push(cwd)
   const requests: Array<{ seat: string; text: string }> = []
   const host = Host.make({
+    plugin: "supervised",
     cwd,
     environment: environment(cwd),
     judge: ScriptedJudge.layerAll,
@@ -329,6 +330,7 @@ describe("a worker routed to a panel", () => {
     let ended = 0
     const hang = { ended: () => void ended++ }
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: environment(cwd),
       judge: ScriptedJudge.layerAll,
@@ -363,6 +365,7 @@ describe("a worker routed to a panel", () => {
       roots.push(cwd)
       const requests: Array<{ seat: string; text: string }> = []
       const host = Host.make({
+        plugin: "supervised",
         cwd,
         environment: environment(cwd),
         judge: ScriptedJudge.layerAll,
@@ -404,6 +407,7 @@ describe("a worker routed to a panel", () => {
     // The members answer together, so each is admitted while the others still run.
     const gate = new Promise<void>((resolve) => setTimeout(resolve, 100))
     const host = Host.make({
+      plugin: "supervised",
       cwd,
       environment: environment(cwd),
       judge: ScriptedJudge.layerAll,

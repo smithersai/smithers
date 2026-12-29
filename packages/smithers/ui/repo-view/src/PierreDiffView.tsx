@@ -42,27 +42,36 @@ export function diffStyleForLayout(layout: PierreDiffLayout): "split" | "unified
   return layout === "inline" ? "unified" : "split";
 }
 
-/** A backslash sequence only git's path quoting produces. */
-const GIT_ESCAPE_RE = /\\(?:[0-7]{3}|[abtnvfr"\\])/;
+function decodeQuotedPath(path: string): string | undefined {
+  const quoted = /^"(.*)"$/.exec(path);
+  return quoted ? decodeGitPath(quoted[1]!) : undefined;
+}
 
-/**
- * Normalize a diff path for comparison: decode git's quoted form, then strip a
- * leading `a/` or `b/`.
- *
- * Git quotes a path with a special or non-ASCII byte and octal-escapes those
- * bytes, so `café name.ts` ships as `"a/caf\303\251 name.ts"`. Stripping the
- * quotes without decoding left the escapes in the string, and a caller that
- * selected the real filename never matched. `@pierre/diffs` strips the quotes
- * itself but keeps the escapes, so the decode is driven off the escape grammar
- * rather than off the quotes. A literal backslash in a filename is left alone,
- * because git escapes that as `\\` and the decode maps it back.
- */
+/** Normalize a Git header spelling, including escaped paths whose quotes were removed. */
 export function normalizeDiffPath(path: string | undefined): string {
   const raw = path ?? "";
-  const quoted = /^"(.*)"$/.exec(raw);
-  const inner = quoted ? quoted[1]! : raw;
-  const decoded = quoted || GIT_ESCAPE_RE.test(inner) ? decodeGitPath(inner) : inner;
+  const decoded = decodeQuotedPath(raw) ?? (/\\(?:[0-7]{3}|[abtnvfr"\\])/.test(raw) ? decodeGitPath(raw) : raw);
   return decoded.replace(/^[ab]\//, "");
+}
+
+/** Pierre trims unquoted header names. Quote significant spaces before parsing, never hunk content. */
+function quoteSpacedPaths(patch: string): string {
+  // Leave ordinary patches untouched, even when they contain many hunks.
+  if (!/^(?:(?:diff --git|rename|copy) .*[^\S\r\n]$|(?:rename|copy) (?:from|to) [^\S\r\n])/m.test(patch)) return patch;
+  const headers = /^(diff --git |@@|--- |\+\+\+ |(?:rename|copy) (?:from|to) )([^\r\n\t]*)/gm;
+  let inHeader = false;
+  return patch.replace(headers, (line, field: string, value: string) => {
+    if (field === "diff --git ") {
+      inHeader = true;
+      // With no hunks (mode or binary change) this can be the only name.
+      // A rename or copy has its own single-path headers below.
+      if (value === value.trimEnd()) return line;
+      const path = value.slice(2, (value.length - 1) / 2);
+      return value === `a/${path} b/${path}` ? `diff --git "a/${path}" "b/${path}"` : line;
+    }
+    if (field === "@@") inHeader = false;
+    return inHeader && value !== value.trim() ? field + JSON.stringify(value) : line;
+  });
 }
 
 /**
@@ -78,32 +87,35 @@ export function patchToCodeViewItems(patch: string, selectedPath?: string | null
   let files: FileDiffMetadata[];
   try {
     // Pierre derives cache keys from the prefix and file position alone. Neither identifies a revision.
-    files = processPatch(patch, { throwOnError: true }).files;
+    files = processPatch(quoteSpacedPaths(patch), { throwOnError: true }).files;
   } catch {
     return [];
   }
 
-  let shown = files;
-  if (selectedPath) {
-    // `selectedPath` goes through the same normalization as the parsed names,
-    // so a caller may pass `a/x.ts`, `b/x.ts`, a bare path, or git's quoted
-    // form and still match.
-    const wanted = normalizeDiffPath(selectedPath);
-    // No fallback: a selection that matches nothing renders the empty state.
-    // Falling back to every file, which is what this used to do, answered
-    // "show me only this file" with the entire patch.
-    shown = files.filter((file) => {
-      const path = normalizeDiffPath(file.name);
-      const previous = normalizeDiffPath(file.prevName);
-      return path === wanted || previous === wanted;
-    });
-  }
+  // Pierre has decoded both names already. A second decode would turn a
+  // literal backslash and n into a newline, or strip quotes from a real name.
+  // CodeView needs unique IDs even for a delete followed by an add. Assign
+  // them before filtering so switching selections keeps each section stable.
+  const occurrences = new Map<string, number>();
+  const items = files.map((file) => {
+    const occurrence = (occurrences.get(file.name) ?? 0) + 1;
+    occurrences.set(file.name, occurrence);
+    // A Git repository path cannot contain an empty directory component.
+    const id = occurrence === 1 ? file.name : `${file.name}//${occurrence}`;
+    return { id, type: "diff" as const, fileDiff: file };
+  });
+  if (!selectedPath) return items;
 
-  return shown.map((file) => ({
-    id: normalizeDiffPath(file.name) || file.name,
-    type: "diff",
-    fileDiff: file,
-  }));
+  const matching = (path: string) => {
+    const current = items.filter((item) => item.fileDiff.name === path);
+    return current.length ? current : items.filter((item) => item.fileDiff.prevName === path);
+  };
+  let shown = matching(selectedPath);
+  if (shown.length) return shown;
+  const quoted = decodeQuotedPath(selectedPath);
+  if (quoted !== undefined) shown = matching(quoted);
+  const path = quoted ?? selectedPath;
+  return !shown.length && /^[ab]\//.test(path) ? matching(path.slice(2)) : shown;
 }
 
 export type PierreDiffViewProps = {
@@ -120,7 +132,7 @@ export type PierreDiffViewProps = {
   /**
    * When set, only the matching file in a multi-file patch is shown. A
    * selection that matches nothing shows the empty state, never the whole
-   * patch. `a/`, `b/`, quoted, and bare spellings all compare equal.
+   * patch. `a/`, `b/`, and quoted spellings work, with exact paths taking precedence.
    */
   selectedPath?: string | null;
   /** Extra class on the CodeView (and the empty-state fallback). */

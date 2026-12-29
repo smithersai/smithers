@@ -565,14 +565,15 @@ export const run = Effect.fn("Bash.run")(function*(
   const tree = frame === undefined ? undefined : TreeFingerprint.split(ran.captured.stderr, frame.nonce)
   const mutated = tree === undefined ? undefined : TreeFingerprint.moved(tree.before, tree.after)
   const output = printed(ran.captured, tree === undefined ? ran.captured.stderr : tree.stderr, mutated)
+  // A command on this host may have changed files a language server holds
+  // open, even one its timeout stopped; a container's files are not the ones
+  // it was sent.
+  if (frame === undefined) yield* Diagnostics.refresh
   if (ran.exitCode === undefined || tree?.timedOut === true) {
     return yield* Effect.fail(
       new StdError.StdError({ code: "timeout", message: `Command timed out: ${spawned.quoted}`, limitMillis, output })
     )
   }
-  // A command on this host may have changed files a language server holds
-  // open; a container's files are not the ones it was sent.
-  if (frame === undefined) yield* Diagnostics.refresh
   // Exit codes alone cannot establish whether the shell refused to launch a
   // command or a launched runner chose that status after executing tests.
   return { exitCode: ran.exitCode, ...output }
@@ -623,9 +624,11 @@ export const inTerminal = <R>(
     const intent = precheck(input, yield* Path.Path)
     if (intent instanceof StdError.StdError) return yield* Effect.fail(intent)
     if (input.container !== undefined) return yield* Effect.fail(Container.unavailable(input.container))
-    const output = yield* execute(input)
     // The terminal ran on this workspace: files a language server holds may
-    // have changed, exactly as after a spawn here.
+    // have changed, exactly as after a spawn here, timed out or not.
+    const output = yield* execute(input).pipe(
+      Effect.tapError((error) => error.code === "timeout" ? Diagnostics.refresh : Effect.void)
+    )
     yield* Diagnostics.refresh
     return output
   })

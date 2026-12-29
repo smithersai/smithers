@@ -5,6 +5,7 @@ import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import * as PackageDiscovery from "../src/PackageDiscovery.ts"
+import { withoutUserIds } from "./helpers/BuiltinFs.ts"
 import { foreignDirectory } from "./helpers/ForeignDirectory.ts"
 import { write } from "./helpers/WriteFile.ts"
 
@@ -56,6 +57,25 @@ const virtualTree = (root: string, children: (depth: number) => ReadonlyArray<No
 }
 
 describe("PackageDiscovery ceilings and races", () => {
+  it("climbs to the top of the filesystem on a host without user ids", async () => {
+    const root = await workspace()
+    const outside = await Fs.realpath(await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smithers-discovery-none-")))
+    temporaryDirectories.push(outside)
+    await withoutUserIds(async () => {
+      expect(await PackageDiscovery.findWorkspaceRoot(NodePath.join(root, "not", "made", "yet"))).toBe(root)
+      expect(await PackageDiscovery.findWorkspaceRoot(outside)).toBeUndefined()
+      // A directory it cannot examine is climbed past, not stopped at.
+      await write(root, "file.txt", "not a directory\n")
+      expect(await PackageDiscovery.findWorkspaceRoot(NodePath.join(root, "file.txt", "below"))).toBe(root)
+    })
+  })
+
+  it("stops at a path it cannot examine", async () => {
+    const root = await workspace()
+    await write(root, "file.txt", "not a directory\n")
+    expect(await PackageDiscovery.findWorkspaceRoot(NodePath.join(root, "file.txt", "below"))).toBeUndefined()
+  })
+
   it("skips a directory that disappears between its parent's listing and its own walk", async () => {
     const root = await workspace()
     await write(root, "kept/PACKAGE.ts", "export const Package = 1\n")

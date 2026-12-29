@@ -76,7 +76,7 @@ export type RepoViewHtmlMode = "code" | "preview" | "split";
  */
 export type RepoViewSize = "inline" | "full";
 
-export type RepoViewProps = Omit<ComponentProps<"section">, "children"> & {
+export type RepoViewProps = Omit<ComponentProps<"section">, "children" | "onToggle"> & {
   /** The repository's name: the first step of the path trail. */
   name: string;
   tree: RepoViewTree;
@@ -168,6 +168,14 @@ function trail(name: string, location: RepoViewLocation, href: RepoViewProps["hr
     return { key: path, label: part, href: href({ kind: "tree", path }) };
   });
   return [{ key: "", label: name, href: href({ kind: "tree", path: "" }) }, ...steps];
+}
+
+/** Reveal the location without closing unrelated directories. */
+function expandTo({ kind, path }: RepoViewLocation, current?: ReadonlySet<string>): ReadonlySet<string> {
+  const next = new Set(current);
+  for (const directory of ancestorsOf(path)) next.add(directory);
+  if (kind === "tree" && path !== "") next.add(path);
+  return next;
 }
 
 /** A file's body for each loading state. */
@@ -340,38 +348,47 @@ export function RepoView({
   ...props
 }: RepoViewProps) {
   useInjectRepoViewCss();
-  const [ownExpanded, setOwnExpanded] = useState<ReadonlySet<string>>(() =>
-    new Set([...ancestorsOf(location.path), ...(location.kind === "tree" && location.path !== "" ? [location.path] : [])])
-  );
+  const [ownTree, setOwnTree] = useState(() => ({ location, expanded: expandTo(location) }));
+  // A route change can come from outside the view. Line jumps and file updates keep a manual collapse.
+  if (controlledExpanded === undefined && (ownTree.location.kind !== location.kind || ownTree.location.path !== location.path)) {
+    setOwnTree({ location, expanded: expandTo(location, ownTree.expanded) });
+  }
   const [ownMarkdownMode, setOwnMarkdownMode] = useState<RepoViewMarkdownMode>("preview");
   const [ownHtmlMode, setOwnHtmlMode] = useState<RepoViewHtmlMode>("code");
-  const expanded = controlledExpanded ?? ownExpanded;
+  const expanded = controlledExpanded ?? ownTree.expanded;
   const markdownMode = controlledMarkdownMode ?? ownMarkdownMode;
   const htmlMode = controlledHtmlMode ?? ownHtmlMode;
   const paths = tree.state === "ready" ? tree.paths : undefined;
   const folders = tree.state === "ready" ? tree.directories : undefined;
-  const ordered = useMemo(() => (paths === undefined ? [] : treeOrder(paths)), [paths]);
-  const files = useMemo(() => new Set(ordered), [ordered]);
-  const directories = useMemo(() => directoriesOf(ordered, folders), [ordered, folders]);
-  const collapsed = useMemo(
-    () => new Set([...directories].filter((directory) => !expanded.has(directory))),
-    [directories, expanded]
-  );
+  const files = useMemo(() => new Set(paths), [paths]);
+  const directories = useMemo(() => directoriesOf(paths ?? [], folders), [paths, folders]);
+  // A partial listing cannot rule out a file the host requested separately. Only a successful read adds a leaf.
+  const unlisted = tree.state === "ready" && tree.truncated === true && location.kind === "blob" && file !== undefined &&
+    location.path !== "" && !files.has(location.path) && !directories.has(location.path) &&
+    !ancestorsOf(location.path).some((path) => files.has(path));
+  const extraPath = unlisted && file.state !== "loading" && file.state !== "failed" ? location.path : undefined;
+  const ordered = useMemo(() => {
+    if (paths === undefined) return [];
+    return treeOrder(extraPath === undefined ? paths : [...paths, extraPath]);
+  }, [paths, extraPath]);
+  const collapsed = useMemo(() => {
+    const all = extraPath === undefined ? [...directories] : [...directories, ...ancestorsOf(extraPath)];
+    return new Set(all.filter((directory) => !expanded.has(directory)));
+  }, [directories, expanded, extraPath]);
 
   const go = (next: RepoViewLocation) => {
     if (controlledExpanded === undefined) {
-      const opened = [...ancestorsOf(next.path), ...(next.kind === "tree" && next.path !== "" ? [next.path] : [])];
-      setOwnExpanded((current) => new Set([...current, ...opened]));
+      setOwnTree((current) => ({ ...current, expanded: expandTo(next, current.expanded) }));
     }
     onNavigate(next);
   };
   const toggle = (path: string, open: boolean) => {
     if (controlledExpanded === undefined) {
-      setOwnExpanded((current) => {
-        const next = new Set(current);
+      setOwnTree((current) => {
+        const next = new Set(current.expanded);
         if (open) next.add(path);
         else next.delete(path);
-        return next;
+        return { ...current, expanded: next };
       });
     }
     onToggle?.(path, open);
@@ -407,7 +424,7 @@ export function RepoView({
     }
     if (tree.state === "failed") return <div className="sui-repo-note" role="alert">{tree.message}</div>;
     const exists = location.kind === "blob" ?
-      files.has(location.path) :
+      files.has(location.path) || unlisted :
       location.path === "" || directories.has(location.path);
     if (!exists) return <div className="sui-repo-note">Not found</div>;
     if (location.kind === "tree") {
@@ -517,6 +534,7 @@ export function RepoView({
                 (
                   <FileTree
                     nodes={ordered}
+                    directories={folders ?? []}
                     collapsed={collapsed}
                     onToggle={toggle}
                     selected={location.kind === "blob" ? location.path : null}

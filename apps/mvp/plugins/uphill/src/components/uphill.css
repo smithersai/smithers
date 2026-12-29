@@ -59,7 +59,7 @@
   gap: 0.625rem;
   padding: 0.875rem;
   border-radius: var(--sui-radius-md, 0.5rem);
-  border: 1px solid color-mix(in srgb, var(--sui-warning, #d97706) 35%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
 }
 .uphill-untrusted-meta {
   display: flex;

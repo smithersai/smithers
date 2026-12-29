@@ -77,6 +77,8 @@ export const CONSERVATIVE_CAPABILITIES: ToolCapabilities = {
   apt: ["bubblewrap", "dbus", "ffmpeg", "gnome-keyring", "libsecret-tools", "openssh-server", "strace"]
 }
 
+const factoryTools = { bun: true, jj: true, nativeFilesystem: true, ripgrep: true } as const
+
 /**
  * Target-level capability overrides take precedence over package profiles and
  * keep split packages (`packages/ci`, `.smithers/flows`, root `""`) fail-closed
@@ -84,11 +86,35 @@ export const CONSERVATIVE_CAPABILITIES: ToolCapabilities = {
  */
 export const AUDITED_TARGET_PROFILES: Readonly<Record<string, PartialToolCapabilities>> = {
   "//:docsDrift": { bun: true, nativeFilesystem: true },
+  "//:fuzz": {},
   "//:jsdocRules": {},
   "//:nativeFfi": { rust: true, jj: true },
   "//:nativeFfiLib": { rust: true },
   "//:referenceHostHooks": {},
   "//:verifyLean": {},
+  // Offline factory tests exercise the real checkout and the native workspace helper.
+  "//.smithers/flows:automation": factoryTools,
+  "//.smithers/flows:coding": factoryTools,
+  "//.smithers/flows:codingConfigBun": factoryTools,
+  "//.smithers/flows:codingHostBundle": factoryTools,
+  "//.smithers/flows:codingNative": factoryTools,
+  "//.smithers/flows:codingPolicy": factoryTools,
+  "//.smithers/flows:codingRuntime": factoryTools,
+  "//.smithers/flows:coverageSnapshotFormat": factoryTools,
+  "//.smithers/flows:customerJourneyCli": factoryTools,
+  "//.smithers/flows:customerOnboardingEval": factoryTools,
+  "//.smithers/flows:exampleVerify": factoryTools,
+  "//.smithers/flows:issueSweep": factoryTools,
+  "//.smithers/flows:issueSweepRunner": factoryTools,
+  "//.smithers/flows:issueSweepVm": factoryTools,
+  "//.smithers/flows:issuesFileTree": factoryTools,
+  "//.smithers/flows:landFarm": factoryTools,
+  "//.smithers/flows:memory": factoryTools,
+  "//.smithers/flows:provider": factoryTools,
+  "//.smithers/flows:quality": factoryTools,
+  // The release recording test captures real frames and a video with Playwright.
+  "//.smithers/flows:recording": { ...factoryTools, playwright: ["chromium"] },
+  "//.smithers/flows:wiki": factoryTools,
   "//.smithers/flows:apiBaseline": {},
   "//.smithers/flows:benchmarkGate": {},
   "//.smithers/flows:campaignVerifiers": {},
@@ -139,7 +165,21 @@ export const AUDITED_TARGET_PROFILES: Readonly<Record<string, PartialToolCapabil
   "//apps/debugger:test": { playwright: ["chromium"] },
   // The research suite runs esbuild and Miniflare from its Node dependencies.
   "//apps/research:test": {},
+  "//apps/sh:canaryCheck": {},
   "//apps/sh:canaryTest": {},
+  "//apps/sh:openSourceTest": {},
+  "//apps/sh:test": { playwright: ["chromium"] },
+  "//demos:check": {},
+  "//demos:lint": {},
+  "//demos:test": { playwright: ["chromium"], apt: ["ffmpeg"] },
+  // The MVP app's checks that need neither a database nor a browser.
+  "//apps/mvp:failureLintTests": {},
+  "//apps/mvp:lint": {},
+  "//apps/mvp:typecheck": {},
+  "//apps/mvp:workerIoLintTests": {},
+  // The VibeLang app's Node suites run on the mock backend; one seeds real jj repositories.
+  "//apps/vibelang:test": { jj: true },
+  "//apps/vibelang:typecheck": {},
   "//packages/repo-targets:bunCoverage": { bun: true },
   "//packages/repo-targets:test": {},
   "//packages/repo-targets:webBundleContract": {},
@@ -160,8 +200,12 @@ export const AUDITED_PACKAGE_PROFILES: Readonly<Record<string, PartialToolCapabi
   ".smithers/flows/review": { bun: true, jj: true, playwright: ["chromium"] },
   ".smithers/flows/review/seeded-bugs": { bun: true },
   ".smithers/flows/wiki": {},
+  "apps/bazel-site": {},
   "apps/bug-worker": { bun: true },
-  "apps/maintainer-site": { jj: true },
+  "apps/ci-site": { playwright: ["chromium"] },
+  "apps/factory-site": { playwright: ["chromium"] },
+  "apps/maintainer-site": { jj: true, playwright: ["chromium"] },
+  "apps/patterns-site": {},
   "apps/site": { bun: true },
   "apps/tui": { bun: true, nativeFilesystem: true, jj: true, ripgrep: true, apt: ["ffmpeg", "tmux"] },
   "evals/authoring": { bun: true },

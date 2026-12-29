@@ -287,8 +287,8 @@ inductive Seen where
 
 /--
 What `read` makes of the line `<pid> openat(AT_FDCWD, <path>, O_RDONLY) = <answer>` for a process whose working
-directory is `cwd`: the path found, or missing when the answer is `ENOENT` or `ENOTDIR`. An absolute path is
-spelled as it is, a relative one from `cwd`, and an empty one names `cwd` itself.
+directory is cwd. ENOENT means absence. ENOTDIR on a trailing slash or slash-dot can mean the
+last component exists as a file. Check the decoded spelling before normalizing the path.
 -/
 def openLine (cwd : String) (line : String) : Seen :=
   match pidOf line with
@@ -300,8 +300,8 @@ def openLine (cwd : String) (line : String) : Seen :=
       let answer := call.answer
       let failed := answer.startsWith "-1 "
       let errno := if failed then ((answer.splitOn " ").drop 1).head? else none
-      let gone := errno == some "ENOENT" || errno == some "ENOTDIR"
-      let answered := if failed then gone else answer.toList.all isDigit && !answer.isEmpty
+      let answered := if failed then errno == some "ENOENT" || errno == some "ENOTDIR"
+        else answer.toList.all isDigit && !answer.isEmpty
       if call.name != "openat" || !answered then .other
       else
         match split call.body with
@@ -315,7 +315,10 @@ def openLine (cwd : String) (line : String) : Seen :=
                 if text.startsWith "/" then spelled text
                 else if text == "" then cwd
                 else spelled (cwd ++ "/" ++ text)
-              if gone then .missing path else .found path
+              let directorySuffix := text.endsWith "/" || text.endsWith "/."
+              if errno == some "ENOENT" || (errno == some "ENOTDIR" && !directorySuffix) then
+                .missing path
+              else .found path
         -- A backslash before the closing quote takes the flags into the string: no path can be read from it.
         | [directory, argument] =>
           if directory == "AT_FDCWD" && (unquote argument).isNone then .unreadable argument else .other

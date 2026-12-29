@@ -666,6 +666,48 @@ describe.skipIf(!hasJj)(
       }
     })
 
+    // Git for Windows sets `core.autocrlf=true` by default. Setting it here
+    // reproduces on every host the CRLF rewrite that only Windows showed.
+    for (const [key, value] of [["core.autocrlf", "true"], ["core.eol", "crlf"]] as const) {
+      it(`restores the bytes jj checked out when git is configured with ${key}=${value}`, async () => {
+        const base = await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smthrs-jj-eol-"))
+        try {
+          const repo = NodePath.join(base, "repo")
+          await Fs.mkdir(repo, { recursive: true })
+          runJj(repo, ["git", "init", "--no-colocate"])
+          runJj(repo, ["config", "set", "--repo", "user.name", "Test User"])
+          runJj(repo, ["config", "set", "--repo", "user.email", "test@example.com"])
+          ChildProcess.execFileSync(
+            "git",
+            ["config", "--file", NodePath.join(repo, ".jj", "repo", "store", "git", "config"), key, value],
+            { stdio: "ignore" }
+          )
+          // `core.eol` applies only to paths an attribute marks as text.
+          await writeFile(repo, ".gitattributes", "* text=auto\n")
+          await writeFile(repo, "deleted.txt", "one\ntwo\n")
+          await writeFile(repo, "overwritten.txt", "three\nfour\n")
+          runJj(repo, ["describe", "-m", "base"])
+          runJj(repo, ["new"])
+
+          const tree = await PackageTree.snapshotTree(repo, ".flows")
+          try {
+            expect([...tree.states.keys()]).toEqual([])
+            await Fs.rm(NodePath.join(repo, "deleted.txt"))
+            await writeFile(repo, "overwritten.txt", "changed\n")
+            const changed = await PackageTree.changedSinceSnapshot(tree, ".flows")
+            expect(changed).toEqual(["deleted.txt", "overwritten.txt"])
+            for (const path of changed) await PackageTree.revertPath(tree, path)
+            expect(await Fs.readFile(NodePath.join(repo, "deleted.txt"), "utf8")).toBe("one\ntwo\n")
+            expect(await Fs.readFile(NodePath.join(repo, "overwritten.txt"), "utf8")).toBe("three\nfour\n")
+          } finally {
+            await PackageTree.releaseSnapshot(tree)
+          }
+        } finally {
+          await Fs.rm(base, { recursive: true, force: true })
+        }
+      })
+    }
+
     it("supports a primary non-colocated jj repository (.jj/repo directory) and falls back cleanly on conflicts or invalid git targets", async () => {
       const base = await Fs.mkdtemp(NodePath.join(Os.tmpdir(), "smthrs-jj-nocoloc-"))
       try {

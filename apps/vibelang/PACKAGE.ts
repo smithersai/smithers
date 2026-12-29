@@ -30,6 +30,7 @@ const sources = [
   Smithers.glob("//apps/vibelang/scripts/**/*"),
   Smithers.glob("//apps/vibelang/wiki/**/*"),
   Smithers.file("//apps/vibelang/package.json"),
+  Smithers.file("//apps/vibelang/PACKAGE.ts"),
   Smithers.file("//patches/@vitest__coverage-v8@5.0.0.patch"),
   Smithers.file("//apps/vibelang/tsconfig.json"),
   Smithers.file("//apps/vibelang/tsconfig.surfaces.json"),
@@ -37,6 +38,7 @@ const sources = [
   Smithers.file("//apps/vibelang/tsconfig.script-tests.json"),
   Smithers.file("//apps/vibelang/playwright.config.ts"),
   Smithers.file("//apps/vibelang/vite.config.ts"),
+  Smithers.file("//apps/vibelang/quickjs.vite.ts"),
   Smithers.file("//apps/vibelang/alchemy.run.ts"),
   Smithers.file("//apps/vibelang/index.html")
 ]
@@ -68,16 +70,33 @@ const typecheck = Smithers.Shell.Test({
 })
 
 /**
- * `pnpm test`: properties, integration, scenes, runtime and agent surfaces, on the mock backend.
+ * `pnpm test:landing`: the landing check over the inventory, the mutation cases and every mutant's types, without
+ * Dafny. It installs the pinned LemmaScript when `verify/.tools` lacks it, so it needs the network.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const landing = Smithers.Shell.Test({
+  summary: "Refuse a tree with an unproved decision, a stale inventory or mutation, or a mutant that no longer typechecks.",
+  shell: "cd apps/vibelang && pnpm test:landing",
+  data: proofs,
+  timeout: "10m",
+  sandbox: { network: true }
+})
+
+/**
+ * `pnpm test:unit`: properties, integration, scenes, runtime and agent surfaces, on the mock backend. With `landing`,
+ * it is everything `pnpm test` runs.
  *
  * @since 1.0.0
  * @category test
  */
 const test = Smithers.Shell.Test({
   summary: "Run the property, integration, scene, runtime and surface suites on the mock backend.",
-  shell: "cd apps/vibelang && pnpm test",
-  data: sources,
-  timeout: "20m"
+  shell: "cd apps/vibelang && pnpm test:unit",
+  // `pnpm test` also runs `test:proofs`, the proof harness's own tests.
+  data: [...sources, Smithers.glob("//apps/vibelang/verify/*.{sh,py,cjs,json}")],
+  timeout: "40m"
 })
 
 /**
@@ -221,4 +240,4 @@ const fuzzCoverage = Smithers.Shell.Test({
   exclusive: true
 })
 
-export const Package = Smithers.Package({ targets: { typecheck, test, coverage, browserCoverage, workerd, workerdCoverage, verify, verifyBroken, bench, benchFull, benchCoverage, benchLive, fuzz, fuzzCoverage } })
+export const Package = Smithers.Package({ targets: { typecheck, landing, test, coverage, browserCoverage, workerd, workerdCoverage, verify, verifyBroken, bench, benchFull, benchCoverage, benchLive, fuzz, fuzzCoverage } })

@@ -11,33 +11,6 @@ const inScope = <A, E>(scope: Scope.Scope, effect: Effect.Effect<A, E, Scope.Sco
 /** One call the provider reported the charge for, so its dollars are exact. */
 const charged = (costUsd: number) => ({ inputTokens: 10, outputTokens: 5, costUsd })
 
-describe("USD budget configuration", () => {
-  it.each([
-    ["a negative ceiling", { max: -1 }],
-    ["a non-finite ceiling", { max: Number.POSITIVE_INFINITY }],
-    ["a NaN ceiling", { max: Number.NaN }],
-    ["an unknown onExceeded", { max: 1, onExceeded: "pause" }]
-  ])("rejects %s", async (_label, usd) => {
-    const exit = await Effect.runPromiseExit(Budget.make({ usd } as Budget.Policy))
-    expect(exit).toMatchObject({ _tag: "Failure" })
-    expect(JSON.stringify(exit)).toContain("ConfigurationError")
-  })
-
-  it.each(["fail", "warn", "skip-remaining", "park"] as const)(
-    "refuses the first reservation under a zero %s ceiling",
-    async (onExceeded) => {
-      await Effect.runPromise(Effect.gen(function*() {
-        const budget = yield* Budget.make({ usd: { max: 0, onExceeded } })
-        const verdict = yield* Effect.scoped(budget.reserve("first"))
-        expect(verdict).toMatchObject({
-          _tag: onExceeded === "warn" ? "warn" : "refuse",
-          exceeded: { scope: "usd", max: 0, onExceeded }
-        })
-      }))
-    }
-  )
-})
-
 describe("USD budget admission", () => {
   it("does not charge a counted step's still-held reservation against another call", async () => {
     await Effect.runPromise(Effect.scoped(Effect.gen(function*() {

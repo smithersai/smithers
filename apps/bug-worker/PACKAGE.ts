@@ -27,12 +27,13 @@ const sources = [
 /**
  * The suite and its in-memory KV double, plus what the suite reads: the
  * site's demo page (the demo-request contract's endpoint and field names),
- * and the README and package manifest (deploy instructions and hosted
+ * and the READMEs and package manifest (deploy instructions and hosted
  * identifiers).
  */
 const suiteSources = [
   Smithers.glob("//apps/bug-worker/tests/**/*.ts"),
   Smithers.file("//apps/bug-worker/README.md"),
+  Smithers.file("//apps/bug-worker/src/README.md"),
   Smithers.file("//apps/bug-worker/package.json"),
   Smithers.file("//apps/site/src/pages/demo/index.astro")
 ]

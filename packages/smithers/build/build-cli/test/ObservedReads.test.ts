@@ -11,7 +11,8 @@ import { createHash } from "node:crypto"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
-import * as Path from "node:path"
+import * as HostPath from "node:path"
+import * as Path from "node:path/posix"
 import { afterEach, describe, expect, it } from "vitest"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import * as RecordedCalls from "../src/internal/RecordedCalls.ts"
@@ -22,8 +23,8 @@ afterEach(async () => {
   await Promise.all(temporary.splice(0).map((root) => Fs.rm(root, { recursive: true, force: true })))
 })
 
-const directory = async (): Promise<string> => {
-  const root = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smithers-observed-reads-")))
+const directory = async (parent = Os.tmpdir()): Promise<string> => {
+  const root = await Fs.realpath(await Fs.mkdtemp(HostPath.join(parent, "smithers-observed-reads-")))
   temporary.push(root)
   return root
 }
@@ -34,7 +35,7 @@ const paths = (map: ReadonlyMap<string, number>): ReadonlyArray<string> => [...m
 
 /** Stores records in a content store of a new directory and reads them back, as a build does. */
 const roundTrip = async (stored: ObservedReads.Stored | undefined): Promise<ReadonlyArray<ObservedReads.Record>> => {
-  const cas = await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-records-"))
+  const cas = await Fs.mkdtemp(HostPath.join(Os.tmpdir(), "smthrs-records-"))
   try {
     return await RecordStore.load(cas, await RecordStore.save(cas, stored!))
   } finally {
@@ -139,6 +140,16 @@ describe("finding the tracer", () => {
       .toEqual({ reason: "strace is not installed" })
   })
 
+  it.skipIf(process.platform === "win32")("allows only complete recorders to cache", async () => {
+    const tracer = await program("exit 0")
+    const guard = await program("exit 0")
+    const host = { platform: "linux" as const, executable: () => tracer, guard }
+    expect(ObservedReads.cacheObserver(host)).toEqual({ tracer, guard })
+    expect(ObservedReads.cacheObserver({ ...host, supervisor: guard })).toEqual({ tracer: guard, supervisor: true })
+    expect(ObservedReads.cacheObserver({ ...host, executable: () => undefined }))
+      .toEqual({ reason: "strace is not installed" })
+  })
+
   it.skipIf(process.platform === "win32")("answers with a tracer that traces a process", async () => {
     const tracer = await program("exit 0")
     expect(ObservedReads.observer({ platform: "linux", executable: () => tracer, guard: undefined })).toEqual({
@@ -223,7 +234,7 @@ describe("the program a step runs under where nothing keeps what it leaves runni
 })
 
 describe("picking the recorder", () => {
-  const built = Path.resolve(import.meta.dirname, "..", "native", "out", `linux-${process.arch}`, "smthrs-observe")
+  const built = HostPath.resolve(import.meta.dirname, "..", "native", "out", `linux-${process.arch}`, "smthrs-observe")
   const asked = { SMTHRS_OBSERVE_WITH: "smthrs-observe" }
 
   it("runs a command under smthrs-observe or under strace", () => {
@@ -242,7 +253,7 @@ describe("picking the recorder", () => {
     expect(ObservedReads.supervisorPath("linux", "arm64", { SMTHRS_OBSERVE_WITH: "strace" })).toBeUndefined()
   })
 
-  const builtArm64 = Path.resolve(import.meta.dirname, "..", "native", "out", "linux-arm64", "smthrs-observe")
+  const builtArm64 = HostPath.resolve(import.meta.dirname, "..", "native", "out", "linux-arm64", "smthrs-observe")
   it.skipIf(!NodeFs.existsSync(builtArm64))(
     "records with the one this package built on aarch64 when no recorder is asked for",
     () => {
@@ -259,7 +270,7 @@ describe("picking the recorder", () => {
       "--input-type=module",
       "-e",
       `const m = await import(${
-        JSON.stringify(Path.resolve(import.meta.dirname, "..", "src", "internal", "ObservedReads.ts"))
+        JSON.stringify(HostPath.resolve(import.meta.dirname, "..", "src", "internal", "ObservedReads.ts"))
       }); console.log(m.recorder(), m.recorderKey().recorder)`
     ], { encoding: "utf8", env: { ...process.env, ...asked } })
     expect(named.stdout.trim()).toMatch(/^smthrs-observe:[0-9a-f]{64} smthrs-observe:[0-9a-f]{64}$/)
@@ -366,7 +377,7 @@ describe("picking the recorder", () => {
   })
 
   for (const arch of ["x64", "arm64"]) {
-    const held = Path.resolve(import.meta.dirname, "..", "native", "out", `linux-${arch}`, "smthrs-observe")
+    const held = HostPath.resolve(import.meta.dirname, "..", "native", "out", `linux-${arch}`, "smthrs-observe")
     it.skipIf(NodeFs.existsSync(held))(`says this installation holds none for linux-${arch}`, () => {
       expect(ObservedReads.unsupervised("linux", arch, {}))
         .toBe(`this installation of @smthrs/build-cli holds no smthrs-observe for linux-${arch}`)
@@ -423,6 +434,13 @@ describe("reading a trace", () => {
       "100 chdir(\"/w/src/c\") = -1 ENOTDIR (Not a directory)",
       "100 openat(AT_FDCWD</w>, \"src/d\", O_RDONLY|O_DIRECTORY|O_CLOEXEC) = -1 ENOTDIR (Not a directory)",
       "100 openat2(AT_FDCWD</w>, \"src/e\", {flags=O_RDONLY|O_DIRECTORY, mode=0, resolve=0}, 24) = -1 ENOTDIR (Not a directory)",
+      // So do a stat and an access of a path that ends in a slash, or in `/.`: `[ -d src/f/ ]`.
+      "100 newfstatat(AT_FDCWD</w>, \"src/f/\", 0x7ffd0, 0) = -1 ENOTDIR (Not a directory)",
+      "100 access(\"src/g/.\", R_OK) = -1 ENOTDIR (Not a directory)",
+      // The same suffix can be printed in octal or hexadecimal. Decode it before classifying the failure.
+      "100 openat(AT_FDCWD</w>, \"src/h\\057\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
+      "100 openat(AT_FDCWD</w>, \"src/i/\\x2e\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
+      "100 openat(AT_FDCWD</w>, \"src/j\\057\", O_RDONLY) = -1 ENOENT (No such file or directory)",
       // A name above the last that is no directory: the path is missing.
       "100 unlink(\"src/a/x\") = -1 ENOTDIR (Not a directory)",
       "100 openat(AT_FDCWD</w>, \"src/a/y\", O_RDONLY) = -1 ENOTDIR (Not a directory)",
@@ -431,8 +449,8 @@ describe("reading a trace", () => {
       ""
     ].join("\n"))
     expect(trace.refusals).toEqual([])
-    expect(paths(trace.found)).toEqual(["/w/src/a", "/w/src/b", "/w/src/c", "/w/src/d", "/w/src/e"])
-    expect(paths(trace.missing)).toEqual(["/w/src/a/x", "/w/src/a/y", "/w/src/a/z"])
+    expect(paths(trace.found)).toEqual(["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((name) => `/w/src/${name}`))
+    expect(paths(trace.missing)).toEqual(["/w/src/a/x", "/w/src/a/y", "/w/src/a/z", "/w/src/j"])
   })
 
   it("sorts each open by what the run learned from it", () => {
@@ -1800,9 +1818,25 @@ describe("measuring", () => {
   })
 })
 
+// strace prints absolute POSIX names. A drive letter looks relative in a trace and
+// a backslash starts a byte escape. Keep the host spelling for cleanup. A rooted
+// path without a drive accesses the same file on Windows only on the current drive.
+const traceDirectory = async (): Promise<string> => {
+  const parent = await Fs.realpath(Os.tmpdir())
+  const cwd = process.cwd()
+  if (process.platform === "win32") {
+    const drive = HostPath.parse(cwd).root
+    const root = await directory(HostPath.parse(parent).root === drive ? parent : cwd)
+    const name = "/" + root.slice(drive.length).replaceAll("\\", "/")
+    expect(await Fs.realpath(name)).toBe(root)
+    return name
+  }
+  return directory(parent.includes("\\") ? cwd : parent)
+}
+
 describe("recording what a run read", () => {
-  const setup = async () => {
-    const base = await directory()
+  const setup = async (held?: ReturnType<typeof ObservedReads.heldByGit>) => {
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     await Fs.mkdir(Path.join(root, "src"), { recursive: true })
     await Fs.writeFile(Path.join(root, "src", "a.txt"), "a")
@@ -1817,7 +1851,15 @@ describe("recording what a run read", () => {
       startedMs = Date.now() + 60_000,
       producers: ReadonlyArray<ObservedReads.Producer> = []
     ) => {
-      const value = ObservedReads.record(ObservedReads.read(() => lines, root), { root, ignore, startedMs, producers })
+      // The Windows fixture can live inside the checkout when TEMP is on
+      // another drive. These synthetic traces have no source index of their own.
+      const value = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore,
+        startedMs,
+        producers,
+        held
+      })
       if ("refusal" in value) return value
       const { id, ...rest } = value
       expect(id).toBe(ObservedReads.idOf(rest))
@@ -1835,13 +1877,23 @@ describe("recording what a run read", () => {
     `100 openat(AT_FDCWD<${root}>, ${JSON.stringify(name)}, O_RDONLY) = -1 ENOENT (No such file or directory)`
 
   it("asks for the status of each path once while it reads a trace", async () => {
-    const { outside, root } = await setup()
+    const fixture = await setup()
+    // strace names POSIX paths even when the files backing this test live on a Windows drive.
+    // Count requests for the actual files, including aliases that resolve to the same path.
+    const root = "/ws"
+    const outside = "/outside.txt"
+    const host = (path: string) => Path.join(fixture.base, path)
     const asked = new Map<string, number>()
+    const { defaultIo } = ObservedReads
     const io: ObservedReads.Io = {
-      ...ObservedReads.defaultIo,
+      readlink: (path) => defaultIo.readlink(host(path)),
+      readdir: (path) => defaultIo.readdir(host(path)),
+      readFile: (path) => defaultIo.readFile(host(path)),
+      head: (path, length) => defaultIo.head(host(path), length),
       lstat: (path) => {
-        asked.set(path, (asked.get(path) ?? 0) + 1)
-        return ObservedReads.defaultIo.lstat(path)
+        const file = host(path)
+        asked.set(file, (asked.get(file) ?? 0) + 1)
+        return defaultIo.lstat(file)
       }
     }
     const lines = [
@@ -1863,12 +1915,14 @@ describe("recording what a run read", () => {
     expect(value.reads.map(([path]) => path)).toEqual([outside, "src/a.txt", "src/b.txt", "src/none.txt"])
     // Resolving each path, measuring it and checking that it did not change while the run ran take one answer.
     expect([...asked].filter(([, count]) => count > 1)).toEqual([])
-    expect(asked.get(Path.join(root, "src", "a.txt"))).toBe(1)
-    expect(asked.get(outside)).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "a.txt"))).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "b.txt"))).toBe(1)
+    expect(asked.get(Path.join(fixture.root, "src", "none.txt"))).toBe(1)
+    expect(asked.get(fixture.outside)).toBe(1)
   })
 
   it("takes a file the run moved into place inside a directory for the run's own", async () => {
-    const { record, root, rows } = await setup()
+    const { record, root, rows } = await setup(() => undefined)
     // What a package manager leaves: a directory filled under one name and moved to another.
     await Fs.mkdir(Path.join(root, "cache", "pkg"), { recursive: true })
     await Fs.writeFile(Path.join(root, "cache", "pkg", "RECORD"), "written by the run")
@@ -1881,6 +1935,20 @@ describe("recording what a run read", () => {
     ]
     // The run began before the file was written, and the run wrote it: it is the run's product, not something it read.
     expect(rows(record(filled, [], 0))).toEqual({ reads: [], lists: [], left: true })
+    // A known empty index additionally proves both top-level names are new.
+    const indexed = ObservedReads.record(ObservedReads.read(() => filled, root), {
+      root,
+      ignore: [],
+      startedMs: 0,
+      held: () => new Set()
+    })
+    expect(indexed).toEqual({
+      id: expect.any(String),
+      reads: [],
+      lists: [],
+      left: true,
+      made: [".tmp1", "cache"]
+    })
     // The same file read with no move before it is somebody else's, changed during the run.
     expect(record([open(root, "cache/pkg/RECORD")], [], 0)).toEqual({
       refusal: "cache/pkg/RECORD changed while it ran"
@@ -1942,7 +2010,7 @@ describe("recording what a run read", () => {
   })
 
   it("takes a file the run moved into place for the run's own however the run spelled its directory", async () => {
-    const { record, root, rows } = await setup()
+    const { record, root, rows } = await setup(() => undefined)
     // What uv leaves in its cache: it names each directory it makes with a slash at the end, `pkg/`.
     await Fs.mkdir(Path.join(root, "cache", "pkg"), { recursive: true })
     await Fs.writeFile(Path.join(root, "cache", "pkg", "RECORD"), "written by the run")
@@ -2717,7 +2785,7 @@ describe("recording what a run read", () => {
 
 describe("a path a record cannot hold as the run found it", () => {
   const fixture = async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     await Fs.mkdir(Path.join(root, "src"), { recursive: true })
     await Fs.writeFile(Path.join(root, "src", "a.txt"), "a")
@@ -2810,6 +2878,77 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(ObservedReads.changed(known, root)).toBe("src/a.txt changed")
   })
 
+  // `rm -rf dist && tsc`, after a step that leaves the same `dist` each time.
+  it("holds a directory it removed name by name as the names and files it held", async () => {
+    const { recorded, root } = await fixture()
+    const dist = Path.join(root, "dist")
+    const [file, inner, deep] = ["a.js", "lib", "lib/b.js"].map((name) => Path.join(dist, name)) as [
+      string,
+      string,
+      string
+    ]
+    const leave = async (a: string, more: ReadonlyArray<string> = []) => {
+      await Fs.rm(dist, { recursive: true, force: true })
+      await Fs.mkdir(inner, { recursive: true })
+      await Fs.writeFile(file, a)
+      await Fs.writeFile(deep, "b")
+      for (const name of more) await Fs.writeFile(Path.join(dist, name), "")
+    }
+    const before = () =>
+      new Map([dist, file, inner, deep].map((path) => [path, ObservedReads.foundAs(path, ObservedReads.measure)]))
+    const list = (path: string) => [
+      `100 openat(AT_FDCWD<${root}>, "${path}", O_RDONLY|O_DIRECTORY) = 3<${path}>`,
+      `100 getdents64(3<${path}>, 0x55 /* 4 entries */, 32768) = 104`
+    ]
+    const write = (path: string) =>
+      `100 openat(AT_FDCWD<${root}>, "${path}", O_WRONLY|O_CREAT|O_TRUNC, 0666) = 4<${path}>`
+    const remade = [`100 mkdir("${dist}", 0777) = 0`, write(file), `100 mkdir("${inner}", 0777) = 0`, write(deep)]
+    const removed = [
+      ...list(dist),
+      `100 unlink("${file}") = 0`,
+      ...list(inner),
+      `100 unlink("${deep}") = 0`,
+      `100 rmdir("${inner}") = 0`,
+      `100 rmdir("${dist}") = 0`
+    ]
+    await leave("a, as the step before left it")
+    const found = before()
+    await leave("a, as the run left it")
+    // Nothing says what was there when no earlier run marked it to be measured.
+    expect(recorded([...removed, ...remade]).reads).toContainEqual(["dist", "d", "?"])
+    const stored = recorded([...removed, ...remade], { found })
+    await leave("a, as the step before left it")
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+    await leave("a, edited")
+    expect(ObservedReads.changed(stored, root)).toBe("dist/a.js changed")
+    await leave("a, as the step before left it", ["more.js"])
+    expect(ObservedReads.changed(stored, root)).toBe("dist changed")
+    await Fs.rm(dist, { recursive: true })
+    expect(ObservedReads.changed(stored, root)).toContain("is gone")
+    // Moved away, it keeps what no row names; emptied after something was moved there, it is another directory. Such
+    // a run stores nothing, or a row nothing matches.
+    const prior = (lines: ReadonlyArray<string>): string | undefined => {
+      const value = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000,
+        found
+      })
+      return "refusal" in value ? "?" : value.reads.find(([path]) => path === "dist")?.[2]
+    }
+    await leave("a, as the run left it")
+    expect(prior([...removed, ...remade])).toMatch(/^d:/)
+    await Fs.mkdir(Path.join(root, "old"))
+    const move = (from: string, to: string, flags = "0") =>
+      `100 renameat2(AT_FDCWD<${root}>, "${from}", AT_FDCWD<${root}>, "${to}", ${flags}) = 0`
+    const made = `100 mkdir("${dist}", 0777) = 0`
+    const gone = `100 rmdir("${dist}") = 0`
+    expect(prior([...list(dist), move("dist", "old"), ...remade])).toBe("?")
+    expect(prior([move("dist", "old"), made])).toBe("?")
+    expect(prior([...list(dist), move("dist", "old", "RENAME_EXCHANGE"), gone, made])).toBe("?")
+    expect(prior([...list(dist), move("dist", "away"), move("old", "dist"), gone, made])).toBe("?")
+  })
+
   it("requires an existing file for truncation without creation and rename over a tracked file", async () => {
     const { recorded, root } = await fixture()
     const name = "src/a.txt"
@@ -2882,7 +3021,7 @@ describe("a path a record cannot hold as the run found it", () => {
     const state = ObservedReads.measure(path)
     const before = () => "-"
     const stored = recorded(lines, { before })
-    expect(stored.reads).toEqual([["scratch", "-"]])
+    expect(stored.reads).toEqual([["scratch", "-", "-"]])
     expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
     expect(recorded(lines).reads).toEqual([["scratch", state, "?"]])
     const found = new Map([[path, "f:input"]])
@@ -2910,7 +3049,7 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(recorded(lines, { before, found: new Map([[path, "f:existing"]]) }).reads)
       .toEqual([[path, state, "f:existing"]])
     const stored = recorded(lines, { before })
-    expect(stored.reads).toEqual([[path, "-"]])
+    expect(stored.reads).toEqual([[path, "-", "-"]])
     expect(ObservedReads.changed(stored, root)).toBe(`${path} now exists`)
     await Fs.unlink(path)
     expect(ObservedReads.changed(stored, root)).toBeUndefined()
@@ -2937,6 +3076,87 @@ describe("a path a record cannot hold as the run found it", () => {
     expect(recorded([open(root, "scratch"), ...lines], { before }).reads).toEqual([["scratch", "-", "?"]])
     await Fs.writeFile(path, "new input")
     expect(ObservedReads.changed(record, root)).toBeDefined()
+  })
+
+  it("requires absence where the recorder saw nothing as a nonexclusive O_CREAT began, whatever ran before", async () => {
+    const { base, recorded, root } = await fixture()
+    const path = Path.join(root, "scratch")
+    const create = (flags: string) => `100 openat(AT_FDCWD, "${path}", ${flags}) = 0`
+    const look = `100 newfstatat(AT_FDCWD, "${path}", {...}, 0) = 0`
+    const remove = `100 unlinkat(AT_FDCWD, "${path}", 0) = 0`
+    // The directories only the run could write in.
+    const apart = [Path.join(base, "home"), root]
+    const producers = [{ label: "//:generate", id: "generated", made: new Set<string>(), touched: new Set([path]) }]
+    const unknown = [["scratch", "-", 0, "?"]]
+    for (const flags of ["O_RDWR|O_CREAT", "O_WRONLY|O_CREAT|O_APPEND", "O_RDONLY|O_CREAT"]) {
+      const seen = `${flags}|ABSENT`
+      // The step before this one made and removed the name too, as each command of pnpm 12 does its lock.
+      expect(recorded([create(seen), look, remove], { producers, apart }).reads).toEqual([["scratch", "-"]])
+      expect(recorded([create(flags), look, remove], { producers, apart }).given).toEqual(unknown)
+      // Another program can write there between the recorder's look and the open.
+      expect(recorded([create(seen), look, remove], { producers }).given).toEqual(unknown)
+      // A step before it that left no account of what it wrote: the checkout says nothing of the name.
+      expect(recorded([create(seen), look, remove], { apart }).reads).toEqual([["scratch", "-"]])
+      // What was there before the run took it away is what the run read, and a second open says nothing of it.
+      expect(recorded([look, remove, create(seen), look, remove], { producers, apart }).given).toEqual(unknown)
+      expect(recorded([create(flags), look, remove, create(seen), remove], { producers, apart }).given).toEqual(unknown)
+    }
+    const found = new Map([[path, "f:input"]])
+    expect(recorded([create("O_RDWR|O_CREAT|ABSENT"), look, remove], { found, apart }).reads)
+      .toEqual([["scratch", "-", "f:input"]])
+    // Another machine's step, which runs at the same time, can write in a directory the machines share.
+    const shared = Path.join(base, "shared")
+    const opened = `100 openat(AT_FDCWD, "${shared}", O_RDWR|O_CREAT|ABSENT) = 0`
+    const taken = `100 unlinkat(AT_FDCWD, "${shared}", 0) = 0`
+    expect(recorded([opened, taken], { apart }).reads).toEqual([[shared, "-", "?"]])
+    expect(recorded([opened, taken], { apart: [base] }).reads).toEqual([[shared, "-"]])
+    // A machine with a `/tmp` of its own shows its temporary directory there, and pnpm 12 names its lock so. Here it
+    // is shown at another name, because this test's own files may lie in `/tmp`.
+    const tmp = Path.join(base, "machine-tmp")
+    await Fs.mkdir(tmp)
+    const mounts = [["/shown", tmp]] as const
+    const locked = [
+      "100 openat(AT_FDCWD, \"/shown/held\", O_RDWR|O_CREAT|ABSENT) = 0",
+      "100 newfstatat(AT_FDCWD, \"/shown/held\", {...}, 0) = 0",
+      "100 unlinkat(AT_FDCWD, \"/shown/held\", 0) = 0"
+    ]
+    const held = Path.join(tmp, "held")
+    expect(recorded(locked, { apart: [tmp], mounts }).reads).toEqual([[held, "-"]])
+    expect(recorded(locked, { apart, mounts }).reads).toEqual([[held, "-", "?"]])
+    // A step that read the file by its other name, and took it away, then found nothing there: it read the file.
+    const other = [
+      `100 openat(AT_FDCWD, "${held}", O_RDONLY) = 3`,
+      `100 unlinkat(AT_FDCWD, "${held}", 0) = 0`
+    ]
+    expect(recorded([...other, ...locked], { apart: [tmp], mounts }).reads).toEqual([[held, "-", "?"]])
+    // A file that stays is the run's own output: a run that finds it there could read it, or add to it.
+    await Fs.writeFile(path, "written")
+    const append = "O_WRONLY|O_CREAT|O_APPEND"
+    const stored = recorded([create(`${append}|ABSENT`)], { producers, apart })
+    // Its third state has the next run measure what it finds there, and that run is then held to it.
+    expect(stored.reads).toEqual([["scratch", "-", "-"]])
+    expect(ObservedReads.changed(stored, root)).toBe("scratch now exists")
+    await Fs.unlink(path)
+    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+  })
+
+  it("does not take a file for absent that the run read through a link before it made the name", async () => {
+    const { recorded, root } = await fixture()
+    await Fs.mkdir(Path.join(root, "d"))
+    await Fs.symlink("d", Path.join(root, "link"))
+    const made = Path.join(root, "d", "x")
+    const make = [
+      `100 openat(AT_FDCWD, "${made}", O_WRONLY|O_CREAT|O_APPEND|ABSENT) = 0`,
+      `100 unlinkat(AT_FDCWD, "${made}", 0) = 0`
+    ]
+    // `cat link/x; rm link/x; : >> d/x; rm d/x`, where the checkout holds d/x: the run read it.
+    const through = Path.join(root, "link", "x")
+    const read = `100 openat(AT_FDCWD, "${through}", O_RDONLY) = 3`
+    const remove = `100 unlinkat(AT_FDCWD, "${through}", 0) = 0`
+    const before = () => "f:held"
+    expect(recorded([read, remove, ...make], { apart: [root], before }).reads).toContainEqual(["d/x", "-", "f:held"])
+    expect(recorded([remove, ...make], { apart: [root], before }).reads).toContainEqual(["d/x", "-", "f:held"])
+    expect(recorded(make, { apart: [root] }).reads).toEqual([["d/x", "-"]])
   })
 
   it("validates a producer's bytes before a consumer overwrites or deletes them", async () => {
@@ -3151,7 +3371,7 @@ describe("a path a record cannot hold as the run found it", () => {
   })
 
   it("digests a file of any size a block at a time, and a caller's reads as the caller gives them", async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const large = Path.join(base, "large.bin")
     // Longer than three blocks, and no whole number of them.
     const bytes = Buffer.alloc(3 * 1024 * 1024 + 17, "smthrs")
@@ -3327,7 +3547,7 @@ describe("a path a record cannot hold as the run found it", () => {
     const append = [open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_APPEND, 0666")]
     expect(recorded(append).reads).toEqual([["src/a.txt", a, "?"]])
     expect(recorded(append, { held: () => undefined }).reads).toEqual([["src/a.txt", a, "?"]])
-    expect(recorded(append, { before: () => "-" }).reads).toEqual([["src/a.txt", "-"]])
+    expect(recorded(append, { before: () => "-" }).reads).toEqual([["src/a.txt", "-", "-"]])
     // Emptied so in a directory it listed: its bytes are the run's, its name was the commit's. The name counts in
     // the listing, so a commit that takes it away is a change.
     const emptied = recorded([listing, open(root, "src/a.txt", "O_WRONLY|O_CREAT|O_TRUNC, 0666")], { held: tracked })
@@ -3388,6 +3608,38 @@ describe("a path a record cannot hold as the run found it", () => {
         "/tmp/other/x"
       ]
     ) expect([name, ObservedReads.keptName(name, ["/tmp/t"])]).toEqual([name, false])
+  })
+
+  it("puts back what sets up a repository of the run's own, and nothing else of its store", () => {
+    for (
+      const name of [
+        ".git/config",
+        ".git/config.lock",
+        ".git/hooks",
+        ".git/hooks/pre-commit",
+        ".git/info/lefthook.checksum"
+      ]
+    ) {
+      expect([name, ObservedReads.keptName(name, [], true)]).toEqual([name, true])
+      expect([name, ObservedReads.keptName(name, [], false)]).toEqual([name, false])
+    }
+    for (
+      const name of [
+        ".git",
+        ".git/HEAD",
+        ".git/index",
+        ".git/refs/heads/main",
+        ".git/objects/info/alternates",
+        ".git/config.worktree",
+        ".git/hooks/../HEAD",
+        ".git/hooks/./a",
+        ".git/hooks//a",
+        ".git/hooks/.git/config",
+        "./.git/config",
+        "sub/.git/config",
+        "/w/.git/config"
+      ]
+    ) expect([name, ObservedReads.keptName(name, [], true)]).toEqual([name, false])
   })
 
   it("is no record with a `running` or a `served` of another type", () => {
@@ -3464,7 +3716,7 @@ describe("what the programs a job left running did while a later step ran", () =
 describe("what a run read that an earlier step wrote", () => {
   /** A workspace after an install step: a tree it made, a file it wrote beside the sources, and one it rewrote. */
   const installed = async () => {
-    const root = Path.join(await directory(), "ws")
+    const root = Path.join(await traceDirectory(), "ws")
     const write = async (name: string, text: string): Promise<void> => {
       await Fs.mkdir(Path.dirname(Path.join(root, name)), { recursive: true })
       await Fs.writeFile(Path.join(root, name), text)
@@ -3521,7 +3773,7 @@ describe("what a run read that an earlier step wrote", () => {
         )
       )
     }
-    const bin = await directory()
+    const bin = await traceDirectory()
     await Fs.writeFile(Path.join(bin, "cargo"), "tool")
     await Fs.writeFile(Path.join(bin, "make"), "tool")
     const reads = (program: string) => [
@@ -3799,7 +4051,7 @@ describe("what a run read that an earlier step wrote", () => {
 describe("what a run left behind", () => {
   /** A workspace beside a temporary directory and a home, each with something a run could have written. */
   const places = async () => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     const temp = Path.join(base, "tmp")
     const home = Path.join(base, "home")
@@ -3918,22 +4170,118 @@ describe("what a run left behind", () => {
       expect(observed.record.reads.map(([path]) => path)).toEqual(["cache/index.js", "packages/core/package.json"])
     })
 
-    it("refuses when it read through a link and then pointed it elsewhere", async () => {
-      const { made, observe, root, write } = await places()
+    it("reads where each link led while it was there, also once it leads elsewhere or is gone", async () => {
+      const { made, observe, root, temp, write } = await places()
       await write(Path.join(root, "a.txt"), "a")
       await write(Path.join(root, "b.txt"), "b")
       await Fs.mkdir(Path.join(root, "out"))
       await Fs.symlink("../b.txt", Path.join(root, "out/current"))
-      expect(() =>
-        observe([
-          made(`${root}/out`),
-          link(root, "../a.txt", "out/current"),
-          reads(root, "out/current"),
-          `100 unlink("${root}/out/current") = 0`,
-          link(root, "../b.txt", "out/current"),
-          reads(root, "out/current")
-        ])
-      ).toThrow(`${root}/out/current was replaced while it was used`)
+      const again = observe([
+        made(`${root}/out`),
+        link(root, "../a.txt", "out/current"),
+        reads(root, "out/current"),
+        `100 unlink("${root}/out/current") = 0`,
+        link(root, "../b.txt", "out/current"),
+        reads(root, "out/current")
+      ])
+      expect(again.record.reads.map(([path]) => path)).toEqual(["a.txt", "b.txt"])
+      // A test suite copies a fixture that links to the project's dependencies, reads through it and removes it.
+      await write(Path.join(root, "deps/lib/index.js"), "one")
+      const copy = Path.join(temp, "copy")
+      const copied = observe([
+        made(copy),
+        made(`${copy}/node_modules`),
+        `100 symlink("${root}/deps/lib", "${copy}/node_modules/lib") = 0`,
+        reads(copy, "node_modules/lib/index.js"),
+        `100 openat(AT_FDCWD<${copy}>, "node_modules/lib/none.js", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+        `100 chdir("${copy}/node_modules/lib") = 0`,
+        `100 unlink("${copy}/node_modules/lib") = 0`,
+        `100 rmdir("${copy}/node_modules") = 0`,
+        `100 rmdir("${copy}") = 0`
+      ])
+      expect(copied.record.reads.map(([path]) => path)).toEqual([
+        "deps/lib",
+        "deps/lib/index.js",
+        "deps/lib/none.js"
+      ])
+      await write(Path.join(root, "deps/lib/index.js"), "two")
+      expect(ObservedReads.changed(copied.record, root)).toBe("deps/lib/index.js changed")
+      // smthrs-observe names an open directory by the path that opened it, through the link.
+      const held = `0<${copy}/node_modules/lib>`
+      const listed = observe([
+        "100 +++ smthrs-observe 1 +++",
+        made(copy),
+        made(`${copy}/node_modules`),
+        `100 symlink("${root}/deps/lib", "${copy}/node_modules/lib") = 0`,
+        `100 openat(AT_FDCWD, "${copy}/node_modules/lib", O_RDONLY|O_DIRECTORY) = 0`,
+        `100 getdents64(${held}, {...}, 32768) = 0`,
+        `100 openat(${held}, "index.js", O_RDONLY) = 0`,
+        `100 unlink("${copy}/node_modules/lib") = 0`,
+        "100 +++ complete +++"
+      ])
+      expect(listed.record.reads.map(([path]) => path)).toContain("deps/lib/index.js")
+      expect(ObservedReads.changed(listed.record, root)).toBeUndefined()
+      await write(Path.join(root, "deps/lib/more.js"))
+      expect(ObservedReads.changed(listed.record, root)).toContain("deps/lib")
+    })
+
+    it("refuses a read that a change of the link overlapped, and a link in a directory that was there", async () => {
+      const { made, observe, root, temp, write } = await places()
+      await write(Path.join(root, "deps/index.js"), "one")
+      const copy = Path.join(temp, "copy")
+      const linking = `100 symlink("${root}/deps", "${copy}/deps") = 0`
+      const read = `openat(AT_FDCWD<${copy}>, "deps/index.js", O_RDONLY`
+      const removing = `unlink("${copy}/deps"`
+      const refusal = `${copy}/deps was replaced while it was used`
+      for (
+        const lines of [
+          // The read began before the link was gone and ended after, or the other way around.
+          [
+            made(copy),
+            linking,
+            `100 ${read} <unfinished ...>`,
+            `101 ${removing}) = 0`,
+            "100 <... openat resumed>) = 3"
+          ],
+          [
+            made(copy),
+            linking,
+            `101 ${removing} <unfinished ...>`,
+            `100 ${read}) = 3`,
+            "101 <... unlink resumed>) = 0"
+          ],
+          // The link may have been made after the read looked.
+          [
+            made(copy),
+            `100 ${read} <unfinished ...>`,
+            linking.replace("100", "101"),
+            "100 <... openat resumed>) = 3",
+            `101 ${removing}) = 0`
+          ],
+          // The directory was opened where the link led before, and is named as if it led there still.
+          [
+            "100 +++ smthrs-observe 1 +++",
+            made(copy),
+            linking,
+            `100 openat(AT_FDCWD, "${copy}/deps", O_RDONLY|O_DIRECTORY) = 0`,
+            `100 ${removing}) = 0`,
+            `100 symlink("${root}/other", "${copy}/deps") = 0`,
+            `100 openat(0<${copy}/deps>, "index.js", O_RDONLY) = 0`,
+            `100 ${removing}) = 0`,
+            "100 +++ complete +++"
+          ],
+          // Something else may have put a link of its own there before.
+          [linking, `100 ${read}) = 3`, `100 ${removing}) = 0`],
+          // Another directory took the place of the one the run made.
+          [
+            made(copy),
+            linking,
+            `100 rename("${temp}/other", "${copy}") = 0`,
+            `100 ${read}) = 3`,
+            `100 ${removing}) = 0`
+          ]
+        ]
+      ) expect(() => observe(lines), lines.join("\n")).toThrow(refusal)
     })
 
     it("reads what a link it made there leads to outside the workspace", async () => {
@@ -4820,6 +5168,143 @@ describe("a tool's own notes", () => {
     expect(ObservedReads.bookkeeping([])).toBeUndefined()
   })
 
+  it("are git's look at HEAD, where it is asked for its configuration or where the repository is", () => {
+    const asks = (line: string) => ObservedReads.asksGitSetup(line.split(" "), "/w")
+    for (
+      const line of [
+        "git config core.hooksPath",
+        "git config --local --get-all include.path",
+        "git -C packages/a -c core.quotePath=off --no-pager config --list",
+        "/usr/bin/git config --bool core.bare",
+        "/usr/bin/env git rev-parse --show-toplevel",
+        "git rev-parse",
+        "git rev-parse --path-format=absolute --show-toplevel --git-path hooks --git-path info --git-dir"
+      ]
+    ) expect([line, asks(line)]).toEqual([line, true])
+    for (
+      const line of [
+        "git config --blob=HEAD:.gitmodules --list",
+        "git config --blo HEAD:.gitmodules --list",
+        "git rev-parse HEAD",
+        "git rev-parse --show-toplevel HEAD",
+        "git rev-parse --abbrev-ref HEAD",
+        "git rev-parse --git-path",
+        "git --exec-path=/w/tools config --list",
+        "git describe",
+        "git status",
+        "git",
+        "tools/git config --list",
+        "/w/tools/git config --list",
+        "node /w/tools/git.js config --list",
+        "echo git config"
+      ]
+    ) expect([line, asks(line)]).toEqual([line, false])
+
+    const head = "/w/.git/HEAD"
+    const heads = (...lines: ReadonlyArray<string>) => {
+      const trace = read(lines.join("\n"))
+      return {
+        asked: [...trace.gitSetupReads?.keys() ?? []],
+        found: paths(trace.found).filter((path) => path === head)
+      }
+    }
+    const config = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
+    expect(heads(config, open(100, head))).toEqual({ asked: [head], found: [] })
+    // What such a git starts, and the program it goes on to run, read what they read.
+    expect(heads(config, process(100, 101), open(101, head))).toEqual({ asked: [], found: [head] })
+    expect(heads(config, start(100, "/usr/bin/node", "node", "a.js"), open(100, head)))
+      .toEqual({ asked: [], found: [head] })
+    // Another program that read it read the commit.
+    expect(heads(config, open(100, head), start(102, "/usr/bin/git", "git", "rev-parse", "HEAD"), open(102, head)))
+      .toEqual({ asked: [head], found: [head] })
+  })
+
+  it("tracks an alternate store probed by git config and still checks every other reader", async () => {
+    const root = await traceDirectory()
+    const objects = Path.join(root, ".git", "objects")
+    await Fs.mkdir(objects, { recursive: true })
+    const loose = Path.join(objects, "ab", "object")
+    await Fs.mkdir(Path.dirname(loose))
+    await Fs.writeFile(loose, "before")
+    const git = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
+    const stat = (pid: number, path = objects) =>
+      `${pid} newfstatat(AT_FDCWD, "${path}", {st_mode=S_IFDIR|0755, st_nlink=3}, 0) = 0`
+    const recorded = (...lines: ReadonlyArray<string>) => {
+      const record = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000
+      })
+      if ("refusal" in record) throw new Error(record.refusal)
+      return record
+    }
+    const head = Path.join(root, ".git", "HEAD")
+    const mixed = ObservedReads.read(() => [git, open(100, head), stat(100)], root)
+    expect([...mixed.gitHeads!.keys()]).toEqual([head])
+    expect([...mixed.gitSetupReads!.keys()]).toEqual([head, objects])
+    expect(ObservedReads.read(() => [git, stat(100)], root).gitHeads).toBeUndefined()
+    const setup = recorded(git, stat(100), stat(100).replace(", 0)", ", AT_SYMLINK_NOFOLLOW)"))
+    expect(setup.reads).toContainEqual([".git/objects", "d"])
+    const before = recorded(stat(101), git, stat(100))
+    const after = recorded(git, stat(100), stat(101))
+    const opened = recorded(git, stat(100), open(100, objects, "O_RDONLY|O_DIRECTORY"))
+    const listing = recorded(git, stat(100), `100 getdents64(3<${objects}>, 0x55d0 /* 3 entries */, 32768) = 80`)
+    const content = recorded(git, stat(100), open(100, loose))
+    const changed = (record: ObservedReads.Record) => ObservedReads.changed(record, root)
+    await Fs.mkdir(Path.join(objects, "cd"))
+    expect(changed(setup)).toBeUndefined()
+    for (const record of [before, after, opened]) {
+      expect(changed(record)).toBe(".git/objects gained or lost a subdirectory")
+    }
+    expect(changed(listing)).toContain(".git/objects")
+    expect(changed(content)).toBeUndefined()
+    await Fs.writeFile(loose, "after")
+    expect(changed(content)).toBe(".git/objects/ab/object changed")
+    await Fs.rm(objects, { recursive: true })
+    expect(changed(setup)).toContain(".git/objects")
+  })
+
+  it("hold a run that asked git for its setup to a HEAD on no branch, and one that read HEAD to all of it", async () => {
+    const root = await traceDirectory()
+    const store = Path.join(root, ".git")
+    const head = Path.join(store, "HEAD")
+    const commit = "0123456789abcdef0123456789abcdef01234567"
+    await Fs.mkdir(store)
+    await Fs.writeFile(head, `${commit}\n`)
+    const asks = [start(100, "/usr/bin/git", "git", "config", "core.hooksPath"), open(100, head)]
+    const recorded = (...lines: ReadonlyArray<string>): ObservedReads.Record => {
+      const record = ObservedReads.record(ObservedReads.read(() => lines, root), {
+        root,
+        ignore: [],
+        startedMs: Date.now() + 60_000
+      })
+      if ("refusal" in record) throw new Error(record.refusal)
+      return record
+    }
+    const row = (record: ObservedReads.Record, path = ".git/HEAD") => record.reads.find(([name]) => name === path)?.[1]
+    const asked = recorded(...asks)
+    expect(row(asked)).toBe("h:detached")
+    const both = recorded(...asks, start(102, "/usr/bin/env", "env"), open(102, head))
+    expect(row(both)).toBe(ObservedReads.measure(head))
+    // Another commit is the same to the one, and another file to the other.
+    await Fs.writeFile(head, `${commit.replace("0", "f")}\n`)
+    expect([asked, both].map((record) => ObservedReads.changed(record, root))).toEqual([undefined, ".git/HEAD changed"])
+    // `includeIf "onbranch:"` can choose a configuration by the branch, so a branch is held by its name.
+    await Fs.writeFile(head, "ref: refs/heads/main\n")
+    expect(ObservedReads.changed(asked, root)).toBe(".git/HEAD changed")
+    expect(row(recorded(...asks))).toBe(ObservedReads.measure(head))
+    await Fs.rm(head)
+    expect(ObservedReads.changed(asked, root)).toBe(".git/HEAD changed")
+    // A store kept elsewhere is no part of the checkout: its HEAD is a file like any other.
+    const elsewhere = Path.join(await traceDirectory(), "store")
+    await Fs.rename(store, elsewhere)
+    await Fs.symlink(elsewhere, store)
+    await Fs.writeFile(Path.join(elsewhere, "HEAD"), `${commit}\n`)
+    const linked = recorded(...asks)
+    expect([row(linked), row(linked, Path.join(elsewhere, "HEAD"))])
+      .toEqual([undefined, ObservedReads.measure(head)])
+  })
+
   // pnpm 11.25 runs `pnpm run format && pnpm run types`: the first installs, as no install step ran, and writes the
   // time into its note; the second reads the note. Counted, `types` ran at every commit for that time alone.
   it("leaves out what pnpm itself reads of its note, and counts what anything else reads", () => {
@@ -4867,7 +5352,7 @@ describe("the variables of the host a run could have used", () => {
 
   /** A workspace that is a git repository which ignores `node_modules`, and a way to record a run in it. */
   const places = async (repository = true) => {
-    const base = await directory()
+    const base = await traceDirectory()
     const root = Path.join(base, "ws")
     const write = async (file: string, text: string | Buffer = "x"): Promise<string> => {
       const path = Path.resolve(root, file)
@@ -4987,7 +5472,7 @@ describe("the variables of the host a run could have used", () => {
   it("disables the repository's filesystem monitor on every ignore query", async () => {
     const { root, write } = await places()
     const file = await write("dist/index.js")
-    const log = Path.join(await directory(), "trace.jsonl")
+    const log = Path.join(await traceDirectory(), "trace.jsonl")
     const previous = process.env["GIT_TRACE2_EVENT"]
     try {
       process.env["GIT_TRACE2_EVENT"] = log
@@ -5483,30 +5968,30 @@ describe("the stored records", () => {
 describe("the paths a record leaves out", () => {
   it("resolves the cache directory and each declared path", async () => {
     const base = await directory()
-    const root = Path.join(base, "ws")
-    const home = Path.join(base, "home")
-    await Fs.mkdir(Path.join(root, ".flows"), { recursive: true })
-    await Fs.mkdir(Path.join(base, "real-logs"), { recursive: true })
+    const root = HostPath.join(base, "ws")
+    const home = HostPath.join(base, "home")
+    await Fs.mkdir(HostPath.join(root, ".flows"), { recursive: true })
+    await Fs.mkdir(HostPath.join(base, "real-logs"), { recursive: true })
     await Fs.mkdir(home)
-    await Fs.symlink(Path.join(base, "real-logs"), Path.join(home, "logs"))
+    await Fs.symlink(HostPath.join(base, "real-logs"), HostPath.join(home, "logs"), "dir")
     expect(ObservedReads.ignored(root, home, ".flows", ["~/logs", "~", "tmp/scratch", "/var/absolute"])).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(base, "real-logs"),
+      HostPath.join(root, ".flows"),
+      HostPath.join(base, "real-logs"),
       home,
-      Path.join(root, "tmp", "scratch"),
-      "/var/absolute"
+      HostPath.join(root, "tmp", "scratch"),
+      HostPath.resolve(root, "/var/absolute")
     ])
     // `$TMPDIR` is the run's temporary directory: the one it is given, or the host's.
-    const temporary = Path.join(base, "tmp")
+    const temporary = HostPath.join(base, "tmp")
     expect(ObservedReads.ignored(root, home, ".flows", ["$TMPDIR/node-compile-cache", "$TMPDIR"], temporary)).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(temporary, "node-compile-cache"),
+      HostPath.join(root, ".flows"),
+      HostPath.join(temporary, "node-compile-cache"),
       temporary
     ])
     expect(ObservedReads.ignored(root, home, ".flows", ["$TMPDIR/x", "$TMPDIRECTORY"])).toEqual([
-      Path.join(root, ".flows"),
-      Path.join(Os.tmpdir(), "x"),
-      Path.join(root, "$TMPDIRECTORY")
+      HostPath.join(root, ".flows"),
+      HostPath.join(Os.tmpdir(), "x"),
+      HostPath.join(root, "$TMPDIRECTORY")
     ])
   })
 })

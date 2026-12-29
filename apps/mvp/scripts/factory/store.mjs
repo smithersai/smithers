@@ -201,7 +201,8 @@ export function openStore(repo, stack) {
                 : accepted
                   ? "Accepted"
                   : "Review"
-        return { id: c.id, rev: c.rev, state, ...(!old && row ? row : {}) }
+        const { inputs, ...current } = !old && row ? row : {}
+        return { id: c.id, rev: c.rev, state, ...current }
       })
       return {
         base,
@@ -215,6 +216,23 @@ export function openStore(repo, stack) {
         revisions: list("revisions")
       }
     })
+  }
+  // Rows of each change from finished runs, newest first, to explain what a new run reuses.
+  // Read once a build: every change of the stack asks for its own.
+  function history() {
+    let rows
+    const read = () => {
+      const found = new Map()
+      for (const { info } of db.prepare("SELECT info FROM builds WHERE pid IS NULL ORDER BY rowid DESC LIMIT 60").iterate()) {
+        const run = JSON.parse(info)
+        for (const { id, input, inputs, digest } of run.rows ?? []) {
+          if (!found.has(id)) found.set(id, [])
+          found.get(id).push({ request: run.request, toolchain: run.toolchain, input, inputs, digest })
+        }
+      }
+      return found
+    }
+    return (id) => (rows ??= read()).get(id) ?? []
   }
   const pending = new Set()
   function persist(receipt, context) {
@@ -249,8 +267,12 @@ export function openStore(repo, stack) {
       return false
     })
     if (job) {
-      const task = build(repo, row, context.changes, (stage, change) =>
-        update({ ...row, stage, change, progressAt: Date.now() }, process.pid)
+      const task = build(
+        repo,
+        row,
+        context.changes,
+        (stage, change) => update({ ...row, stage, change, progressAt: Date.now() }, process.pid),
+        history()
       )
         .then(finish)
         .catch((error) => update({ ...row, state: "Failed", error: error.message.slice(0, 800) }, null))
@@ -265,6 +287,9 @@ export function openStore(repo, stack) {
       .map(({ event }) => ({ receipt: JSON.parse(event).cause }))
   return {
     seedBase: get("internal", "seed").base,
+    // Recipes this workspace handed out. Once one lands, the tracked recipe is this workspace's own.
+    issue: (recipe) => put("issued", recipe, { at: Date.now() }),
+    issued: (recipe) => get("issued", recipe) !== null,
     snapshot,
     details,
     persist,

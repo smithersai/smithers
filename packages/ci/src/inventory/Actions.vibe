@@ -36,7 +36,33 @@ export const setupVariables: ReadonlyMap<string, ReadonlyArray<string>> = new Ma
   ["nub", ["NODE_AUTH_TOKEN", "NPM_CONFIG_USERCONFIG"]],
   ["vp", ["NODE_AUTH_TOKEN", "NPM_CONFIG_USERCONFIG"]],
   ["rust", ["CARGO_HOME", "RUSTUP_HOME", "CARGO_INCREMENTAL", "CARGO_TERM_COLOR", "RUSTFLAGS", "RUST_BACKTRACE"]],
-  ["dotnet", ["DOTNET_ROOT"]]
+  ["dotnet", ["DOTNET_ROOT"]],
+  // The generated workflow installs the Python a `setup-uv` step names in a step of its own.
+  ["uv", ["UV_PYTHON"]]
+])
+
+/**
+ * The variables a repository's own setup action leaves for the steps after it, by the name `Setup.vibe` gives the
+ * tool. The generated workflow runs that action, so its targets are given each of these the action set: Terraform's
+ * wrapper finds the program it starts by `TERRAFORM_CLI_PATH`, and `lein` its library by `LEIN_HOME`. A variable
+ * that can hold a credential, such as the `PUB_TOKEN` of `setup-dart`, is not listed.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const setupExports: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+  ["beam", ["INSTALL_DIR_FOR_ELIXIR", "INSTALL_DIR_FOR_GLEAM", "INSTALL_DIR_FOR_OTP", "INSTALL_DIR_FOR_REBAR3"]],
+  ["clojure", ["BOOT_HOME", "BOOT_VERSION", "CLOJURE_INSTALL_DIR", "LEIN_HOME", "LEIN_JAR"]],
+  ["crystal", ["PKG_CONFIG_PATH"]],
+  ["dart", ["DART_HOME", "PUB_CACHE"]],
+  ["dotnet", ["DOTNET_ROOT"]],
+  ["flutter", ["FLUTTER_ROOT", "PUB_CACHE"]],
+  ["nix", ["NIX_PATH"]],
+  ["php", ["COMPOSER_NO_AUDIT", "COMPOSER_NO_INTERACTION", "COMPOSER_PROCESS_TIMEOUT"]],
+  ["poetry", ["VENV"]],
+  ["r", ["NOT_CRAN", "RENV_CONFIG_REPOS_OVERRIDE", "RSPM", "R_LIBS_USER", "TZ", "_R_CHECK_SYSTEM_CLOCK_"]],
+  ["terraform", ["TERRAFORM_CLI_PATH"]],
+  ["uv", ["UV_CACHE_DIR", "UV_TOOL_BIN_DIR", "UV_TOOL_DIR"]]
 ])
 
 /**

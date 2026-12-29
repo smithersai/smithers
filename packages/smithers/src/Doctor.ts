@@ -211,25 +211,58 @@ const registry = (
   }
 }
 
-/** Which provider credentials are present, and which are exported but empty. */
-const providers = (environment: Environment.Source): Check => {
+/**
+ * What a model call here could run on: provider keys, key files, an account
+ * pool and the subscription logins the caller read. Names only, never a value.
+ */
+const providers = (environment: Environment.Source, logins: ReadonlyArray<Login> | undefined): Check => {
+  const set = (name: string): boolean => (environment[name] ?? "") !== ""
   const variables = starterSeats.map(([variable]) => variable)
-  const present = variables.filter((variable) => (environment[variable] ?? "") !== "")
-  const blank = variables.filter((variable) => environment[variable] === "")
-  const auth = Environment.read(environment, "SMITHERS_OPENAI_AUTH")
-  const chatgpt = auth === "chatgpt" ? "; openai seats use the ChatGPT session" : ""
-  if (present.length === 0) {
+  const present = [
+    ...variables.flatMap((variable) => [variable, `${variable}_FILE`].filter(set).slice(0, 1)),
+    ...["SMITHERS_ACCOUNT_POOL_URL"].filter(set)
+  ]
+  const blank = variables.filter((variable) => environment[variable] === "" && !set(`${variable}_FILE`))
+  const chatgpt = Environment.read(environment, "SMITHERS_OPENAI_AUTH") === "chatgpt"
+  const usable = [...present, ...(logins ?? []).filter(({ available }) => available).map(({ reason }) => reason)]
+  const missing = (logins ?? []).filter(({ available }) => !available)
+  // OpenAI seats follow the opt-in even beside an API key, so an opt-in with no login behind it breaks them.
+  const broken = chatgpt ? missing.find(({ provider }) => provider === "chatgpt") : undefined
+  const empty = blank.length === 0 ? "" : `${blank.join(", ")} exported but empty`
+  if (usable.length === 0) {
     return {
       name: "providers",
       level: "warn",
-      detail: `no provider key set${blank.length === 0 ? "" : ` (${blank.join(", ")} exported but empty)`}`
+      detail: [`no provider key set${empty === "" ? "" : ` (${empty})`}`, ...missing.map(({ reason }) => reason)]
+        .join("; ")
     }
   }
   return {
     name: "providers",
-    level: "ok",
-    detail: `${present.join(", ")}${blank.length === 0 ? "" : `; ${blank.join(", ")} exported but empty`}${chatgpt}`
+    level: broken === undefined ? "ok" : "warn",
+    detail: [
+      usable.join(", "),
+      ...(empty === "" ? [] : [empty]),
+      ...(broken !== undefined
+        ? [`SMITHERS_OPENAI_AUTH=chatgpt is set, but ${broken.reason}`]
+        : chatgpt
+        ? ["openai seats use the ChatGPT session"]
+        : [])
+    ].join("; ")
   }
+}
+
+/**
+ * Whether one subscription login can answer here, as `Providers.codexSubscription`
+ * and `Providers.claudeCode` report it.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Login {
+  readonly provider: "chatgpt" | "claude"
+  readonly available: boolean
+  readonly reason: string
 }
 
 /**
@@ -252,6 +285,8 @@ export interface Options {
   /** Diagnostics returned by the same registry snapshot as discoveredFlows. */
   readonly discoveryWarnings?: ReadonlyArray<DiscoveryWarning> | undefined
   readonly environment?: Environment.Source | undefined
+  /** The subscription logins the caller read. Absent when none was: the report then names only keys. */
+  readonly logins?: ReadonlyArray<Login> | undefined
   readonly nodeVersion?: string | undefined
   readonly jj?: { readonly path: string; readonly executable: boolean; readonly hint?: string | undefined } | undefined
   readonly cwd?: string | undefined
@@ -308,7 +343,7 @@ export const inspect = (options: Options): Report => {
     })
   }
 
-  checks.push(providers(environment))
+  checks.push(providers(environment, options.logins))
 
   const backend = Environment.unsupportedBackend(Environment.read(environment, "SMITHERS_BACKEND"))
   if (backend !== undefined) checks.push({ name: "backend", level: "fail", detail: backend })

@@ -12,9 +12,9 @@ them:
 ```ts
 import { tokens } from "@smthrs/ui"
 
-tokens.background // "var(--bg, #f7f4ee)"
-tokens.destructive // "var(--danger, #a4442a)"
-tokens.primarySoft // "var(--brand-soft, color-mix(in srgb, var(--brand, #0f766e) 10%, var(--surface, #fffefa)))"
+tokens.background // "var(--bg, #f8f9fc)"
+tokens.destructive // "var(--danger, #b12842)"
+tokens.primarySoft // "var(--brand-soft, color-mix(in srgb, var(--brand, #4438bc) 10%, var(--surface, #ffffff)))"
 ```
 
 Each value is a CSS expression, not a color, so it is usable anywhere CSS is: a

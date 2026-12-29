@@ -2,9 +2,11 @@
  * What `smthrs` does when no model can answer: a short menu in the plain
  * terminal, before the renderer starts. It says what each sign-in is missing,
  * runs the one the person picks, takes a provider's API key for this session,
- * offers the practice repair, and starts the TUI once a model is connected.
+ * offers the practice repair, and starts the TUI once a model is connected or
+ * the person chooses to look around without one.
  *
- * Nothing here signs anybody in unasked or writes a file. A sign-in is the
+ * Nothing here signs anybody in unasked, and the only file it writes is
+ * `tui.log`, with the raw text of a failure. A sign-in is the
  * provider's own command, run on this terminal, and it keeps what it stores.
  * Using a Codex login takes the person's own choice, and lasts for this
  * session. So does an API key: it is typed with the terminal's echo off, sent
@@ -19,6 +21,8 @@ import { Effect, Redacted } from "effect"
 import { spawn, spawnSync } from "node:child_process"
 import { createInterface } from "node:readline"
 import { tuiRuntime } from "./effect-boundary.ts"
+import * as Failures from "./failures.ts"
+import * as Log from "./log.ts"
 import * as Models from "./models.ts"
 import { which } from "./subprocess.ts"
 import * as Timer from "./timer.ts"
@@ -31,8 +35,8 @@ const connections = ({ codex, claude }: Models.Logins, offered: ReadonlySet<stri
   `  ChatGPT  ${missing(codex, offered.has("codex"))}`,
   `  Claude   ${missing(claude, offered.has("claude"))}`,
   offered.has("key")
-    ? "  API key  Enter one below for this session, or set another provider's key and start again."
-    : "  API key  Set OPENAI_API_KEY, ANTHROPIC_API_KEY or another provider's key."
+    ? `  API key  Enter one below for this session, or set ${Models.exportedKeyNames} and start again.`
+    : `  API key  Set ${Models.keyNames}.`
 ]
 
 /** What print mode says instead of answering. */
@@ -83,6 +87,8 @@ export interface Host {
   readonly signIn?: ((login: SignIn, environment: NodeJS.ProcessEnv) => Effect.Effect<string | undefined>) | undefined
   /** Absent where nobody can type a key unseen, so none is offered. */
   readonly keys?: Keys | undefined
+  /** Whether the TUI can open here without a model, for a person to look around in. */
+  readonly browse?: boolean | undefined
 }
 
 /** A provider whose API key the menu takes. `shape` is how its own keys start, so another's is not sent to it. */
@@ -109,7 +115,7 @@ const keyProviders: ReadonlyArray<KeyProvider> = [
 ]
 
 interface Choice {
-  readonly act: "codex" | "claude" | "key" | "practice" | "again"
+  readonly act: "codex" | "claude" | "key" | "practice" | "browse" | "again"
   readonly label: string
   readonly signIn?: SignIn
   readonly key?: { readonly provider: KeyProvider; readonly check: Models.KeyCheck }
@@ -127,7 +133,11 @@ const signInWith = (
 const choicesFor = (
   { claude, codex }: Models.Logins,
   environment: NodeJS.ProcessEnv,
-  { signIn: interactive, keys }: { readonly signIn: boolean; readonly keys: boolean }
+  { browse, keys, signIn: interactive }: {
+    readonly signIn: boolean
+    readonly keys: boolean
+    readonly browse: boolean
+  }
 ): ReadonlyArray<Choice> => {
   const choices: Array<Choice> = []
   if (codex.signedIn && !codex.optedIn) {
@@ -153,10 +163,9 @@ const choicesFor = (
     const label = `Use an ${provider.name} API key for this session; billed as API usage`
     choices.push({ act: "key", label, key: { provider, check } })
   }
-  choices.push(
-    { act: "practice", label: "Watch a practice repair; no account needed" },
-    { act: "again", label: "Check again" }
-  )
+  choices.push({ act: "practice", label: "Watch a practice repair; no account needed" })
+  if (browse) choices.push({ act: "browse", label: "Look around first; connect a model later with /connect" })
+  choices.push({ act: "again", label: "Check again" })
   return choices
 }
 
@@ -200,7 +209,8 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
       const logins = yield* host.logins(environment)
       const choices = choicesFor(logins, environment, {
         signIn: host.signIn !== undefined,
-        keys: host.keys !== undefined
+        keys: host.keys !== undefined,
+        browse: host.browse === true
       })
       const practice = choices.findIndex(({ act }) => act === "practice") + 1
       terminal.write([
@@ -212,7 +222,11 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
         ...choices.map(({ label }, index) => `  ${index + 1}  ${label}`),
         "  q  Quit",
         "",
-        practice === 1 ? "Start with 1; it needs no account." : `Start with 1, or ${practice} if you have no account.`,
+        host.browse === true
+          ? "Press Enter to look around without a model, or choose a number."
+          : practice === 1
+          ? "Start with 1; it needs no account."
+          : `Start with 1, or ${practice} if you have no account.`,
         ""
       ].join("\n"))
       let choice: Choice | undefined
@@ -221,18 +235,23 @@ export const menu = (host: Host, environment: NodeJS.ProcessEnv): Effect.Effect<
         const line = yield* Effect.promise(() => terminal.line())
         const typed = line?.trim().toLowerCase()
         if (typed === undefined || typed === "q" || typed === "quit") return undefined
-        choice = /^\d$/.test(typed) ? choices[Number(typed) - 1] : undefined
+        choice = typed === ""
+          ? choices.find(({ act }) => act === "browse")
+          : /^\d$/.test(typed)
+          ? choices[Number(typed) - 1]
+          : undefined
         if (choice === undefined) terminal.write(`Type a number from 1 to ${choices.length}, or q.`)
       }
       if (choice.act === "practice") {
         const outcome = yield* host.practice.pipe(
           Effect.map(Try.render),
-          Effect.catch((error) => Effect.succeed(error.message))
+          Effect.catch((error) => Effect.sync(() => Failures.line("practice", error, `Details: ${Log.path()}`)))
         )
         terminal.write(`\n${outcome}\n`)
         heading = "No model is connected yet."
         continue
       }
+      if (choice.act === "browse") return Models.withoutModel(yield* host.detect(environment))
       if (choice.signIn !== undefined && host.signIn !== undefined) {
         terminal.write(`\nRunning \`${choice.signIn.command}\`. Ctrl+C cancels it and returns here.\n\n`)
         const problem = yield* host.signIn(
@@ -286,7 +305,7 @@ const stopMs = 1000
 export const runSignIn: NonNullable<Host["signIn"]> = ({ args, command, executable }, environment) =>
   Effect.callback((resume) => {
     const unstarted = (error: unknown) =>
-      resume(Effect.succeed(`\`${command}\` could not start: ${error instanceof Error ? error.message : error}`))
+      resume(Effect.sync(() => `\`${command}\` could not start. ${Failures.detailsIn(error, "failure.sign-in")}`))
     try {
       const child = spawn(executable, [...args], { stdio: "inherit", env: environment })
       const ended = new Promise<void>((resolve) => {
@@ -373,11 +392,17 @@ const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129, SIGQUIT: 131 } as cons
  */
 export const connect = async (
   available: Models.Available,
-  environment: NodeJS.ProcessEnv
+  environment: NodeJS.ProcessEnv,
+  hasDraft = false
 ): Promise<Models.Available | { readonly exit: number }> => {
   const answering = await tuiRuntime.runPromise(Models.answering(available, Models.logins))
   if (answering !== undefined) return answering
   const terminal = lines(process.stdin, process.stdout)
+  if (hasDraft) {
+    terminal.write(
+      "Your message is still a draft. Choose a number to connect, then review your message back in chat.\n"
+    )
+  }
   const controller = new AbortController()
   let stopped: number | undefined
   let lent = false
@@ -457,7 +482,8 @@ export const connect = async (
         logins: Models.logins,
         practice: Try.run.pipe(Effect.provide(Try.layer(environment))),
         signIn: person ? (login, current) => lend(runSignIn(login, current)) : undefined,
-        keys: person ? { read: readHidden, refused: Models.keyRefused } : undefined
+        keys: person ? { read: readHidden, refused: Models.keyRefused } : undefined,
+        browse: person
       }, environment),
       { signal: controller.signal }
     )

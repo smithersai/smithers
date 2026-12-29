@@ -281,8 +281,8 @@ describe("Docker fixture cache identity", () => {
  * absence into three red cases reading `host binary "docker" is not present on
  * PATH`, which says nothing about this package. The probe is `docker info`
  * rather than a PATH lookup because `DockerExec.resolveDocker` refuses a CLI
- * whose daemon is silent too, so a host with the binary and no daemon has to
- * skip for the same reason.
+ * whose daemon is silent too, so a developer's host with the binary and no
+ * daemon has to skip for the same reason. A CI host fails instead.
  */
 const engineAvailable = dockerAvailable()
 if (!engineAvailable) {

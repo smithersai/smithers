@@ -13,7 +13,10 @@ installed: no cron line, no service unit, no lock file.
 ```ts
 import { Smithers as S } from "@smthrs/targets"
 
-const census = S.Shell.Run({ shell: "node scripts/coverage-census.mjs" })
+const census = S.Shell.Run({
+  shell: "node scripts/coverage-census.mjs",
+  data: [S.file("scripts/coverage-census.mjs")]
+})
 
 export const Package = S.Package({
   targets: {
@@ -22,6 +25,9 @@ export const Package = S.Package({
   }
 })
 ```
+
+Put your script in `scripts/coverage-census.mjs`. The build makes the files
+listed in `data` available in the sandbox. Include any other files your script reads.
 
 `run` lists targets, not label strings, and every entry must be listed in a
 `Package` map so it has a label. `refresh` targets, when declared, run first;
@@ -41,8 +47,11 @@ smthrs triggers list --json
 ```
 
 ```text
-[{"id":"//:coverageCensus","flowId":"system/target-run","input":{"run":["//:census"],"declaredBy":"//:coverageCensus"},"cron":"*/10 * * * *","overlap":"skip","catchUp":"none","maxCatchUp":0,"enabled":true,"revision":1}]
+[{"id":"//:coverageCensus","flowId":"system/target-run","input":{"run":["//:census"],"declaredBy":"//:coverageCensus"},"cron":"*/10 * * * *","overlap":"skip","catchUp":"none","maxCatchUp":0,"enabled":true,"registeredAt":1794301920000,"revision":1}]
 ```
+
+`registeredAt` is when the host first saw the declaration, in milliseconds since
+1970.
 
 When an occurrence is due the host starts `smthrs target //:census` in the
 project, exactly as you would by hand. To pick up a changed `PACKAGE.ts`
@@ -82,10 +91,10 @@ smthrs triggers history //:coverageCensus --json
 ```
 
 ```text
-{"items":[{"triggerId":"//:coverageCensus","occurrence":1794377400000,"outcome":"failed","runId":"target-run://:coverageCensus:2026-11-11T06:10:00.000Z","error":"smthrs target exited 1; output is in .flows/logs/target-run_coverageCensus_2026-11-11T06_10_00.000Z.log","firedAt":"2026-11-11T06:10:00.000Z","log":".flows/logs/target-run_coverageCensus_2026-11-11T06_10_00.000Z.log"}],"more":false}
+{"items":[{"triggerId":"//:coverageCensus","occurrence":1794377400000,"outcome":"failed","runId":"target-run://:coverageCensus:2026-11-11T06:10:00.000Z","error":"Run target-run://:coverageCensus:2026-11-11T06:10:00.000Z failed","firedAt":"2026-11-11T06:10:00.000Z","log":".flows/logs/target-run_coverageCensus_2026-11-11T06_10_00.000Z.log"}],"more":false}
 ```
 
-Occurrences are listed newest first. Leave out the label to list every
+`log` names the file that holds the command's output. Occurrences are listed newest first. Leave out the label to list every
 trigger's, narrow with `--outcome failed`, and raise `--limit` (default 20)
 when `more` is `true`.
 

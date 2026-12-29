@@ -3,7 +3,7 @@
  *
  * The suites drive the decision queue's server over a real loopback socket,
  * the Markdown renderer and the outline parser, and replay a recorded slice
- * through `jj` history. This target runs every headless Node unit suite in CI (matching package.json "test"); browser queue tests run under "test:queue".
+ * through `jj` history. `test` runs the headless suites (package.json "test"), `queueTest` the decision queue in Chromium.
  *
  * @since 1.0.0
  */
@@ -46,6 +46,18 @@ const test = Smithers.NodeTest({
   cwd
 }).provide(mvpPackage.workNotes)
 
+/**
+ * The decision queue in Chromium: attachments, line comments, approvals and undo against the real server.
+ *
+ * @since 1.0.0
+ * @category test
+ */
+const queueTest = Smithers.NodeTest({
+  runner: Smithers.testRunner([Smithers.file("//apps/maintainer-site/test/queue-review.test.mjs")]),
+  srcs: sources,
+  cache: false
+})
+
 const bench = Smithers.NodeBench({
   entry: Smithers.file("bench/run.mjs"),
   srcs: [...sources, Smithers.file("bench/run.mjs")],
@@ -54,5 +66,5 @@ const bench = Smithers.NodeBench({
 })
 
 export const Package = Smithers.Package({
-  targets: { bench, test }
+  targets: { bench, queueTest, test }
 })

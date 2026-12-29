@@ -161,6 +161,57 @@ describe("codeMarksCss", () => {
 });
 
 describe("CodeFileView with a language server", () => {
+  test("editing an annotation leaves its arrow and Enter keys with the field", async () => {
+    const moves: CodeTokenPosition[] = [];
+    const keys: string[] = [];
+    await mount(
+      <CodeFileView
+        name="src/a.ts"
+        contents={CONTENTS}
+        mode="dark"
+        palette="paper"
+        annotations={[{ line: 2, key: "comment", node: <textarea aria-label="Review comment" /> }]}
+        onCursorMove={(at) => moves.push(at)}
+        onKeyDown={(event) => keys.push(event.key)}
+      />,
+    );
+    await tokens();
+    const field = host().querySelector("textarea")!;
+    const left = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true });
+    await act(async () => {
+      field.focus();
+      field.dispatchEvent(left);
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement).toBe(field);
+    expect(left.defaultPrevented).toBe(false);
+    expect(moves).toEqual([]);
+    expect(keys).toEqual([]);
+  }, 90_000);
+
+  const position = { line: 2, column: 7 };
+  for (const [name, props] of Object.entries({
+    marks: { marks: [{ ...position, kind: "symbol" }] },
+    cursor: { cursor: position },
+    hover: { hover: { ...position, signature: "const total: number" } },
+  } as const)) {
+    test(`passive ${name} can target a token without making the file interactive`, async () => {
+      // The worker always includes token columns. Use a theme outside the warmed pool.
+      const worker = globalThis.Worker;
+      globalThis.Worker = undefined as unknown as typeof Worker;
+      try {
+        await mount(<CodeFileView name="src/a.ts" contents={CONTENTS} mode="light" palette="paper" {...props} />);
+        await until(() => shadow()?.querySelector("[data-line] span[style]") != null, "the file was never highlighted");
+        expect(host().getAttribute("data-highlighter")).toBe("main-thread");
+        expect(token(2, "total")?.getAttribute("data-char")).toBe("6");
+        expect(host().hasAttribute("data-interactive")).toBe(false);
+        expect(host().hasAttribute("tabindex")).toBe(false);
+      } finally {
+        globalThis.Worker = worker;
+      }
+    }, 90_000);
+  }
+
   test("marks and the cursor land in pierre's shadow root and follow the props", async () => {
     await mount(
       <CodeFileView

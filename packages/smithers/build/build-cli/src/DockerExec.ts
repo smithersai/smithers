@@ -294,9 +294,8 @@ export const readImageArchive = async (path: string): Promise<ArchiveImage | { r
     }
     const blob = (digest: string) => `blobs/sha256/${digest.slice("sha256:".length)}`
     const images: Array<string> = []
-    const visiting = new Set<string>()
     const visited = new Set<string>()
-    const visit = async (list: ReadonlyArray<Descriptor>): Promise<void> => {
+    const visit = async (list: ReadonlyArray<Descriptor>, depth: number): Promise<void> => {
       for (const descriptor of list) {
         const digest = descriptor.digest
         if (typeof digest !== "string" || !digestPattern.test(digest)) {
@@ -304,23 +303,19 @@ export const readImageArchive = async (path: string): Promise<ArchiveImage | { r
         }
         const mediaType = String(descriptor.mediaType)
         if (indexTypes.has(mediaType)) {
-          if (visiting.has(digest)) {
-            throw new ImageArchiveError({ message: "the image archive contains a cyclic index" })
-          }
+          // Each index is read by the digest of its bytes, so none can name itself or an index above it.
           if (visited.has(digest)) continue
-          if (visiting.size >= 64) {
+          if (depth >= 64) {
             throw new ImageArchiveError({ message: "the image archive index nesting exceeds 64" })
           }
-          visiting.add(digest)
-          await visit(descriptors(await json(blob(digest), digest)))
-          visiting.delete(digest)
+          await visit(descriptors(await json(blob(digest), digest)), depth + 1)
           visited.add(digest)
         } else if (manifestTypes.has(mediaType) && descriptor.annotations?.[referenceType] === undefined) {
           if (!images.includes(digest)) images.push(digest)
         }
       }
     }
-    await visit(descriptors(await json("index.json")))
+    await visit(descriptors(await json("index.json")), 0)
     if (images.length !== 1) {
       return {
         error: images.length === 0

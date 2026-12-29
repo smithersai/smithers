@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "node:test"
+import { cardDownloads } from "../../../../apps/sh/scripts/brand.mjs"
 import { cards, coverArtwork, socialCard } from "./marketing.mjs"
 
 const root = resolve(import.meta.dirname, "../../../..")
@@ -45,7 +46,7 @@ test("each product publishes one 1200x630 card under 300 KiB, with none left ove
   const folder = "apps/sh/public/brand-assets"
   const published = readdirSync(resolve(root, folder))
     .filter(name => name.endsWith(".png") && !/-(symbol|wordmark|compact)-/.test(name))
-  const expected = Object.keys(cards).filter(name => name !== "docs").map(name => `smithers-${name}.png`)
+  const expected = Object.keys(cards).map(name => `smithers-${name}.png`)
   assert.deepEqual(published.sort(), expected.sort())
   for (const path of [...published.map(name => folder + "/" + name), "apps/sh/public/social-card.png",
     "apps/mvp/public/social-card.png", "apps/site/public/media/og.png"]) {
@@ -54,11 +55,30 @@ test("each product publishes one 1200x630 card under 300 KiB, with none left ove
   }
 })
 
+test("the cards ZIP contains exactly the public downloads, byte for byte", () => {
+  const zip = resolve(root, "apps/sh/public/brand-assets/smithers-social-cards.zip")
+  const files = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).trim().split("\n")
+  assert.deepEqual(files, cardDownloads.map(card => card.filename).sort())
+  assert.ok(!files.includes("smithers-trees.png"))
+  assert.ok(!files.includes("smithers-bazel.png"))
+  for (const { path, filename } of cardDownloads) {
+    assert.deepEqual(execFileSync("unzip", ["-p", zip, filename]), read("apps/sh/public" + path), filename)
+  }
+})
+
+test("the docs preview matches the downloadable card", () => {
+  assert.deepEqual(read("apps/site/public/media/og.png"), read("apps/sh/public/brand-assets/smithers-docs.png"))
+})
+
+test("the first Bazel preview URL serves the current card", () => {
+  assert.deepEqual(read("apps/bazel-site/site/og.png"), read("apps/sh/public/brand-assets/smithers-bazel.png"))
+})
+
 test("covers keep the approved paths and reach every edge of a 16:9 slide", () => {
   const path = svg => svg.match(/ d='([^']+)'/)[1]
   for (const mode of ["light", "dark"]) {
     const mark = path(read(`packages/smithers/ui/design/logos/primary/mark-${mode}.svg`).toString("utf8"))
-    for (const height of [630, 675]) {
+    for (const height of [600, 630, 675]) {
       const svg = coverArtwork(mode, height)
       assert.equal(svg.split(mark).length, 3) // The lockup and the large mark.
       assert.ok(svg.includes(`viewBox="0 ${(630 - height) / 2} 1200 ${height}"`))
@@ -70,10 +90,11 @@ test("covers keep the approved paths and reach every edge of a 16:9 slide", () =
 const render = args =>
   spawnSync(process.execPath, [resolve(root, "apps/site/scripts/render-og.mjs"), ...args], { encoding: "utf8" })
 
-test("--cover writes a slide or a social card from plain text", t => {
+test("--cover writes a slide, a social card or a GitHub preview from plain text", t => {
   const folder = mkdtempSync(join(tmpdir(), "smithers-cover-"))
   t.after(() => rmSync(folder, { recursive: true, force: true }))
-  for (const [format, mode, expected] of [["slide", "light", [1920, 1080]], ["social", "dark", [1200, 630]]]) {
+  for (const [format, mode, expected] of [["slide", "light", [1920, 1080]], ["social", "dark", [1200, 630]],
+    ["github", "dark", [1280, 640]]]) {
     const file = join(folder, format + ".png")
     const { status, stderr } = render(["--cover", format, mode, "Build <b>a flow</b>", "Reuse a \"check\" & go.", file])
     assert.equal(status, 0, stderr)
@@ -92,6 +113,6 @@ test("--cover rejects incomplete or unknown options before opening a browser", (
     ["--cover", "slide", "dark", "A", "B", "c.jpg"]]) {
     const { status, stderr } = render(args)
     assert.notEqual(status, 0)
-    assert.match(stderr, /Usage: --cover slide\|social light\|dark/)
+    assert.match(stderr, /Usage: --cover slide\|social\|github light\|dark/)
   }
 })

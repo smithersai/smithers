@@ -10,7 +10,7 @@ const host: Host.Host = {
   run: (input) => {
     if (input.role === "coordinator") {
       input.runtime!.delegate!({ id: "review", title: "Recursive review", prompt: "Review" })
-      input.runtime!.publish({
+      input.runtime!.publish!({
         kind: "panel",
         placement: "tab",
         panel: {

@@ -13,9 +13,14 @@ import type * as Registry from "@smthrs/registry/Registry"
 import * as RegistryError from "@smthrs/registry/RegistryError"
 import * as Target from "@smthrs/targets/Target"
 import { Effect, type Layer } from "effect"
+import { readFileSync } from "node:fs"
+import { homedir } from "node:os"
+import * as Presentation from "../cli/Presentation.ts"
 import * as Doctor from "../Doctor.ts"
+import * as Failure from "../internal/Failure.ts"
 import * as NodeControl from "../NodeControl.ts"
 import * as Project from "../Project.ts"
+import * as Providers from "../Providers.ts"
 import * as Unsupported from "../Unsupported.ts"
 import * as FlowCatalog from "./FlowCatalog.ts"
 import * as Globals from "./Globals.ts"
@@ -27,6 +32,66 @@ import * as Globals from "./Globals.ts"
  */
 export interface DiscoveryFailed {
   readonly failure: string
+}
+
+/**
+ * The two subscription logins on this machine, read as the terminal reads them:
+ * whether each exists, never its contents. A credential file that cannot be
+ * read is that login's reason rather than a crash.
+ */
+const logins = async (environment: Providers.Host["environment"]): Promise<ReadonlyArray<Doctor.Login>> => {
+  const host: Providers.Host = {
+    environment,
+    homeDirectory: homedir(),
+    readFile: (path) => {
+      try {
+        return readFileSync(path, "utf8")
+      } catch {
+        return undefined
+      }
+    },
+    claudeCode: () => Providers.claudeCodeLogin(environment)
+  }
+  const read = async (
+    provider: Doctor.Login["provider"],
+    login: (host: Providers.Host) => Promise<{ readonly available: boolean; readonly reason: string }>
+  ): Promise<Doctor.Login> => {
+    try {
+      const { available, reason } = await login(host)
+      return { provider, available, reason }
+    } catch (error) {
+      return { provider, available: false, reason: Failure.operatorSentence(error) }
+    }
+  }
+  return Promise.all([read("chatgpt", Providers.codexSubscription), read("claude", Providers.claudeCode)])
+}
+
+/**
+ * What to run next, by what the report found: connect a model, scaffold a
+ * flow, then inspect the workspace. A model comes first, since nothing else a
+ * new person tries works without one. A remote host's report offers neither,
+ * because both would act on this machine.
+ * @category constructors
+ * @since 1.0.0
+ */
+export const followUps = (
+  { remote, root }: { readonly root?: string | undefined; readonly remote?: string | undefined }
+): Presentation.FollowUps =>
+(report) => {
+  const checks = Array.isArray(report["checks"]) ? report["checks"] as ReadonlyArray<Doctor.Check> : []
+  const warned = (name: string): boolean =>
+    remote === undefined && checks.some((check) => check.name === name && check.level === "warn")
+  return [
+    ...(warned("providers")
+      ? [{
+        command: root === undefined ? "tui" : `tui ${Presentation.quote(root)}`,
+        description: "Connect a model, or watch a practice repair without one",
+        connection: false as const
+      }]
+      : []),
+    ...(warned("registry") ? [{ command: "init", description: "Create a starter flow in this project" }] : []),
+    { command: "info", description: "Inspect workspace and host configuration" }
+  ]
 }
 
 /**
@@ -48,6 +113,7 @@ export const report = (
     const projectRoot = yield* Project.ProjectRoot
     const inspected = Doctor.inspect({
       root: projectRoot,
+      logins: yield* Effect.promise(() => logins(environment)),
       environment: globals.backend === undefined ? environment : { ...environment, SMITHERS_BACKEND: globals.backend },
       jj: ResolveJj.resolveJjBinary(),
       legacyPaths: yield* Project.LegacyState,

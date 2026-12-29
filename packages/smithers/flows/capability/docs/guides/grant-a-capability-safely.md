@@ -113,7 +113,9 @@ The failure is silent. Nothing throws, the pattern looks like the one you
 meant, and it grants a set you never inspected. If you must accept a directory
 from outside, build a `Capability` from it first, derive the grant with
 `patternFromCapability`, and append `/**` only to a resource that came back
-`Option.some`.
+`Option.some`. Refuse an empty path and `/` yourself: both are literal, and
+appending `/**` to an empty path grants the whole filesystem. The repository's
+`examples/grant.ts` shows the complete check.
 
 ## Related
 

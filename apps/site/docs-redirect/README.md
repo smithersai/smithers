@@ -1,24 +1,38 @@
 # `smithers-docs-redirect`: the retired library docs sites
 
 The agent host serves [Smithers Agent](https://agent.smithers.sh/) at
-`/` and `/index.html`. Its script, style, icon, downloadable Node tests and
-`llms.txt` use the exact paths in `src/agent/Home.ts`. All other agent paths
+`/` and `/index.html`. Its script, style, icons, Geist fonts, downloadable Node
+tests and `llms.txt` use the exact paths in `src/agent/Home.ts`. All other agent paths
 keep their documentation redirects. No provider handles the sample rows.
 
 Run `bun scripts/agent-browser.mjs` with Playwright Chromium installed to
 exercise keyboard navigation, both color schemes, narrow and wide screens,
-the failing and passing checks, and all three downloadable test revisions.
+the failing and passing checks, clipboard actions and both downloads. Add
+`--live` after rollout to compare the public page, commands and downloads
+against this checkout. The test runs the local copies only.
+
+To try the exercise, save `repair.test.mjs` in a clean folder and run
+`node --test repair.test.mjs`. Two of the three tests should fail. Keep
+the empty field, then unescape quote pairs inside each field. Run the
+same command after each edit. One failure should remain after the first
+change and none after the second. The separate `import.test.mjs` file
+contains all three revisions for comparison.
 
 
 T-DOC-04 ([#3510](https://github.com/smithersai/smithers/issues/3510)) retires the 48
-generated `<slug>.smithers.sh` library sites. A small separate Worker answers their
-hostnames with a 301 to the same page in the package's colocated `docs/` folder on
-GitHub, or to the folder when the path names no page:
+generated `<slug>.smithers.sh` library sites. For documentation requests, the
+Worker sends a 301 to the matching page in the package's GitHub `docs/` folder.
+If no page matches, the redirect goes to the folder.
+
+On `flows.smithers.sh`, the `FLOWS_STUDIO` binding handles the canvas at `/`
+and `/index.html`, its assets, MCP requests and session API routes before the
+Worker looks up documentation. Without the binding, `/` redirects to the Flows
+docs folder. The [handler tests](src/docsRedirect.test.ts) exercise both cases.
 
 ```
 https://flows.smithers.sh/quickstart/
   -> 301 https://github.com/smithersai/smithers/blob/main/packages/smithers/flows/docs/quickstart.md
-https://flows.smithers.sh/
+https://flows.smithers.sh/time-travel/no-such-page/
   -> 301 https://github.com/smithersai/smithers/tree/main/packages/smithers/flows/docs
 ```
 

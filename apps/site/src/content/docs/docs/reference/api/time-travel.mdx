@@ -529,6 +529,7 @@ const guard: <A, E, R>(
 const decodeEntry: (entry: JournalEvent.Entry) => Effect<EffectRecord | undefined, TimeTravelError>
 const fromRecords: (records: ReadonlyArray<EffectRecord>) => Effect<ReadonlyArray<EffectRecord>, TimeTravelError>
 const fromEntries: (entries: ReadonlyArray<JournalEvent.Entry>) => Effect<ReadonlyArray<EffectRecord>, TimeTravelError>
+const crossings: (entries: ReadonlyArray<JournalEvent.Entry>) => Effect<ReadonlyArray<Crossing>, TimeTravelError>
 ```
 
 `EffectTier` is `"sealed" | "compensable" | "irreversible"`. `EffectStatus` is
@@ -544,6 +545,27 @@ the journal, carrying the same identity plus `status`, `seq`, and `output`.
 `decodeEntry` answers `undefined` for an entry of another event type, so a
 projection over a shared journal stays total, and fails `invalid` for a corrupt
 payload under this module's own event type.
+
+`fromEntries` answers a rewind and refuses any history that is not one clean
+crossing. `crossings` answers an operator who asks what a run changed. Pass one
+run's boundary entries together with its `EventTypes.runDecision` entries. Each
+`Crossing` carries the effect's identity, its `idempotencyKey`, when it started
+and ended, and an `outcome`:
+
+- `ran`: a `succeeded` record exists.
+- `unknown`: the action began and ended without one. A failure reads this way
+  too, because it does not prove the request never arrived.
+- `open`: no terminal record exists. The action is running, it is parked, or
+  its process died. Combine this with the run's owner to tell which.
+
+`repeated` is `true` when a new drive took the run before the crossing settled,
+after a restart or a durable wait, so the outside system may have been asked
+twice. `idempotencyKey` is the engine's invocation key for a keyed action, not
+the key the action declared. `ranLaterAs` names a later
+crossing of the same kind that ran under the same key. The engine's child-spawn
+records are left out, and a corrupt boundary payload fails `invalid`.
+`smthrs runs effects` folds a run and its children this way, then uses each
+run's owner to report an `open` crossing as running, waiting or unknown.
 
 ## CompensationHandlers
 

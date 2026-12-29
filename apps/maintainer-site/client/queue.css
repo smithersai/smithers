@@ -1669,7 +1669,6 @@ button {
 }
 .q-toast.error {
   background: var(--danger);
-  color: #fff;
 }
 @keyframes fade {
   from {
@@ -1714,8 +1713,13 @@ button {
   .q-tool {
     padding-right: 3px;
   }
-  .q-tool > :not(kbd) {
-    display: none;
+  /* Keep the action in the button's accessible name beside its shortcut. */
+  .q-tool > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 

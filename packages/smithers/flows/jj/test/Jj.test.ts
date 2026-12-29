@@ -103,6 +103,12 @@ describe("JjError durability", () => {
     expect(long.message.endsWith("…")).toBe(true)
   })
 
+  it("drops a surrogate pair the limit would split", () => {
+    const { message } = Jj.jjErrorCause(new Error(`${"x".repeat(Jj.causeMessageLimit - 2)}😀tail`))
+
+    expect(message).toBe(`${"x".repeat(Jj.causeMessageLimit - 2)}…`)
+  })
+
   it("bounds every string projected from an arbitrary host failure", () => {
     const cause = Jj.jjErrorCause({
       name: "n".repeat(Jj.causeMessageLimit + 1),

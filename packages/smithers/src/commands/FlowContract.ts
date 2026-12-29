@@ -146,13 +146,17 @@ export const decode = (text: string): Effect.Effect<Contract, CliError.Refused> 
   })
 
 /** Reads a flow's contract without following a link at the file itself. */
-const read = (descriptor: Descriptor.FlowDescriptor): Effect.Effect<string, CliError.Refused> =>
-  Effect.try({
+const read = (descriptor: Descriptor.FlowDescriptor): Effect.Effect<string, CliError.Refused> => {
+  const unreadable = refused(
+    "flow_contract_unreadable",
+    `The ${path} of flow ${descriptor.name} is not a readable regular file.`
+  )
+  return Effect.try({
     try: () => {
       const handle = openSync(join(dirname(descriptor.path), path), constants.O_RDONLY | constants.O_NOFOLLOW)
       try {
         const info = fstatSync(handle)
-        if (!info.isFile() || info.size > maximumBytes) throw new Error("not a bounded regular file")
+        if (!info.isFile() || info.size > maximumBytes) throw unreadable
         return readFileSync(handle, "utf8")
       } finally {
         closeSync(handle)
@@ -164,8 +168,9 @@ const read = (descriptor: Descriptor.FlowDescriptor): Effect.Effect<string, CliE
           "flow_contract_missing",
           `Flow ${descriptor.name} has no ${path}. smthrs flow save writes one beside the flow.`
         )
-        : refused("flow_contract_unreadable", `The ${path} of flow ${descriptor.name} is not a readable regular file.`)
+        : unreadable
   })
+}
 
 const implementationVersion = "flow-contract/v1"
 

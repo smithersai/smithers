@@ -108,7 +108,7 @@ it("manual Linux faults run only the existing fault job and keep nightly campaig
   assert.equal(choice.type, "choice")
   assert.equal(choice.default, "all")
   assert.deepEqual(choice.options, ["all", "faults-linux", "faults-reference"])
-  const allJobs = ["benchmark-observations", "sync-long-soak", "signal-state-machine",
+  const allJobs = ["coverage-campaign", "benchmark-observations", "sync-long-soak", "signal-state-machine",
     "run-lifecycle-state-model", "jj-native-wasm-abi", "e2e-faults"]
   assert.deepEqual(Object.keys(workflow.jobs).sort(), [...allJobs].sort())
   for (const [inputs, expectedJobs, expectedHosts] of [
@@ -149,4 +149,32 @@ it("the nightly product report consumes the scheduled measurement before artifac
   assert.match(steps[browser].run, /playwright install .*chromium/)
   assert.equal(steps[upload].if, "always()")
   assert.equal(steps[upload].with.path, "reliability-artifacts/bench/**")
+})
+
+it("measures each campaign module and refuses a report with missing sources", () => {
+  const workflow = parseWorkflow(readFileSync(join(root, ".github/workflows/reliability.yml"), "utf8"))
+  const job = workflow.jobs["coverage-campaign"]
+  assert.deepEqual(advisoryFlags(job), [])
+  const { steps } = job
+  const checkout = steps.find((step) => step.uses?.startsWith("actions/checkout@"))
+  assert.equal(checkout.with["fetch-depth"], 0)
+  assert.equal(checkout.with["persist-credentials"], false)
+  const init = steps.findIndex((step) => step.run === "jj git init --colocate")
+  const check = steps.find((step) => step["working-directory"] === ".smithers/flows/test/coverage-campaign")
+  assert.ok(init >= 0 && init < steps.indexOf(check))
+  assert.equal(check.if, undefined)
+  const run = check.run.replaceAll("\\\n", " ").replace(/\s+/g, " ").trim()
+  assert.ok(run.startsWith("node --import=vibelang/register --test --test-concurrency=1 --experimental-test-coverage "))
+  assert.ok(run.includes('--test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/campaign.info" '))
+  for (const metric of ["lines", "branches", "functions"]) {
+    assert.ok(run.includes(`--test-coverage-${metric}=100 `))
+  }
+  const sources = ["campaign.mjs", "io.mjs", "main.mjs", "report.mjs", "flow.ts"]
+  for (const source of sources) assert.ok(run.includes(`--test-coverage-include=${source} `))
+  assert.ok(run.endsWith(
+    ` ./*.test.mjs for source in ${sources.join(" ")} do grep -Fx "SF:$source" "$RUNNER_TEMP/campaign.info" || exit 1 done`
+  ))
+  const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
+  assert.equal(upload.with.path, "${{ runner.temp }}/campaign.info")
+  assert.equal(upload.with["if-no-files-found"], "error")
 })

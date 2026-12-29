@@ -401,6 +401,7 @@ export function OwnerProfile({
   const repoCount = totalRepositories ?? publicRepos ?? repositories.length;
   const statusText = [status?.emoji?.trim(), status?.message?.trim()].filter(Boolean).join(" ");
   const hasFilters = search.trim() !== "" || filter !== "all";
+  const noPublicRepos = !loading && repositories.length === 0 && repoCount === 0 && (publicRepos ?? 0) === 0;
 
   return (
     <section data-slot="owner-profile" className={cn("sui-profile", className)} aria-label={`${login} profile`} {...props}>
@@ -616,7 +617,7 @@ export function OwnerProfile({
 
             {contributions ? <ContributionGraph contributions={contributions} /> : null}
 
-            {!readme && featured.length === 0 && !contributions ? (
+            {noPublicRepos && !readme && featured.length === 0 && !contributions ? (
               <EmptyState title="No public repositories" />
             ) : null}
           </>
@@ -672,14 +673,14 @@ export function OwnerProfile({
               </div>
             </div>
 
-            {repositories.length === 0 ? (
+            {repositories.length === 0 && !loading && (hasFilters || noPublicRepos) ? (
               <EmptyState
                 title={hasFilters ? "No matching repositories" : "No public repositories"}
                 action={hasFilters && onClearFilters ? (
                   <Button variant="outline" size="sm" onClick={onClearFilters}>Clear filter</Button>
                 ) : null}
               />
-            ) : (
+            ) : repositories.length > 0 ? (
               <ul className="sui-profile-repo-list">
                 {repositories.map((repo) => (
                   <li key={`${repo.owner}/${repo.name}`} className="sui-profile-repo-row">
@@ -703,7 +704,7 @@ export function OwnerProfile({
                   </li>
                 ))}
               </ul>
-            )}
+            ) : null}
           </section>
         )}
       </div>

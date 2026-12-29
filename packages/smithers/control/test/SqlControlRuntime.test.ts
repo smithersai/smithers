@@ -1043,6 +1043,34 @@ describe("SqlControlRuntime", () => {
     }
   })
 
+  it("registers an approval once a peer plane releases the SQLite write lock", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "control-approval-under-lock-"))
+    try {
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          const filename = join(directory, "control.sqlite")
+          const services = yield* Layer.build(durable({ database: fileBundle(filename) }))
+          const runtime = Context.get(services, ControlRuntime)
+          const { runId } = yield* started.pipe(Effect.provide(services))
+          const peer = Context.get(yield* Layer.build(NodeDatabase.layer({ filename })), SqlClient.SqlClient)
+          yield* peer`BEGIN IMMEDIATE`
+          // The first attempt runs before the fork returns, so it meets the lock without waiting on a timer.
+          const request = yield* runtime.registerApproval({
+            _tag: "Node",
+            runId,
+            requestId: "ask-contended",
+            digest: "ask-digest",
+            envelope: { capabilities: [], flows: ["ask"], budget: {} }
+          }).pipe(Effect.forkChild({ startImmediately: true }))
+          yield* peer`ROLLBACK`
+          expect(yield* Fiber.join(request)).toMatchObject({ _tag: "Pending", tokenId: "ask-contended" })
+        }).pipe(Effect.scoped, Effect.orDie)
+      )
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it.each([
     { spelling: "resume", launched: true },
     { spelling: "run", launched: true },

@@ -629,7 +629,7 @@ const CLOUD_API_PROBES: ReadonlyArray<ProbeDefinition> = [
       if (record["ok"] !== true) return `Expected ok === true, got ${String(record["ok"])}`
       return null
     },
-    diagnosticHint: "api.smithers.sh upstream returned an origin error (502/5xx) — verify backend origin health and routing.",
+    diagnosticHint: "Check the Cloud API route and confirm that its origin serves a JSON health response.",
   },
   {
     id: "api:build-cache-health",

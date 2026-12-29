@@ -550,6 +550,7 @@ describe("AgentAction.make", () => {
 
   it("corrects a schema miss in the same session, keeping its realm and repeating no call", async () => {
     const calls: Array<string> = []
+    const authorized: Array<string> = []
     const requests: Array<string> = []
     const events: Array<AgentEvent.AgentEvent> = []
     const descriptor = new Descriptor.FlowDescriptor({
@@ -583,6 +584,10 @@ describe("AgentAction.make", () => {
           Layer.mergeAll(Reviewer.layer, Interpreter.layer(ReviewFlow)),
           {
             ...host,
+            authorize: (call) =>
+              Effect.sync(() => {
+                authorized.push(call.flowName)
+              }),
             registry: Registry.makeNoop({
               visible: () => Effect.succeed([descriptor]),
               getOption: () => Effect.succeed(Option.some(descriptor)),
@@ -613,11 +618,13 @@ describe("AgentAction.make", () => {
     expect(observed.result).toEqual({ approved: true, issues: [] })
     // The expensive call ran once, and the correction read its printed result
     // and its binding instead of asking for it again.
+    expect(authorized).toEqual(["inspect"])
     expect(calls).toEqual(["Inspect diff"])
     expect(requests).toHaveLength(2)
     expect(requests[1]).toContain("expensive-tool-output-7f3a")
     expect(requests[1]).toContain("did not validate")
-    expect(requests[1]).toContain("- inspected (string")
+    expect(requests[1]).toContain("const inspected = await ctx.call")
+    expect(requests[1]).not.toContain("- inspected (string")
     expect(events.filter((event) => event._tag === "output-demanded")).toHaveLength(1)
     expect(observed.after[0].count - observed.before[0].count).toBe(1)
     expect(observed.after[1].count - observed.before[1].count).toBe(0)
@@ -1389,7 +1396,7 @@ describe("AgentAction frame budgets and system teaching", () => {
         prompt: ({ question }) => question,
         ...(profile === undefined ? {} : { profile })
       })
-    const ask = async (profile: "conversation" | undefined) => {
+    const ask = async (profile: "conversation" | "workspace" | undefined) => {
       const declared = Answering(profile)
       const flow = Flow.make(`agent/test/AnsweringFlow/${profile ?? "default"}`, {
         payload: { question: Schema.String },
@@ -1418,7 +1425,10 @@ describe("AgentAction frame budgets and system teaching", () => {
     expect(conversation).toContain("JavaScript REPL")
     expect(conversation).not.toContain("Example bug fix")
     expect(conversation).not.toContain("7. Bug-fix evidence")
-    const workspace = await ask(undefined)
+    const code = await ask(undefined)
+    expect(code).toContain("Variables persist")
+    expect(code).not.toContain("Example bug fix")
+    const workspace = await ask("workspace")
     expect(workspace).toContain("Example bug fix")
     expect(workspace).toContain("7. Bug-fix evidence")
   })

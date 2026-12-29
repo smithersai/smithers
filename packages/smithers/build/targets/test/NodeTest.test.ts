@@ -51,6 +51,14 @@ describe("NodeTest", () => {
     expect(NodeTest.runArgv(attrs)).toEqual(["bun", "test", "scripts/pack-release.test.mjs"])
     expect(Runtime.test(runtime, ["a.mjs"])).toEqual(["node", "--test", "a.mjs"])
     expect(Runtime.test(bun, ["a.mjs"])).toEqual(["bun", "test", "a.mjs"])
+    // Bun's search skips folders that start with a dot, so a file in one has to be a path.
+    expect(Runtime.test(bun, [".github/a.test.ts", "./b.test.ts", "../c.test.ts"]))
+      .toEqual(["bun", "test", "./.github/a.test.ts", "./b.test.ts", "../c.test.ts"])
+    expect(Runtime.test(bun, [".github/a.test.ts"], { bunWorkers: 2 }))
+      .toEqual(["bun", "test", "--parallel=2", "./.github/a.test.ts"])
+    expect(Runtime.test(bun, [".github/a.test.ts"], { isolate: true }))
+      .toEqual(["bun", "test", "--isolate", "./.github/a.test.ts"])
+    expect(Runtime.test(runtime, [".github/a.test.ts"])).toEqual(["node", "--test", ".github/a.test.ts"])
   })
 
   it("runs a whole suite by directory under the runtime's own runner", () => {

@@ -72,6 +72,7 @@ import {
   hostEgress,
   inContainerEgress,
   provedUnnetworked,
+  testbed,
   TESTBED_MODES
 } from "./compare-codex-lanes.mjs"
 
@@ -277,6 +278,14 @@ export const scan = ({ journals, ledger, logs, require: required }) => {
       failures.push(`${hostBreached.length} run(s) ran a host fetch the trace does not show refused`)
     }
     failures.push(...traceFailures({ searched, untraced }).map((failure) => failure.detail))
+  }
+  // Two testbed conditions are not one measurement, whatever was asserted. The
+  // comparison's own reading decides, so the two reports cannot disagree.
+  const condition = testbed(
+    rows.map((row) => ({ attempted: true, id: row.id, testbedObserved: row.observed, testbedRequested: row.requested }))
+  )
+  if (!asserted && condition.claim === "mixed") {
+    failures.push("the lane's rows were measured under more than one testbed network")
   }
   return {
     asserted,

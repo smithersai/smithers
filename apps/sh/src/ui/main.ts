@@ -1,7 +1,7 @@
 import { Router } from "@effect/ui"
 import { BrowserHost, BrowserRouter } from "@effect/ui/html"
 import { Effect, Layer } from "effect"
-import { MCP_CONSENT_PATH } from "../../../mvp/src/features/mcp/contract.ts"
+import { MCP_CONSENT_PATH } from "@smthrs/mvp/contracts/mcp"
 import { HubClientLive } from "../client/HubClient.ts"
 import { ClipboardBrowser } from "../client/PairingCredential.ts"
 import { App, AppCommandsLayer } from "./App.ts"

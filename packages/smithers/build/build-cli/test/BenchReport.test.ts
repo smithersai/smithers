@@ -98,6 +98,8 @@ describe("BenchReport", () => {
     expect(BenchReport.stdoutOf({ kind: "evidence", reads: [], result: { value: { stdout: "evidenced-out" } } }))
       .toBe("evidenced-out")
     expect(BenchReport.stdoutOf(null)).toBeUndefined()
+    expect(BenchReport.rowsOf(null)).toEqual([])
+    expect(BenchReport.rowsOf({ stdout: "no benchmark here" })).toEqual([])
     expect(BenchReport.format([{ label: "//pkg:bench", status: "ran" }])).toBeUndefined()
 
     const table = BenchReport.format([

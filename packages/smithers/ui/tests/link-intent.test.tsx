@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // LinkIntent under happy-dom: real createRoot + act, pointer and focus events dispatched as native events, so React's
 // delegated handlers see them as a browser's.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { intentPath, LinkIntent, SMITHERS_UI_STYLE_ATTR } from "../src/index";
@@ -11,7 +11,13 @@ const ORIGIN = "http://app.test";
 let container: HTMLElement | undefined;
 let root: Root | undefined;
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
 afterEach(async () => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
   if (root) {
     const mounted = root;
     await act(async () => mounted.unmount());
@@ -51,19 +57,31 @@ const over = (target: Element) =>
   act(async () => void target.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
 const out = (target: Element, to: Element | null) =>
   act(async () => void target.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: to })));
-/** Lets real time pass: the delay is the component's own. */
-const pass = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+const focus = (target: Element, type: "focusin" | "focusout", relatedTarget: Element | null = null) =>
+  act(async () => void target.dispatchEvent(new FocusEvent(type, { bubbles: true, relatedTarget })));
+const pass = (ms: number) => act(async () => {
+  jest.advanceTimersByTime(ms);
+});
 
 describe("LinkIntent", () => {
   test("a pointer resting on a link reports its path once, without its search", async () => {
     const intents = await render(20);
     await over(el("name"));
+    await pass(19);
     expect(intents).toEqual([]);
     // Moving within the link restarts nothing.
     await out(el("name"), el("file"));
     await over(el("file"));
-    await pass(60);
+    await pass(1);
     expect(intents).toEqual(["/octocat/Spoon-Knife/blob/main/README.md"]);
+    await out(el("file"), el("name"));
+    await over(el("name"));
+    await pass(20);
+    expect(intents).toEqual(["/octocat/Spoon-Knife/blob/main/README.md"]);
+    await out(el("name"), el("text"));
+    await over(el("name"));
+    await pass(20);
+    expect(intents).toEqual(["/octocat/Spoon-Knife/blob/main/README.md", "/octocat/Spoon-Knife/blob/main/README.md"]);
   });
 
   test("a pointer that leaves before the delay reports nothing; the next link it rests on, its own", async () => {
@@ -80,13 +98,60 @@ describe("LinkIntent", () => {
 
   test("focus reports a link as hover does, and blur cancels it", async () => {
     const intents = await render(20);
-    await act(async () => void el("folder").dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
-    await act(async () => void el("folder").dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await focus(el("folder"), "focusin");
+    await focus(el("folder"), "focusout");
     await pass(50);
     expect(intents).toEqual([]);
-    await act(async () => void el("folder").dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
+    await focus(el("folder"), "focusin");
     await pass(50);
     expect(intents).toEqual(["/octocat/Spoon-Knife/tree/main/docs"]);
+  });
+
+  test("hover and focus share a rest until both leave the link", async () => {
+    const intents = await render(20);
+    await over(el("name"));
+    await pass(10);
+    await focus(el("file"), "focusin");
+    await out(el("name"), el("text"));
+    await pass(10);
+    expect(intents).toEqual(["/octocat/Spoon-Knife/blob/main/README.md"]);
+    await focus(el("file"), "focusout", el("name"));
+    await focus(el("name"), "focusin", el("file"));
+    await over(el("name"));
+    await focus(el("name"), "focusout");
+    await pass(20);
+    expect(intents).toEqual(["/octocat/Spoon-Knife/blob/main/README.md"]);
+  });
+
+  test("a pointer sweep across a different link leaves keyboard focus intact", async () => {
+    const intents = await render(20);
+    await focus(el("folder"), "focusin");
+    await over(el("name"));
+    await out(el("name"), el("text"));
+    await pass(20);
+    expect(intents).toEqual(["/octocat/Spoon-Knife/tree/main/docs"]);
+  });
+
+  test("unmount cancels pending hover and focus even when the links stay connected", async () => {
+    const intents = await render(20);
+    await focus(el("folder"), "focusin");
+    await over(el("name"));
+    const file = el("file");
+    const folder = el("folder");
+    await act(async () => root!.render(null));
+    container!.append(file, folder);
+    await pass(20);
+    expect(intents).toEqual([]);
+  });
+
+  test("a cancelled pointer or a link that changes destination never reports the old path", async () => {
+    const intents = await render(20);
+    await over(el("name"));
+    await act(async () => void el("name").dispatchEvent(new PointerEvent("pointercancel", { bubbles: true })));
+    await focus(el("folder"), "focusin");
+    el("folder").setAttribute("href", ORIGIN + "/new");
+    await pass(20);
+    expect(intents).toEqual([]);
   });
 
   test("another origin, a new tab, a download or no link reports nothing, and takes no box", async () => {

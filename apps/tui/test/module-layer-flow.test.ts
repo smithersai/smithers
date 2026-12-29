@@ -32,7 +32,7 @@ it("warms, starts and watches an exported action layer using real filesystem and
       ])
       const cwd = ${JSON.stringify(root)}
       const output = ${JSON.stringify(output)}
-      const host = Host.make({ cwd, environment: {}, approvals: "all", judge: ScriptedJudge.layerAll })
+      const host = Host.make({ plugin: "supervised", cwd, environment: {}, approvals: "all", judge: ScriptedJudge.layerAll })
       const port = FlowControl.make({ cwd, environment: {}, approvals: host.approvals })
       try {
         const listed = await port.discover()

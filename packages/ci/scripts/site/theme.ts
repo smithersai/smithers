@@ -31,7 +31,7 @@ ${colors(light)}
   }
 }
 .guide {
-  --panel: ${dark.surface}; --on-panel: ${dark.ink};
+  --panel: ${dark.surface}; --on-panel: ${dark.ink}; --panel-prompt: ${dark.success};
   --panel-action: ${light.wash}; --panel-ink: ${light.ink};
 }
 .guide .panel-action:focus-visible { outline-color: ${dark.focus} }

@@ -33,6 +33,7 @@ import { flowGraphCss } from "./flow-graph/flowGraphCss.ts";
 import { reducedMotionCss } from "@smthrs/ui-styleguide";
 import { LOADING_DELAY_MS } from "./loading-delay.ts";
 import { tokens as t } from "./tokens.ts";
+import { focusRing } from "./focusRing.ts";
 import { statusColors } from "./status.ts";
 import { conversationFoundationCss } from "./chat/conversationFoundationCss.ts";
 import { promptAttachmentsCss } from "./prompt/promptAttachmentsCss.ts";
@@ -70,7 +71,6 @@ import { commandPaletteCss, kbdCss, segmentedControlCss } from "./commandCss.ts"
 const shadowCard = t.shadow2;
 const shadowOverlay = t.shadow3;
 const insetFocus = `outline:2px solid ${t.ringBorder}; outline-offset:-2px;`;
-const focusRing = `outline:2px solid ${t.ringBorder}; outline-offset:2px; border-color:${t.ringBorder}; box-shadow:0 0 0 3px ${t.ring};`;
 /** The one house interaction speed for background/border/color feedback. */
 const interaction = "transition:background-color .12s ease, border-color .12s ease, color .12s ease;";
 

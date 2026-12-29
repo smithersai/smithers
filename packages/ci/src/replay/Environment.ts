@@ -32,6 +32,8 @@ export interface Place {
   readonly tmp: string
   readonly guard: string
   readonly hooks?: string
+  /** The jail a step runs in, when the machine gives it one: its `git` is then told {@link jailedPushRefusal}. */
+  readonly jail?: unknown
 }
 
 /**
@@ -215,6 +217,25 @@ export const pushRefusal: Readonly<Record<string, string>> = {
 export const noPushUrl = "/dev/null/smithers-ci-replay-copies-do-not-push"
 
 /**
+ * What every `git` a jailed step starts is told in place of {@link pushRefusal}: each address is rewritten, for a
+ * push alone, to one where nothing is. No hooks directory is named. A hook manager such as Lefthook or pre-commit
+ * refuses to install while `core.hooksPath` is set, and its installer runs from `prepare` in many repositories, so
+ * naming one failed the install of a CI that passes on GitHub. The rewrite also refuses `git push --no-verify`,
+ * which skips a hook. A push URL of a remote's own is not rewritten: the jail holds no credential for one and lets
+ * nothing be written at one that is a path.
+ *
+ * It has the names of {@link pushRefusal}, so a target inherits the same variables on every machine.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const jailedPushRefusal: Readonly<Record<string, string>> = {
+  ...pushRefusal,
+  GIT_CONFIG_KEY_0: `url.${noPushUrl}.pushInsteadOf`,
+  GIT_CONFIG_VALUE_0: ""
+}
+
+/**
  * The `.gitconfig` of a step's home. It says what {@link pushRefusal} says to
  * a `git` whose environment a tool has emptied on the way.
  *
@@ -236,6 +257,15 @@ export const gitConfig = (hooks: string): string =>
  * @since 0.1.0
  */
 export const pushesGoNowhere = `[url "${noPushUrl}"]\n\tpushInsteadOf =\n`
+
+/**
+ * The `.gitconfig` of a jailed step's home, for a `git` whose environment a tool has emptied on the way. It says
+ * what {@link jailedPushRefusal} says.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const jailedGitConfig: string = `[credential]\n\thelper =\n${pushesGoNowhere}`
 
 /**
  * Where a step's home and cache are: in the replay's own directory, never
@@ -317,8 +347,9 @@ export const stepEnvironment = (
     ...toolEnvironment({
       ...own,
       ...placeEnvironment(place),
-      ...pushRefusal,
-      GIT_CONFIG_VALUE_0: place.hooks ?? join(dirname(place.guard), hooksDirectory),
+      ...(place.jail === undefined
+        ? { ...pushRefusal, GIT_CONFIG_VALUE_0: place.hooks ?? join(dirname(place.guard), hooksDirectory) }
+        : jailedPushRefusal),
       PATH: guardedPath(place.guard, declared["PATH"] ?? process.env["PATH"])
     }, [])
   }

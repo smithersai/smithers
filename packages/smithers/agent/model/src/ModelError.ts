@@ -63,7 +63,7 @@ export type ModelErrorCode = typeof ModelErrorCode.Type
  * on message text, which is not a contract and changes without notice.
  */
 const overflowSignal =
-  /context(?:[-_ ](?:length|window))?[-_ ](?:exceeded|overflow)|context[-_ ]length[-_ ]exceeded|maximum context length|prompt (?:is )?too long|too many (?:input )?tokens|reduce the length of the messages/i
+  /context(?:[-_ ](?:length|window))?[-_ ](?:exceeded|overflow)|context[-_ ]length[-_ ]exceeded|exceeds?[-_ ](?:the[-_ ])?(?:available[-_ ])?context[-_ ](?:size|length|window)|maximum context length|prompt (?:is )?too long|too many (?:input )?tokens|reduce the length of the messages/i
 
 /**
  * Whether a provider's own error code and message describe a context overflow.

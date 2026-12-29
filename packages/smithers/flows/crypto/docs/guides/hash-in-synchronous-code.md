@@ -15,16 +15,17 @@ Effect to suspend in and no service to reach. Use `digestSync`.
 ```ts
 import { digestSync } from "@smthrs/crypto"
 
-interface FunctionIdentity {
-  readonly algorithm: "source/v1"
-  readonly digest: string
+interface Note {
+  readonly body: string
+  readonly fingerprint: string
 }
 
-export const functionIdentity = (operation: (...args: never) => unknown): FunctionIdentity => ({
-  algorithm: "source/v1",
-  digest: digestSync(operation.toString())
-})
+export const makeNote = (body: string): Note => ({ body, fingerprint: digestSync(body) })
 ```
+
+Do not identify a function by hashing `operation.toString()`. Closures with the
+same source can capture different values, so they would share a cache key. Use
+[`Identity.capture` and `Identity.functionIdentity`](../api.md#function-identity).
 
 `digestSync` accepts the same `string | Uint8Array` input as `digest`, applies
 the same input policy, and returns the same branded `Digest`. It needs no

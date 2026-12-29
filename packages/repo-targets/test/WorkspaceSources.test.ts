@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { repoRoot } from "../scripts/workspace-packages.mjs"
-import { reachedSources, WorkspaceSources } from "../src/WorkspaceSources.ts"
+import { reachedSources, TestSources, WorkspaceSources } from "../src/WorkspaceSources.ts"
 
 const context: Target.ImplementationContext = { sourceFile: undefined, packageDirectory: undefined }
 const roots: Array<string> = []
@@ -281,5 +281,50 @@ describe("WorkspaceSources", () => {
     const groups = WorkspaceSources({ cwd: "packages/ci" })
     expect(Object.keys(groups)).toContain("sources-packages-smithers-build-targets")
     expect(Object.keys(groups)).not.toContain("sources-packages-ci")
+  })
+})
+
+describe("TestSources", () => {
+  const manifests = {
+    own: { dependencies: { "@w/shared": "workspace:*" } },
+    shared: {},
+    agent: {
+      dependencies: { "@w/own": "workspace:*", "@w/shared": "workspace:*", "@w/model": "workspace:*" },
+      devDependencies: { "@w/unread": "workspace:*" }
+    },
+    model: {},
+    unread: {}
+  }
+
+  it("names what the imports reach and the manifest does not", () => {
+    const root = workspace(manifests)
+    const groups = TestSources({ cwd: "packages/own", root, imports: ["@w/agent"], files: ["src/**"] })
+    expect(Object.keys(groups)).toEqual(["sources-packages-agent", "sources-packages-model"])
+    expect(sourcesOf(groups["sources-packages-agent"]!)).toEqual([
+      { base: "", source: Input.glob("packages/agent/src/**") }
+    ])
+    expect(Object.keys(WorkspaceSources({ cwd: "packages/own", root }))).toEqual(["sources-packages-shared"])
+  })
+
+  it("follows an imported package's manifest when it changes", () => {
+    const root = workspace(manifests)
+    const imports = ["@w/agent"]
+    TestSources({ cwd: "packages/own", root, imports })
+    writeFileSync(join(root, "packages/agent/package.json"), JSON.stringify({ name: "@w/agent" }))
+    expect(Object.keys(TestSources({ cwd: "packages/own", root, imports }))).toEqual(["sources-packages-agent"])
+  })
+
+  it("refuses an import that is unknown, the package itself or already reached", () => {
+    const root = workspace(manifests)
+    const sources = (cwd: string, name: string) => () => TestSources({ cwd, root, imports: [name] })
+    expect(sources("packages/own", "@w/none")).toThrow("@w/none is not another workspace package")
+    expect(sources("packages/own", "@w/own")).toThrow("@w/own is not another workspace package")
+    expect(sources("packages/own", "@w/shared")).toThrow("the manifest of packages/own already reaches @w/shared")
+    expect(sources("packages/none", "@w/own")).toThrow("packages/none is not a workspace package")
+  })
+
+  it("gives the control suite the agent's sources from this repository", () => {
+    expect(Object.keys(TestSources({ cwd: "packages/smithers/control", imports: ["@smthrs/agent"] })))
+      .toContain("sources-packages-smithers-agent")
   })
 })

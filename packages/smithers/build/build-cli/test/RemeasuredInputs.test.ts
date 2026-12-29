@@ -488,6 +488,23 @@ describe("a target nothing confines or observes, while a target waits for it", (
     expect(await statuses(["build", "suite"])).toMatchObject({ build: "hit", check: "hit" })
   })
 
+  // The Bun workspace `smithers-ci setup --bun` writes names every package's lint in one target that runs `:`. That
+  // target waits for each, so none was ever answered.
+  posixIt("is answered when the only target that waits for it runs nothing but `:`", async () => {
+    const group = (shell: string, data: ReadonlyArray<unknown>) =>
+      S.Shell.Build({ shell, cache: false, sandbox: "none", data: data as never })
+    const build = building("none")
+    const check = reads("true", [S.file("//config.txt")])
+    const inner = group(":", [build])
+    const all = group(":", [inner, check])
+    const listing = group("ls src", [build])
+    const { statuses } = await fixture({ all, build, check, inner, listing }, files)
+    expect(await statuses(["all"])).toMatchObject({ build: "ran", check: "ran" })
+    expect(await statuses(["all"])).toMatchObject({ build: "hit", check: "hit" })
+    // One that runs a command may read what the build left and did not declare.
+    expect(await statuses(["all", "listing"])).toMatchObject({ build: "ran", check: "hit" })
+  })
+
   posixIt("counts, for a target on a machine, only the targets of that machine", async () => {
     const on = (machine: string, data: ReadonlyArray<unknown>) =>
       S.Shell.Test({ shell: "true", sandbox: "none", machine, data: data as never })

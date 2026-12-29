@@ -27,6 +27,10 @@ const cancelQuietly = async (res: { readonly body?: { cancel(): Promise<unknown>
   }
 }
 
+// Slack reads raw &, < and > as control syntax.
+const escapeSlackText = (text: string): string =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+
 /** Formats a concise Slack Incoming Webhook payload for canary transitions. */
 export const buildSlackPayload = (batch: CanaryAlertBatch, report: CanaryReport) => {
   const icon = batch.kind === "recovery" ? ":white_check_mark:" : ":rotating_light:"
@@ -44,7 +48,7 @@ export const buildSlackPayload = (batch: CanaryAlertBatch, report: CanaryReport)
     .join("\n")
   const overflow = batch.transitions.length > 12 ? `\n…and ${batch.transitions.length - 12} more.` : ""
   return {
-    text: `${icon} *${title}* — ${report.counts.passed}/${report.counts.total} passing (${report.durationMs}ms)\n${details}${overflow}`,
+    text: escapeSlackText(`${icon} *${title}* — ${report.counts.passed}/${report.counts.total} passing (${report.durationMs}ms)\n${details}${overflow}`),
   }
 }
 

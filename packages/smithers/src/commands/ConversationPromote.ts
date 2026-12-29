@@ -1,11 +1,13 @@
 /**
- * Turns instructions a person typed in a terminal conversation into a draft
- * Markdown flow.
+ * Turns instructions a person typed in a terminal conversation, or keeps
+ * typing in Claude Code or Codex, into a draft Markdown flow.
  *
  * A conversation file is the record `smthrs code` and `smthrs tui` keep, with
  * credentials already redacted. {@link load} reads only which instructions a
  * person typed and whether each one's turn finished; answers, tool and shell
- * output, files and approvals are never read into a result. {@link propose}
+ * output, files and approvals are never read into a result. From the prompt
+ * history of Claude Code or Codex it reads the instructions repeated across
+ * conversations. {@link propose}
  * builds the flow and its offline contract from the instructions the person
  * chose and writes nothing. {@link accept} writes the same bytes to the same
  * folder, and only when a person names their digest.
@@ -19,11 +21,13 @@
 
 import * as MarkdownFlow from "@smthrs/registry/MarkdownFlow"
 import { Effect, Option, Schema } from "effect"
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname } from "node:path"
-import type * as CliError from "../CliError.ts"
+import * as CliError from "../CliError.ts"
 import * as Delegate from "../Delegate.ts"
 import { terminalSafeLines } from "../internal/Failure.ts"
+import * as PromptHistory from "../internal/PromptHistory.ts"
 import * as SavedFlow from "../internal/SavedFlow.ts"
 import * as Providers from "../Providers.ts"
 import * as FlowContract from "./FlowContract.ts"
@@ -76,7 +80,8 @@ export type Exclusion = keyof typeof exclusions
 
 /**
  * One instruction a person typed. `number` counts every instruction the file
- * records, so it stays the same as the conversation grows.
+ * records, so it stays the same as the conversation grows. In a prompt history
+ * it is the line where the instruction first appears.
  *
  * @category models
  * @since 1.0.0
@@ -89,6 +94,24 @@ export interface Instruction {
    * an agent may have. A person may still choose it; nothing chooses it for them.
    */
   readonly unverified?: true
+  /** How often a prompt history repeats it. Absent for an instruction of one conversation. */
+  readonly repeat?: Repeat
+  /** The word that changed between those uses, and the last other word used in its place. */
+  readonly varies?: { readonly vary: string; readonly example: string }
+}
+
+/**
+ * How often an instruction was repeated across conversations.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Repeat {
+  readonly uses: number
+  readonly conversations: number
+  /** Distinct UTC days. */
+  readonly days: number
+  readonly lastUsed: string
 }
 
 /**
@@ -120,6 +143,9 @@ export interface Varying {
  * What the person asks the drafted flow to be. Its `vary` alone becomes the
  * `args` input.
  *
+ * Without `vary` the instructions stay exactly as they were said, and a run may
+ * add its own under the input `note`.
+ *
  * With `also` or `names`, every changing text becomes a named input instead. A
  * run puts each one's new text where the old text was, and an input the run
  * leaves out keeps the old text.
@@ -127,8 +153,9 @@ export interface Varying {
  * @category models
  * @since 1.0.0
  */
-export interface Request extends Varying {
+export interface Request extends Omit<Varying, "vary"> {
   readonly name: string
+  readonly vary?: string | undefined
   /** Numbers of {@link Conversation.instructions}, kept in conversation order. */
   readonly instructions: ReadonlyArray<number>
   readonly also?: ReadonlyArray<Varying> | undefined
@@ -321,6 +348,17 @@ const shareable = (...texts: ReadonlyArray<string>): Effect.Effect<void, CliErro
       : Effect.void
   )
 
+/** Why a flow cannot hold a text, or `undefined`. */
+const unusable = (text: string): Exclusion | undefined =>
+  // Every placeholder the redaction rules write starts this way.
+  text.includes("[REDACTED")
+    ? "redacted"
+    : SavedFlow.unshareable(text) !== undefined || leavesProject(text)
+    ? "private"
+    : /\[args[\].]/.test(text)
+    ? "has_input"
+    : undefined
+
 /** Why an instruction cannot be offered, or `undefined`. */
 const exclusionOf = (turn: Turn, { by, text }: Said, shown: string): Exclusion | undefined =>
   by !== undefined && by !== "user"
@@ -329,14 +367,9 @@ const exclusionOf = (turn: Turn, { by, text }: Said, shown: string): Exclusion |
     ? "not_finished"
     : turn.settled.outcome.unchecked === true || [...turn.work.values()].includes("unchecked")
     ? "not_checked"
-    // Every placeholder the redaction rules write starts this way.
-    : text.includes("[REDACTED") || !turn.settled.prompt.includes(text)
+    : !turn.settled.prompt.includes(text)
     ? "redacted"
-    : SavedFlow.unshareable(shown) !== undefined || leavesProject(shown)
-    ? "private"
-    : /\[args[\].]/.test(shown)
-    ? "has_input"
-    : undefined
+    : unusable(shown)
 
 const damaged = (line: number) =>
   refused("conversation_damaged", `The conversation file is damaged at line ${line}, so nothing in it was used.`)
@@ -374,6 +407,41 @@ const parse = (text: string) =>
     return { session, entries }
   })
 
+/** The most repeated instructions a prompt history offers. */
+const maximumRepeats = 50
+
+/**
+ * The instructions a prompt history repeats. It records neither who sent a
+ * prompt nor how its turn ended, so each one waits for the person to choose it.
+ */
+const repeatedIn = (
+  text: string,
+  entries: ReadonlyArray<PromptHistory.Entry>,
+  portable: (text: string) => string
+): Conversation => {
+  const instructions: Array<Instruction> = []
+  const excluded: Array<Conversation["excluded"][number]> = []
+  for (const { line: number, repeat, text, varies } of PromptHistory.repeats(entries).slice(0, maximumRepeats)) {
+    const shown = portableText(portable, text)
+    const reason = unusable(shown)
+    if (reason !== undefined) excluded.push({ number, reason })
+    else {
+      const [vary, example] = [varies?.vary ?? "", varies?.example ?? ""].map((each) => portableText(portable, each))
+      const said = varies !== undefined && unusable(`${vary} ${example}`) === undefined
+      instructions.push({
+        number,
+        text: shown,
+        unverified: true,
+        repeat,
+        ...(said ? { varies: { vary: vary!, example: example! } } : {})
+      })
+    }
+  }
+  // Its first line names a history: more are only ever added after it.
+  const id = createHash("sha256").update(text.trimStart().split("\n")[0]!).digest("hex").slice(0, 16)
+  return { status: "listed", id: `history-${id}`, instructions, excluded }
+}
+
 const realPath = (path: string): string | undefined => {
   try {
     return realpathSync(path)
@@ -386,6 +454,10 @@ const realPath = (path: string): string | undefined => {
  * Reads the instructions of one conversation file that a flow of this project
  * can be drafted from. Refuses an agent's own transcript, a conversation held
  * in another folder, and a damaged file.
+ *
+ * A Claude Code or Codex `history.jsonl` offers instead the instructions it
+ * repeats, whichever folder each was typed in. That reaches past this project,
+ * so it is refused to an agent.
  *
  * @category constructors
  * @since 1.0.0
@@ -403,6 +475,19 @@ export const load = Effect.fn("ConversationPromote.load")(function*(file: string
     try: () => readFileSync(path, "utf8"),
     catch: () => refused("conversation_unreadable", `The conversation file ${JSON.stringify(file)} cannot be read.`)
   })
+  const portable = SavedFlow.relativeTo(root)
+  const history = PromptHistory.parse(text)
+  if (history !== undefined) {
+    if ((yield* Delegate.Principal) === "agent") {
+      return yield* new CliError.Refused({
+        fault: "policy",
+        code: "person_only",
+        message: "A prompt history holds what you typed in every project, so only you can list it. " +
+          "Run smthrs flow draft from your own terminal."
+      })
+    }
+    return repeatedIn(text, history, portable)
+  }
   const { entries, session } = yield* parse(text)
   if (realPath(session.cwd) !== realPath(root)) {
     return yield* refused(
@@ -411,7 +496,6 @@ export const load = Effect.fn("ConversationPromote.load")(function*(file: string
         "Draft its flow there, or pass that folder as --root."
     )
   }
-  const portable = SavedFlow.relativeTo(root)
   const instructions: Array<Instruction> = []
   const excluded: Array<Conversation["excluded"][number]> = []
   for (const turn of turnsOf(entries)) {
@@ -473,6 +557,10 @@ const digestOf = (proposal: Pick<Proposal, "conversation" | "flow" | "files">, r
 
 const choose = "Choose other instructions, or change the text."
 
+/** What a fixed instruction's `note` says when a run adds nothing, and what the offline check adds. */
+const noNote = "Nothing to add."
+const exampleNote = "Keep the change small."
+
 /** Gateways serve every vendor's models, as `vendor/model`. */
 const gateways = ["openrouter", "vercel"]
 const direct = ["anthropic", "claude-code", "codex", "openai", ...Object.keys(Providers.compatible)]
@@ -526,7 +614,12 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
   if (chosen.length === 0) return yield* refused("instructions_required", "Choose at least one instruction.")
   const portable = SavedFlow.relativeTo(root)
   const { also = [], names } = request
-  const varying = [request, ...also].map((each, index) => ({
+  const fixed = request.vary === undefined
+  if (fixed && (also.length > 0 || names !== undefined)) {
+    return yield* refused("vary_required", "Say what text each named input replaces.")
+  }
+  const first: Varying = { vary: request.vary ?? noNote, example: request.example ?? (fixed ? exampleNote : undefined) }
+  const varying = [first, ...also].map((each, index) => ({
     vary: portableText(portable, each.vary),
     example: portableText(
       portable,
@@ -538,7 +631,7 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
     return yield* refused("vary_required", "Say what text changes between runs.")
   }
   yield* shareable(...varying.flatMap((each) => [each.vary, each.example]))
-  const named = also.length === 0 && names === undefined
+  const named = fixed ? ["note"] : also.length === 0 && names === undefined
     ? undefined
     : names ?? namesFor(varying.map((each) => each.vary))
   if (
@@ -560,8 +653,9 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
     vary: each.vary,
     placeholder: named === undefined ? SavedFlow.placeholder : MarkdownFlow.inputPlaceholder(named[index]!)
   }))
-  const steps = parameterized(chosen.map(({ text }) => text), slots)
-  const unsaid = slots.find(({ placeholder }) => !steps.some((step) => step.includes(placeholder)))
+  const said = chosen.map(({ text }) => text)
+  const steps = fixed ? said : parameterized(said, slots)
+  const unsaid = fixed ? undefined : slots.find(({ placeholder }) => !steps.some((step) => step.includes(placeholder)))
   if (unsaid !== undefined) {
     return yield* refused(
       "vary_not_found",
@@ -570,7 +664,12 @@ export const propose = Effect.fn("ConversationPromote.propose")(function*(
       }.`
     )
   }
-  const template = inputs === undefined ? `${taskOf(steps)}\n\n${SavedFlow.inputNote}` : taskOf(steps)
+  const task = taskOf(steps)
+  const template = inputs === undefined
+    ? `${task}\n\n${SavedFlow.inputNote}`
+    : fixed
+    ? `${task}\n\n# For this run\n\n${slots[0]!.placeholder}`
+    : task
   const varied: SavedFlow.Varied = { template, vary, example, inputs }
   const tasks = SavedFlow.casesOf(varied).map(({ task }) => task)
   const changed = tasks.at(-1)!
@@ -701,18 +800,34 @@ const clip = (text: string, length: number): string => {
  */
 export const render = (value: Conversation | Proposal | Saved): string => {
   if (value.status === "listed") {
-    const row = (number: number, text: string) => `  ${String(number).padStart(3)}  ${text}`
+    const width = Math.max(3, ...value.instructions.map(({ number }) => String(number).length))
+    const row = (number: number, text: string) => `  ${String(number).padStart(width)}  ${text}`
     const offered = (unverified: true | undefined) =>
-      value.instructions.filter((each) => each.unverified === unverified)
+      value.instructions.filter((each) => each.repeat === undefined && each.unverified === unverified)
         .map(({ number, text }) => row(number, clip(text, 160)))
+    const repeated = value.instructions.flatMap(({ number, repeat, text, varies }) =>
+      repeat === undefined ? [] : [
+        row(number, clip(text, 160)),
+        row(
+          number,
+          `${repeat.conversations} conversations, ${repeat.days} days, last ${repeat.lastUsed}${
+            varies === undefined ? "" : `. ${JSON.stringify(varies.vary)} also said ${JSON.stringify(varies.example)}`
+          }`
+        ).replace(/^\s*\d+/, (blank) => " ".repeat(blank.length))
+      ]
+    )
     const sections: ReadonlyArray<readonly [title: string, rows: ReadonlyArray<string>]> = [
       ["Instructions a flow can hold:", offered(undefined)],
       ["Older instructions a button or an agent may have written. Choose only your own:", offered(true)],
+      [
+        "Repeated instructions. This file does not say who sent them or how they ended. Choose only your own:",
+        repeated
+      ],
       ["Not offered:", value.excluded.map(({ number, reason }) => row(number, exclusions[reason]))]
     ]
     return terminalSafeLines(
       [
-        ...(value.instructions.length === 0 ? ["This conversation has no instruction to save."] : []),
+        ...(value.instructions.length === 0 ? ["This file has no instruction to save."] : []),
         ...sections.flatMap(([title, rows]) => rows.length === 0 ? [] : [[title, ...rows].join("\n")])
       ].join("\n\n")
     )

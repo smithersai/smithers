@@ -48,6 +48,7 @@ const launch = Effect.gen(function*() {
   return receipt.runId
 })
 
+// One hundred real SQLite plan, approval and run cycles precede the two snapshots.
 it.effect("retains suffix cursors across a hundred-run workspace snapshot", () =>
   Effect.gen(function*() {
     const control = yield* Control
@@ -65,7 +66,7 @@ it.effect("retains suffix cursors across a hundred-run workspace snapshot", () =
     expect((yield* projections.snapshot({ _tag: "workspace-runs" })).rows).toHaveLength(100)
     expect(cursors.length).toBe(100)
     expect(cursors.every((cursor) => cursor !== undefined)).toBe(true)
-  }).pipe(Effect.provide(stack()), Effect.scoped))
+  }).pipe(Effect.provide(stack()), Effect.scoped), { timeout: 90_000 })
 
 it.effect("pages past oversized journal entries through the real control store", () =>
   Effect.gen(function*() {

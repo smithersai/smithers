@@ -101,7 +101,7 @@ describe("the refusal `cli/LegacyBin.ts` answers before the control plane boots"
 
   it("carries the sub-verb of a removed group, as the command tree does", () => {
     expect(Unsupported.refusal(["agents", "add"])!.message).toContain("smthrs agents add was removed")
-    expect(Unsupported.refusal(["worktrees", "prune", "extra"])!.message).toContain("smthrs worktrees prune was")
+    expect(Unsupported.refusal(["herdr", "attach", "extra"])!.message).toContain("smthrs herdr attach was removed")
     // A verb with no subcommands names itself whatever follows it, because
     // `Command.ts` reads the group's sub-verb and ignores a plain argument.
     expect(Unsupported.refusal(["rewind", "run-1"])!.message).toContain("smthrs rewind was removed")
@@ -119,7 +119,7 @@ describe("the refusal `cli/LegacyBin.ts` answers before the control plane boots"
     // A flag can take a value and a value can be spelled like a verb, so a
     // vector with a flag in it is handed to the parser, which knows which is
     // which. These still refuse; they refuse one layer later.
-    for (const args of [["--backend", "pglite", "ui"], ["ui", "--json"], ["worktrees", "--json", "prune"]]) {
+    for (const args of [["--backend", "pglite", "ui"], ["ui", "--json"], ["herdr", "--json", "attach"]]) {
       expect(Unsupported.refusal(args)).toBeUndefined()
     }
   })

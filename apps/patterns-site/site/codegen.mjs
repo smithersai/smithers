@@ -1,6 +1,7 @@
 import { canFail, conditionExpr, controlAction, controlEmitter, controlHelpers, controlImports, hasAction, needsRounds, protectedSteps, requirements, reservedNames, typedCondition } from "./codegen-controls.mjs"
 import { isControl } from "./controls.mjs"
 import { planImports } from "./dependencies.mjs"
+import { mergeCode } from "./code-merge.mjs"
 import { liveDefinition } from "./live.mjs"
 import { sources as liveSources } from "./live-sources.mjs"
 // Compiles a validated Patterns flow into idiomatic Smithers TypeScript,
@@ -157,8 +158,44 @@ function triggerExpr(row) {
   }
 }
 
-export function exportTypeScript(flow) {
-  return generate(flow, (_, text) => JSON.stringify(text)).source
+// What the steps alone generate, without code a person added.
+export const generatedTypeScript = flow => generate(flow, (_, text) => JSON.stringify(text)).source
+
+// The file to use, and which of its lines a person added.
+export function typeScriptFile(flow) {
+  const source = generatedTypeScript(flow)
+  return flow.code ? mergeCode(flow.code, source) : { source, owned: [], cut: [] }
+}
+
+export const exportTypeScript = flow => typeScriptFile(flow).source
+
+// Why the steps no longer fit the added code. An unfinished flow has no
+// generated file to compare. It is checked once it is complete.
+export function codeProblem(flow) {
+  if (!flow.code || problem(flow)) return
+  try { mergeCode(flow.code, generatedTypeScript(flow)) } catch (error) { return error.message }
+}
+
+// The file to show and repair when the added code does not fit.
+export const unmergedTypeScript = flow => mergeCode(flow.code, generatedTypeScript(flow), { keepMine: true })
+
+// Carry added code through one edit and answer why it does not fit. The code
+// moves onto the file the edited steps generate, so its line numbers are the
+// ones on screen. A conflict from before this edit is not this edit's to refuse.
+export function carryCode(before, after, expand = flow => flow) {
+  if (!after.code) return
+  const next = expand(after)
+  if (problem(next)) return
+  const base = generatedTypeScript(next)
+  try {
+    const { source } = mergeCode(after.code, base)
+    if (source === base) delete after.code
+    else after.code = { base, edited: source }
+  } catch (error) {
+    const previous = expand(before)
+    if (codeProblem(previous)) return
+    return (problem(previous) ? "An earlier edit no longer fits your code. The flow was incomplete, so it was not checked. " : "") + error.message
+  }
 }
 
 // Use the actual generator as a template. A raw NUL cannot occur in a JSON
@@ -180,7 +217,10 @@ export function instructionTemplate(flow) {
 // instructions are not unique anchors, and a comment can span several lines.
 export function actionSource(flow, step) {
   const { source, line } = generate(flow, (_, text) => JSON.stringify(text), step)
-  return line ? { source, line } : null
+  if (!line) return null
+  if (!flow.code) return { source, line }
+  const merged = mergeCode(flow.code, source)
+  return { source: merged.source, line: merged.lines[line - 1] }
 }
 
 function generate(flow, literal, selected) {

@@ -83,9 +83,13 @@ const forwardedHeaders = (headers: Http.IncomingHttpHeaders): Http.OutgoingHttpH
   return kept
 }
 
+// Clients that wait for a challenge send credentials only once a scheme is offered.
+const challenge = "Basic realm=\"destination broker\""
+
 /** Starts a broker; redirects require a fresh request and a fresh host check.
  * A bare host grants port 80 for HTTP and 443 for CONNECT. A host:port grants
  * that port. A private endpoint requires an explicit IP-literal destination.
+ * Missing or wrong credentials answer 407 with a Basic challenge.
  * @category constructors
  * @since 1.0.0
  */
@@ -110,7 +114,7 @@ export const open = (socket: string, destinations: ReadonlyArray<string>, token:
         }
         const server = Http.createServer(async (request, response) => {
           if (!authenticated(request)) {
-            response.writeHead(407).end("proxy authentication required")
+            response.writeHead(407, { "proxy-authenticate": challenge }).end("proxy authentication required")
             return
           }
           let url: URL
@@ -152,7 +156,9 @@ export const open = (socket: string, destinations: ReadonlyArray<string>, token:
         server.on("connect", async (request, client, head) => {
           const downstream = track(client as Net.Socket)
           if (!authenticated(request)) {
-            downstream.end("HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\n\r\n")
+            downstream.end(
+              `HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: ${challenge}\r\nConnection: close\r\n\r\n`
+            )
             return
           }
           let url: URL

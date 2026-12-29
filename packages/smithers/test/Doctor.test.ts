@@ -315,6 +315,43 @@ describe("the report", () => {
     expect(check(some, "providers")?.detail).toContain("ChatGPT session")
   })
 
+  it("counts key files, an account pool and subscription logins as connected", () => {
+    const inspect = (environment: Record<string, string>, logins?: ReadonlyArray<Doctor.Login>) =>
+      check(Doctor.inspect({ root: project(), environment, logins, nodeVersion: "26.4.0" }), "providers")
+    const out: ReadonlyArray<Doctor.Login> = [
+      { provider: "chatgpt", available: false, reason: "Codex is not installed" },
+      { provider: "claude", available: false, reason: "Claude Code is not installed" }
+    ]
+
+    expect(inspect({ ANTHROPIC_API_KEY_FILE: "/run/key" }, out)).toMatchObject({
+      level: "ok",
+      detail: "ANTHROPIC_API_KEY_FILE"
+    })
+    expect(inspect({ SMITHERS_ACCOUNT_POOL_URL: "https://pool.test" }, out)).toMatchObject({ level: "ok" })
+    expect(inspect({}, [
+      out[0]!,
+      { provider: "claude", available: true, reason: "Claude Code is signed in with a Claude max" }
+    ])).toMatchObject({ level: "ok", detail: "Claude Code is signed in with a Claude max" })
+    expect(inspect({}, out)).toMatchObject({
+      level: "warn",
+      detail: "no provider key set; Codex is not installed; Claude Code is not installed"
+    })
+  })
+
+  it("warns when the ChatGPT opt-in has no login behind it, even beside a key", () => {
+    const report = Doctor.inspect({
+      root: project(),
+      environment: { OPENAI_API_KEY: "sk-secret-value", SMITHERS_OPENAI_AUTH: "chatgpt" },
+      logins: [{ provider: "chatgpt", available: false, reason: "Codex is not signed in to ChatGPT" }],
+      nodeVersion: "26.4.0"
+    })
+    expect(check(report, "providers")).toMatchObject({
+      level: "warn",
+      detail: "OPENAI_API_KEY; SMITHERS_OPENAI_AUTH=chatgpt is set, but Codex is not signed in to ChatGPT"
+    })
+    expect(JSON.stringify(report)).not.toContain("sk-secret-value")
+  })
+
   it("fails on an unsupported database backend", () => {
     const report = Doctor.inspect({
       root: project(),

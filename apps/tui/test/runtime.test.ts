@@ -621,7 +621,7 @@ describe("background work", () => {
     })
     f.workspace.request(request)
     await tick()
-    const publish = f.input().runtime!.publish
+    const publish = f.input().runtime!.publish!
     publish({ kind: "panel", placement: "card", panel })
     publish({ kind: "panel", placement: "card", panel: { ...panel, summary: "One check left." } })
     publish({ kind: "status", status: { id: "ci", text: "CI ◌" } })

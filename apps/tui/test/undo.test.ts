@@ -134,6 +134,59 @@ const forged = (flow: string, ...patches: ReadonlyArray<Changes.Patch>): Transcr
 })
 
 describe("undo", () => {
+  for (
+    const [before, after, current] of [
+      ["a\n", "a\n\n", "a\n"],
+      ["a\nb", "a\nb\n", "a\nb\nc\n"],
+      ["a\nb\n", "a\nb", "a\nb\nc"],
+      ["x\nend", "y\nend", "y\nend\n"],
+      ["x\nend", "y\nend", "y\nend\nmore\n"],
+      ["a\nb\n", "a\nc\n", "a\r\nc\r\n"]
+    ] as const
+  ) {
+    it("refuses an undo across a later line ending edit " + JSON.stringify([before, after, current]), async () => {
+      const cwd = scratch()
+      put(cwd, "a.ts", before)
+      const r = recorder(cwd)
+      r.prompt("edit the file")
+      r.cell()
+      await r.call("write", { path: "a.ts" }, write(cwd, "a.ts", after))
+      r.settle()
+      put(cwd, "a.ts", current)
+      const plan = await Undo.plan(cwd, Undo.run(r.transcript())) as Undo.Plan
+      expect(entries(plan)).toEqual([{ path: "a.ts", refused: "changed" }])
+      expect(Undo.ready(plan).size).toBe(0)
+      expect(get(cwd, "a.ts")).toBe(current)
+    })
+  }
+
+  for (
+    const [before, after, prefix] of [
+      ["draft\nend", "ready\nend", "title\r\n"],
+      ["a\r\nb\n", "a\r\n", ""],
+      ["a\nb\r\n", "a\nb", ""],
+      ["a\n", "a", ""],
+      ["a", "a\n", ""],
+      ["a\n\n", "a\n", ""],
+      ["a\nb\n", "a\nc\n", "unrelated\n"]
+    ] as const
+  ) {
+    it("preserves exact bytes during undo " + JSON.stringify([before, after, prefix]), async () => {
+      const cwd = scratch()
+      put(cwd, "a.ts", before)
+      const r = recorder(cwd)
+      r.prompt("edit the file")
+      r.cell()
+      await r.call("write", { path: "a.ts" }, write(cwd, "a.ts", after))
+      r.settle()
+      put(cwd, "a.ts", prefix + after)
+      const plan = await Undo.plan(cwd, Undo.run(r.transcript())) as Undo.Plan
+      expect([...Undo.ready(plan)]).toEqual(["a.ts"])
+      expect(await Undo.commit(cwd, Undo.chosen(plan, Undo.ready(plan)))).toBeUndefined()
+      expect(get(cwd, "a.ts")).toBe(prefix + before)
+    })
+  }
+
   for (const flow of ["write", "bash"]) {
     it(`restores the UTF-8 BOM and executable mode from a ${flow} receipt`, async () => {
       const cwd = gitRepo()
@@ -449,6 +502,40 @@ describe("undo", () => {
     const result = await undo(cwd, r.transcript(), cellRows(r.transcript())[0]!.id)
     expect((result as Undo.Plan).entries).toMatchObject([{ path: "a.ts", added: 2, removed: 2 }])
     expect(get(cwd, "a.ts")).toBe("x = 1\n")
+  })
+
+  it("labels permission changes in a mixed undo checklist and leaves the file alone", async () => {
+    const cwd = scratch()
+    const script = join(cwd, "run.sh")
+    put(cwd, "run.sh", "run\n")
+    chmodSync(script, 0o644)
+    put(cwd, "text.ts", "before\n")
+    const r = recorder(cwd)
+    r.prompt("make the script executable")
+    r.cell()
+    await r.call("write", { path: "run.sh" }, () => chmodSync(script, 0o755))
+    await r.call("write", { path: "logo.png" }, () => writeFileSync(join(cwd, "logo.png"), new Uint8Array([0])))
+    await r.call("write", { path: "text.ts" }, write(cwd, "text.ts", "after\n"))
+    r.settle()
+    const cells = Undo.run(r.transcript())
+    const plan = await Undo.plan(cwd, cells) as Undo.Plan
+    expect(entries(plan)).toEqual([
+      { path: "text.ts", refused: undefined },
+      { path: "run.sh", refused: "unrendered" },
+      { path: "logo.png", refused: "unrendered" }
+    ])
+    const checked = Undo.ready(plan)
+    expect([...checked]).toEqual(["text.ts"])
+    expect(Undo.toggle(plan, checked, "run.sh")).toBe(checked)
+    expect(await Undo.commit(cwd, Undo.chosen(plan, checked))).toBeUndefined()
+    expect(get(cwd, "text.ts")).toBe("before\n")
+    expect(get(cwd, "run.sh")).toBe("run\n")
+    expect(statSync(script).mode & 0o777).toBe(0o755)
+    const refused = await Undo.plan(cwd, cells) as Undo.Plan
+    expect(Undo.refusal(refused)).toBe(
+      "Not undone · changed since: text.ts · binary or large: logo.png · permissions only: run.sh"
+    )
+    expect(plan.entries.map(Undo.hint)).toEqual(["+1 −1", "permissions only", "binary or large"])
   })
 
   it("refuses binary, large, and truncated changes one by one, undoing the text beside them", async () => {

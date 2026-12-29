@@ -57,10 +57,13 @@ beside a directory's listing and its README, or a file as code or as a
 Markdown document.
 
 - **It fetches nothing.**
-  - `tree` is every file's path at the revision. A ready tree's `directories`
-    names folders known without their files, such as a repository's top level
-    as GitHub lists it before a clone: they list and open as folders.
-  - `file` is the file at a `blob` location.
+  - `tree.paths` lists files at the revision. A ready tree's `directories`
+    appear in both the sidebar and the listing, even before their files load.
+  - `file` describes the current `blob`. When the location changes, pass the
+    new file's state, including `loading` or `failed`. With `truncated: true`,
+    a supplied file state still shows for an omitted path. A successful read
+    adds the current file to the sidebar until you navigate away. A complete
+    listing still rules out a missing file.
   - `readme` (`{ path, file }`) is a directory's README, which the host
     chooses.
 - **The host owns the location.** `location` says where the view is, `href`
@@ -75,8 +78,9 @@ Markdown document.
   width, a `full` view drops the tree too: the view measures its container,
   not the window.
 - **The tree's open directories:** `expanded` and `onToggle`. Uncontrolled,
-  the view opens the location's directories as it navigates; a host that
-  controls `expanded` does the same.
+  the view opens the location's directories when its kind or path changes,
+  including navigation from outside the view. Line changes and file updates
+  preserve manual collapse. A host that controls `expanded` decides what opens.
 - **Markdown:** a file renders as a read-only WYSIWYG document by default.
   Preview and Code switch it to its source and back, through `markdownMode`
   and `onMarkdownModeChange`, controlled or not. `markdownPreview` takes the
@@ -145,7 +149,11 @@ must memoize the array because a new one redraws the rows. `onTokenRest` fires
 once per token after the pointer rests for `CODE_VIEW_REST_MS`, including across parent renders, reporting a
 `CodeTokenPosition`; `onTokenActivate` fires on ⌘-click or Ctrl-click.
 
-A language server's answers draw through the rest, with no state of their own:
+Controls inside annotations keep their own keyboard input. The code view
+handles keys only while the code itself has focus.
+
+A language server can supply `marks`, `cursor` or `hover` without any event
+handlers. These props alone leave the file outside the tab order.
 
 | Prop | What it draws |
 |---|---|
@@ -206,9 +214,17 @@ to one file, and `emptyLabel` covers an empty or unparseable patch.
 `unsafeCSS` takes trusted, static host CSS for pierre's shadow surface; never
 pass it repository content.
 
-`normalizeDiffPath` decodes git's quoted, octal-escaped path form and strips a
-leading `a/` or `b/`, which is why `selectedPath` compares equal across all four
-spellings of a name.
+`normalizeDiffPath` decodes Git's quoted path form and removes one leading
+`a/` or `b/`. Pass the repository path directly to `selectedPath`, including
+literal quotes, backslashes and spaces at either end. A current path takes
+precedence over the old name of a renamed file. If neither matches, you can
+also use a Git prefix or a quoted path. When both `file.ts` and `a/file.ts`
+changed, `a/file.ts` opens the file in the `a` directory. An unmatched
+selection shows `emptyLabel` (by default, `No diff`).
+
+If a patch deletes and adds the same path, both sections appear in patch
+order. Each item has a distinct ID. Read the repository path from
+`item.fileDiff.name` on a diff item.
 
 Syntax token colors follow the resolved `mode` and `palette`, which default to
 the document's theme and palette. `diffsThemeForMode` selects
@@ -284,7 +300,10 @@ the text the edit was made on, so the host can merge it past edits that
 arrived meanwhile (`SharedText.replace(value, { base, caret })`). A `value`
 that changes from outside goes in without coming back out as an edit.
 
-- `CodeEditor` is CodeMirror. An outside `value` goes in as one change that
+- `CodeEditor` is CodeMirror. Pass a stable `fileId` when one editor can show
+  several files. Changing it clears the selection and Undo history. Updating
+  the accessible name or receiving a peer edit keeps the history.
+  An outside `value` goes in as one change that
   CodeMirror maps the person's selection through. `onChange` also carries the
   selection after the edit, and `onSelectionChange` the selection when only it
   moves. `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's

@@ -544,6 +544,20 @@ export const observer = (host: {
 }
 
 /**
+ * Choose a recorder for cache lookup and storage. A plain strace probe can
+ * succeed even when the tracer omits newer file calls. Keep that probe
+ * available for diagnostics, but never use its incomplete trace as proof.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const cacheObserver = (host: Parameters<typeof observer>[0]): Observer => {
+  const found = observer(host)
+  if ("reason" in found || found.supervisor === true || found.guard !== undefined) return found
+  return { reason: "strace needs smthrs-observe --guard to see every file access" }
+}
+
+/**
  * What a trace says a run did, by path. Every path is absolute, written as
  * the run wrote it against its working directory. Each map holds the line of
  * the trace where the path first appears that way.
@@ -575,6 +589,12 @@ export interface Trace {
   readonly exclusive?: ReadonlyMap<string, number> | undefined
   /** Names first seen during or after an open that could have created them. */
   readonly possiblyCreated?: ReadonlySet<string> | undefined
+  /** Of those, the names nothing was at as the first such open began, as `smthrs-observe` saw (`ABSENT`). */
+  readonly createdNew?: ReadonlySet<string> | undefined
+  /** When git first opened each `.git/HEAD` only to find a repository or its configuration ({@link asksGitSetup}). */
+  readonly gitHeads?: ReadonlyMap<string, number> | undefined
+  /** When git first checked HEAD or the object store for repository setup ({@link asksGitSetup}). */
+  readonly gitSetupReads?: ReadonlyMap<string, number> | undefined
   /** Targets that had to exist for a successful truncation without O_CREAT. */
   readonly required?: ReadonlyMap<string, number> | undefined
   /** Paths of links created or moved into place and later removed or overwritten. */
@@ -596,6 +616,11 @@ export interface Trace {
   readonly unlinked?: ReadonlySet<string> | undefined
   /** Directories successfully removed without first observing their entries. */
   readonly removedEmpty?: ReadonlySet<string> | undefined
+  /**
+   * Directories removed with `rmdir`, where nothing was moved from or to the name or a directory above it. Each was
+   * empty then, so the run took away every name it held, one by one, and each has a row of its own.
+   */
+  readonly cleared?: ReadonlySet<string> | undefined
   /** Paths written by a package manager installing what a lockfile pins, or by a process it started. */
   readonly fetched: ReadonlySet<string>
   /** Why what the run read cannot all be known, when it cannot. */
@@ -928,9 +953,10 @@ const programOf = (
       continue
     }
     if (names[at + 1] === "-m") {
+      // `python -m` alone names no module, and the word after it is then `undefined`, which is no program.
       checked.push(at + 1)
       at += 2
-      if (at < argv.length) checked.push(at)
+      checked.push(at)
       continue
     }
     at += 1
@@ -966,9 +992,63 @@ const notes: ReadonlyMap<string, RegExp> = new Map([
 export const bookkeeping = (argv: ReadonlyArray<string>, workspace?: string, program?: string): RegExp | undefined => {
   const { at, checked, names } = programOf(argv)
   const name = names[at]
-  return name !== undefined && verifiedProgram(argv, names, at, workspace, program, checked)
+  return name !== undefined && verifiedProgram(argv, names, checked, workspace, program)
     ? notes.get(name)
     : undefined
+}
+
+/** What `git rev-parse` is asked that says where the repository is, and nothing of its commit. */
+const gitPlaces = new Set([
+  "--absolute-git-dir",
+  "--git-common-dir",
+  "--git-dir",
+  "--is-bare-repository",
+  "--is-inside-git-dir",
+  "--is-inside-work-tree",
+  "--show-cdup",
+  "--show-prefix",
+  "--show-toplevel",
+  "--path-format=absolute",
+  "--path-format=relative"
+])
+
+/**
+ * Whether a command line is git asked for its configuration or for where the repository is. Every git command opens
+ * `HEAD` to tell a repository from any other directory. These use nothing else of it but the branch it names, which
+ * `includeIf "onbranch:"` can choose a configuration by, so any two commits checked out with no branch are the same
+ * to them. A hook installer asks this as a package's `prepare` script, in every install.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const asksGitSetup = (argv: ReadonlyArray<string>, workspace?: string, program?: string): boolean => {
+  const { at, checked, names } = programOf(argv)
+  if (names[at] !== "git" || !verifiedProgram(argv, names, checked, workspace, program)) return false
+  let next = at + 1
+  while (argv[next]?.startsWith("-") === true) {
+    if (argv[next] === "-C" || argv[next] === "-c") next += 2
+    else if (argv[next] === "--no-pager" || argv[next] === "--no-optional-locks") next += 1
+    else return false
+  }
+  const rest = argv.slice(next + 1)
+  // `--blob` reads a configuration out of a commit, and git takes the start of an option for the whole.
+  if (argv[next] === "config") return !rest.some((word) => word.startsWith("--bl"))
+  if (argv[next] !== "rev-parse") return false
+  for (let index = 0; index < rest.length; index += 1) {
+    if (rest[index] === "--git-path" && index + 1 < rest.length) index += 1
+    else if (!gitPlaces.has(rest[index]!)) return false
+  }
+  return true
+}
+
+/** The file that says which commit or branch a repository has checked out. */
+const gitHead = /\/\.git\/HEAD$/
+
+// Existing trace consumers expect gitHeads to contain only HEAD paths.
+const gitSetupFields = (gitSetupReads: ReadonlyMap<string, number>): Pick<Trace, "gitHeads" | "gitSetupReads"> => {
+  if (gitSetupReads.size === 0) return {}
+  const gitHeads = new Map([...gitSetupReads].filter(([path]) => gitHead.test(path)))
+  return gitHeads.size === 0 ? { gitSetupReads } : { gitHeads, gitSetupReads }
 }
 
 /**
@@ -1159,12 +1239,10 @@ const notOfWorkspace = (path: string, workspace: string | undefined, searched = 
 const verifiedProgram = (
   argv: ReadonlyArray<string>,
   names: ReadonlyArray<string>,
-  at: number,
+  indices: ReadonlyArray<number>,
   workspace?: string,
-  program?: string,
-  checked?: ReadonlyArray<number>
+  program?: string
 ): boolean => {
-  const indices = checked ?? Array.from({ length: at + 1 }, (_, index) => index)
   for (let pos = 0; pos < indices.length; pos++) {
     const i = indices[pos]!
     const prev = pos === 0 ? undefined : indices[pos - 1]!
@@ -1190,7 +1268,7 @@ const lockedKind = (
   const manager = normalized === undefined ? undefined : managers.get(normalized)
   if (manager === undefined) return undefined
   const { name, flags } = manager
-  if (!verifiedProgram(argv, names, at, workspace, program, checked)) return undefined
+  if (!verifiedProgram(argv, names, checked, workspace, program)) return undefined
   // cargo takes a toolchain before anything else (`cargo +nightly fetch`).
   const rest = argv.slice(at + 1 + (name === "cargo" && argv[at + 1]?.startsWith("+") === true ? 1 : 0))
   // A lock in a second command or forwarded as data cannot authorize a network read.
@@ -1337,7 +1415,7 @@ const lockedBuildInfo = (
   const { at, checked, names } = programOf(argv)
   const normalized = normalizeManagerName(names[at])
   if (normalized === undefined) return undefined
-  if (!verifiedProgram(argv, names, at, workspace, program, checked)) return undefined
+  if (!verifiedProgram(argv, names, checked, workspace, program)) return undefined
 
   if (normalized === "cargo" || normalized === "go") {
     // cargo and go are direct executables, never wrapped through node/corepack.
@@ -1432,12 +1510,12 @@ const lockedBuildInfo = (
     const rest = argv.slice(1)
     if (rest.some((word) => /^(?:&&?|\|\|?|\|&|;|\n)$/.test(word))) return undefined
     const parsed = commandOf(flags, rest)
-    const verb = parsed === undefined ? undefined : rest[parsed.at]
-    if (verb === undefined) return undefined
+    if (parsed === undefined || parsed.at === rest.length) return undefined
+    const verb = rest[parsed.at]!
     const passive = denoPassiveCommands.has(verb)
     const exec = denoExecCommands.has(verb)
     if (!passive && !exec) return undefined
-    const afterVerb = rest.slice(parsed!.at + 1)
+    const afterVerb = rest.slice(parsed.at + 1)
     const sep = afterVerb.indexOf("--")
     const subArgs = sep < 0 ? afterVerb : afterVerb.slice(0, sep)
     if (subArgs.some((word) => word === "--no-lock" || word === "--no-lock=true" || word === "--lock-write")) {
@@ -1531,6 +1609,14 @@ const detachedMark = "<detached ...>"
 /** The first and the last line `smthrs-observe` writes, after the process id. */
 const supervisorFirst = "+++ smthrs-observe 1 +++"
 const supervisorLast = "+++ complete +++"
+
+/** Whether a set of paths holds this one or a directory above it. */
+const aboveIn = (paths: ReadonlySet<string>, path: string): boolean => {
+  for (let name = path; paths.size > 0 && name !== "/" && name !== "."; name = NodePath.posix.dirname(name)) {
+    if (paths.has(name)) return true
+  }
+  return false
+}
 
 /** The answers a call that starts a program can have: it started, or it did not and the answer names why. */
 const startAnswer = /^(?:0|-1 E[A-Z0-9]+\b.*)$/
@@ -1728,6 +1814,11 @@ const joinedFrom = (directory: string, rest: ReadonlyArray<string>): string => {
 
 /** A descriptor as the tracer prints it with the file it names: `3</tmp/x>`, `1<pipe:[123]>`. */
 const decorated = /^(\d+)<(.*)>(?:\(deleted\))?$/s
+/** A path that asks for a directory at its end, as a trace quotes it: `"src/"` or `"src/."`. */
+const slashed = (argument: string): boolean => {
+  const path = unquote(argument)
+  return path !== undefined && (path.endsWith("/") || path.endsWith("/."))
+}
 
 /**
  * Why `smthrs-observe` stopped a run: its signals came faster than a
@@ -1871,16 +1962,16 @@ const readTrace = (
    * path is the run's own under its new name too, made there when the run
    * made it under the old one.
    */
-  const carry = (from: string, to: string, at: number): void => {
+  const carry = (from: string, to: string, at: number, entered: number): void => {
     const moves: Array<readonly [string, string]> = [[from, to]]
     for (let index = 0; index < moves.length; index += 1) {
       const [source, target] = moves[index]!
       for (const path of [...(below.get(source) ?? [])]) {
         const moved = `${target}${path.slice(source.length)}`
         write(moved)
-        replaced(moved)
+        replaced(moved, entered)
         if (symlinks.has(path)) {
-          replaced(path)
+          replaced(path, entered)
           symlinks.add(moved)
           notPlain.add(moved)
         }
@@ -1900,6 +1991,8 @@ const readTrace = (
   /** Where the call began that made each name the run made where nothing was: a directory, a link, a new file. */
   const began = new Map<string, number>()
   const creating = new Map<string, number>()
+  /** The opens in `creating` that found nothing at the name, by the line each began at. */
+  const createdAt = new Map<string, number>()
   /**
    * The directories the run made with a call that only succeeds where nothing
    * was, and that are still the ones it made: a directory it removed or moved,
@@ -1951,6 +2044,9 @@ const readTrace = (
   /** Names the run took away with `unlink` before it had looked at them or written them ({@link Trace.unlinked}). */
   const unlinked = new Set<string>()
   const removedEmpty = new Set<string>()
+  /** The names `rmdir` removed, and those something was moved from or to ({@link Trace.cleared}). */
+  const cleared = new Set<string>()
+  const shifted = new Set<string>()
   /** The names the run made as a file or a directory and that are still those ({@link Trace.plainMade}). */
   const plainMade = new Set<string>()
   /** The names the run made as a link or moved something onto, until it takes them away: a call may go through them. */
@@ -1958,8 +2054,91 @@ const readTrace = (
   const symlinks = new Set<string>()
   const transientLinks = new Set<string>()
   const renamed = new Set<string>()
-  const replaced = (path: string): void => {
+  /**
+   * The links the run made in a directory it made, while they are there, each leading to something the run did not
+   * make: where it leads, where the call that made it ended, whether the run had put nothing else under the name
+   * before (`first`), and where the last read through it ended. Such a link is the run's own, so a read through it is
+   * a read of its target and is noted as one. A test copies a fixture with links to its dependencies, reads through
+   * them and removes the copy: once the run is over nothing says where those reads led.
+   */
+  const ownLinks = new Map<
+    string,
+    { readonly target: string; readonly made: number; readonly first: boolean; used: number }
+  >()
+  /** The first of {@link ownLinks} on the way to each directory, for as long as the links stay the same. */
+  const ownLinkAbove = new Map<string, string | undefined>()
+  /** A link is no longer what it was. A read under way at the same time may have been led either way. */
+  const unlinkedOwn = (path: string, entered: number): void => {
+    const link = ownLinks.get(path)
+    if (link === undefined) return
+    if (link.used > entered) refusals.add(`${path} was replaced while it was used`)
+    ownLinks.delete(path)
+    ownLinkAbove.clear()
+  }
+  /** The same for every link at or below a name that is given to something else. */
+  const unlinkedBelow = (path: string, entered: number): void => {
+    for (const link of [...ownLinks.keys()]) {
+      if (link === path || link.startsWith(`${path}/`)) unlinkedOwn(link, entered)
+    }
+  }
+  const linkAbove = (directory: string): string | undefined => {
+    if (ownLinkAbove.has(directory)) return ownLinkAbove.get(directory)
+    const slash = directory.lastIndexOf("/")
+    const above = slash <= 0 ? undefined : linkAbove(directory.slice(0, slash))
+    const link = above ?? (ownLinks.has(directory) ? directory : undefined)
+    ownLinkAbove.set(directory, link)
+    return link
+  }
+  /** Whether the name, or a directory on the way to it, is one the run moved something from or to. */
+  const movedAbove = (path: string): boolean => aboveIn(renamed, path)
+  /**
+   * `path` with each of the run's own links on the way replaced by where it leads, and the last name's too when the
+   * call follows it (`follow`). A link made while the call was under way is left as it is named, and so is one at or
+   * above `base`: the call began at that directory, wherever the link led when it was opened.
+   *
+   * smthrs-observe names an open directory as the run did (`opened`), not by where the name led. Only a link that was
+   * the first thing under its name says where: after another link or a moved directory, the name is left as it is.
+   */
+  const throughOwnLinks = (
+    path: string,
+    follow: boolean,
+    entered: number,
+    at: number,
+    base?: string,
+    opened = false
+  ): string => {
+    let current = path
+    for (let hop = 0; ownLinks.size > 0 && hop < maximumLinks; hop += 1) {
+      const slash = current.lastIndexOf("/")
+      const link = (slash <= 0 ? undefined : linkAbove(current.slice(0, slash))) ??
+        (follow && ownLinks.has(current) ? current : undefined)
+      if (link === undefined) return current
+      if (hop === 0 && base !== undefined && (link === base || base.startsWith(`${link}/`))) return path
+      const own = ownLinks.get(link)!
+      if (own.made >= entered || !built.has(NodePath.posix.dirname(link))) return path
+      if (opened && (!own.first || movedAbove(link))) return path
+      own.used = Math.max(own.used, at)
+      current = `${own.target}${current.slice(link.length)}`
+    }
+    return current
+  }
+  /**
+   * Where a link in `directory`, one the run made, leads when its text is `text`: `undefined` where the text alone
+   * does not say. `..` leads to the directory that holds this one while each it leaves is one the run made.
+   */
+  const leadsTo = (text: string, directory: string): string | undefined => {
+    let current = text.startsWith("/") ? "" : directory
+    for (const part of text.split("/")) {
+      if (part === "" || part === ".") continue
+      if (part !== "..") current += `/${part}`
+      else if (built.has(current)) current = NodePath.posix.dirname(current)
+      else return undefined
+    }
+    return current === "" ? undefined : current
+  }
+  const replaced = (path: string, entered: number): void => {
     notPlain.delete(path)
+    unlinkedOwn(path, entered)
     if (symlinks.delete(path)) transientLinks.add(path)
   }
   const madePlain = (path: string): void => {
@@ -1986,6 +2165,9 @@ const readTrace = (
   const buildFetched = new Map<Build, Set<string>>()
   /** Processes that are a tool with notes of its own ({@link bookkeeping}), each with its threads. */
   const noting = new Map<number, RegExp>()
+  /** Processes that are git asked what no commit changes ({@link asksGitSetup}), and the paths they checked. */
+  const gitSetups = new Set<number>()
+  const gitSetupReads = new Map<string, number>()
   /** The first connection of each such build that a lockfile it had read pinned: who reached what. */
   const pinnedConnections = new Map<Build, string>()
 
@@ -2236,6 +2418,8 @@ const readTrace = (
   }
 
   const handle = (pid: number, name: string, body: string, result: string | undefined, entered: number): void => {
+    /** Where the call began, also when the step it is read for began later. */
+    const start = entered
     // A call spanning the seal can observe the later step. Keep it at the start of that window.
     if (after !== undefined && at > after) entered = Math.max(entered, after + 1)
     const cell = cells.get(pid)!
@@ -2243,12 +2427,12 @@ const readTrace = (
     const failed = result !== undefined && result.startsWith("-1 ")
     const errno = failed ? result.split(" ")[1]! : undefined
     // ENOTDIR says a name on the way is no directory. A call that asks for a directory at the end of its path (rmdir,
-    // unlinkat with AT_REMOVEDIR, chdir, an open with O_DIRECTORY) gets it from the last name too, which may be the
-    // file the run then reads: such a path is not known to be missing.
+    // unlinkat with AT_REMOVEDIR, chdir, an open with O_DIRECTORY, any call whose path ends in a slash or in `/.`)
+    // gets it from the last name too, which may be the file the run then reads: such a path is not known to be missing.
     const asksDirectory = name === "rmdir" || name === "chdir" ||
       (name === "unlinkat" && /AT_REMOVEDIR/.test(args[2] ?? "")) ||
       ((name === "open" || name === "openat" || name === "openat2") && /O_DIRECTORY/.test(body))
-    const gone = errno === "ENOENT" || (errno === "ENOTDIR" && !asksDirectory)
+    const gone = errno === "ENOENT" || (errno === "ENOTDIR" && !asksDirectory && !args.some(slashed))
     // An answer that starts with `?` is no answer: the thread ended inside the call.
     const ok = result !== undefined && !failed && !result.startsWith("?")
     // Every descriptor the tracer printed says what it named at that call.
@@ -2271,6 +2455,15 @@ const readTrace = (
       )
     }
 
+    /**
+     * A path a call named ({@link pathOf}), with its last name's link followed too when that is one of the run's own.
+     * The links on the way were followed when the path was read, and one left as it was named then stays so.
+     */
+    const followed = <Path extends string | undefined>(path: Path): Path =>
+      (path === undefined ? undefined : throughOwnLinks(path, true, start, at, NodePath.posix.dirname(path))) as Path
+    /** The directory an open descriptor stands for, as the run's own links led there when it was opened. */
+    const openedAs = (path: string | undefined): string | undefined =>
+      path === undefined ? undefined : throughOwnLinks(path, true, start, at, undefined, true)
     /** The absolute path an argument names from a directory, or `undefined` when it names none. */
     const pathOf = (argument: string | undefined, base: string | undefined): string | undefined => {
       if (argument === undefined || argument === "NULL") {
@@ -2288,14 +2481,18 @@ const readTrace = (
         refusals.add(`its trace holds a path that cannot be read: ${argument.slice(0, 80)}`)
         return undefined
       }
-      if (text.startsWith("/")) return viewed(pid, spelled(text), opened)
+      if (text.startsWith("/")) {
+        const path = viewed(pid, spelled(text), opened)
+        return path === undefined ? undefined : throughOwnLinks(path, false, start, at)
+      }
       // An empty path names the descriptor itself, which the run already opened.
       if (text === "") return base
       if (base === undefined) {
         refusals.add(`its trace does not say which directory ${JSON.stringify(text)} was read from`)
         return undefined
       }
-      return viewed(pid, spelled(`${base}/${text}`), opened)
+      const path = viewed(pid, spelled(`${base}/${text}`), opened)
+      return path === undefined ? undefined : throughOwnLinks(path, false, start, at, base)
     }
     /** The directory a descriptor argument stands for. */
     const baseOf = (argument: string | undefined): string | undefined => {
@@ -2305,7 +2502,7 @@ const readTrace = (
         if (named !== undefined) cell.path = named
         return cell.path
       }
-      return named
+      return openedAs(named)
     }
     /** Whether a path is one a build tool reads for its own bookkeeping, read by the tool itself. */
     const own = (path: string): boolean =>
@@ -2313,11 +2510,20 @@ const readTrace = (
     const saw = (path: string, follow = true): void => {
       if (hushed.has(pid)) return
       if (own(path)) return
+      if (
+        gitSetups.has(pid) &&
+        (gitHead.test(path) ||
+          (path.endsWith("/.git/objects") && /^(?:l?stat|statx|newfstatat|access|faccessat2?)$/.test(name)))
+      ) {
+        first(gitSetupReads, path, entered)
+        return
+      }
       const seen = follow ? found : unfollowed
       if (!seen.has(path)) (follow ? ended : endedUnfollowed).set(path, at)
       first(seen, path, entered)
     }
-    const looked = (path: string | undefined, follow = true): void => {
+    const looked = (given: string | undefined, follow = true, through = follow): void => {
+      const path = through ? followed(given) : given
       if (path === undefined || hushed.has(pid)) return
       if (!gone) saw(path, follow)
       else if (!own(path)) first(missing, path, entered)
@@ -2334,13 +2540,15 @@ const readTrace = (
     }
     /**
      * Notes a write. `creates` says the call would have made the name: when it
-     * finds nothing, the directory the name goes in is what was missing.
+     * finds nothing, the directory the name goes in is what was missing. `nothing` says the recorder saw no file at
+     * the name as the call began.
      */
     const wrote = (
       path: string | undefined,
       how: "made" | "emptied" | "changed" | "meta",
       creates = false,
-      fresh = how === "made"
+      fresh = how === "made",
+      nothing = false
     ): void => {
       if (path === undefined) return
       if (gone) {
@@ -2374,6 +2582,7 @@ const readTrace = (
       if (fresh && !made.has(path)) first(began, path, entered)
       if (creates && !fresh && how === "changed" && entered < (creating.get(path) ?? Infinity)) {
         creating.set(path, entered)
+        if (nothing) createdAt.set(path, entered)
       }
       if (how !== "changed") first(how === "made" ? made : emptied, path, at)
       if (how === "made") madePlain(path)
@@ -2394,16 +2603,26 @@ const readTrace = (
         removed.add(path)
         unbuilt(path)
         plainMade.delete(path)
-        replaced(path)
+        replaced(path, entered)
       }
     }
     /** Notes a link the run made: a name that leads elsewhere. */
     const linked = (path: string | undefined): void => {
+      const first = path !== undefined && !changed.has(path)
       wrote(path, "made", true)
       if (path === undefined || !ok) return
       symlinks.add(path)
       notPlain.add(path)
       plainMade.delete(path)
+      const directory = NodePath.posix.dirname(path)
+      // The text comes before the path among the arguments, so a call with a path has one.
+      const text = unquote(args[0]!)
+      if (text === undefined || !built.has(directory)) return
+      const target = leadsTo(text, directory)
+      // What the run made itself is read under any name without being an input.
+      if (target === undefined || built.has(target) || built.has(NodePath.posix.dirname(target))) return
+      ownLinks.set(path, { target, made: at, first, used: 0 })
+      ownLinkAbove.clear()
     }
     /** Notes a directory the run made. */
     const madeDirectory = (path: string | undefined): void => {
@@ -2573,11 +2792,13 @@ const readTrace = (
         const path = pathAt(row.dir, row.path)
         const flags = name === "creat" ? "O_WRONLY|O_CREAT|O_TRUNC" : given ?? args[row.flags!] ?? ""
         const creates = /O_CREAT/.test(flags)
+        const nothing = creates && flags.endsWith(`|${RecordedCalls.foundNothing}`)
         if (
           ok && opened?.startsWith("/") && path !== undefined && !pseudo(path) && !hushed.has(pid) &&
           !/O_WRONLY|O_TRUNC|O_TMPFILE|O_NOFOLLOW/.test(flags)
         ) {
-          opens.push([path, path, spelled(opened)])
+          const named = followed(path)
+          opens.push([named, named, spelled(opened)])
         }
         if (creates && /O_EXCL/.test(flags)) wrote(path, "made", true)
         else if (/O_TRUNC/.test(flags)) {
@@ -2587,15 +2808,17 @@ const readTrace = (
           wrote(path, "emptied", creates)
         } // Opened to write without reading, and not emptied: what was there stays under what the run writes. Where
         // the call could have made the file, only a pre-run measurement can establish what was there.
-        else if (/O_WRONLY/.test(flags)) wrote(creates ? path : foundFirst(path), "changed", creates)
-        // Opened to read, making it if need be, in a directory the run made: the directory held nothing when
+        else if (/O_WRONLY/.test(flags)) {
+          wrote(creates ? path : foundFirst(path), "changed", creates, false, nothing)
+        } // Opened to read, making it if need be, in a directory the run made: the directory held nothing when
         // it was made, so the run finds there only what it put there. The name is the run's own and nothing it
         // read, as a lock or a manifest a tool opens in its own new cache directory is.
         else if (creates && ok && path !== undefined && built.has(NodePath.posix.dirname(path))) {
           wrote(path, "made", true)
         } else {
           looked(path)
-          if (/O_RDWR/.test(flags)) wrote(path, "changed", creates)
+          // `flock` opens its lock file to read, and makes it: only the recorder saw that nothing was there.
+          if (nothing || /O_RDWR/.test(flags)) wrote(path, "changed", creates, false, nothing)
           // A lockfile a build tool read that nothing in the run had written says what the tool fetches.
           else if (ok && path !== undefined && !changed.has(path)) {
             const build = building.get(pid)
@@ -2605,7 +2828,7 @@ const readTrace = (
         return
       }
       case "chdir": {
-        const path = pathOf(args[0], cell.path)
+        const path = followed(pathOf(args[0], cell.path))
         looked(path)
         if (ok) cell.path = path
         return
@@ -2654,7 +2877,7 @@ const readTrace = (
         if (path !== undefined && !failed) {
           if ((renameEnds.get(path) ?? -1) > entered) refusals.add(racingExec)
           execEnds.set(path, at)
-          if (!hushed.has(pid)) first(started, path, entered)
+          if (!hushed.has(pid)) first(started, followed(path), entered)
           programs.set(pid, path.slice(path.lastIndexOf("/") + 1))
           // A process that goes on to run another program is that program from here on.
           const locked = words === undefined ? undefined : lockedKind(words, cwd, path)
@@ -2675,6 +2898,8 @@ const readTrace = (
           const kept = words === undefined ? undefined : bookkeeping(words, cwd, path)
           if (kept === undefined) noting.delete(pid)
           else noting.set(pid, kept)
+          if (words !== undefined && asksGitSetup(words, cwd, path)) gitSetups.add(pid)
+          else gitSetups.delete(pid)
           // A build tool finds its lockfile in the directory it starts in, or in one above it.
           const build = locked !== undefined || words === undefined ? undefined : lockedBuildInfo(words, cwd, path)
           if (build === undefined || cell.path === undefined) {
@@ -2689,9 +2914,7 @@ const readTrace = (
             const baseDir = cell.path
             const roots = [
               baseDir,
-              ...(build.directories ?? []).map((dir) =>
-                dir.startsWith("/") ? NodePath.posix.normalize(dir) : NodePath.posix.resolve(baseDir, dir)
-              )
+              ...(build.directories ?? []).map((dir) => NodePath.posix.resolve(baseDir, dir))
             ]
             const beside = (names: ReadonlyArray<string>): ReadonlySet<string> => {
               const paths = new Set<string>()
@@ -2736,17 +2959,22 @@ const readTrace = (
           if ((execEnds.get(to) ?? -1) > entered) refusals.add(racingExec)
           renameEnds.set(to, at)
         }
-        looked(from)
+        looked(from, true, false)
+        if (!linking && ok) {
+          if (from !== undefined) shifted.add(from)
+          if (to !== undefined) shifted.add(to)
+        }
         if (flags.includes("RENAME_EXCHANGE")) {
           // Each name now holds what the other held: both were read, both are written, and neither is gone.
-          looked(to)
+          looked(to, true, false)
           if (!ok || from === undefined || to === undefined) return
           const linkTarget = symlinks.has(to)
           // Neither name holds what the run made there any more.
           for (const path of [from, to]) {
             write(path)
+            unlinkedBelow(path, entered)
             unbuilt(path)
-            replaced(path)
+            replaced(path, entered)
             notPlain.add(path)
             plainMade.delete(path)
           }
@@ -2756,7 +2984,7 @@ const readTrace = (
           return
         }
         // A name there already stops the call: the run found it.
-        if (flags.includes("RENAME_NOREPLACE") && errno === "EEXIST") return looked(to)
+        if (flags.includes("RENAME_NOREPLACE") && errno === "EEXIST") return looked(to, true, false)
         if (!linking && ok && from !== undefined && to !== undefined && from !== to && !built.has(from)) {
           renamed.add(from)
           renamed.add(to)
@@ -2764,15 +2992,19 @@ const readTrace = (
         if (linking) {
           if (from !== undefined && ok) meta.add(from)
         } else wrote(from, "changed")
-        if (to !== undefined && ok) unbuilt(to)
+        if (!linking && ok && from !== undefined) unlinkedBelow(from, entered)
+        if (to !== undefined && ok) {
+          unlinkedBelow(to, entered)
+          unbuilt(to)
+        }
         wrote(to, "made", false, linking || flags.includes("RENAME_NOREPLACE"))
         if (!linking && to !== undefined && ok) {
-          replaced(to)
+          replaced(to, entered)
           notPlain.add(to)
         }
         if (ok && to !== undefined && linkSource) symlinks.add(to)
         if (!linking && to !== undefined) plainMade.delete(to)
-        if (!linking && ok && from !== undefined && to !== undefined && from !== to) carry(from, to, at)
+        if (!linking && ok && from !== undefined && to !== undefined && from !== to) carry(from, to, at, entered)
         return
       }
       case "sendto":
@@ -2840,7 +3072,7 @@ const readTrace = (
           refusals.add(cannotFollow(name))
         } else if (
           (name === "listxattr" || name === "llistxattr" || name === "listxattrat") &&
-          (errno === "ERANGE" || (ok && Number.parseInt(result ?? "0", 10) > 0))
+          (errno === "ERANGE" || (ok && Number.parseInt(result, 10) > 0))
         ) {
           refusals.add(cannotFollow(name))
         }
@@ -2870,6 +3102,7 @@ const readTrace = (
           if (!directory) unlinked.add(path)
           else if (!listed.has(path)) removedEmpty.add(path)
         }
+        if (directory && ok && path !== undefined) cleared.add(path)
         return wrote(path, "changed")
       }
       case "change": {
@@ -2965,6 +3198,7 @@ const readTrace = (
             built,
             aboveBuilt,
             removedEmpty,
+            cleared,
             plainMade
           ]
         ) paths.clear()
@@ -3109,6 +3343,7 @@ const readTrace = (
       const kept = start.thread ? noting.get(pid) : undefined
       if (kept === undefined) noting.delete(start.child)
       else noting.set(start.child, kept)
+      gitSetups.delete(start.child)
     }
     if (detached) {
       cutOff(pid, { at: entered, text: rest })
@@ -3150,11 +3385,15 @@ const readTrace = (
   // trace line numbers. An O_RDWR|O_CREAT that starts and ends on one line is
   // itself a lookup, not evidence that the file was present before that call.
   const possiblyCreated = new Set<string>()
+  const createdNew = new Set<string>()
   for (const [path, start] of creating) {
     if (
       (found.has(path) || unfollowed.has(path)) &&
       (ended.get(path) ?? Infinity) >= start && (endedUnfollowed.get(path) ?? Infinity) >= start
-    ) possiblyCreated.add(path)
+    ) {
+      possiblyCreated.add(path)
+      if (createdAt.get(path) === start) createdNew.add(path)
+    }
   }
   // Every traced run starts a program, so a trace without a line is not a run's trace.
   if (root === undefined) refusals.add("its trace is empty")
@@ -3200,6 +3439,8 @@ const readTrace = (
     made,
     exclusive: began,
     ...(possiblyCreated.size === 0 ? {} : { possiblyCreated }),
+    ...(createdNew.size === 0 ? {} : { createdNew }),
+    ...gitSetupFields(gitSetupReads),
     required,
     transientLinks,
     renamed,
@@ -3210,6 +3451,7 @@ const readTrace = (
     removed,
     ...(unlinked.size === 0 ? {} : { unlinked }),
     ...(removedEmpty.size === 0 ? {} : { removedEmpty }),
+    ...(cleared.size === 0 ? {} : { cleared: new Set([...cleared].filter((path) => !aboveIn(shifted, path))) }),
     fetched,
     refusals: [...refusals],
     outside: [...outside],
@@ -3481,6 +3723,9 @@ export const servedBy = (
     made: whole.made,
     exclusive: whole.exclusive,
     possiblyCreated: whole.possiblyCreated,
+    createdNew: whole.createdNew,
+    gitHeads: whole.gitHeads,
+    gitSetupReads: whole.gitSetupReads,
     required: whole.required,
     transientLinks: whole.transientLinks,
     renamed: whole.renamed,
@@ -3540,6 +3785,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   const unfollowed = joined((trace) => trace.unfollowed ?? new Map())
   const stated = united((trace) => trace.stated)
   const statedUnfollowed = united((trace) => trace.statedUnfollowed)
+  const gitSetupReads = joined((trace) => trace.gitSetupReads ?? trace.gitHeads ?? new Map())
   const meta = united((trace) => trace.meta)
   // A name a program took away unseen is one the run never looked at either, or it is the run's by its own line.
   const unlinked = new Set(
@@ -3560,7 +3806,7 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
   return {
     ...own,
     // A continuation does not preserve when its writes happened relative to the consumer's rmdir.
-    ...(served.length === 0 ? {} : { removedEmpty: undefined }),
+    ...(served.length === 0 ? {} : { removedEmpty: undefined, cleared: undefined }),
     started: joined((trace) => trace.started),
     found: joined((trace) => trace.found),
     ...(unfollowed.size === 0 ? {} : { unfollowed }),
@@ -3574,6 +3820,8 @@ export const withServed = (own: Trace, served: ReadonlyArray<Trace>): Trace => {
     exclusive: joined((trace) => trace.exclusive ?? new Map()),
     // Interleaved traces do not establish which lookup came first.
     possiblyCreated: served.length === 0 ? own.possiblyCreated : undefined,
+    createdNew: served.length === 0 ? own.createdNew : undefined,
+    ...gitSetupFields(gitSetupReads),
     required: joined((trace) => trace.required ?? new Map()),
     transientLinks: united((trace) => trace.transientLinks),
     renamed: united((trace) => trace.renamed),
@@ -3637,6 +3885,17 @@ export const defaultIo: Io = {
   }
 }
 
+/**
+ * How a status reader answers `undefined` for a missing path, for those that can: an error costs far more than the
+ * answer ({@link onceEach}). Held by the reader itself, so reads that replace `lstat` are asked with their own.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const withoutError = new WeakMap<Io["lstat"], (path: string) => NodeFs.Stats | undefined>([
+  [defaultIo.lstat, (path) => NodeFs.lstatSync(path, { throwIfNoEntry: false })]
+])
+
 /** One block of a file being digested: the reads are synchronous, so every file shares it. */
 const block = Buffer.allocUnsafe(1024 * 1024)
 
@@ -3683,11 +3942,45 @@ const absent = "-"
 /** Sentinel for a file the run found and changed whose prior bytes were not measured: never matches any real state. */
 const unmeasured = "?"
 
+/** A repository's `HEAD` that names a commit and no branch, whichever commit: what {@link asksGitSetup} saw of it. */
+const detached = "h:detached"
+
+/** Whether the `HEAD` at a path names a commit and no branch. */
+const isDetached = (path: string, io: Io): boolean => {
+  try {
+    const stats = io.lstat(path)
+    return stats.isFile() && stats.size <= 65 &&
+      /^(?:[0-9a-f]{40}|[0-9a-f]{64})\n?$/.test(io.readFile(path).toString("latin1"))
+  } catch {
+    return false
+  }
+}
+
 /**
  * What stands for the state of a name the run took away without looking at it: a name that is no directory,
  * whatever it holds. `unlink` succeeds on any such name, and the run read nothing of it.
  */
 const nameOnly = "*"
+
+/**
+ * What starts the state of a directory measured before the run ({@link foundAs}), before the digest of its entries.
+ * It stands only for a directory the run removed name by name ({@link Trace.cleared}).
+ */
+const listedBefore = "d:"
+
+/**
+ * What a path holds just before a run that an earlier run changed it in: its state, and for a directory the names
+ * and types in it too. A build that starts with `rm -rf dist` lists `dist` and removes what is there, and a step
+ * before it leaves the same `dist` again.
+ *
+ * @category measuring
+ * @since 1.0.0
+ */
+export const foundAs = (path: string, measured: (path: string) => string, io: Io = defaultIo): string => {
+  const state = measured(path)
+  const digest = state === "d" ? listing(path, [], io, io.mounts?.() ?? []) : undefined
+  return digest === undefined ? state : `${listedBefore}${digest}`
+}
 
 /** Truncation followed this path to a regular file. A new symlink could be dangling or lead to a directory. */
 const regularOnly = "f:*"
@@ -3702,11 +3995,13 @@ const unread = (state: string): boolean => state.charCodeAt(0) === 33
  * The state a row holds for a path the run found and then changed, from what was measured there before the run
  * (`before`) and what the run left (`state`). `?`, which nothing matches, stands where the measurement cannot
  * hold the path as the run found it: nothing was there, though the run found something; it could not be read; it
- * was a directory or a symbolic link, whose prior contents or target cannot be measured after replacement;
+ * was a directory not known to be {@link Trace.cleared}, or a symbolic link, whose prior contents or target cannot
+ * be measured after replacement;
  * or the run listed entries whose prior types and names are unknown.
  */
 const priorOf = (before: string, listed: boolean): string =>
-  before === absent || unread(before) || listed || before === "d" || before.startsWith("l:") ?
+  !before.startsWith(listedBefore) &&
+    (before === absent || unread(before) || listed || before === "d" || before.startsWith("l:")) ?
     unmeasured :
     before
 
@@ -4485,14 +4780,14 @@ const onceEach = (io: Io): Io & { readonly status: (path: string) => NodeFs.Stat
     NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined
   >()
   const listed = new Map<string, ReadonlyArray<string>>()
-  const host = io.lstat === defaultIo.lstat
+  const quietly = withoutError.get(io.lstat)
   const ask = (
     path: string
   ): NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined => {
     if (seen.has(path)) return seen.get(path)
     let stats: NodeFs.Stats | { readonly missing: unknown } | { readonly failed: unknown } | undefined
     try {
-      stats = host ? NodeFs.lstatSync(path, { throwIfNoEntry: false }) : io.lstat(path)
+      stats = quietly === undefined ? io.lstat(path) : quietly(path)
     } catch (cause) {
       stats = codeOf(cause) === "ENOENT" ? { missing: cause } : { failed: cause }
     }
@@ -4579,6 +4874,11 @@ export const observe = (
     /** The temporary directories, by their real paths: what a run left there is kept with what it left in the workspace. */
     readonly temporary?: ReadonlyArray<string> | undefined
     /**
+     * Given when the workspace's `.git` is the run's own, as a machine's is: what sets that repository up is then
+     * kept ({@link setupName}), unless this says why one of its files, or the target of a link there, may not be.
+     */
+    readonly ownStore?: ((name: string, text: string) => string | undefined) | undefined
+    /**
      * The directories the run found in place of the host's own, each with where it really is: a run on a machine
      * finds the machine's temporary directory at `/tmp`. A path the run named under one is read where it is.
      */
@@ -4606,6 +4906,12 @@ export const observe = (
      * Returns undefined outside those trees or when an earlier step could have changed the input.
      */
     readonly before?: ((path: string) => string | undefined) | undefined
+    /**
+     * The real paths of the directories nothing but the run could write in while it ran: those of a machine of its
+     * own, where no step before it had left a program running. What the recorder saw there as a call began holds for
+     * the call. Machines share every other directory, as `/var/tmp`, and run at once.
+     */
+    readonly apart?: ReadonlyArray<string> | undefined
     /** Whether the run left a program running when its command ended ({@link Record.running}). */
     readonly running?: boolean | undefined
     /** The steps whose programs were running while it ran, with their records' ids ({@link Record.served}). */
@@ -4637,7 +4943,7 @@ export const observe = (
   /** The files of the workspace the run read that hold each variable's name. */
   const naming = new Map<string, Array<string>>()
   const namesHeld = heldNames(variableNames)
-  const sourceReads = EnvironmentReads.collect(variableNames)
+  const sourceReads = EnvironmentReads.collect(variableNames, undefined, EnvironmentReads.perRun)
   // heldNames also matches names with a zero byte between characters.
   const overlap = variableNames.reduce((length, name) => Math.max(length, 2 * name.length - 2), 0)
   const beyond = options.outside?.using?.(io) ?? options.outside ?? ((path: string): string => measure(path, io))
@@ -4647,11 +4953,13 @@ export const observe = (
    * (every file is searched, and `used` leaves those out after) until there is enough to search to ask git first.
    */
   let telling: ReadonlySet<string> | undefined
+  const asData = (variables?.readAsData ?? []).map((path) => NodePath.posix.join(options.root, path))
+  const isData = (path: string): boolean => asData.some((directory) => under(path, directory))
   /** Measures a path, and looks for the variables' names in a file of the workspace as it is read. */
   const measured = (path: string): string =>
     !under(path, options.root)
       ? beyond(path)
-      : sourceReads.complete() || (telling?.has(path) === false && !EnvironmentReads.isSource(path))
+      : sourceReads.complete()
       ? measure(path, io)
       : measure(path, {
         ...io,
@@ -4659,16 +4967,23 @@ export const observe = (
           // Capture the exact bytes being hashed. Static accesses in installed
           // tools and in files labeled as data are still dependencies.
           const source = EnvironmentReads.isSource(file)
+          const whole = source && sourceReads.wants(file)
+          // What an installed file that is no source spells counts only beside a source that may read any name.
+          const seek = source || !isData(path) ? sourceReads.seeker(file) : undefined
+          // Once a source may read any name, every name but those sought is held already.
+          const named = !source && telling?.has(path) !== false && !sourceReads.anyName()
+          if (!whole && !named && seek === undefined) return digestOf(file, io)
           const parts: Array<Buffer> = []
           let bytesRead = 0
           const found = new Set<string>()
           let tail = ""
           const scan = (bytes: Buffer): void => {
-            if (source) {
+            seek?.(bytes)
+            if (whole) {
               bytesRead += bytes.length
               if (bytesRead <= EnvironmentReads.sourceLimit) parts.push(Buffer.from(bytes))
-              return
             }
+            if (!named) return
             const text = tail + bytes.toString("latin1")
             for (const name of namesHeld(text)) found.add(name)
             tail = overlap === 0 ? "" : text.slice(-overlap)
@@ -4682,9 +4997,11 @@ export const observe = (
             }
             digest = createHash("sha256").update(data).digest("hex")
           }
-          if (source) {
-            if (bytesRead > EnvironmentReads.sourceLimit) sourceReads.uncertain()
-            else sourceReads.source(file, parts.length === 1 ? parts[0]! : Buffer.concat(parts), digest)
+          seek?.()
+          if (whole) {
+            if (bytesRead <= EnvironmentReads.sourceLimit) sourceReads.source(file, Buffer.concat(parts), digest)
+            else if (seek === undefined) sourceReads.uncertain()
+            else sourceReads.tooLarge()
           }
           for (const name of found) {
             const files = naming.get(name)
@@ -5013,10 +5330,20 @@ export const observe = (
   const truncated = new Set<string>()
   const renamedOver = new Set<string>()
   const contentReads = new Set<string>()
+  // What the run found under one name of a file is not said by its calls on another: `spelling` holds the one name it
+  // gave each path, which a mount can show at another place (`/tmp/x` on a machine with a `/tmp` of its own), and
+  // `aliased` the paths it reached by two names or through a link. Only a name in `createdNew` is asked about.
+  const spelling = new Map<string, string>()
+  const aliased = new Set<string>()
+  const called = (path: string, raw: string): void => {
+    if (trace.createdNew === undefined) return
+    if (path !== placed(raw) || (spelling.get(path) ?? raw) !== raw) aliased.add(path)
+    else spelling.set(path, raw)
+  }
   const events: Array<
     readonly [
       at: number,
-      kind: "found" | "name" | "missing" | "made" | "emptied" | "listed" | "walk" | "required",
+      kind: "found" | "gitStore" | "name" | "missing" | "made" | "emptied" | "listed" | "walk" | "required",
       path: string
     ]
   > = []
@@ -5024,6 +5351,21 @@ export const observe = (
   // What the run found of its own after it made it is its own already.
   for (const [path, at] of trace.found) {
     if (!(ownName(path) && trace.made.get(path)! < at)) events.push([at, "found", path])
+  }
+  // Git asked for its setup sees no more of the workspace's own HEAD than that it names no branch, as long as the run
+  // left the file alone. Any other HEAD it opened is a file it read, in its place among what the run did.
+  const head = `${options.root}/.git/HEAD`
+  const setup = trace.gitSetupReads ?? trace.gitHeads
+  const askedOfHead = setup?.has(head) === true && !trace.changed.has(head) && isDetached(head, io) &&
+    io.lstat(NodePath.posix.dirname(head)).isDirectory() && io.lstat(head).ctimeMs < options.startedMs
+  // Git also checks that its alternate object store exists. A new loose
+  // object can add a fanout directory without affecting that answer.
+  const stores = new Set<string>()
+  for (const [path, at] of setup ?? []) {
+    if (path.endsWith("/.git/objects")) {
+      stores.add(path)
+      events.push([at, "gitStore", path])
+    } else if (path !== head || !askedOfHead) events.push([at, "found", path])
   }
   for (const [path, at] of trace.unfollowed ?? []) events.push([at, "name", path])
   for (const [path, at] of trace.missing) events.push([at, "missing", path])
@@ -5055,6 +5397,7 @@ export const observe = (
       }
       const ended = walkResolved(walk)
       if (walk.reads && walk.opened !== undefined) contentReads.add(placed(spelled(walk.opened)))
+      if (walk.opened !== undefined) aliased.add(placed(spelled(walk.opened)))
       // The kernel names the file the call opened: a walk that ended elsewhere did not see the run's file system.
       if (walk.opened !== undefined && (ended === undefined || placed(ended) !== placed(spelled(walk.opened)))) {
         refusal ??= `its trace does not say where ${walk.path} led`
@@ -5070,6 +5413,14 @@ export const observe = (
     // leads somewhere the run never looked.
     const path = kind === "made" || kind === "missing" || kind === "name" ? named(raw) : resolve(raw, [], true)
     if (path === undefined || !visible(path)) continue
+    called(path, raw)
+    if (kind === "gitStore") {
+      touch(path, "found")
+      continue
+    }
+    // Compare resolved names so an ordinary reader through a symlink
+    // still observes the directory count, whichever reader ran first.
+    stores.delete(path)
     if (kind === "found") contentReads.add(path)
     if (kind === "required") {
       if (!entries.has(path)) truncated.add(path)
@@ -5106,6 +5457,8 @@ export const observe = (
     }
   }
   for (const [raw, path, real] of writtenPaths()) {
+    called(path, raw)
+    if (real !== path) aliased.add(real)
     noteWritten(path, raw)
     // Making a name writes the name: a link the run made leads to a file the run may never have written.
     if (real !== path) {
@@ -5184,6 +5537,12 @@ export const observe = (
       if (path !== undefined) paths.add(path)
     }
   }
+  /** The directories the run removed name by name ({@link Trace.cleared}). */
+  const clearedNames = new Set<string>()
+  for (const raw of trace.cleared ?? []) {
+    const path = pseudo(raw) || tooLong(raw) ? undefined : named(raw)
+    if (path !== undefined) clearedNames.add(path)
+  }
   // A successful first rmdir proves emptiness only when no descendant or ancestor write could hide an earlier
   // entry. Alias rewrites, mount namespaces and another producer's outputs leave such a preimage unverified.
   const emptyBefore = new Set<string>()
@@ -5197,7 +5556,7 @@ export const observe = (
         !takenAway.has(raw) || named(raw) !== raw || resolve(raw) !== raw
       ) continue
       const measured = options.found?.get(raw)
-      if (measured !== undefined && measured !== "d") continue
+      if (measured !== undefined && measured !== "d" && !measured.startsWith(listedBefore)) continue
       let parent = NodePath.posix.dirname(raw)
       while (parent !== "/" && !touched.has(parent)) parent = NodePath.posix.dirname(parent)
       if (parent === "/") emptyBefore.add(raw)
@@ -5311,8 +5670,18 @@ export const observe = (
   const stats: Array<NonNullable<Record["stats"]>[number]> = []
   // Only a pristine source tree can prove absence outside the workspace. In particular, the
   // machine's copied home starts from its template. A host probe alone cannot make that promise.
-  const absentBeforeCreate = (path: string): boolean => {
+  // What the recorder saw as the open began needs neither: a step before this one may have written the name, or left
+  // no account of what it wrote. It looks before the open, so nothing else may write there in between, and it says
+  // nothing of what the run did before under another name of the file.
+  const absentBeforeCreate = (path: string, name: string): boolean => {
     const prior = options.found?.get(path)
+    if (
+      trace.createdNew?.has(name) === true && !aliased.has(path) &&
+      options.apart?.some((directory) => under(path, directory)) === true
+    ) {
+      return (prior ?? absent) === absent
+    }
+    if (producerOf(path) !== undefined) return false
     return prior === undefined ? options.before?.(path) === absent : prior === absent && under(path, options.root)
   }
   const temporary = options.temporary ?? []
@@ -5320,6 +5689,8 @@ export const observe = (
   // What the run made is no input of it, so it is left out before the paths are put in order: an install makes
   // hundreds of thousands, and ordering them all took about two seconds.
   const inputs: Array<string> = []
+  // A program that read the file is held to all it holds, by the row it has below.
+  if (askedOfHead && visible(head) && !entries.has(head)) reads.push([inside(head), detached])
   for (const [path, entry] of entries) if (entry.first !== "made" && visible(path)) inputs.push(path)
   for (const path of inputs.sort(byCodeUnit)) {
     const entry = entries.get(path)!
@@ -5345,20 +5716,22 @@ export const observe = (
     // could read with rights the build does not have, a failure of the disk. The state would say only that, for
     // every content the file may hold.
     if (unread(state)) return { refusal: unreadable(inside(path), state) }
+    const name = spelling.get(path) ?? path
     // O_CREAT can open an existing file. A later lookup (including fstat on the returned descriptor)
-    // saw the run's own file only if the pre-run tree proves absence and no producer supplied it.
+    // saw the run's own file only if the recorder saw nothing there, or the pre-run tree proves absence and no
+    // producer supplied it.
     if (
-      entry.first === "found" && entry.changed && trace.possiblyCreated?.has(path) &&
-      producerOf(path) === undefined &&
+      entry.first === "found" && entry.changed && trace.possiblyCreated?.has(name) &&
       (state === absent
-        ? trace.removed.has(path)
+        ? trace.removed.has(name)
         : state.startsWith("f:") && !takenAway.has(path) && !movedNames.has(path) &&
           !trace.transientLinks?.size && !entry.made && !entry.listed) &&
-      absentBeforeCreate(path)
+      absentBeforeCreate(path, name)
     ) {
       // The command can inspect or append to an existing file. Even bytes identical to the
-      // output would be a different input on the next run. Only absence can match.
-      reads.push([inside(path), absent])
+      // output would be a different input on the next run. Only absence can match. A file the run left there has a
+      // third state, so that a run that finds it measures it first and is held to what it found.
+      reads.push(state === absent ? [inside(path), absent] : [inside(path), absent, absent])
       continue
     }
     if (entry.first === "missing") {
@@ -5392,6 +5765,7 @@ export const observe = (
     // there can never have a preimage of absent.
     const preimage = () => {
       const prior = options.found?.get(path) ?? (place === undefined ? options.before?.(path) : undefined)
+      if (prior?.startsWith(listedBefore) === true && (place !== undefined || !clearedNames.has(path))) return "d"
       return prior === absent ? undefined : prior
     }
     const before = !entry.changed || steady
@@ -5412,29 +5786,25 @@ export const observe = (
       given.push(prior === undefined ? [inside(path), state, place] : [inside(path), state, place, prior])
     } else reads.push(prior === undefined ? [inside(path), state] : [inside(path), state, prior])
     if (statTargets.has(path) && !entry.changed && !entry.meta) {
-      try {
-        const rawStats = io.lstat(path)
-        stats.push([inside(path), rawStats.mode & 0o7777, rawStats.isDirectory() ? -1 : rawStats.nlink])
-      } catch {
-        return { refusal: `${inside(path)} cannot be inspected now` }
-      }
+      // The state above came from this same status: each path is asked for once.
+      const rawStats = io.lstat(path)
+      stats.push([inside(path), rawStats.mode & 0o7777, rawStats.isDirectory() ? -1 : rawStats.nlink])
     }
     if (knownEmpty) {
       lists.push([inside(path), emptyDigest, []])
       continue
     }
     const ignoredChildren = (directory: string): ReadonlyArray<string> => {
-      const declared = (options.ignore ?? []).flatMap((ignoredPath) => {
+      const declared = options.ignore.flatMap((ignoredPath) => {
         const clean = NodePath.posix.normalize(ignoredPath)
         if (clean === "/" || NodePath.posix.dirname(clean) !== directory) return []
-        const name = NodePath.posix.basename(clean)
-        return name !== "" && !visible(`${directory}/${name}`) ? [name] : []
+        return [NodePath.posix.basename(clean)]
       })
-      return [...namesIn(directory, io).filter((name) => !visible(`${directory}/${name}`)), ...declared]
+      return [...namesIn(directory, io), ...declared].filter((name) => !visible(`${directory}/${name}`))
     }
     if (!entry.listed) {
       if (
-        state === "d" && path !== "/" &&
+        state === "d" && path !== "/" && !stores.has(path) &&
         (path === options.root || under(path, options.root) ||
           (!under(options.root, path) && !temporary.some((dir) => under(dir, path))))
       ) {
@@ -5537,16 +5907,17 @@ export const observe = (
   }
   /** The variables the run could have used, each with what it held. */
   const used = (given: Variables): ReadonlyArray<readonly [string, string]> => {
+    const perRun = new Set(EnvironmentReads.perRun)
     const names = new Set(given.shown)
+    /** The names whose values show. */
+    const values = new Set(given.shown)
     for (const name of sourceReads.finish()) names.add(name)
     const command = EnvironmentReads.commandNames(given.text)
     for (const name of variableNames) if (command.has(name)) names.add(name)
     // A name in a file git leaves out, such as an installed tool, says nothing: many tools hold names they never
     // act on. Nor does one in a file the run reads as data, such as a workflow that names what its runner sets. A
     // name in the rest of the workspace's own text is the run's to read.
-    const data = (given.readAsData ?? []).map((path) => NodePath.posix.join(options.root, path))
-    const holders = [...new Set([...naming.values()].flat())]
-      .filter((file) => !data.some((directory) => under(file, directory)))
+    const holders = [...new Set([...naming.values()].flat())].filter((file) => !isData(file))
     const left = holders.length === 0 || telling !== undefined
       ? new Set<string>()
       : (given.ignored ?? ignoredByGit(options.root))(holders)
@@ -5560,7 +5931,10 @@ export const observe = (
     // A value in a file the run wrote and left. What a locked install fetched is fixed by a lockfile, not by the run.
     const sought = variableNames.flatMap((name) => {
       const value = given.values[name]
-      return names.has(name) || value === undefined || value.length < minimumValueLength ? [] : [[name, value] as const]
+      return (names.has(name) && (values.has(name) || !perRun.has(name))) || value === undefined ||
+          value.length < minimumValueLength
+        ? []
+        : [[name, value] as const]
     })
     // A file smaller than every value, or no file, holds none of them, and is not read.
     const fewest = Math.min(...sought.map(([, value]) => fewestBytes(value)))
@@ -5573,10 +5947,15 @@ export const observe = (
         data = io.readFile(path)
       } catch {
         // A file that cannot be read may hold any of them.
-        for (const [name] of sought) names.add(name)
+        for (const [name] of sought) values.add(name)
         break
       }
-      for (const [name, value] of sought) if (bytesHoldValue(data, value)) names.add(name)
+      for (const [name, value] of sought) if (bytesHoldValue(data, value)) values.add(name)
+    }
+    for (const name of values) names.add(name)
+    // What kept one of these may have kept the whole environment, and the shortest are not looked for by value.
+    if (sourceReads.anyName() && [...perRun].some((name) => values.has(name))) {
+      for (const name of variableNames) if (perRun.has(name)) names.add(name)
     }
     return [...names].sort(byCodeUnit).map((name) => [name, heldAs(given.values[name])] as const)
   }
@@ -5644,8 +6023,20 @@ export const observe = (
         if (outside.length > limits.outside) return { refusal: "it left too many files outside the workspace to keep" }
         continue
       }
-      if (under(path, `${options.root}/.git`)) return { refusal: `it wrote ${name}, in the repository's own store` }
       const stats = io.lstat(path)
+      if (under(path, `${options.root}/.git`)) {
+        // Git holds a lock while it writes: one left behind would stop every later write.
+        if (options.ownStore === undefined || !setupName(name) || name === ".git/config.lock") {
+          return { refusal: `it wrote ${name}, in the repository's own store` }
+        }
+        const text = stats.isSymbolicLink()
+          ? io.readlink(path)
+          : stats.isFile()
+          ? io.readFile(path).toString("utf8")
+          : undefined
+        const refusal = text === undefined ? undefined : options.ownStore(name, text)
+        if (refusal !== undefined) return { refusal }
+      }
       if (stats.isSymbolicLink()) {
         const target = NodePath.posix.resolve(NodePath.posix.dirname(path), io.readlink(path))
         if (keptAs(target) === undefined && wrote(target, touched)) {
@@ -5660,7 +6051,7 @@ export const observe = (
         try {
           // Listed anew: a child that appeared while the reads were measured is not in what is kept.
           for (const child of (options.io ?? defaultIo).readdir(path)) {
-            const childPath = path === "/" ? `/${child}` : `${path}/${child}`
+            const childPath = NodePath.posix.join(path, child)
             if (visible(childPath) && !survivorSet.has(childPath)) {
               incomplete = true
               break
@@ -5743,17 +6134,34 @@ export const putBackTimes = (times: ReadonlyArray<bigint>, after: bigint, now: b
 }
 
 /**
- * Whether a name in a kept archive may be put back: a path inside the
- * workspace, written from its root in one spelling and never in a `.git`
- * directory at any depth, or an absolute path under one of the temporary
- * directories.
+ * Whether a name is a file that sets a repository up: its configuration, its
+ * hooks, or what is in `.git/info`. None of them moves a branch, a tag or the
+ * index. A hook installer writes these from a package's `prepare` script, in every
+ * install: husky sets `core.hooksPath`, `simple-git-hooks` and Lefthook write
+ * into `.git/hooks`.
  *
  * @category recording
  * @since 1.0.0
  */
-export const keptName = (name: string, temporary: ReadonlyArray<string>): boolean => {
+export const setupName = (name: string): boolean =>
+  /^\.git\/(?:config(?:\.lock)?|hooks|(?:hooks|info)\/.+)$/.test(name) &&
+  !name.split("/").slice(1).some((part) => part === "" || part === "." || part === ".." || part === ".git")
+
+/**
+ * Whether a name in a kept archive may be put back: a path inside the
+ * workspace, written from its root in one spelling and never in a `.git`
+ * directory at any depth, or an absolute path under one of the temporary
+ * directories. With `ownStore`, the workspace is a machine's: git run in it
+ * is a step's own, which had what the archive holds when it was made, so
+ * what sets its repository up is put back too ({@link setupName}).
+ *
+ * @category recording
+ * @since 1.0.0
+ */
+export const keptName = (name: string, temporary: ReadonlyArray<string>, ownStore = false): boolean => {
   const parts = name.split("/")
   if (name === "" || name.includes("\0") || parts.includes("..")) return false
+  if (ownStore && setupName(name)) return true
   // No `.`: `./.git/hooks/x` is in the repository's store under another spelling. No `.git` at any depth: a
   // nested repository's store runs what is put in it as the outer one's does.
   if (!name.startsWith("/")) return !parts.some((part) => part === "" || part === "." || part === ".git")
@@ -5899,6 +6307,11 @@ export const changed = (
     stored.left === true && (path.startsWith("/") || heldCreated(path) === false)
   for (const [path, state, other] of cheapestFirst(stored.reads, absolute, io, own)) {
     const abs = absolute(path)
+    // No step leaves a file in the repository's own store, so the one on disk is the one a run would open.
+    if (state === detached) {
+      if (isDetached(abs, io)) continue
+      return `${path} changed`
+    }
     if (view === undefined) {
       const now = measured(abs)
       if (
@@ -5906,14 +6319,16 @@ export const changed = (
           ? same(now, state)
           : other === absent
           ? now === absent || (same(now, state) && leftover(path))
+          : other.startsWith(listedBefore)
+          ? foundAs(abs, () => now, io) === other
           : matchesPrior(now, other)
       ) continue
       if (now === absent) return `${path} is gone`
       if (other === absent && stored.made?.includes(path) === true && heldCreated(path) === true) {
         return `${path}, which the run made, is in the commit now`
       }
-      // A row with a third state is of a path the run wrote: one it left gone was there when the run found it.
-      return state === absent && other === undefined ? `${path} now exists` : `${path} changed`
+      // A path absent both before and after the run is new. A removed input that reappears changed.
+      return state === absent && (other ?? absent) === absent ? `${path} now exists` : `${path} changed`
     }
     const diskNow = measured(abs)
     const virtNow = view.measure(abs)
@@ -6028,11 +6443,8 @@ export const changed = (
     place: number
   ): boolean | undefined => {
     for (const [gPath, gState, , gPrior] of stored.given ?? []) {
-      if (gPath === childRel) {
-        const effective = gPrior ?? gState
-        if (effective === "d") return true
-        if (effective !== absent && effective !== unmeasured && !unread(effective)) return false
-      }
+      // The checks above passed, so the row's own state is what the producer leaves there: something that was read.
+      if (gPath === childRel) return (gPrior ?? gState) === "d"
     }
     if (stored.lists.some(([lPath]) => lPath === childRel)) return true
     const prefix = `${childRel}/`
@@ -6068,7 +6480,7 @@ export const changed = (
       continue
     }
     for (const ownName of ownNames) {
-      const childRel = path === "." ? ownName : path === "/" ? `/${ownName}` : `${path}/${ownName}`
+      const childRel = ObservedOverlay.childRecPath(path, ownName)
       if (view.isOmitted(childRel)) return `${path} cannot be verified`
       if (
         view.hasEntry(childRel) && !givenPaths.has(childRel) &&
@@ -6086,21 +6498,23 @@ export const changed = (
       if (diskCount !== count) {
         // A producer may have touched an existing directory (e.g. chmod .) and added children.
         // Before restore, only absent directories from the very same run can explain the deficit.
+        // Another process can remove or replace the directory as it is counted: no count, or children the overlay
+        // never added, is a mismatch too.
         const mismatch = `${path} gained or lost a subdirectory`
-        if (diskCount === undefined || diskCount > count || overlay === undefined) return mismatch
-        let missing = count - diskCount
+        let missing = count - Number(diskCount)
+        if (!(missing >= 0)) return mismatch
         const ignored = new Set(excluded)
-        for (const name of overlay.childrenByDir.get(path) ?? []) {
+        for (const name of new Set(overlay!.childrenByDir.get(path))) {
           if (ignored.has(name)) continue
-          const child = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
-          if (overlay.entries.get(child) !== "d") continue
+          const child = ObservedOverlay.childRecPath(path, name)
+          if (overlay!.entries.get(child) !== "d") continue
           const state = measured(absolute(child))
           if (state === "d") continue
-          const owner = overlay.owners.get(child)
-          const expected = owner === undefined ? undefined : fromExpected.get(owner[0])
+          const [label, ids] = overlay!.owners.get(child)!
+          const expected = fromExpected.get(label)
           if (
-            state !== absent || view.isDeleted(child) || owner === undefined || expected === undefined ||
-            !owner[1].has(expected) || answered(owner[0])?.has(expected) !== true
+            state !== absent || view.isDeleted(child) || expected === undefined ||
+            !ids.has(expected) || answered(label)?.has(expected) !== true
           ) return mismatch
           missing -= 1
         }
@@ -6108,14 +6522,14 @@ export const changed = (
       }
     }
     for (const [name, place] of added) {
-      const child = directory === "/" ? `/${name}` : `${directory}/${name}`
-      const childRel = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
-      const virtState = view.measure(child)
-      if (virtState === ObservedOverlay.unverified) return `${childRel} cannot be verified`
+      const child = NodePath.posix.join(directory, name)
+      const childRel = ObservedOverlay.childRecPath(path, name)
+      // The count above looked at every such child in the view, so each can be verified here.
+      const virtState = view.measure(child) as string
       if (virtState === absent || unread(virtState)) return `${childRel} is gone`
       if (present(child, io)) {
         const diskState = measured(child)
-        if (diskState === absent || unread(diskState)) return `${childRel} is gone`
+        if (unread(diskState)) return `${childRel} is gone`
         if ((diskState === "d") !== (virtState === "d")) return `${path} gained or lost a subdirectory`
       }
       if (!again(place)) {
@@ -6144,7 +6558,7 @@ export const changed = (
       continue
     }
     for (const ownName of ownNames) {
-      const childRel = path === "." ? ownName : path === "/" ? `/${ownName}` : `${path}/${ownName}`
+      const childRel = ObservedOverlay.childRecPath(path, ownName)
       if (view.isOmitted(childRel)) return `${path} cannot be verified`
       if (
         view.hasEntry(childRel) && !givenPaths.has(childRel) &&
@@ -6165,7 +6579,7 @@ export const changed = (
     }
     for (const [name, , type] of added) {
       const child = NodePath.posix.join(directory, name)
-      const childRel = path === "." ? name : path === "/" ? `/${name}` : `${path}/${name}`
+      const childRel = ObservedOverlay.childRecPath(path, name)
       const virtState = view.measure(child)
       if (virtState === ObservedOverlay.unverified) return `${childRel} cannot be inspected`
       const virtType = listedTypeOfState(virtState)
@@ -6186,10 +6600,12 @@ export const changed = (
     if (view?.isOmitted(path)) return `${path} cannot be verified`
     const produced = view?.hasEntry(path)
     if (produced) {
-      // Legacy rows lack stat evidence. An archive may contain only some hard links
-      // or restore a file without its special permission bits. Check those on disk.
+      // Legacy rows lack stat evidence, and an archive may restore a file without its special permission bits.
+      // Check those on disk. The link count is held below against what the producer left: an install that links
+      // its files to a store outside the job, as pnpm does, leaves the same count wherever it runs. Its archive
+      // holds one of the names, so a tree put back from it would show a count no run of the job ever saw.
       const stat = overlay?.stats?.get(path)
-      if (stat === undefined || stat[1] > 1 || (stat[0] & 0o7000) !== 0) return `${path} cannot be verified`
+      if (stat === undefined || (stat[0] & 0o7000) !== 0) return `${path} cannot be verified`
     }
     const differs = (current: NodeFs.Stats): boolean =>
       (current.mode & 0o7777) !== mode || (current.isDirectory() ? -1 : current.nlink) !== nlink
@@ -6553,27 +6969,24 @@ const pushAsciiBytes = (out: Array<number>, text: string): void => {
   for (let index = 0; index < text.length; index += 1) out.push(text.charCodeAt(index))
 }
 
+/** The bytes strace writes by name in a string, whatever its style. */
+const namedBytes = new Map<number, string>([
+  [0x22, "\\\""],
+  [0x5c, "\\\\"],
+  [0x0a, "\\n"],
+  [0x09, "\\t"],
+  [0x0d, "\\r"],
+  [0x0b, "\\v"],
+  [0x0c, "\\f"]
+])
+
 const statusOpenNeedles = (traceFile: string): ReadonlyArray<Buffer> => {
   const utf8 = Buffer.from(`${traceFile}.status`, "utf8")
   const variants = new Map<string, Buffer>()
   for (const style of ["raw", "octal", "hex"] as const) {
     const out: Array<number> = [0x22]
     for (const byte of utf8) {
-      const named = byte === 0x22
-        ? "\\\""
-        : byte === 0x5c
-        ? "\\\\"
-        : byte === 0x0a
-        ? "\\n"
-        : byte === 0x09
-        ? "\\t"
-        : byte === 0x0d
-        ? "\\r"
-        : byte === 0x0b
-        ? "\\v"
-        : byte === 0x0c
-        ? "\\f"
-        : undefined
+      const named = namedBytes.get(byte)
       if (named !== undefined) {
         pushAsciiBytes(out, named)
       } else if (style === "raw" ? byte >= 0x20 && byte !== 0x7f : byte >= 0x20 && byte < 0x7f) {
@@ -6611,12 +7024,10 @@ export const wholeLength = (file: string): number => {
     const stat = NodeFs.fstatSync(fd)
     if (!stat.isFile()) throw new TraceRangeError("trace is not a regular file")
     let end = stat.size
-    if (end === 0) return 0
     const buf = Buffer.allocUnsafe(Math.min(traceReadChunkBytes, end))
     while (end > 0) {
       const start = Math.max(0, end - traceReadChunkBytes)
       const got = NodeFs.readSync(fd, buf, 0, end - start, start)
-      if (got === 0) break
       const nl = buf.subarray(0, got).lastIndexOf(0x0a)
       if (nl >= 0) return start + nl + 1
       end = start
@@ -6711,6 +7122,27 @@ export const stepLength = (traceFile: string): number => {
 }
 
 /**
+ * Whether a record holds the mode of a directory of the checkout, which one
+ * way of making a checkout gives and another does not.
+ *
+ * @category recording
+ * @since 1.0.0
+ */
+export const holdsDirectoryModes = (record: Record): boolean =>
+  record.stats?.some(([path, , links]) => links === -1 && !NodePath.isAbsolute(path)) === true
+
+/**
+ * Where the step's own lines end in a trace that also follows what the step
+ * leaves running: {@link stepLength} in the trace strace writes, and nowhere
+ * in one `smthrs-observe` writes, which holds the step's lines alone.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const stepEnd = (host: Observer, traceFile: string): number | undefined =>
+  "supervisor" in host && host.supervisor === true ? undefined : stepLength(traceFile)
+
+/**
  * The lines of `file` from byte `from` to byte `to` (to the end of its last
  * whole line without it), read again at each call: a file a recorder still
  * writes gives more lines later. A missing file gives none.
@@ -6803,3 +7235,13 @@ export const linesOf = (file: string): () => Iterable<string> =>
       NodeFs.closeSync(descriptor)
     }
   }
+
+/**
+ * The lines of a trace up to its step's end ({@link stepEnd}): all of them
+ * where the trace has none.
+ *
+ * @category tracing
+ * @since 1.0.0
+ */
+export const linesUntil = (traceFile: string, end: number | undefined): () => Iterable<string> =>
+  end === undefined ? linesOf(traceFile) : wholeLinesOf(traceFile, 0, end)

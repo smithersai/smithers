@@ -83,7 +83,8 @@ subscription, directly or through the account pool. No provider API key or
 gateway key is needed, and neither is a fallback.
 
 Previews contain the drafts, review, proposed destination files, an optional
-SVG release card, and any UI recording. They live in
+SVG release card, and any UI recording. The card uses the Smithers logo, colors
+and Geist, embedded so it looks the same anywhere. They live in
 `.flows/releases/content/<version>/<digest>/`. Inspect `bundle.json` and the
 rendered files before answering.
 

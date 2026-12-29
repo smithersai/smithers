@@ -1,0 +1,166 @@
+# Grove site
+
+A painted homepage, live agent connections and docs for **Grove** ([smithersai/sfs](https://github.com/smithersai/sfs) and `smthrs worktrees`).
+
+```sh
+node packages/fs/site/build.mjs
+python3 -m http.server 8080 --bind 127.0.0.1 --directory packages/fs/site/dist
+```
+
+| To change | Edit |
+| --- | --- |
+| Words and numbers | [content.mjs](content.mjs) |
+| The prompt | [prompt.txt](prompt.txt) |
+| The docs | [../docs](../docs) |
+
+The numbers come from [`bench/results.md`](https://github.com/smithersai/sfs/blob/main/bench/results.md) in that repository. Change both together. The page says what Grove costs in time beside what it saves in disk. Keep it that way.
+
+Only the manual quickstart installs the pinned revision in `content.mjs`. Before changing that revision, check that its `macOS workspace` workflow passed. The connection prompt requests only the project’s remote MCP configuration and browser OAuth. It never contains executable code or private credentials.
+
+The docs share the [CI site](../../ci/scripts/site) shell and typography. Screenshots go to `screenshots/`, which is not committed.
+
+[Grove](https://grovefs.org) deploys via [alchemy.run.ts](alchemy.run.ts) with
+`TREES_SITE_DOMAIN=grovefs.org`. The existing Worker also serves `www.grovefs.org`
+and legacy links on `trees.smithers.sh`. Keep the Worker and stack IDs stable.
+
+Run `node packages/fs/site/cards.mjs` after changing the lead, sprout mark or forest art.
+Commit both generated PNGs in `art/`. Grove serves the link preview and home screen icon itself.
+
+## Testing
+
+Run the same checks as the Design workflow from the repository root after
+installing the workspace dependencies. Install Chromium once per Playwright version.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+bash packages/fs/site/check.sh
+```
+
+The check builds the site, requires 100% line, branch and function coverage in
+`agent.mjs` and `oauth.mjs`, and exercises the comparison script in temporary Git
+repositories. Chromium tests cover the homepage, pairing and browser workspace.
+They use a local Worker, temporary signing keys and disposable files. The workspace
+tests control GitHub responses to reproduce delays and errors without network access.
+
+After a build, run just the Playwright specs with the first command below. The
+second explicitly targets the public workspace for a post-deploy check. It uses
+synthetic files and skips pairing. Neither command needs a live account.
+
+```sh
+pnpm exec playwright test --config packages/fs/site/playwright.config.mjs
+GROVE_LIVE=1 pnpm exec playwright test --config packages/fs/site/playwright.config.mjs workspace.spec.mjs
+```
+
+## Forest homepage
+
+The Effect UI shell renders all five chapters and the agent picker at build time.
+[story.mjs](story.mjs) holds the chapter text and controls. [forest.js](forest.js)
+draws windblown seeds and a branching mask over the paintings in [art](art/).
+[shoal.js](shoal.js) draws fish, moving light and bubbles in the first chapter.
+[forest.css](forest.css) sets the layout, including a separate portrait composition.
+Newsreader and its license come from the [Factory site](../../../apps/factory-site/fonts).
+[diagrams.mjs](diagrams.mjs) draws the SVG stems, moving highlights, folders
+and fern fronds around the painted sprites. The frond lengths use the measured
+bytes in [content.mjs](content.mjs). All assets are served locally. The page is silent.
+
+To check a build, open the local URL above. Watch seeds reach the banks and the
+forest grow. Click or tap the painting to scatter seeds. Scroll partway down and
+back up to see the pond blend into the underwater scene. Follow **Scroll to explore**
+to see file systems bloom on a laptop, in the cloud and in a browser. Scroll on
+for shared files, the three-agent disk comparison and native Git worktrees. Move the pointer through a school of
+fish or tap the water. Ripples spread, bubbles rise and nearby fish dart away
+before returning to the school. The pause button in the water stops motion
+throughout the page.
+
+Choose **Edit utils.ts** to split the roots, then **Undo edit** to share the
+file again. This changes the illustration only. The last forest scene has the quickstart and another
+**Connect agent** button. With reduced motion, the finished painting and text
+appear immediately. Without JavaScript, the agent guide and chapters still work.
+
+## Agent pairing
+
+**Connect agent** copies a short [setup prompt](prompt.txt). The agent adds
+[the remote server](https://grovefs.org/mcp) to the project and opens its
+built-in browser login. See the [setup guide](../docs/mcp.md). The public
+[agent guide](https://grovefs.org/llms.txt) works without an account.
+
+WorkOS Connect issues access tokens for the exact resource
+`https://grovefs.org/mcp`. In Grove production, enable Client ID Metadata
+Documents and Dynamic Client Registration. Use that URI as the default resource
+for clients that omit the resource parameter. [oauth.mjs](oauth.mjs) serves
+protected resource metadata at the root and MCP path and verifies each request
+against the pinned AuthKit issuer and JWKS. The client manages OAuth credentials.
+Login alone grants no control over a tab or its files.
+
+1. The browser keeps a tab credential in session storage. The invitation in
+   the prompt identifies this tab and grants no access. For a new tab the
+   authenticated `create_grove_session` tool returns a single-use browser link
+   that must be claimed within three minutes.
+2. The agent requests approval with `connect_grove` for an existing invitation.
+   Either direction returns a tab ID and comparison code. The user compares
+   the codes and selects **Approve match**. Requests expire in three minutes.
+3. The agent passes `tab` to `get_grove_state` and subsequent tools. The panel
+   closes when the pairing is confirmed. **Agent connected** reopens controls.
+   The Worker binds the tab to a digest of the OAuth user, client, organization
+   and consent. A renewed access token for that grant keeps working.
+4. **New invite** revokes existing approval. **Disconnect** ends the tab
+   session. Sessions expire after 24 hours. To revoke OAuth separately, use the
+   MCP client's logout control. Refresh tabs using older prompts before pairing.
+
+Run the integration test locally after building the site. Miniflare uses an
+ephemeral test signing key and intercepts only the verification key request.
+No live account or application credentials are needed.
+
+```sh
+node --test packages/fs/site/pairing.browser.mjs
+```
+
+Ship the Worker and generated assets together. The build uses the agent marks
+in `apps/patterns-site/site` alongside the shared fonts and site shell.
+
+## Optional repo estimate
+
+After pairing, the agent offers a read-only comparison. Approval covers running
+the reviewed [compare.py](compare.py) in the chosen Git repo and sending the
+result to that tab. Run with Python 3.9+ and Git. Use `--anonymous` for numbered
+labels. The script uses local Git metadata, never switches branches and makes
+no network requests.
+
+The check uses the current branch, then recent local checkouts, then recently
+committed local branches, up to three. One branch models three agents starting
+from the same snapshot. `fullBytes` sums committed blob sizes across those
+snapshots. `sharedBytes` counts each distinct blob once. The difference estimates
+the potential savings in file content. Physical disk allocation, Git storage,
+uncommitted changes, dependency installs and build outputs are outside this
+comparison. The original Hono result is a separate benchmark.
+
+Only paired agents can call `show_repo_estimate`. The Worker validates and
+relays up to three labels and the two byte counts to the live browser. The
+results stay out of durable and browser storage. **Clear result**, reloading,
+creating a new invite or disconnecting restores the Hono example.
+
+Run `python3 -I packages/fs/site/compare.test.py` for a disposable Git fixture.
+The browser tests cover display and reset. The integration test also checks
+permission and input bounds using synthetic data.
+
+## Browser workspace
+
+After pairing, either **Enter Grove** button or the paired `enter_grove` tool opens
+`/app/`. The camera passes through the canopy. Reduced motion skips the transition.
+Use the small **Agent connected** control to manage the session. A paired guide
+can scroll to a chapter, add a temporary plain-text caption with
+`show_subtitle`, or dismiss it with `clear_subtitle`. Captions are capped at 180
+characters. Account data and file contents do not cross the pairing channel.
+
+Open [/app/](https://grovefs.org/app/) directly, or select **Open workspace
+without an agent** in the connection panel. The browser workspace starts without
+a login or a paired agent. **Connect agent** is also available inside it.
+
+The browser workspace loads without calling an identity provider. GitHub and
+email login appear during the agent's OAuth flow, outside the workspace.
+
+The browser preview reads local files selected by the user or a public repo
+from GitHub. Forks share unchanged file objects in memory. Edits replace a
+single object in the active branch and can be downloaded. Closing or refreshing
+the tab discards the workspace. The existing Cloud terminal has its own sign-in
+and authorization. No production Cloud permissions come from this preview.

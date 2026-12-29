@@ -1532,6 +1532,29 @@ export const make = (
             pinned.set(`${restored.success.name}/${summary.executionDigest}`, restored.success)
           }
         }
+        // An imported snapshot can name a checkout that no longer exists.
+        // Use only the local module's locators, retaining the approved body
+        // and import digests. The relative paths and metadata must still
+        // identify the exact execution the operator approved.
+        if (pinned.size > 0) {
+          const byName = new Map((yield* registryService.list()).map((entry) => [entry.name, entry]))
+          for (const [key, saved] of pinned) {
+            const local = byName.get(saved.name)
+            if (
+              local === undefined || saved.body._tag !== "Module" || local.body._tag !== "Module" ||
+              saved.provenance.root === local.provenance.root || saved.provenance.source !== local.provenance.source
+            ) continue
+            const moved = new Descriptor.FlowDescriptor({
+              ...saved,
+              path: local.path,
+              provenance: local.provenance,
+              body: new Descriptor.BodyRefModule({ ...saved.body, path: local.body.path }),
+              input: local.input,
+              output: local.output
+            })
+            if (Descriptor.executionDigest(moved) === Descriptor.executionDigest(saved)) pinned.set(key, moved)
+          }
+        }
         engine.host.replayDescriptors = new Set(pinned.values())
         const listing = Registry.Registry.of({
           ...registryService,

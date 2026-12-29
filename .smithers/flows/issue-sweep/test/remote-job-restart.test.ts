@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url"
 
 const fixture = fileURLToPath(new URL("remote-job-host.ts", import.meta.url))
 const launch = (directory: string, mode: string) =>
-  spawn(process.execPath, [fixture, directory, mode], { env: process.env })
+  spawn(process.execPath, ["--import=vibelang/register", fixture, directory, mode], { env: process.env })
 const receipt = (child: ChildProcessWithoutNullStreams, status: string): Promise<Record<string, unknown>> =>
   new Promise((resolve, reject) => {
     let output = "", errors = ""

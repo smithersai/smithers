@@ -153,6 +153,24 @@ describe("wiki privacy", () => {
 })
 
 describe("fixture walk", () => {
+  test("a nested wiki page is read and linked by a slash-separated slug on every host", () => {
+    const dir = mkdtempSync(join(tmpdir(), "character-world-"))
+    try {
+      cpSync(example, dir, { recursive: true })
+      mkdirSync(join(dir, "wiki", "runbooks"), { recursive: true })
+      writeFileSync(join(dir, "wiki", "runbooks", "deploy.md"), "---\ntitle: Deploy\n---\nShip it\n")
+      const world = World.load(dir, { set: { urls: { wiki: "https://example.invalid/wiki/{slug}" } } })
+      expect(World.call(world, "assistant", World.initialState(world), "wiki_read", { page: "runbooks/deploy" }))
+        .toMatchObject({
+          slug: "runbooks/deploy",
+          title: "Deploy",
+          url: "https://example.invalid/wiki/runbooks/deploy"
+        })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   test("a symlink under repo/ is never followed into repo_read", () => {
     const dir = mkdtempSync(join(tmpdir(), "character-world-"))
     cpSync(example, dir, { recursive: true })

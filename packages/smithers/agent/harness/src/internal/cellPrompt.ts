@@ -17,7 +17,7 @@
  * never worked like a REPL. will ruled it out on 2026-08-24. The evidence and
  * the ruling are in `../../docs/concepts.md#repl-realm`.
  *
- * The contract comes in two profiles (decision 0003 of `apps/mvp`,
+ * The longer contracts come in two profiles (decision 0003 of `apps/mvp`,
  * 2026-10-19). `workspace` is the contract below, unchanged. `conversation`
  * is the same REPL and rules 1 to 6, byte for byte, without the bug-fix
  * example, rules 7 to 9 and the history fact, for a run whose catalog holds
@@ -73,8 +73,9 @@ import { Option } from "effect"
 import type * as AgentEvent from "../AgentEvent.ts"
 import type * as Cell from "../Cell.ts"
 import * as Monitor from "../Monitor.ts"
+import * as CodeMode from "./codeMode.ts"
 import * as SchemaSignature from "./schemaSignature.ts"
-import { untrustedData } from "./untrustedData.ts"
+import { contain, untrustedData } from "./untrustedData.ts"
 
 /**
  * One rendered prompt section, with the digest that identifies its
@@ -128,7 +129,8 @@ export interface Environment {
 /**
  * Which contract a run is taught.
  *
- * `workspace`, the default, teaches a run that changes a checkout: the REPL,
+ * `code` is the agent default. It teaches one cell, persistent bindings and a bounded reply.
+ * `workspace`, the low-level default, teaches a run that changes a checkout: the REPL,
  * nine rules, a worked bug fix and the history facts: what the harness itself
  * leaves in a checkout, and, where the host declares
  * {@link Environment.noLaterCommits}, that the checkout holds nothing later.
@@ -140,7 +142,7 @@ export interface Environment {
  * @category models
  * @since 1.0.0-rc.16
  */
-export type Profile = "workspace" | "conversation"
+export type Profile = "code" | "workspace" | "conversation"
 
 /**
  * The realm the run writes into, taught by both profiles byte for byte.
@@ -378,6 +380,9 @@ const environmentText = (environment: Environment, profile: Profile): string | u
   const lines = profile === "workspace"
     ? [`- History: ${environment.noLaterCommits === true ? noLaterCommitsFact : harnessCommitsFact} ${backwardsFact}`]
     : []
+  if (profile === "code" && environment.noLaterCommits === true) {
+    lines.push("- History: no branch, tag, stash or reflog here holds a later fix.")
+  }
   if (environment.locale !== undefined) {
     lines.push(
       `- Locale: ${environment.locale}; output and files decode as that.`
@@ -398,11 +403,56 @@ const digest = (id: Section["id"], text: string): string => Digest.digest(Canoni
 
 type CatalogProjection = Cell.FlowProjection & Partial<Pick<Descriptor.FlowDescriptor, "provenance" | "path">>
 
-const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string => {
+// The resolved model selects only the worked example. The REPL, evidence
+// rules, available flows, permissions and their input schemas remain identical.
+// Keep the default lesson for custom catalogs and unfamiliar model ids.
+const lesson = (model: string, flows: Readonly<Record<string, CatalogProjection>>) => {
+  const id = model.toLowerCase().replace(/^(?:openai|anthropic|google|gemini|codex|claude-code)[:/]/, "")
+  if (!flows.read || !flows.bash || !flows.edit) return undefined
+  if (/^gpt-[0-9]/.test(id) && flows.apply_patch) {
+    return "For related changes use one patch. Call await ctx.call(\"apply_patch\", { input: patch }) with the patch text. Inspect the result before testing."
+  }
+  if (/^claude-(?:opus|sonnet|haiku|[0-9])/.test(id)) {
+    return "Choose a unique anchor from the latest read. Call await ctx.call(\"edit\", { path, oldString, newString }) and check the returned hunk. If the anchor is ambiguous, read more context."
+  }
+  if (/^gemini-[0-9]/.test(id)) {
+    return "Batch independent reads with await Promise.all(paths.map(path => ctx.call(\"read\", { path }))). Check each result. Sequence edits to the same file."
+  }
+  if (/^(?:qwen|llama|mistral|gemma|deepseek)(?:[-._0-9]|$)/.test(id)) {
+    return "Read the implementation and test together. Edit a unique match once. If the check fails, print just the failing assertion and inspect the changed lines before another edit."
+  }
+  return undefined
+}
+
+const revisionExample = (strategy: string) =>
+  `${realmText}
+
+${strategy}
+For a follow-up, check both original and revised behavior unless the user replaced a requirement. A type, comment or passing old suite alone cannot establish runtime behavior. Example after an edit. Substitute the project’s own focused check.
+
+\`\`\`cell
+const check = { command: "node --test test/parser.test.mjs" }
+const before = await ctx.call("bash", check, { at: ctx.base })
+const after = await ctx.call("bash", check)
+for (const result of [before, after]) {
+  if (result.ok === false) console.log(result.error.message)
+  else console.log(result.exitCode, result.stdout.slice(-600), result.stderr.slice(-600))
+}
+\`\`\`
+
+${replRules}
+${workspaceRules}
+
+${parseFailureText}`
+
+const catalogText = (flows: Readonly<Record<string, CatalogProjection>>, compact: boolean): string => {
   const names = Object.keys(flows).sort()
   if (names.length === 0) {
     return "No flows are callable in this run. Complete or park; ctx.call has nothing to reach."
   }
+  // Share only the exact built-in origin. Custom metadata stays in full,
+  // inside the same untrusted boundary as the descriptions and schemas.
+  let shared = false
   const lines = names.map((name) => {
     const projection = flows[name]!
     const capabilities = projection.capabilities.length === 0
@@ -413,7 +463,11 @@ const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string
       root: projection.provenance?.root,
       path: projection.path
     })
-    const heading = `- ${name} (${projection.tier})${capabilities}: ${projection.description}\n  provenance: ${origin}`
+    const standard = compact && projection.provenance?.source === "binding" &&
+      projection.provenance.root === "binding://" && projection.path === "binding://" + name
+    if (standard) shared = true
+    const heading = `- ${name} (${projection.tier})${capabilities}: ${projection.description}` +
+      (standard ? "" : "\n  provenance: " + origin)
     // The input schema is the difference between choosing a call and guessing
     // one. A rejected input costs a whole frame, so a catalog that names a
     // flow without saying what it takes spends the run's frame budget on
@@ -425,6 +479,9 @@ const catalogText = (flows: Readonly<Record<string, CatalogProjection>>): string
         SchemaSignature.render(projection.input.value, 1) ?? JSON.stringify(projection.input.value)
       }`
   })
+  if (shared) {
+    lines.unshift("Default provenance: source binding, root binding://, path binding:// followed by the flow name.")
+  }
   return `Flows callable with ctx.call in this frame:\n${
     untrustedData(lines.join("\n"), "flow catalog (descriptor provenance follows)")
   }`
@@ -460,11 +517,31 @@ export const make = (
   flows: Readonly<Record<string, CatalogProjection>>,
   environment: Environment = {},
   stance?: typeof AgentEvent.Stance.Type,
-  profile: Profile = "workspace"
+  profile: Profile = "workspace",
+  modelId = ""
 ): ReadonlyArray<Section> => {
   const facts = environmentText(environment, profile)
-  const catalog = catalogText(flows)
-  const taught = profile === "workspace" ? replContract : conversationContract
+  if (profile === "code") {
+    const names = Object.keys(flows).sort()
+    const text = names.length === 0 ? CodeMode.contract : CodeMode.contract +
+      " Use await ctx.call(name, input) with an object. Success returns fields directly. Only failures have ok === false. Schemas in ctx.flows. Flows: " +
+      "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
+      "\n</untrusted-data>" +
+      (flows.bash === undefined ? "" : "\nExample cell\n" + CodeMode.shellExample)
+    return [
+      { id: "cell-contract", text, digest: digest("cell-contract", text) },
+      ...(facts === undefined
+        ? []
+        : [{ id: "cell-environment" as const, text: facts, digest: digest("cell-environment", facts) }])
+    ]
+  }
+  const strategy = profile === "workspace" ? lesson(modelId, flows) : undefined
+  const catalog = catalogText(flows, strategy !== undefined)
+  const taught = strategy !== undefined ?
+    revisionExample(strategy) :
+    profile === "workspace"
+    ? replContract
+    : conversationContract
   const stanced = stance === undefined ? undefined : stanceText(stance)
   return [
     { id: "cell-contract", text: taught, digest: digest("cell-contract", taught) },

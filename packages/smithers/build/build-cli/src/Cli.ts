@@ -1767,17 +1767,16 @@ const executeWithResults = async <A extends Outcome>(
     reporter.close()
   }
   if (!isSummary(outcome)) {
-    if (options.plan) {
-      const environment = environmentOf(config)
-      const receipt = environment["SMITHERS_CI_RECEIPT"]
-      if ("edges" in outcome && outcome.verb === "ci") {
-        // Apply needs only the exit status. Failures still take the error path above.
-        if (environment["SMITHERS_CI_PLAN_CHECK"] === "1") return undefined
-        if (receipt === "replay-plan") return context.ok(replayPlan(outcome))
-        if (receipt === "replay-inputs") return context.ok(replayInputs(outcome))
-      }
-      if (receipt === "replay-actions") return context.ok(replayActions(outcome))
+    // Only `--plan` ends without a summary.
+    const environment = environmentOf(config)
+    const receipt = environment["SMITHERS_CI_RECEIPT"]
+    if ("edges" in outcome && outcome.verb === "ci") {
+      // Apply needs only the exit status. Failures still take the error path above.
+      if (environment["SMITHERS_CI_PLAN_CHECK"] === "1") return undefined
+      if (receipt === "replay-plan") return context.ok(replayPlan(outcome))
+      if (receipt === "replay-inputs") return context.ok(replayInputs(outcome))
     }
+    if (receipt === "replay-actions") return context.ok(replayActions(outcome))
     return settle(context, config, outcome)
   }
   const judged = judgeExecution(outcome, options.knownRed)

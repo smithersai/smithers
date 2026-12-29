@@ -1,8 +1,8 @@
 import { DEVICE_PERSON_HEADER, ROLES, SESSION_ROUTE, SIGN_IN, SIGN_IN_FAILED, SIGN_IN_FAILED_PARAM, signInHref } from "@smthrs/mvp/contracts/auth"
 import { Schema } from "effect"
-import { MCP_OAUTH_AUTHORIZE_ROUTE, MCP_SCOPES, type McpConsentDetails } from "../../../mvp/src/features/mcp/contract.ts"
-import * as Copy from "../../../mvp/src/features/mcp/copy.ts"
-import { consentView, verifiedRedirect } from "../../../mvp/src/features/mcp/view.ts"
+import { MCP_OAUTH_AUTHORIZE_ROUTE, MCP_SCOPES, type McpConsentDetails } from "@smthrs/mvp/contracts/mcp"
+import * as Copy from "@smthrs/mvp/mcp/copy"
+import { consentView, verifiedRedirect } from "@smthrs/mvp/mcp/view"
 import "./cloud.css"
 
 // The terminal client shares the MCP contract and presentation with the repository app.
@@ -55,6 +55,7 @@ export async function mountMcpConsent(root: HTMLElement) {
   brand.href = "/"
   const title = node(main, "h1", Copy.AUTHORIZE_AGENT)
   const status = node(main, "p", "Checking your account…")
+  status.id = "mcp-consent-status"
   status.role = "status"
   const panel = node(main, "section")
   const params = new URLSearchParams(location.search)
@@ -63,15 +64,27 @@ export async function mountMcpConsent(root: HTMLElement) {
   const search = signInFailed ? "?" + params.toString() : location.search
   const returnTo = location.pathname + search
   const authorize = MCP_OAUTH_AUTHORIZE_ROUTE + search
-  const stop = (message: string, signIn = false) => {
+  let submitted = false
+  const stop = (message: string, recovery: "sign-in" | "review" | "restart" = "review") => {
     panel.replaceChildren()
+    const signIn = recovery === "sign-in"
     status.role = signIn ? "status" : "alert"
     status.textContent = message
+    if (recovery === "restart") {
+      panel.remove()
+      if (submitted) {
+        status.tabIndex = -1
+        status.focus()
+      }
+      return
+    }
     const link = node(panel, "a", signIn ? SIGN_IN : Copy.REVIEW_REQUEST)
     link.href = signIn ? signInHref(returnTo) : returnTo
     link.className = "cloud-action"
+    link.setAttribute("aria-describedby", status.id)
+    if (submitted) link.focus()
   }
-  const signedOut = () => stop(signInFailed ? SIGN_IN_FAILED : Copy.SIGN_IN_TO_AUTHORIZE, true)
+  const signedOut = () => stop(signInFailed ? SIGN_IN_FAILED : Copy.SIGN_IN_TO_AUTHORIZE, "sign-in")
   const request = (path: string, person?: string, decision?: Decision) => fetch(path, {
     // Send the origin for same-site consent checks without disclosing the OAuth query.
     credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "origin",
@@ -86,7 +99,9 @@ export async function mountMcpConsent(root: HTMLElement) {
   const refused = async (response: Response) => {
     if (response.status === 401) return signedOut()
     const body: unknown = await response.json().catch(() => null)
-    stop(Copy.errorText(isRefusal(body) ? body.code : "unavailable"))
+    const code = isRefusal(body) ? body.code : "unavailable"
+    const invalid = ["invalid_request", "invalid_client", "invalid_scope", "invalid_redirect_uri"].includes(code)
+    stop(Copy.errorText(code), invalid ? "restart" : "review")
   }
   try {
     const account = await request(SESSION_ROUTE)
@@ -101,7 +116,7 @@ export async function mountMcpConsent(root: HTMLElement) {
     if (!isConsent(details) || details.scopes.length === 0 || details.login !== session.login ||
       details.clientId !== query.get("client_id") || details.redirectUri !== query.get("redirect_uri") ||
       details.state !== (query.get("state") || null) || details.codeChallenge !== query.get("code_challenge") ||
-      !verifiedRedirect(details.redirectUri, details.redirectUri)) return stop(Copy.errorText("invalid_request"))
+      !verifiedRedirect(details.redirectUri, details.redirectUri)) return stop(Copy.errorText("invalid_request"), "restart")
 
     const view = consentView(details)
     title.textContent = view.heading
@@ -126,14 +141,15 @@ export async function mountMcpConsent(root: HTMLElement) {
     const cancel = node(actions, "button", Copy.CANCEL)
     const approve = node(actions, "button", Copy.AUTHORIZE)
     const decide = async (decision: Decision) => {
-      if (approve.disabled || cancel.disabled) return
+      if (submitted) return
+      submitted = true
       approve.disabled = cancel.disabled = true
       status.textContent = "Submitting your decision…"
       try {
         const result = await request(authorize, session.personId, decision)
         if (!result.ok) return await refused(result)
         const href = callback(details, decision, await result.json())
-        if (!href) return stop(Copy.errorText("invalid_redirect"))
+        if (!href) return stop(Copy.errorText("invalid_redirect") + " Start again from your agent.", "restart")
         status.textContent = Copy.REDIRECTING
         // Some browsers require another user gesture before opening an editor callback.
         actions.replaceChildren()
@@ -144,7 +160,7 @@ export async function mountMcpConsent(root: HTMLElement) {
         link.focus()
         link.click()
       } catch {
-        stop("Could not confirm your decision. Start again from your agent.")
+        stop("Could not confirm your decision. Start again from your agent.", "restart")
       }
     }
     cancel.onclick = () => void decide("deny")

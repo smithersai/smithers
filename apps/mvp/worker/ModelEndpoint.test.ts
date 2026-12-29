@@ -1056,6 +1056,10 @@ describe("a role's routing and reasoning", () => {
     expect(plain.requests.map((request) => request.params.reasoningEffort ?? null)).toEqual([null])
     expect(reasoning.count(ModelTiers.effortHints, { role: "judge", outcome: "sent" })).toBe(1)
     expect(plain.count(ModelTiers.effortHints, { role: "judge", outcome: "dropped" })).toBe(1)
+    expect(reasoning.only("model.effort_hint").annotations)
+      .toMatchObject({ role: "judge", modelId: "gpt-oss-120b", outcome: "sent" })
+    expect(plain.only("model.effort_hint").annotations)
+      .toMatchObject({ role: "judge", modelId: "qwen-3.8-27b", outcome: "dropped" })
   })
 })
 

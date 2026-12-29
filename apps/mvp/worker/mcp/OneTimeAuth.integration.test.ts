@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { beforeEach, describe, expect, test } from "vitest"
 import { testFile } from "../test/harness.ts"
+import { captureLogs } from "../test/logLines.ts"
 import { mintOneTimeToken, redeemOneTimeToken } from "./OneTimeAuth.vibe"
 
 const runtime = testFile("one_time_auth_integration")
@@ -85,5 +86,58 @@ describe("OneTimeAuth Postgres integration", () => {
     expect(redeemed.executionTrust).toBe("untrusted_contributor")
     expect(redeemed.gateEligible).toBe(false)
     expect(redeemed.cacheWriteAllowed).toBe(false)
+  })
+
+  test("every mint and redemption leaves one line that names how it ended, and no credential", async () => {
+    const { layer, lines } = captureLogs()
+    const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      runtime.runPromise(Effect.result(effect).pipe(Effect.provide(layer)))
+    const mint = mintOneTimeToken({
+      origin: "https://smithers.sh",
+      owner: "smithersai",
+      name: "smithers",
+      personId: "11111111-1111-4111-8111-111111111111",
+      login: "roninjin10",
+      role: "maintainer",
+      purpose: "ci",
+      label: "private-label",
+    })
+    const redeem = (token: string) => run(redeemOneTimeToken({ origin: "https://smithers.sh", token }))
+
+    const minted = await run(mint)
+    if (minted._tag === "Failure") throw minted.failure
+    const token = minted.success.oneTimeToken
+    const trust = minted.success.executionTrust
+    const redeemed = await redeem(token)
+    if (redeemed._tag === "Failure") throw redeemed.failure
+    await redeem(token)
+    await redeem("smot_not-a-token")
+    await redeem("smot_" + "0".repeat(64))
+    // Neither operation can reach its table: production must see that, not only the caller.
+    const rename = (from: string, to: string) =>
+      runtime.runPromise(Effect.flatMap(SqlClient.SqlClient, (sql) => sql`ALTER TABLE ${sql(from)} RENAME TO ${sql(to)}`))
+    await rename("one_time_auth_tokens", "one_time_auth_tokens_away")
+    try {
+      await run(mint)
+      await redeem(token)
+    } finally {
+      await rename("one_time_auth_tokens_away", "one_time_auth_tokens")
+    }
+
+    const line = (level: string, op: string, purpose: string, trust: string, outcome: string) =>
+      ({ message: "mcp.one_time_auth", level, op, purpose, trust, outcome })
+    expect(lines).toEqual([
+      line("INFO", "mint", "ci", trust, "ok"),
+      line("INFO", "redeem", "ci", trust, "ok"),
+      line("WARN", "redeem", "unknown", "unknown", "token_already_used"),
+      line("WARN", "redeem", "unknown", "unknown", "invalid_token"),
+      line("WARN", "redeem", "unknown", "unknown", "invalid_token"),
+      line("ERROR", "mint", "ci", "unknown", "unavailable"),
+      line("ERROR", "redeem", "unknown", "unknown", "unavailable"),
+    ])
+    const text = JSON.stringify(lines)
+    for (const secret of [token, redeemed.success.accessToken, "roninjin10", "private-label"]) {
+      expect(text).not.toContain(secret)
+    }
   })
 })

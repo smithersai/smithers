@@ -32,7 +32,8 @@ const observe = () => observed ??= runPromise(scoped(effect {
     const fixture = path.join(app, "e2e/coverage-fixtures/fixture.vibe")
     // Inside the app's node_modules so the entry resolves `effect` like the app does; removed with the scope.
     const root = try fs.makeTempDirectoryScoped({ directory: path.join(app, "node_modules"), prefix: ".browser-coverage-merge-" })
-    try fs.writeFileString(path.join(root, "entry.mjs"), `import { Effect } from "effect"\nimport { answer } from ${JSON.stringify(fixture)}\nconsole.log(Effect.runSync(answer(true)))\n`)
+    // The call through `globalThis` keeps `answer` a function: Rolldown inlines a direct only call and folds it to `return 7`.
+    try fs.writeFileString(path.join(root, "entry.mjs"), `import { Effect } from "effect"\nimport { answer } from ${JSON.stringify(fixture)}\nglobalThis.answer = answer\nconsole.log(Effect.runSync(globalThis.answer(true)))\n`)
     const output = path.join(root, "dist")
     // The production build minifies, as the e2e build does: `if (first) return 7; return 9` becomes one return.
     try tryPromise(() => build({

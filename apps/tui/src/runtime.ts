@@ -14,8 +14,11 @@ import * as Panels from "./panels.ts"
 import type { Vendor } from "./wrapped.ts"
 
 export interface Ports {
-  /** Throws a one-line refusal (`Contributions.Refusal`) when the contribution cannot be shown. */
-  readonly publish: (contribution: Extension.Contribution) => void
+  /**
+   * Throws a one-line refusal (`Contributions.Refusal`) when the contribution cannot be shown.
+   * Absent where no screen shows one (print mode), and then no agent is offered `ui.publish`.
+   */
+  readonly publish?: (contribution: Extension.Contribution) => void
   readonly delegate?: (
     request: {
       id: string
@@ -139,13 +142,13 @@ const publishInput = Schema.Union([
 
 export const source = (ports: Ports): FlowBinding.Source =>
   FlowBinding.source("tui/runtime", [
-    bind(
+    ...(ports.publish === undefined ? [] : [bind(
       "ui.publish",
       "Create or update custom terminal UI; returns immediately. A bare panel is a tab; {kind:\"panel\",placement:\"card\",panel} is a live chat card; {kind:\"status\",status} is a footer item; {kind:\"key\",key} is a key. Same id replaces it without stealing focus. Use one sentence and concise rows with expandable code, tables, text or diffs.",
       publishInput,
       (input) => {
         const contribution = Extension.decode(input)
-        ports.publish(contribution)
+        ports.publish!(contribution)
         const id = contribution.kind === "panel"
           ? contribution.panel.id
           : contribution.kind === "status"
@@ -153,7 +156,7 @@ export const source = (ports: Ports): FlowBinding.Source =>
           : contribution.key.id
         return { id, status: "published" }
       }
-    ),
+    )]),
     ...(ports.monitors === undefined ? [] : [
       bind(
         "monitor.create",

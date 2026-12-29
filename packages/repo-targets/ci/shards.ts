@@ -73,7 +73,11 @@ const unevennessSums = (
  * uneven where large selections stay whole (the four parts of //packages/ci:test). From there one selection is moved,
  * or two are swapped, between two shards while that narrows the wider spread; each step narrows it, so it ends.
  */
-const evened = (start: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<ReadonlyArray<string>> => {
+export const balancePackageLanes = (
+  start: ReadonlyArray<ReadonlyArray<string>>,
+  work: ReadonlyMap<string, number>,
+  testWork: ReadonlyMap<string, number>
+): ReadonlyArray<ReadonlyArray<string>> => {
   const layout = start.map((patterns) => [...patterns])
   const shardCount = layout.length
   const workSums = layout.map((patterns) => patterns.reduce((sum, pattern) => sum + work.get(pattern)!, 0))
@@ -169,9 +173,11 @@ const evened = (start: ReadonlyArray<ReadonlyArray<string>>): ReadonlyArray<Read
 // The package suite jobs split the packages by measured cost. A package
 // weighs its workspace-lane work (every target) plus its package-lane work
 // (its tests), so the split stays even if the workspace graph moves back to it.
-export const packageShards = evened(
+export const packageShards = balancePackageLanes(
   balanceShards(packageLanePatterns.map((pattern) => ({ pattern, durationMs: weight(pattern) })), 9)
-    .map((shard) => shard.patterns)
+    .map((shard) => shard.patterns),
+  work,
+  testWork
 ).map((patterns) => ({ patterns, durationMs: patterns.reduce((sum, pattern) => sum + weight(pattern), 0) }))
 
 // Old packages-* artifacts numbered Linux first. Give the two-host matrix

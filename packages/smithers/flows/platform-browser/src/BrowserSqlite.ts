@@ -69,7 +69,7 @@ export type Database = Statements.Database
  * @since 1.0.0
  */
 export class Sqlite extends Context.Service<Sqlite, {
-  readonly sqlite3: SQLiteAPI
+  readonly sqlite3: Statements.Sqlite3
   readonly vfs: string
   readonly exclusive?: boolean
 }>()("@smthrs/platform-browser/BrowserSqlite/Sqlite") {}
@@ -281,8 +281,8 @@ export const layerSqlite = (options: SqliteOptions): Layer.Layer<Sqlite, SqlErro
  * by the whole build, so two opens at once can both read the second one's
  * handle. Opens on one build run one at a time.
  */
-const openings = new WeakMap<SQLiteAPI, Semaphore.Semaphore>()
-const opening = (sqlite3: SQLiteAPI): Semaphore.Semaphore => {
+const openings = new WeakMap<Statements.Sqlite3, Semaphore.Semaphore>()
+const opening = (sqlite3: Statements.Sqlite3): Semaphore.Semaphore => {
   let semaphore = openings.get(sqlite3)
   if (semaphore === undefined) {
     semaphore = Semaphore.makeUnsafe(1)

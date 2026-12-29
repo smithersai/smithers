@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { expectedCommand, unpackResults, validMapping, verifyCiRun, zeroTests } from './check-evidence.mjs'
+import { parse } from 'yaml'
+import { expectedCommand, HOSTS, unpackResults, validMapping, verifyCiRun, zeroTests } from './check-evidence.mjs'
 import { fixture, zipFixture } from './check-receipts-fixture.mjs'
 
 const digest = (data) => `sha256:${createHash('sha256').update(data).digest('hex')}`
@@ -486,4 +487,12 @@ test('spike evidence cannot become a target receipt at the recorder boundary', (
     assert.equal(JSON.parse(out.stdout).receipt, undefined)
     assert.equal(f.writes.length, 0)
   } finally { f.cleanup() }
+})
+
+test('every CI job leg is accepted under the name GitHub reports for it', () => {
+  const { jobs } = parse(readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
+  const legs = Object.entries(jobs).flatMap(([id, job]) => (job.strategy?.matrix?.shard ?? [0]).map((shard, index) =>
+    [`${id}-${index}`, job.name.replaceAll('${{ matrix.shard }}', String(shard))]))
+  assert.ok(legs.length > Object.keys(jobs).length)
+  assert.deepEqual(legs.map(([leg]) => [leg, HOSTS.CI.jobs[leg]]), legs)
 })

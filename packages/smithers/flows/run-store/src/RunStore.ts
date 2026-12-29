@@ -420,6 +420,22 @@ export type HeartbeatOutcome =
   | { readonly _tag: "NotFound" }
 
 /**
+ * How a heartbeat may be answered.
+ *
+ * @since 1.0.0
+ * @category models
+ */
+export interface HeartbeatOptions {
+  /**
+   * How old the persisted heartbeat may be, in milliseconds, for a held lease
+   * to count as renewed without a write. Omit it to always write. Keep it well
+   * under `heartbeatStaleAfter`: a peer may judge the lease stale that much
+   * sooner than after a write.
+   */
+  readonly freshForMs?: number | undefined
+}
+
+/**
  * Result of a fenced owned transition.
  *
  * @since 0.1.0
@@ -589,11 +605,15 @@ export interface Service {
    * must not run ahead of the Effect `Clock` by more than
    * `heartbeatSkewAllowance`; a reading that does fails with `invalid_run`
    * instead of pinning the lease past the cutoff.
+   *
+   * With `freshForMs`, a lease `owner` still holds whose persisted heartbeat is
+   * at most that old at `nowMs` reports `Updated` from reads alone.
    */
   readonly heartbeat: (
     runId: string,
     owner: OwnerId,
-    nowMs: number
+    nowMs: number,
+    options?: HeartbeatOptions | undefined
   ) => Effect.Effect<HeartbeatOutcome, RunStoreError>
   /**
    * Reconfirms an exclusively owned lease after a missed heartbeat budget.
@@ -1995,7 +2015,7 @@ export const make: Effect.Effect<Service, never, Consensus | DurableWriter | Sql
               const row = (yield* selectRun(sql, runId))[0]
               if (row === undefined) return notFound
               if (!rowMatchesClaim(row, staleClaimant, claimedAtMs)) return claimChanged
-              if (claimedAtMs >= nowMs - heartbeatStaleAfterMs) return claimFresh
+              if (!provesDeath(evidence, observer) && claimedAtMs >= nowMs - heartbeatStaleAfterMs) return claimFresh
               const outcome = yield* consensus.recover(runId, staleClaimant, claimedAtMs, observer, nowMs, evidence)
               if (outcome._tag === "Rejected") {
                 // The strategy refused what the row admitted: as the strategy
@@ -2022,11 +2042,31 @@ export const make: Effect.Effect<Service, never, Consensus | DurableWriter | Sql
       ))
     )
 
+    // Whether the strategy and the row both record `owner` with a heartbeat no
+    // older than `sinceMs`. Any doubt, a failed read included, answers false:
+    // the write that follows then reports the lease as it is.
+    const heldAndFresh = (runId: string, owner: OwnerId, sinceMs: number) =>
+      sql<{ readonly held: number }>`
+        SELECT 1 AS "held" FROM flows_runs
+        WHERE run_id = ${runId}
+          AND status = 'running'
+          AND owner_host_id = ${owner.hostId}
+          AND owner_pid = ${owner.pid}
+          AND owner_nonce = ${owner.nonce}
+          AND heartbeat_at_ms >= ${sinceMs}
+      `.pipe(
+        Effect.flatMap((rows) =>
+          rows.length === 0 ? Effect.succeed(false) : Effect.as(consensus.guard(runId, owner), true)
+        ),
+        Effect.orElseSucceed(() => false)
+      )
+
     const renewLease = (method: "heartbeat" | "reconfirm") =>
       Effect.fn(`RunStore.${method}`)((
         runIdInput: string,
         ownerInput: OwnerId,
-        nowMsInput: number
+        nowMsInput: number,
+        options?: HeartbeatOptions | undefined
       ): Effect.Effect<HeartbeatOutcome, RunStoreError> =>
         Effect.gen(function*() {
           const runId = yield* snapshotRunId(method, runIdInput)
@@ -2038,6 +2078,10 @@ export const make: Effect.Effect<Service, never, Consensus | DurableWriter | Sql
             { runId }
           )
           yield* Effect.annotateCurrentSpan({ runId, ownerHostId: owner.hostId })
+          if (options?.freshForMs !== undefined) {
+            const freshForMs = yield* snapshotTimestamp(method, "freshForMs", options.freshForMs)
+            if (yield* heldAndFresh(runId, owner, nowMs - freshForMs)) return updated
+          }
           return yield* writeRun(
             method,
             runId,

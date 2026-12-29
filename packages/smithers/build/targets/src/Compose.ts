@@ -27,6 +27,7 @@ import * as Filegroup from "./Filegroup.ts"
 import * as GeneratedFile from "./GeneratedFile.ts"
 import * as Input from "./Input.ts"
 import { ClosureFile, ClosureIssue, ClosureResult } from "./internal/analysis/ImportClosure.ts"
+import * as DriftText from "./internal/DriftText.ts"
 import * as GeneratorOutputPath from "./internal/GeneratorOutputPath.ts"
 import { GeneratorScanLimits } from "./internal/GeneratorScanLimits.ts"
 import { PublicationFileSystem } from "./internal/PublicationFileSystem.ts"
@@ -303,16 +304,6 @@ const snapshotBudget = (limits: SnapshotLimits): SnapshotBudget => {
   return { fileBytes, totalBytes, bytes: 0 }
 }
 
-/** Maximum code units one excerpted line contributes to a drift message. */
-const maximumDriftExcerptCodeUnits = 200
-
-const excerpt = (line: string | undefined): string =>
-  line === undefined
-    ? "(end of file)"
-    : JSON.stringify(
-      line.length > maximumDriftExcerptCodeUnits ? `${line.slice(0, maximumDriftExcerptCodeUnits)}...` : line
-    )
-
 const decodeUtf8 = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
 const equalBytes = (left: Uint8Array, right: Uint8Array): boolean =>
@@ -340,13 +331,8 @@ const driftMessage = (path: string, previous: OutputState, current: OutputState)
   if (previous.bytes === undefined || current.bytes === undefined) {
     return `${path} changed and the change is not readable as text`
   }
-  const checkedIn = decodeUtf8(previous.bytes).split("\n")
-  const regenerated = decodeUtf8(current.bytes).split("\n")
-  const differing = checkedIn.findIndex((line, position) => line !== regenerated[position])
-  const line = differing === -1 ? Math.min(checkedIn.length, regenerated.length) : differing
   return `${path} drifted from its generated form: ` +
-    `${checkedIn.length} line(s) checked in, ${regenerated.length} regenerated; ` +
-    `first difference at line ${line + 1}: ${excerpt(checkedIn[line])} became ${excerpt(regenerated[line])}`
+    DriftText.firstDifference(decodeUtf8(previous.bytes), decodeUtf8(current.bytes))
 }
 
 const absent: OutputState = { kind: "absent", bytes: undefined, mode: undefined }

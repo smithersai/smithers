@@ -91,7 +91,15 @@ describe("command routing before Incur", () => {
     roots.push(root)
     const names = (stdout: string) => JSON.parse(stdout).checks.map((check: { name: string }) => check.name)
     const plain = await invoke(["doctor", "--root", root, "--json"])
-    const led = await invoke(["--token-limit", "500", "doctor", "--root", root, "--json"])
+    // This checks routing, so leave room for the entire report even under a long runner path.
+    const led = await invoke([
+      "--token-limit",
+      String(Buffer.byteLength(plain.stdout)),
+      "doctor",
+      "--root",
+      root,
+      "--json"
+    ])
     expect(led.codes).toEqual([])
     expect(JSON.parse(led.stdout).root).toBe(root)
     expect(names(led.stdout)).toEqual(names(plain.stdout))
@@ -157,6 +165,7 @@ describe("process boundaries of host commands", () => {
       [["code", "my project", "-r"], ["--resume", "--approve", "ask", "my project"]],
       [["code", "-c", "--approve", "deny"], ["--continue", "--approve", "deny"]],
       [["code", "-p", "read this"], ["--print", "read this", "--approve", "deny"]],
+      [["code", "-c", "-p", "and the tests?"], ["--continue", "--print", "and the tests?", "--approve", "deny"]],
       [["code", "--print=explain", "--approve=all"], ["--print", "explain", "--approve", "all"]],
       [["code", "--record", "my project"], ["--record", "my project"]],
       [["tui", "--record"], ["--record"]],
@@ -194,8 +203,7 @@ describe("process boundaries of host commands", () => {
   it.each(
     [
       [["-c", "-r"], "Choose --continue or --resume"],
-      [["-r", "-p", "hi"], "--print cannot resume"],
-      [["--continue", "--print", "hi"], "--print cannot resume"],
+      [["-r", "-p", "hi"], "--resume opens a picker"],
       [["-p", "hi", "--approve", "ask"], "--approve ask"],
       [["-p", "  "], "--print needs a prompt"],
       [["--record=latest"], "--record takes no value"],

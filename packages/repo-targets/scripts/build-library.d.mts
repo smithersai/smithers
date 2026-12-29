@@ -32,6 +32,8 @@ export declare const packageCompiler: (packageRoot: string) => PackageCompiler
  * Throws, naming `file`, when a reference remains.
  */
 export declare const portableEffectDeclarations: (text: string, file?: string) => string
+/** Fails when a declaration in `directory` names a module outside it. */
+export declare const assertSelfContainedDeclarations: (directory: string) => void
 /** Runs the package compiler over `tsconfig.json` and makes its declarations portable; throws when it fails or times out. */
 export declare const compilePackage: (
   packageRoot: string,

@@ -301,7 +301,11 @@ export const View = Schema.Struct({
   title: Title,
   scope: Schema.Literals(["app", "repository"]),
   path: viewPath,
-  sizes: bounded(Schema.Literals(["inline", "side", "full"]), 3),
+  sizes: bounded(Schema.Literals(["inline", "side", "full"]), 3).check(
+    Schema.makeFilter((sizes: ReadonlyArray<string>) =>
+      new Set(sizes).size === sizes.length || "expected each size at most once"
+    )
+  ),
   minimum: Minimum,
   render: Render,
   reads: Schema.optional(bounded(QueryRef, 16)),

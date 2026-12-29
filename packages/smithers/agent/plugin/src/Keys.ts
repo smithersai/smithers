@@ -8,6 +8,10 @@
  * four arrows, `/`, `?`, `[` or `]`. `mod` is Meta on a Mac and Control
  * elsewhere.
  *
+ * Matching compares the character the layout produces, not the physical key.
+ * A Shift or Alt stroke that types another character does not match: on a US
+ * layout `shift+1` types `!`, and on a Mac `alt+a` types `å`.
+ *
  * @since 1.1.0
  */
 
@@ -139,8 +143,9 @@ const sameModifiers = (expected: Stroke, pressed: Pressed, options: Options): bo
   pressed.meta === (options.mac && expected.mod) &&
   pressed.ctrl === (expected.ctrl || (!options.mac && expected.mod)) &&
   pressed.alt === expected.alt &&
-  // `?` is typed with Shift on most layouts, so its Shift says nothing.
-  (expected.key === "?" || pressed.shift === expected.shift)
+  // `?` is typed with Shift on most layouts, so its Shift says nothing. Some layouts also type `/` with Shift, so a
+  // plain `/` admits it; `shift+/` still needs it.
+  (expected.key === "?" || (expected.key === "/" && pressed.shift) || pressed.shift === expected.shift)
 
 /**
  * Compares the strokes pressed since the keymap last reset with a binding.

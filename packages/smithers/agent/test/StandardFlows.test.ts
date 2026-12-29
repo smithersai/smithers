@@ -25,6 +25,8 @@ import type { FlowRuntime } from "@smthrs/flow"
 import * as Fault from "@smthrs/flow/Fault"
 import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import type * as Cell from "@smthrs/harness/Cell"
+import * as CellTurn from "@smthrs/harness/CellTurn"
+import * as ContextWindow from "@smthrs/harness/ContextWindow"
 import * as FlowBinding from "@smthrs/harness/FlowBinding"
 import { HarnessError } from "@smthrs/harness/HarnessError"
 import * as Judgement from "@smthrs/harness/Judgement"
@@ -609,6 +611,28 @@ describe("the standard capability catalog", () => {
     )
   }
 
+  it("shows the workspace call shapes in the first code cell", async () => {
+    const files = await Effect.runPromise(StandardFlows.filesystem(filesystemServices).bindings())
+    const shell = await Effect.runPromise(StandardFlows.shell(shellServices).bindings())
+    const taught = CellTurn.teach(
+      ContextWindow.empty("example"),
+      [...files, ...shell].map((binding) => binding.descriptor),
+      undefined,
+      undefined,
+      "code"
+    )
+    const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+    expect(text).toContain("read {path, offset?, limit?}")
+    expect(text).toContain("edit {path, oldString, newString")
+    expect(text).toContain("apply_patch {input}")
+    expect(text).toContain("bash {command}")
+    expect(text).toContain("console.log(await ctx.call(\"bash\", {command: \"ls\"}))")
+    expect(text).toContain("No imports")
+    expect(text).toContain("exitCode")
+    expect(text).not.toContain("FREEFORM")
+    expect(text.length).toBeLessThan(1600)
+  })
+
   for (const entry of promised) {
     it(`binds exactly the flows ${entry.source.name} promises`, async () => {
       const bindings = await Effect.runPromise(entry.source.bindings())
@@ -724,7 +748,7 @@ describe("the standard capability catalog", () => {
   })
 
   it("binds a tree the host does not hold as irreversible, and changes nothing else", async () => {
-    const tiers = async (options?: { readonly remote?: boolean }) =>
+    const tiers = async (options?: Parameters<typeof StandardFlows.filesystem>[2]) =>
       Object.fromEntries(
         (await Effect.runPromise(StandardFlows.filesystem(filesystemServices, undefined, options).bindings())).map(
           (binding) => [binding.descriptor.name, binding.descriptor]
@@ -752,6 +776,19 @@ describe("the standard capability catalog", () => {
         .toEqual([host[name]!.description, host[name]!.input, host[name]!.output, host[name]!.capabilities])
     }
     expect(Object.keys(remote)).toEqual(Object.keys(host))
+
+    // A measured tree without snapshots keeps the original read declarations
+    // and uses the irreversible write declarations, including their body digests.
+    const measured = await tiers({ mutations: "irreversible" })
+    expect(Object.keys(measured)).toEqual(Object.keys(host))
+    for (const [name, descriptor] of Object.entries(host)) {
+      expect(remote[name]!.body, name).not.toEqual(descriptor.body)
+      expect(measured[name], name).toEqual(descriptor.effects.tier === "sealed" ? descriptor : remote[name])
+    }
+    expect(await tiers({ remote: true, mutations: "irreversible" })).toEqual(remote)
+    const readOnly = await tiers({ mutations: false })
+    expect(Object.keys(readOnly)).toEqual(["read", "ls", "glob", "grep"])
+    for (const [name, descriptor] of Object.entries(readOnly)) expect(descriptor, name).toEqual(host[name])
   })
 })
 

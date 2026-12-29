@@ -89,8 +89,14 @@ export const walkthroughScript = `
   }
 
   /* ---- keyboard: j/k next/prev file, x toggle its diff ---- */
-  var fileCards = Array.prototype.slice.call(doc.querySelectorAll("article.file"));
-  function currentFile() {
+  /* A hidden card measures as sitting at the top, so only shown ones are walked. */
+  function shownFiles() {
+    var hiding = doc.body.classList.contains("hide-read");
+    return Array.prototype.filter.call(doc.querySelectorAll("article.file"), function (card) {
+      return !hiding || !card.hasAttribute("data-read");
+    });
+  }
+  function currentFile(fileCards) {
     for (var i = fileCards.length - 1; i >= 0; i -= 1) {
       if (fileCards[i].getBoundingClientRect().top <= 90) return i;
     }
@@ -101,13 +107,15 @@ export const walkthroughScript = `
     var tag = (event.target && event.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (event.target && event.target.isContentEditable)) return;
     if (event["key"] === "j" || event["key"] === "k") {
-      var index = currentFile() + (event["key"] === "j" ? 1 : -1);
+      var fileCards = shownFiles();
+      var index = currentFile(fileCards) + (event["key"] === "j" ? 1 : -1);
       if (index >= 0 && index < fileCards.length) {
         fileCards[index].scrollIntoView({ behavior: scrollBehavior, block: "start" });
         event.preventDefault();
       }
     } else if (event["key"] === "x") {
-      var current = fileCards[Math.max(0, currentFile())];
+      var shown = shownFiles();
+      var current = shown[Math.max(0, currentFile(shown))];
       if (current) {
         var details = current.querySelector("details");
         if (details) details.open = !details.open;
@@ -179,6 +187,34 @@ export const walkthroughScript = `
     el.classList.add("flash");
     setTimeout(function () { el.classList.remove("flash"); }, 2100);
   }
+  /* ---- hide the edits that did not move ---- */
+  var sinceToggle = doc.getElementById("since-toggle");
+  function hideRead(hide) {
+    doc.body.classList.toggle("hide-read", hide);
+    if (sinceToggle) sinceToggle.setAttribute("aria-pressed", String(hide));
+  }
+  if (sinceToggle) sinceToggle.addEventListener("click", function () { hideRead(!doc.body.classList.contains("hide-read")); });
+  /* A link into a hidden file would go nowhere, so following one shows it. */
+  doc.addEventListener("click", function (event) {
+    var link = event.target.closest && event.target.closest("a[href^='#']");
+    var target = link && doc.getElementById(link.getAttribute("href").slice(1));
+    if (target && target.closest("article.file[data-read]")) hideRead(false);
+  });
+
+  /* ---- line citations: open the diff at the cited line ---- */
+  function lineRow(article, line) {
+    var body = article.querySelector(".diff-body");
+    return body && (pierreRowFor(body, line) || body.querySelector('tr[data-new="' + line + '"]') || body.querySelector('tr[data-old="' + line + '"]'));
+  }
+  doc.addEventListener("click", function (event) {
+    var link = event.target.closest && event.target.closest("a[data-cite-line]");
+    var article = link && doc.getElementById(link.getAttribute("href").slice(1));
+    var row = article && lineRow(article, Number(link.getAttribute("data-cite-line")));
+    if (!row) return;
+    event.preventDefault();
+    reveal(row);
+  });
+
   function reveal(target) {
     var details = target.closest("details");
     if (details) details.open = true;
@@ -212,34 +248,63 @@ export const walkthroughScript = `
 
   /* ---- copy buttons ---- */
   var copyResetTimers = new WeakMap();
-  function copyText(text, button, label) {
-    if (button.disabled) return;
-    clearTimeout(copyResetTimers.get(button));
-    button.disabled = true;
-    function finish(copied) {
-      button.disabled = false;
-      button.textContent = copied ? "Copied" : "Copy failed";
-      copyResetTimers.set(button, setTimeout(function () { button.textContent = label; }, 1400));
+  /* An isolated frame has a clipboard object that refuses to write, so a refusal
+     tries the older command before it counts as a failure. */
+  function writeClipboard(text, finish) {
+    function select() {
+      var focused = doc.activeElement;
+      var scratch = doc.createElement("textarea");
+      scratch.value = text;
+      doc.body.appendChild(scratch);
+      try {
+        scratch.select();
+        return doc.execCommand("copy") === true;
+      } catch (_) {
+        return false;
+      } finally {
+        scratch.remove();
+        if (focused && focused.focus) focused.focus();
+      }
     }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        Promise.resolve(navigator.clipboard.writeText(text)).then(function () { finish(true); }, function () { finish(false); });
-      } else {
-        var scratch = doc.createElement("textarea");
-        scratch.value = text;
-        doc.body.appendChild(scratch);
-        var copied = false;
-        try {
-          scratch.select();
-          copied = doc.execCommand("copy") === true;
-        } finally {
-          scratch.remove();
-          button.focus();
-        }
-        finish(copied);
+        Promise.resolve(navigator.clipboard.writeText(text)).then(function () { finish(true); }, function () { finish(select()); });
+        return;
       }
-    } catch (_) { finish(false); }
+    } catch (_) { /* The older command below may still work. */ }
+    finish(select());
   }
+  /* A changed label on the focused control is not read out, so the outcome is also said here. */
+  var spoken = doc.createElement("div");
+  spoken.className = "spoken";
+  spoken.setAttribute("role", "status");
+  doc.body.appendChild(spoken);
+  function say(outcome) {
+    spoken.textContent = outcome;
+    return outcome;
+  }
+  var copying = new WeakSet();
+  /* The button is not disabled while it copies: that would drop keyboard focus. */
+  function copyText(text, button, label) {
+    if (copying.has(button)) return;
+    clearTimeout(copyResetTimers.get(button));
+    copying.add(button);
+    writeClipboard(text, function (copied) {
+      copying.delete(button);
+      button.textContent = say(copied ? "Copied" : "Copy failed");
+      copyResetTimers.set(button, setTimeout(function () { button.textContent = label; }, 1400));
+    });
+  }
+  /* An app shows this page in a frame that opens no window, where a commit link
+     would do nothing. There it hands over its address instead. */
+  if (window.top !== window) doc.addEventListener("click", function (event) {
+    var link = event.target.closest && event.target.closest("a.commit");
+    if (!link) return;
+    writeClipboard(link.href, function (copied) {
+      link.setAttribute("data-copied", say(copied ? "Link copied" : "Copy failed"));
+      setTimeout(function () { link.removeAttribute("data-copied"); }, 1400);
+    });
+  });
   doc.addEventListener("click", function (event) {
     var button = event.target.closest && event.target.closest("[data-copy]");
     if (!button) return;
@@ -247,6 +312,10 @@ export const walkthroughScript = `
     var code = pre && pre.querySelector("code");
     if (!code) return;
     copyText(code.textContent, button, "Copy");
+  });
+  doc.querySelectorAll("[data-copy-text]").forEach(function (button) {
+    var label = button.textContent;
+    button.addEventListener("click", function () { copyText(button.getAttribute("data-copy-text"), button, label); });
   });
 
   /* ---- print: expand every diff, restore after ---- */

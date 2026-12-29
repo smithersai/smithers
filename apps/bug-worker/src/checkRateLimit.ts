@@ -18,8 +18,8 @@ export type RateLimitAnswer = { allowed: boolean; hour: number };
  */
 export const BUG_REPORTS_PER_HOUR = 2000;
 /**
- * Accepted demo requests per hour across all clients: at most 200 16 KB
- * requests (3.2 MB) an hour, far above what a sales inbox receives.
+ * Accepted demo requests per hour across all clients: at most 200 36 KB
+ * requests (7.2 MB) an hour, far above what a sales inbox receives.
  */
 export const DEMO_REQUESTS_PER_HOUR = 200;
 /** Default budget: accepted writes per client per hour, per route bucket. */
@@ -71,10 +71,19 @@ export async function checkRateLimit(env: BugWorkerEnv, bucket: string, now: num
   return await call(env, bucket, { hour: Math.floor(now / 3_600_000), limit }) as RateLimitAnswer;
 }
 
-/** Return one admission charged to `hour` after a later budget refused the request. */
+/** Return one admission charged to `hour` after a later budget refused the request or its write failed. */
 export async function refundRateLimit(env: BugWorkerEnv, bucket: string, hour: number): Promise<void> {
   await call(env, bucket, { op: "refund", hour });
 }
+
+/**
+ * `admit`'s answer. `refund` returns both charges when the admitted request was
+ * not stored. It never rejects: a limiter outage leaves the charges spent.
+ */
+export type Admission =
+  | { admitted: "client" }
+  | { admitted: "all" }
+  | { admitted: "yes"; refund: () => Promise<void> };
 
 /**
  * Charge the all-clients cap, then the client's budget. A request the cap
@@ -83,11 +92,21 @@ export async function refundRateLimit(env: BugWorkerEnv, bucket: string, hour: n
  * cap admission refunded, so one client cannot spend the cap either.
  * Throws `RateLimiterUnavailable`.
  */
-export async function admit(env: BugWorkerEnv, route: "bugs" | "demo", request: Request, now: number, cap: number): Promise<"yes" | "client" | "all"> {
+export async function admit(env: BugWorkerEnv, route: "bugs" | "demo", request: Request, now: number, cap: number): Promise<Admission> {
   const all = await checkRateLimit(env, `${route}:all`, now, cap);
-  if (!all.allowed) return "all";
+  if (!all.allowed) return { admitted: "all" };
   const client = await checkRateLimit(env, `${route}:${clientAddress(request)}`, now);
-  if (client.allowed) return "yes";
+  if (client.allowed) {
+    return {
+      admitted: "yes",
+      refund: async () => {
+        await Promise.allSettled([
+          refundRateLimit(env, `${route}:all`, all.hour),
+          refundRateLimit(env, `${route}:${clientAddress(request)}`, client.hour),
+        ]);
+      },
+    };
+  }
   await refundRateLimit(env, `${route}:all`, all.hour);
-  return "client";
+  return { admitted: "client" };
 }

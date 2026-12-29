@@ -110,24 +110,19 @@ export const findWorkspaceRoot = async (start: string): Promise<string | undefin
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined
   let directory = NodePath.resolve(start)
   while (true) {
-    if (uid !== undefined) {
-      const ownership = await Fs.lstat(directory).then(
-        (stats) => (stats.uid === uid ? "owned" : "stop"),
-        (cause: unknown) => ((cause as { readonly code?: unknown }).code === "ENOENT" ? "missing" : "stop")
-      )
-      if (ownership === "stop") return undefined
-      if (ownership === "missing") {
-        const parent = NodePath.dirname(directory)
-        if (parent === directory) return undefined
-        directory = parent
-        continue
+    // A host without user ids has no owner to check, so a directory it cannot examine does not stop the climb.
+    const ownership = uid === undefined ? "owned" : await Fs.lstat(directory).then(
+      (stats) => (stats.uid === uid ? "owned" : "stop"),
+      (cause: unknown) => ((cause as { readonly code?: unknown }).code === "ENOENT" ? "missing" : "stop")
+    )
+    if (ownership === "stop") return undefined
+    if (ownership === "owned") {
+      for (const candidate of workspaceFiles) {
+        if (await declarationAt(NodePath.join(directory, ...candidate.split("/")))) return directory
       }
+      const atGitRoot = await Fs.lstat(NodePath.join(directory, ".git")).then(() => true, () => false)
+      if (atGitRoot) return undefined
     }
-    for (const candidate of workspaceFiles) {
-      if (await declarationAt(NodePath.join(directory, ...candidate.split("/")))) return directory
-    }
-    const atGitRoot = await Fs.lstat(NodePath.join(directory, ".git")).then(() => true, () => false)
-    if (atGitRoot) return undefined
     const parent = NodePath.dirname(directory)
     if (parent === directory) return undefined
     directory = parent

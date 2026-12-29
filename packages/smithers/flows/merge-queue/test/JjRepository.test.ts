@@ -589,11 +589,29 @@ describe.skipIf(!jjInstalled)("the target as a jj bookmark", { timeout: 120_000 
     const readOnly = join(readOnlyDir, "read-only.json")
     const frozen = await run(JjRepository.make({ ...repo.options, ledger: readOnly }))
     await run(frozen.tip)
-    chmodSync(readOnlyDir, 0o555)
+    const initial = readFileSync(readOnly, "utf8")
+    // Atomic replacement first creates a sibling. Windows chmod does not
+    // revoke that directory right, so deny just FILE_ADD_FILE on the fixture.
+    let restore: () => void
+    if (process.platform === "win32") {
+      const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
+      const sid = /S-1-[\d-]+/.exec(execFileSync(join(system, "whoami.exe"), ["/user"], { encoding: "utf8" }))?.[0]
+      if (sid === undefined) throw new Error("whoami reported no user SID")
+      const icacls = join(system, "icacls.exe")
+      execFileSync(icacls, [readOnlyDir, "/deny", `*${sid}:(WD)`])
+      restore = () => {
+        execFileSync(icacls, [readOnlyDir, "/remove:d", `*${sid}`])
+      }
+    } else {
+      chmodSync(readOnlyDir, 0o555)
+      restore = () => chmodSync(readOnlyDir, 0o755)
+    }
     try {
+      expect(() => writeFileSync(join(readOnlyDir, "probe"), "")).toThrow(/EACCES|EPERM/)
       expect(await detail(frozen.register({ id: 1, rev: 0 }, "x"))).not.toBe("")
+      expect(readFileSync(readOnly, "utf8")).toBe(initial)
     } finally {
-      chmodSync(readOnlyDir, 0o755)
+      restore()
     }
     const ledgerIsDirectory = await run(JjRepository.make({ ...repo.options, ledger: repo.path }))
     expect(await detail(ledgerIsDirectory.tip)).not.toBe("")

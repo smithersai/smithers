@@ -27,6 +27,7 @@ import { createStepCacheCli } from "./cli/StepCacheCommands.ts"
 import { createTokenCli } from "./cli/TokenCommands.ts"
 import { registerTuiCommands } from "./cli/TuiCommand.ts"
 import { appendWhyCommand } from "./cli/WhyCommand.ts"
+import { createWorktreesCli } from "./cli/WorktreeCommands.ts"
 import * as CliError from "./CliError.ts"
 import { registerAttach } from "./commands/AttachCommand.ts"
 import type * as Globals from "./commands/Globals.ts"
@@ -82,6 +83,13 @@ export const DELEGATE_ACT = Delegate.DELEGATE_ACT
  * @since 1.0.0
  */
 export const personOnlyCommands: ReadonlyArray<string> = Invocation.personOnlyCommands
+
+const gettingStarted = `
+Start here, in your project:
+  smthrs         Open the terminal
+  smthrs init    Add a first flow
+  smthrs doctor  Check models, tools and project state
+`
 
 /**
  * Construct the public command tree without opening stores or evaluating declarations.
@@ -312,6 +320,7 @@ export const makeCli = (
     .command(createTriggersCli(config))
     .command(createIntegrationsCli())
     .command(createEnvironmentCli(config))
+    .command(createWorktreesCli(config))
     .command(createEvalCli(config))
     .command("init", {
       description: "Initialize workspace and target declarations plus a starter flow, preserving existing files",
@@ -333,9 +342,9 @@ export const makeCli = (
       description: "Check project discovery, providers, tools, and durable-state compatibility",
       mcp: { annotations: { readOnlyHint: true } },
       options,
-      run: (c) =>
-        Presentation.guard(c, async () => {
-          const [DoctorCmd, Doctor] = await Promise.all([import("./commands/Doctor.ts"), import("./Doctor.ts")])
+      run: async (c) => {
+        const [DoctorCmd, Doctor] = await Promise.all([import("./commands/Doctor.ts"), import("./Doctor.ts")])
+        return Presentation.guard(c, async () => {
           const globals = globalsOf()
           // Local diagnostics read the discovery snapshot without opening
           // execution databases; a remote host answers with its own catalog.
@@ -345,7 +354,8 @@ export const makeCli = (
           // The complete report stays available to scripts on a nonzero exit.
           if (Doctor.failed(report)) config.exit?.(1)
           return report
-        }, { next: [{ command: "info", description: "Inspect workspace and host configuration" }] })
+        }, { next: DoctorCmd.followUps(c.options) })
+      }
     })
     .command("serve", {
       aliases: ["gateway"],
@@ -826,6 +836,9 @@ export const makeCli = (
     const rootDiscovery = parsed.rest[0] === undefined || parsed.rest[0]?.startsWith("-") ||
       parsed.rest[0] === "skills" || parsed.mcp || argv.includes("--help") || argv.includes("-h") ||
       argv.includes("--llms") || argv.includes("--llms-full")
+    // Root help is longer than a terminal, so what a person needs first goes last, where the screen stops.
+    const startHere = explicitHelp && !delegated && config.presentation?.interactive === true &&
+      parsed.rest.every((word) => word.startsWith("-"))
     const delegatedGroupHelp = delegated && implicitGroupHelp && !parsed.mcp && !argv.includes("--http") &&
       !argv.includes("--schema") && !argv.includes("--llms") && !argv.includes("--llms-full")
     const selectHelpDiscovery = () =>
@@ -843,6 +856,11 @@ export const makeCli = (
       ) {
         const RetiredSkills = await import("./internal/RetiredSkills.ts")
         await RetiredSkills.register(homedir(), process.env.XDG_DATA_HOME || resolve(homedir(), ".local/share"))
+      }
+      if (startHere) {
+        await selectHelpDiscovery().serve(argv, options)
+        const write = options?.stdout ?? ((text: string) => void process.stdout.write(text))
+        return write(gettingStarted)
       }
       return (rootDiscovery || delegatedGroupHelp) && !explicitHiddenHelp
         ? selectHelpDiscovery().serve(argv, options)

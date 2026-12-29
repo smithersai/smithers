@@ -16,7 +16,7 @@ const pack = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/pack.test.mjs")]),
   srcs: [
     Smithers.glob("//.smithers/flows/**/flow.mdx"),
-    Smithers.glob("//.smithers/flows/**/flow.ts"),
+    Smithers.glob("//.smithers/flows/**/flow.{ts,vibe}"),
     Smithers.file("//.smithers/factory.json"),
     Smithers.file("//.smithers/home.json")
   ]
@@ -30,7 +30,7 @@ const vibelangFuzzSources = Smithers.Filegroup({
 
 const cwd = ".smithers/flows"
 const workspaceSources = WorkspaceSources({ cwd })
-const sources = Smithers.glob("//.smithers/flows/**/*.ts")
+const sources = Smithers.glob("//.smithers/flows/**/*.{ts,vibe}")
 // The repository automation modules flows import and run (release, evidence,
 // issue claims, landing).
 const automationModules = Smithers.Filegroup({ cwd: ".smithers/flows", srcs: [Smithers.glob("**/*.mjs")] })
@@ -181,9 +181,10 @@ const recording = Smithers.NodeTest({
 // The coding host build's default-file listing, against the build script and
 // the flow sources it may bundle. The bundle shim check itself runs in the
 // uncached `codingRuntime` runner, which says why.
+const zembedBuilder = Smithers.file("//packages/smithers/scripts/tui-zembed-wasm.mjs")
 const codingHostBundle = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/test/coding-default-files.test.ts")]),
-  srcs: [sources, Smithers.file("//.smithers/flows/coding/build.mjs")],
+  srcs: [sources, zembedBuilder, Smithers.file("//.smithers/flows/coding/build.mjs")],
   cwd
 })
 const issueSweep = Smithers.NodeTest({
@@ -235,7 +236,7 @@ const issueSweepVm = Smithers.NodeTest({
 })
 const provider = Smithers.NodeTest({
   runner: Smithers.testRunner([Smithers.file("//.smithers/flows/test/provider-runtime.test.ts")]),
-  srcs: [sources],
+  srcs: [sources, Smithers.file("bunfig.toml")],
   cwd
 })
 
@@ -262,6 +263,8 @@ const codingPackages = [
   "packages/smithers/agent/scorers",
   "packages/smithers/agent/std",
   "packages/smithers/agent/triggers",
+  "packages/smithers/app-core",
+  "packages/smithers/app-state",
   "packages/smithers/build",
   "packages/smithers/build/build-cli",
   "packages/smithers/build/infra",
@@ -288,9 +291,11 @@ const codingPackages = [
   "packages/smithers/flows/plan-store",
   "packages/smithers/flows/platform-browser",
   "packages/smithers/flows/platform-bun",
+  "packages/smithers/flows/platform-cloudflare",
   "packages/smithers/flows/platform-node",
   "packages/smithers/flows/run-store",
   "packages/smithers/flows/sandbox",
+  "packages/smithers/flows/secrets",
   "packages/smithers/flows/step-cache",
   "packages/smithers/flows/sync",
   "packages/smithers/flows/time-travel",
@@ -299,7 +304,11 @@ const codingPackages = [
   "packages/smithers/migrate",
   "packages/smithers/notifications",
   "packages/smithers/ui",
-  "packages/smithers/ui/ui-styleguide"
+  "packages/smithers/ui/repo-view",
+  "packages/smithers/ui/terminal-frame",
+  "packages/smithers/ui/ui-css",
+  "packages/smithers/ui/ui-styleguide",
+  "packages/smithers/ui/views"
 ] as const
 const codingBackend = codingPackages.map((cwd) =>
   Smithers.Filegroup({
@@ -311,6 +320,7 @@ const codingScripts = automationModules
 const codingWiki = Smithers.Filegroup({ cwd: ".smithers/flows/wiki", srcs: [Smithers.glob("**/*.ts")] })
 const codingFiles = [
   sources,
+  zembedBuilder,
   Smithers.glob("//.smithers/flows/**/*.mjs"),
   Smithers.glob("//.smithers/flows/coding/**/*.md"),
   ...codingRegistryInputs,
@@ -367,6 +377,8 @@ const coding = Smithers.NodeTest({
   srcs: codingSources,
   cwd
 }).provide(...codingDependencies)
+// These general NodeTest runners read beyond their declared sources. Keep the
+// source dependencies for selection. A result needs proof of the inputs it read.
 const codingPolicy = Smithers.NodeTest({
   runtime: node,
   runner: Smithers.testRunner([
@@ -392,7 +404,7 @@ const codingPolicy = Smithers.NodeTest({
     Smithers.file("//packages/smithers/flows/flow/test/MemoryFlowRuntime.ts")
   ],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 const codingRuntime = Smithers.NodeTest({
   runtime: node,
@@ -440,11 +452,12 @@ const codingRuntime = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-dispatch.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-binding-refusal.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-metered-steps.test.ts"),
-    Smithers.file("//.smithers/flows/test/moved-off-agent-dispatch.test.ts")
+    // The broker session runs in the uncached native gate. Here, exercise the driver's refusal before launch.
+    Smithers.file("//.smithers/flows/test/moved-off-agent-dispatch-driver.test.ts")
   ]),
   srcs: [...codingSources, ...codingProjectInputs],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 // Agent memory: the dependency-doc import, calibration, the transcript miner
 // and the wrapped-harness launch, each over `@smthrs/agent/Memory`.
@@ -463,7 +476,7 @@ const memory = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/fixtures/memory-calibrate-e2e.jsonl")
   ],
   cwd,
-  cache: true
+  cache: false
 }).provide(...codingDependencies)
 const codingConfigBun = Smithers.NodeTest({
   runtime: bun,
@@ -480,7 +493,7 @@ const codingConfigBun = Smithers.NodeTest({
     Smithers.file("//.smithers/flows/test/coding-vibe-landing.test.ts"),
     Smithers.file("//.smithers/flows/test/coding-source-publication.test.ts")
   ]),
-  srcs: [...codingSources, ...codingProjectInputs],
+  srcs: [...codingSources, ...codingProjectInputs, Smithers.file("bunfig.toml")],
   cwd
 }).provide(...codingDependencies)
 
@@ -1212,7 +1225,7 @@ const securityReview = Smithers.SecurityReview({
   include: [
     // The lane gates are bash; they were reviewed under scripts/ before.
     Smithers.glob("land/**/*.sh"),
-    Smithers.glob("**/*.{ts,mjs,js,mdx}", {
+    Smithers.glob("**/*.{ts,vibe,mjs,js,mdx}", {
       exclude: ["wiki/**", "test/**", "node_modules/**", "migrate-smithers-v1/test/**", "**/*.test.ts", "**/*.test.mjs"]
     }),
     Smithers.glob("checks/*.sh"),
@@ -1584,6 +1597,8 @@ const issueClaim = Smithers.NodeTest({
     Smithers.glob("//.smithers/flows/issue-claim/*.mjs"),
     Smithers.glob("//.smithers/flows/evidence/*.mjs"),
     Smithers.file("//.smithers/flows/evidence/check-commands.json"),
+    // Receipts name CI jobs, so the names must follow the generated workflow.
+    Smithers.file("//.github/workflows/ci.yml"),
     Smithers.file("//packages/smithers/test/support/reference-hosts.json"),
     Smithers.file("//packages/smithers/scripts/host-process-sampler.mjs"),
     // The proxy imports `@smthrs/integrations` through this export map.

@@ -15,22 +15,26 @@ This guide uses the coding CLI on macOS. For Smithers CI replay, use the [Linux 
 
 ## Start in your terminal
 
-On macOS or Linux, install Smithers for your account. The installer downloads and checks Node.js if needed. It leaves your shell profile alone.
+On macOS or Linux, run this in your project. The installer downloads and checks Node.js if needed.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh
+curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Open your project and run `~/.smthrs/bin/smthrs`. The terminal asks before edits and commands. You still need a model for coding. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
 
-To use the installer with a subscription or key, [connect a model](#connect-a-model) in your shell. Run `~/.smthrs/bin/smthrs` in place of `smthrs tui` below.
+Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
+
+If you have no model connected, choose a login or enter a key for this session. To practice without an account, run `smthrs try`. To reuse a conversation, type [`/save-flow`](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md) in the terminal.
 
 ### With npm
+
+If you already installed Smithers with guided setup, skip the npm install command below.
 
 Open an agent in a repository you already have. The terminal agent needs **Node.js 26.15.1 or later**. Check with `node --version`.
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 ```
 
 ### Connect a model
@@ -47,10 +51,10 @@ Smithers uses a login or key you already have. Set up one of these in the shell 
 
 ```sh
 cd path/to/your/repo
-smthrs tui
+smthrs code
 ```
 
-The agent edits files and runs commands without asking. To confirm each one, start with `smthrs tui --approve ask` instead.
+To request confirmation explicitly, start with `smthrs code --approve ask`. Press **y** to allow an action or **n** to refuse it.
 
 If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
 
@@ -62,22 +66,13 @@ Find an untested edge case, add a test for it, then run the tests and show me th
 
 Read the diff and run the tests yourself before you commit.
 
-### Unreleased: start with `smthrs`
-
-The commands in this section are not in the published CLI yet. Install a [source checkout](https://github.com/smithersai/smithers/blob/main/CONTRIBUTING.md) and its dependencies. Use Node.js 26.4 or newer, or set `export SMITHERS_BUN="$(command -v bun)"` with Bun installed. From your project directory, use `node /path/to/smithers/packages/smithers/bin/smithers.mjs` in place of `smthrs`.
-
-```sh
-cd path/to/your/repo
-smthrs
-```
-
-The agent asks before edits and most commands. Press **y** to allow one or **n** to refuse it.
+### Continue a conversation or save it as a flow
 
 If no model is connected, a menu opens first. When Codex or Claude Code is installed and signed out, the menu can run its sign-in command in the same terminal. Press Ctrl+C to cancel a sign-in and return to the menu. A ChatGPT login you choose there lasts for that session; set `SMITHERS_OPENAI_AUTH=chatgpt` to keep using it.
 
-Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair.
+Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Use `/help` to explore commands without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
 
-Continue the latest conversation in the directory with `smthrs -c`, or pick one with `smthrs -r`.
+Continue the latest conversation in the directory with `smthrs code -c`, or pick one with `smthrs -r`.
 
 To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
 
@@ -96,49 +91,49 @@ That is what we are building in this tutorial. You will create a tiny Node proje
   <desc id="loc-desc">Generate a coding flow under .smithers/flows/coding/flow.ts, start it on your Codex subscription through the durable SQLite journal, inspect the working copy diff and run tests yourself, then commit and push with Jujutsu.</desc>
   <defs>
     <marker id="loc-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--sl-color-gray-4, #6f6e85)" />
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--sl-color-gray-4, #595f72)" />
     </marker>
     <marker id="loc-arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--sl-color-green, #207770)" />
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--sl-color-green, #067551)" />
     </marker>
   </defs>
-  <rect x="16" y="18" width="490" height="264" rx="10" fill="var(--sl-color-gray-6, #f0f0f0)" stroke="var(--sl-color-gray-5, #cfcfd6)" stroke-width="1.5" />
-  <text x="32" y="40" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="var(--sl-color-accent, #3a756b)">AGENT ZONE (LOCAL, DURABLE, RESUMABLE)</text>
-  <rect x="32" y="54" width="206" height="66" rx="8" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
-  <text x="44" y="74" font-size="11" font-weight="700" fill="var(--sl-color-blue, #4876d6)">1. Scaffold flow</text>
-  <text x="44" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #211f30)">smthrs generate flow coding</text>
-  <text x="44" y="109" font-size="10.5" fill="var(--sl-color-gray-3, #5c5b71)">.smithers/flows/coding/flow.ts</text>
-  <line x1="238" y1="87" x2="274" y2="87" stroke="var(--sl-color-gray-4, #6f6e85)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
-  <rect x="278" y="54" width="212" height="66" rx="8" fill="var(--sl-color-accent-low, #e2efea)" stroke="var(--sl-color-accent, #3a756b)" stroke-width="1.5" />
-  <text x="290" y="74" font-size="11" font-weight="700" fill="var(--sl-color-accent, #3a756b)">2. Start durable run</text>
-  <text x="290" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #211f30)">smthrs flow start coding</text>
-  <text x="290" y="109" font-size="10.5" fill="var(--sl-color-gray-2, #403f53)">Uses Codex login (no API key)</text>
-  <line x1="384" y1="120" x2="384" y2="152" stroke="var(--sl-color-gray-4, #6f6e85)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
-  <rect x="278" y="156" width="212" height="54" rx="8" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-orange, #826601)" stroke-width="1.5" />
-  <text x="290" y="176" font-size="11.5" font-weight="700" fill="var(--sl-color-orange, #826601)">.flows/ SQLite Journal</text>
-  <text x="290" y="195" font-size="10.5" fill="var(--sl-color-gray-3, #5c5b71)">Process killed? smthrs runs resume</text>
-  <line x1="278" y1="183" x2="242" y2="183" stroke="var(--sl-color-gray-4, #6f6e85)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
-  <rect x="32" y="156" width="206" height="54" rx="8" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
-  <text x="44" y="176" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #211f30)">Working Copy (jj @)</text>
-  <text x="44" y="195" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-3, #5c5b71)">index.js + index.test.js</text>
-  <rect x="32" y="226" width="458" height="40" rx="6" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-red, #ba3f3b)" stroke-dasharray="5 3" />
-  <text x="46" y="244" font-size="11" font-weight="700" fill="var(--sl-color-red, #ba3f3b)">AGENT STOPS HERE</text>
-  <text x="46" y="258" font-size="10.5" fill="var(--sl-color-gray-3, #5c5b71)">No commit, no bookmark move, no push. Changes stay uncommitted in @.</text>
-  <line x1="506" y1="150" x2="544" y2="150" stroke="var(--sl-color-green, #207770)" stroke-width="2" marker-end="url(#loc-arrow-green)" />
-  <rect x="548" y="18" width="216" height="264" rx="10" fill="var(--sl-color-black, #fbfbfb)" stroke="var(--sl-color-green, #207770)" stroke-width="1.75" />
-  <text x="564" y="40" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="var(--sl-color-green, #207770)">YOUR CHECK &amp; SHIP</text>
-  <rect x="564" y="54" width="184" height="62" rx="8" fill="var(--sl-color-gray-6, #f0f0f0)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
-  <text x="576" y="74" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #211f30)">3. Inspect diff</text>
-  <text x="576" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-2, #403f53)">smthrs change diff</text>
-  <text x="576" y="107" font-size="10.5" fill="var(--sl-color-gray-3, #5c5b71)">Read every changed line</text>
-  <rect x="564" y="128" width="184" height="58" rx="8" fill="var(--sl-color-gray-6, #f0f0f0)" stroke="var(--sl-color-gray-5, #cfcfd6)" />
-  <text x="576" y="148" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #211f30)">4. Run tests</text>
-  <text x="576" y="166" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-2, #403f53)">node --test</text>
-  <text x="576" y="180" font-size="10.5" fill="var(--sl-color-gray-3, #5c5b71)">Verify behavior locally</text>
-  <rect x="564" y="198" width="184" height="68" rx="8" fill="var(--sl-color-accent-low, #e2efea)" stroke="var(--sl-color-green, #207770)" />
-  <text x="576" y="218" font-size="11.5" font-weight="700" fill="var(--sl-color-green, #207770)">5. Commit &amp; push</text>
-  <text x="576" y="236" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #211f30)">jj describe -m '...'</text>
-  <text x="576" y="253" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #211f30)">jj git push --bookmark main</text>
+  <rect x="16" y="18" width="490" height="264" rx="10" fill="var(--sl-color-gray-6, #f8f9fc)" stroke="var(--sl-color-gray-5, #dcdfe8)" stroke-width="1.5" />
+  <text x="32" y="40" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="var(--sl-color-accent, #4438bc)">AGENT ZONE (LOCAL, DURABLE, RESUMABLE)</text>
+  <rect x="32" y="54" width="206" height="66" rx="8" fill="var(--sl-color-black, #ffffff)" stroke="var(--sl-color-gray-5, #dcdfe8)" />
+  <text x="44" y="74" font-size="11" font-weight="700" fill="var(--sl-color-blue, #335993)">1. Scaffold flow</text>
+  <text x="44" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #181929)">smthrs generate flow coding</text>
+  <text x="44" y="109" font-size="10.5" fill="var(--sl-color-gray-3, #595f72)">.smithers/flows/coding/flow.ts</text>
+  <line x1="238" y1="87" x2="274" y2="87" stroke="var(--sl-color-gray-4, #595f72)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
+  <rect x="278" y="54" width="212" height="66" rx="8" fill="var(--sl-color-accent-low, #ecebf8)" stroke="var(--sl-color-accent, #4438bc)" stroke-width="1.5" />
+  <text x="290" y="74" font-size="11" font-weight="700" fill="var(--sl-color-accent, #4438bc)">2. Start durable run</text>
+  <text x="290" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #181929)">smthrs flow start coding</text>
+  <text x="290" y="109" font-size="10.5" fill="var(--sl-color-gray-2, #181929)">Uses Codex login (no API key)</text>
+  <line x1="384" y1="120" x2="384" y2="152" stroke="var(--sl-color-gray-4, #595f72)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
+  <rect x="278" y="156" width="212" height="54" rx="8" fill="var(--sl-color-black, #ffffff)" stroke="var(--sl-color-orange, #815100)" stroke-width="1.5" />
+  <text x="290" y="176" font-size="11.5" font-weight="700" fill="var(--sl-color-orange, #815100)">.flows/ SQLite Journal</text>
+  <text x="290" y="195" font-size="10.5" fill="var(--sl-color-gray-3, #595f72)">Process killed? smthrs runs resume</text>
+  <line x1="278" y1="183" x2="242" y2="183" stroke="var(--sl-color-gray-4, #595f72)" stroke-width="1.75" marker-end="url(#loc-arrow)" />
+  <rect x="32" y="156" width="206" height="54" rx="8" fill="var(--sl-color-black, #ffffff)" stroke="var(--sl-color-gray-5, #dcdfe8)" />
+  <text x="44" y="176" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #181929)">Working Copy (jj @)</text>
+  <text x="44" y="195" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-3, #595f72)">index.js + index.test.js</text>
+  <rect x="32" y="226" width="458" height="40" rx="6" fill="var(--sl-color-black, #ffffff)" stroke="var(--sl-color-red, #b12842)" stroke-dasharray="5 3" />
+  <text x="46" y="244" font-size="11" font-weight="700" fill="var(--sl-color-red, #b12842)">AGENT STOPS HERE</text>
+  <text x="46" y="258" font-size="10.5" fill="var(--sl-color-gray-3, #595f72)">No commit, no bookmark move, no push. Changes stay uncommitted in @.</text>
+  <line x1="506" y1="150" x2="544" y2="150" stroke="var(--sl-color-green, #067551)" stroke-width="2" marker-end="url(#loc-arrow-green)" />
+  <rect x="548" y="18" width="216" height="264" rx="10" fill="var(--sl-color-black, #ffffff)" stroke="var(--sl-color-green, #067551)" stroke-width="1.75" />
+  <text x="564" y="40" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="var(--sl-color-green, #067551)">YOUR CHECK &amp; SHIP</text>
+  <rect x="564" y="54" width="184" height="62" rx="8" fill="var(--sl-color-gray-6, #f8f9fc)" stroke="var(--sl-color-gray-5, #dcdfe8)" />
+  <text x="576" y="74" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #181929)">3. Inspect diff</text>
+  <text x="576" y="92" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-2, #181929)">smthrs change diff</text>
+  <text x="576" y="107" font-size="10.5" fill="var(--sl-color-gray-3, #595f72)">Read every changed line</text>
+  <rect x="564" y="128" width="184" height="58" rx="8" fill="var(--sl-color-gray-6, #f8f9fc)" stroke="var(--sl-color-gray-5, #dcdfe8)" />
+  <text x="576" y="148" font-size="11.5" font-weight="700" fill="var(--sl-color-white, #181929)">4. Run tests</text>
+  <text x="576" y="166" font-size="11" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-gray-2, #181929)">node --test</text>
+  <text x="576" y="180" font-size="10.5" fill="var(--sl-color-gray-3, #595f72)">Verify behavior locally</text>
+  <rect x="564" y="198" width="184" height="68" rx="8" fill="var(--sl-color-accent-low, #ecebf8)" stroke="var(--sl-color-green, #067551)" />
+  <text x="576" y="218" font-size="11.5" font-weight="700" fill="var(--sl-color-green, #067551)">5. Commit &amp; push</text>
+  <text x="576" y="236" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #181929)">jj describe -m '...'</text>
+  <text x="576" y="253" font-size="10.5" font-family="var(--sl-font-mono, monospace)" fill="var(--sl-color-white, #181929)">jj git push --bookmark main</text>
 </svg>
 </div>
 <figcaption>The local coding loop: smthrs runs the coding agent durably through SQLite and stops at the working copy so you inspect, test, and push</figcaption>
@@ -155,7 +150,7 @@ That is what we are building in this tutorial. You will create a tiny Node proje
 Install the `@smthrs/cli` package from npm (which provides the `smthrs` binary) and run `smthrs doctor` before touching any code:
 
 ```sh
-npm install -g @smthrs/cli@1.0.0-rc.29
+npm install -g @smthrs/cli@1.0.0-rc.30
 smthrs --version
 smthrs doctor
 ```

@@ -20,7 +20,7 @@ const host: Host.Host = {
   run: (input) => {
     let answer = "Still here."
     if (input.prompt === "plan release") {
-      input.runtime!.publish({
+      input.runtime!.publish!({
         kind: "panel",
         placement: "card",
         panel: {
@@ -39,7 +39,7 @@ const host: Host.Host = {
           ]
         }
       })
-      input.runtime!.publish({ kind: "status", status: { id: "ci", text: "CI ✓", tone: "success" } })
+      input.runtime!.publish!({ kind: "status", status: { id: "ci", text: "CI ✓", tone: "success" } })
       answer = "Planned."
     }
     if (input.prompt === "finish") {

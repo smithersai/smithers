@@ -9,7 +9,7 @@ import { Locator, Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import type * as Schemas from "../src/catalog/Schemas.ts"
-import { App, LoadLists, LoadView, Message, StartRun } from "../src/ui/App.ts"
+import { App, LoadLists, LoadView, Message, OpenNewestRun, StartRun } from "../src/ui/App.ts"
 
 type RunView = typeof Schemas.RunView.Type
 
@@ -149,6 +149,21 @@ describe("App", () => {
       s.send(Message.SelectedScript({ scriptId: "demo" }))
       s.send(Message.SelectedScript({ scriptId: "never-run" }))
       assert.strictEqual(s.model.frame, "demo-1")
+    }))
+
+  it.effect("asks for a script's newest run when the loaded runs do not hold it", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(App, {})
+      const older = Message.LoadedLists({
+        scripts: [...lists.scripts, { ...lists.scripts[0]!, id: "older" }],
+        runs: lists.runs
+      })
+      arrive(s.resolve(LoadLists, older), root)
+      s.send(Message.SelectedScript({ scriptId: "older" })).expectExact(OpenNewestRun)
+      assert.deepStrictEqual(s.pending[0]!.command.args, { scriptId: "older" })
+      s.resolve(OpenNewestRun, Message.SelectedRun({ runId: "older-1" })).expectExact(LoadView)
+      assert.strictEqual(s.model.frame, "older-1")
+      s.resolve(LoadView, Message.FailedView({ runId: "older-1", message: "run_not_found" }))
     }))
 
   it.effect("drops a view that arrives for a frame the person already left", () =>

@@ -285,6 +285,34 @@ describe("Vite environment evidence", () => {
     ])
   })
 
+  it("resolves the path spellings a dev server gives a module", async () => {
+    await write(root, "node_modules/tool/index.js", "export {}\n")
+    await Fs.symlink("../node_modules/tool/index.js", Path.join(root, "src/linked.js"))
+    const nameless: ViteModuleNodeLike = {}
+    const source = {
+      file: Path.join(root, "src/main.ts"),
+      importedModules: [{ url: "virtual:shell", importedModules: [nameless] }],
+      transformResult: {
+        deps: [
+          `/@fs${Path.join(root, "src/browser.ts")}`,
+          // Absolute to the server, relative to its root.
+          "/src/server.ts",
+          // A link into an installed package is that package, not a workspace file.
+          "/src/linked.js",
+          // The file itself is no edge.
+          "/src/main.ts"
+        ]
+      }
+    }
+    const result = fromViteModuleGraph({ idToModuleMap: new Map([["entry", source]]) }, { workspaceRoot: root })
+    expect(result.edges.map((e) => [e.to, e.status, e.kind])).toEqual([
+      ["src/browser.ts", "resolved-file", "vite-transform"],
+      ["src/server.ts", "resolved-file", "vite-transform"],
+      ["tool", "package", "vite-transform"]
+    ])
+    expect(result.virtualModules.map((virtual) => [virtual.id, virtual.backingFiles])).toEqual([["virtual:shell", []]])
+  })
+
   it("matches aliases on path segments, preserving candidate order", () => {
     const aliases = [{ find: "@", replacement: "src" }, { find: "@/", replacement: "" }]
     expect(viteAliasCandidates(aliases, "@")).toEqual(["src"])

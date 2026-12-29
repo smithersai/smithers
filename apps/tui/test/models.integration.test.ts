@@ -89,10 +89,10 @@ test("real HTTP pool discovery permits only served routes and actual TUI startup
     SMITHERS_ACCOUNT_POOL_PROVIDERS: "chatgpt",
     NO_PROXY: "*"
   }
-  const start = async () => {
+  const start = async (...args: Array<string>) => {
     const child = spawn(
       "bun",
-      [resolve(import.meta.dir, "../src/main.tsx"), scratch, "--print", "Reply Pool answer."],
+      [resolve(import.meta.dir, "../src/main.tsx"), scratch, ...args, "--print", "Reply Pool answer."],
       {
         env: {
           ...environment,
@@ -131,6 +131,10 @@ test("real HTTP pool discovery permits only served routes and actual TUI startup
     expect(answer.code, answer.stderr).toBe(0)
     expect(answer.stdout.trim()).toBe("Pool answer.")
     expect(modelCalls).toBeGreaterThan(0)
+    expect(judgeCalls).toBe(0)
+    const supervised = await start("--plugin", "supervised")
+    expect(supervised.code, supervised.stderr).toBe(0)
+    expect(supervised.stdout.trim()).toBe("Pool answer.")
     expect(judgeCalls).toBeGreaterThan(0)
     routes = []
     const empty = await start()
