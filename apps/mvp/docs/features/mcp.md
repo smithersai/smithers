@@ -31,8 +31,9 @@ The [site Worker](../../worker/index.ts) sends the two discovery paths to ChatAp
 ## Authorization
 
 OAuth 2.1 uses the authorization code grant with PKCE `S256`. The client discovers the server, registers its redirect
-URI through DCR and opens the browser. Consent shows the client, repository, scopes and effective role. A code is
-bound to the client, redirect URI and PKCE challenge and expires after five minutes.
+URI through DCR and opens the browser. Consent shows the client, repository, scopes, effective role and return host.
+For native clients, the return label includes the scheme that opens the app, such as `cursor://callback`.
+A code is bound to the client, redirect URI and PKCE challenge and expires after five minutes.
 
 The client sends `Authorization: Bearer sma_…`. Tokens are opaque (`sma_` followed by 64 hex digits), stored as SHA-256
 digests and expire after 30 days by default. The token carries `mcp:read` and, when granted, `mcp:write`. A

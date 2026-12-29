@@ -224,10 +224,16 @@ describe("consentView", () => {
     expect(write.allowed.join("\n")).not.toContain("Read files")
   })
 
-  test("no role on the repository reads as the public does; a native client's callback shows its scheme", () => {
-    const view = consentView(details({ effectiveRole: null, redirectUri: "cursor://anysphere.cursor-mcp/oauth/callback" }))
-    expect(view.roleLabel).toBe("Public Visitor")
-    expect(view.returnsTo).toBe("anysphere.cursor-mcp")
+  test("no role on the repository reads as the public does", () => {
+    expect(consentView(details({ effectiveRole: null })).roleLabel).toBe("Public Visitor")
+  })
+
+  test("the return label distinguishes native apps and keeps web hosts concise", () => {
+    for (const scheme of ["cursor", "vscode"]) {
+      const redirectUri = `${scheme}://callback/oauth/finish?session=private`
+      expect(consentView(details({ redirectUri })).returnsTo).toBe(`${scheme}://callback`)
+    }
+    expect(consentView(details({ redirectUri: "https://app.example.org:8443/callback?session=private" })).returnsTo).toBe("app.example.org:8443")
     expect(consentView(details({ redirectUri: "not a url" })).returnsTo).toBe("not a url")
     expect(consentView(details({ redirectUri: "myagent:/oauth/callback" })).returnsTo).toBe("myagent:")
   })
