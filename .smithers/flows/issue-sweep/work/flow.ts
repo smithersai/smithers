@@ -15,7 +15,7 @@ import * as CommandLine from "@smthrs/kernel/CommandLine"
 import { classifyExit } from "@smthrs/kernel/Unreachable"
 import { Node } from "@smthrs/plan"
 import { RemoteChildProcessSpawner, Sandbox, SandboxMerge } from "@smthrs/sandbox"
-import { Clock, Duration, Effect, Layer, Schema } from "effect"
+import { Clock, Duration, Effect, Layer, Schema, Semaphore } from "effect"
 import * as KeyValueStore from "effect/persistence/KeyValueStore"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import type { Scope } from "effect/Scope"
@@ -854,6 +854,24 @@ export const makeRemoteJob = (options: RemoteJobOptions = {}) => {
         Effect.mapError(() => providerFailed("could not persist remote job receipt"))
       )
     })
+  // Both the live rollback and the durable stop can reach a parked job.
+  // Serialize only callers stopping the same generation. Drop the gate when
+  // the last caller finishes, including on interruption or a failed attempt.
+  const stopping = new Map<string, { gate: Semaphore.Semaphore; users: number }>()
+  const oncePerGeneration = (key: string) => <A, E, R>(stop: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const entry = stopping.get(key) ?? { gate: Semaphore.makeUnsafe(1), users: 0 }
+        entry.users++
+        stopping.set(key, entry)
+        return entry
+      }),
+      (entry) => entry.gate.withPermits(1)(stop),
+      (entry) =>
+        Effect.sync(() => {
+          if (--entry.users === 0) stopping.delete(key)
+        })
+    )
   const receiptKey = (key: string) => `issue-sweep/remote/collected/${key}`
   const job = (p: Sandbox.Provider) => Sandbox.job({ ...p, destroy: () => Effect.void }, { command: "true" })
   const cleanup = (p: Sandbox.Provider, handle: typeof RemoteHandle.Type, key: string) =>
@@ -1035,9 +1053,12 @@ export const makeRemoteJob = (options: RemoteJobOptions = {}) => {
         if (collected._tag === "Failed") return yield* Effect.fail(collected.error)
         return collected.value
       }),
-    // ExternalJob's keyed Cancel action owns retries; rollback calls this once.
+    // A successful cleanup removes the durable assignment. A failed one
+    // leaves it available to the next stop, including after host restart.
     cancel: (handle: typeof RemoteHandle.Type, key: string) =>
       Effect.gen(function*() {
+        if (handle.job.id !== key) return yield* new AgentFailed({ message: "remote job key differs from handle" })
+        if ((yield* read(Assignment, `issue-sweep/remote/account/${key}`)) === undefined) return
         const p = yield* attach(handle, key)
         // Stop first. Copy rotated credentials before explicit destruction.
         yield* job(p).cancel(handle.job, key)
@@ -1054,7 +1075,7 @@ export const makeRemoteJob = (options: RemoteJobOptions = {}) => {
             error.code === "not_found" ? Effect.void : Effect.fail(error)))
         }
         yield* cleanup(p, handle, key)
-      })
+      }).pipe(oncePerGeneration(key))
   }
 }
 

@@ -177,6 +177,21 @@ test("remote cancellation terminates the retained process and releases its accou
   }))
 })
 
+test("rollback and durable stop share one cleanup, including a later replay", async () => {
+  const f = fixture()
+  await run(Effect.gen(function*() {
+    const key = "stop-once#g1"
+    const handle = yield* f.job.start(input, key)
+    yield* Effect.all([f.job.cancel(handle, key), f.job.cancel(handle, key)], { concurrency: "unbounded" })
+    yield* makeRemoteJob(f.options).cancel(handle, key)
+    assert.equal(f.state.commands.filter((command) => command.includes("kill -TERM")).length, 1)
+    assert.deepEqual(f.state.destroyed, [key])
+    assert.deepEqual(f.state.released, [key])
+    assert.equal(f.state.saved.length, 1)
+    assert((yield* failure(f.job.cancel(handle, "other#g1"))) instanceof AgentFailed)
+  }))
+})
+
 for (
   const [stderr, retry] of [["You have reached your usage limit", true], [
     "fatal: invalid configuration",
