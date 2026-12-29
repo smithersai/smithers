@@ -32,8 +32,7 @@ export function mount(root) {
   const notice = el("p")
   notice.setAttribute("role", "status")
   home.append(welcome, el("p", "Open a public GitHub repo or a local folder."), form,
-    button("Choose local folder", () => local.click(), "choose-folder"), local, notice,
-    el("p", "Branches and edits stay in this tab. Download changes before you leave.", "privacy"))
+    button("Choose local folder", () => local.click(), "choose-folder"), local, notice)
   root.replaceChildren(home)
 
   const meter = document.querySelector("#storage")

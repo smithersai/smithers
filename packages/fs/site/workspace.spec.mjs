@@ -5,6 +5,14 @@ import { test, expect } from "./browser.fixture.mjs"
 // Only these disposable, local-folder cases may target the live site.
 if (process.env.GROVE_LIVE === "1") test.use({ baseURL: "https://grovefs.org" })
 
+async function checkWelcome(page) {
+  await expect(page.locator('#workspace a[href="https://smithers.sh/app"]')).toHaveCount(0)
+  await expect(page.locator("#workspace")).not.toContainText(/Cloud terminal|Requires separate Cloud access|Branches and edits stay|Download changes before/)
+  await expect(page.getByRole("button", { name: "Open repo" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Choose local folder" })).toBeVisible()
+  await expect(page.locator("#workspace-connect")).toBeVisible()
+}
+
 async function choose(page, info, files) {
   const root = info.outputPath("orchard")
   await Promise.all(Object.entries(files).map(async ([name, data]) => {
@@ -42,9 +50,7 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
   })
   await page.goto("/app/")
   await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible()
-  await expect(page.locator('#workspace a[href="https://smithers.sh/app"]')).toHaveCount(0)
-  await expect(page.locator("#workspace")).not.toContainText(/Cloud terminal|Requires separate Cloud access/)
-  await expect(page.getByRole("button", { name: "Open repo" })).toBeVisible()
+  await checkWelcome(page)
   await context.setOffline(true)
   const root = await choose(page, info, {
     "README.md": "seed", "src/note.txt": "oak", ".git/config": "local-only", "src/.git/HEAD": "excluded"
@@ -99,6 +105,7 @@ test("offline folder import, nested forks, UTF-8 accounting, download and discar
 test("mobile search, empty folders, limits and duplicate branch recovery", async ({ page }, info) => {
   await page.setViewportSize({ width: 360, height: 780 })
   await page.goto("/app/")
+  await checkWelcome(page)
   await choose(page, info, { ".git/config": "excluded" })
   await expect(page.getByText("No files in this project.")).toBeVisible()
   await choose(page, info, {
