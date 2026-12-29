@@ -724,7 +724,26 @@ describe("the claim brake", () => {
     expect(evidence.claim).toBe("A")
   })
 
-  it("reads the task off the instructions text and off nothing else", async () => {
+  it.each([
+    {
+      source: "system part",
+      parts: [ModelRequest.SystemPart.make({ text: `The task: ${task}` })],
+      expected: `The task: ${task}`
+    },
+    {
+      source: "multipart user message",
+      parts: [ModelRequest.Message.user([
+        ModelRequest.TextPart.make({ text: "The task: " }),
+        ModelRequest.TextPart.make({ text: task })
+      ])],
+      expected: `The task: ${task}`
+    },
+    {
+      source: "mixed instructions",
+      parts: [ModelRequest.Message.user("hello"), ModelRequest.SystemPart.make({ text: `The task: ${task}` })],
+      expected: `hello\n\nThe task: ${task}`
+    }
+  ])("reads only the task from prefix instructions ($source)", async ({ parts, expected }) => {
     const jev = reading({ complete: 0.9, overclaims: 0.1, invented: 0.05 })
     const mixed = ContextWindow.make({
       modelId: "test-model",
@@ -734,9 +753,8 @@ describe("the claim brake", () => {
         {
           kind: "instructions",
           zone: "prefix",
-          // A part that carries no text at all, which an instructions segment
-          // may hold and which teaches the brake nothing.
-          content: [ModelRequest.Message.user("hello"), ModelRequest.SystemPart.make({ text: `The task: ${task}` })]
+          // An assistant message must never become evidence of what the person requested.
+          content: [ModelRequest.Message.assistant("earlier reply"), ...parts]
         },
         // Not the task either: the transcript is where the model's own words
         // are, and a claim judged against them would be judged against itself.
@@ -764,7 +782,8 @@ describe("the claim brake", () => {
       )
     )
 
-    expect((jev.asked[0]?.state as Record<string, unknown>)["task"]).toBe(`The task: ${task}`)
+    expect(jev.asked).toHaveLength(1)
+    expect((jev.asked[0]?.state as Record<string, unknown>)["task"]).toBe(expected)
   })
 
   it("carries settled classifier and read receipts from earlier frames into the completion evidence", async () => {
