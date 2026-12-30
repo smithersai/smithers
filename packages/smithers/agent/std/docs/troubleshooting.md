@@ -93,7 +93,10 @@ so you can re-anchor without re-reading. When no line of it occurs, the message
 says so: this is the wrong file, or the region is not what you remember.
 
 A `read` page is raw text with no line-number gutter for exactly this reason: a
-line copied out of one is an anchor as it stands.
+line copied out of one is an anchor as it stands unless the notice says it was
+clipped. A complete page with more lines in the file keeps `truncated: true`.
+Continue at `endLine + 1` to read the next page. A byte limit ends the page on
+a whole line. A long line can itself be clipped, which the notice discloses.
 
 ## invalid_input: oldString occurs N times
 

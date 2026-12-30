@@ -20,6 +20,9 @@
 
 ### Fixed
 
+- A complete `read` page now gives the next line number when more lines remain.
+  The truncation warning is reserved for clipped lines and byte limits.
+
 - A refused line edit reports a unique exact range for `expect` when one exists.
 - A failed exact edit shows the longest matching line and its surroundings
   even when the first line has changed. A partial match never edits the file.

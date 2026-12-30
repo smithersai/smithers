@@ -47,15 +47,17 @@ describe("Read", () => {
   })
 
   it("pages from a 1-based offset", async () => {
-    const result = await execute(Effect.provide(
-      Read.run({ path: "/a.txt", offset: 2, limit: 1 }),
-      layer({
-        files: { "/a.txt": "one\ntwo\nthree" }
-      })
-    ))
+    const files = { "/a.txt": "one\ntwo\nthree" }
+    const result = await execute(Effect.provide(Read.run({ path: "/a.txt", offset: 2, limit: 1 }), layer({ files })))
     expect(result).toMatchObject({ startLine: 2, endLine: 2, totalLines: 3, truncated: true })
     expect(result.content).toBe("two")
-    expect(result.notice).toBeDefined()
+    expect(result.notice).toBe("Page complete. Next line 3.")
+    const last = await execute(Effect.provide(
+      Read.run({ path: "/a.txt", offset: result.endLine + 1, limit: 1 }),
+      layer({ files })
+    ))
+    expect(last).toMatchObject({ content: "three", startLine: 3, endLine: 3, truncated: false })
+    expect(last.notice).toBeUndefined()
   })
 
   it("counts a trailing-newline file on the same line basis as grep", async () => {
@@ -95,7 +97,7 @@ describe("Read", () => {
       })
     ))
     expect(result.truncated).toBe(true)
-    expect(result.notice).toBeDefined()
+    expect(result.notice).toContain("Unicode scalar values are clipped")
     expect(result.content.length).toBeLessThan(2_100)
   })
 
@@ -183,6 +185,7 @@ describe("Read", () => {
       })
     ))
     expect(result.truncated).toBe(true)
+    expect(result.notice).toContain("output was truncated")
     expect(result.content.endsWith("x")).toBe(true)
     expect(result.content.split("\n")).toHaveLength(result.endLine - result.startLine + 1)
     expect(result.content.split("\n").at(-1)).toBe(`${result.endLine - 1}:${"x".repeat(100)}`)

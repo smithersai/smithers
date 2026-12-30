@@ -373,6 +373,10 @@ export const run = Effect.fn("Read.run")(function*(
     endLine,
     totalLines: page.totalLines,
     truncated,
-    ...(truncated ? { notice: `${notice("lines", shown, page.totalLines)}${clipped}` } : {})
+    ...(rendered.truncated || longLinesTruncated
+      ? { notice: `${notice("lines", shown, page.totalLines)}${clipped}` }
+      : truncated
+      ? { notice: `Page complete. Next line ${endLine + 1}.` }
+      : {})
   }
 })
