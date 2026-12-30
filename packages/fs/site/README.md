@@ -1,5 +1,5 @@
 # Grove site moved
 
-The canonical [Grove site](https://github.com/smithersai/grove/tree/main/web) lives in **smithersai/grove** with the browser and native desktop UI. Use the [Grove build and test guide](https://github.com/smithersai/grove/blob/main/DEVELOPMENT.md) and [Grove CI](https://github.com/smithersai/grove/actions/workflows/grove.yml) for changes.
+Grove is now Banian. Find the [website and browser workspace](https://github.com/smithersai/banian/tree/main/web) in **smithersai/banian** alongside the [Mac app](https://github.com/smithersai/banian/tree/main/desktop). See the [build guide](https://github.com/smithersai/banian/blob/main/DEVELOPMENT.md) and [UI checks](https://github.com/smithersai/banian/actions/workflows/grove.yml).
 
 [Workspace](https://grovefs.org/app/) · [Components](https://grovefs.org/components/) · [Docs](https://grovefs.org/docs/)
