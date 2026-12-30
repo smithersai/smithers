@@ -554,6 +554,24 @@ ctx.done("checked")`
     expect(settled.every((event) => event.result.outcome === "failure")).toBe(true)
   })
 
+  it("refuses identical edit inputs before writing and accepts a corrected edit in the same cell", async () => {
+    const filesystem = files({ "/repo/f.txt": "one\ntwo" })
+    const outcome = await drive(collect({
+      flows: [StandardFlows.filesystem(filesystem.services)],
+      cells: [`const path = "/repo/f.txt"
+await ctx.call("read", { path })
+await ctx.call("edit", { path, oldString: "one", newString: "one" })
+await ctx.call("edit", { path, startLine: 2, endLine: 2, expect: "two", newString: "two" })
+await ctx.call("edit", { path, oldString: "one", newString: "ONE" })
+ctx.done("done")`]
+    }))
+    expect(outcome._tag).toBe("completed")
+    const edits = firstFrameSettledCalls(eventsOf(outcome)).filter((event) => event.flowName === "edit")
+    expect(edits.map((event) => event.result.outcome)).toEqual(["failure", "failure", "success"])
+    for (const event of edits.slice(0, 2)) expect(event.result.message).toContain("newString must differ")
+    expect(filesystem.contents.get("/repo/f.txt")).toBe("ONE\ntwo")
+  })
+
   it("re-reads a file a write changed inside one cell instead of replaying the sealed read", async () => {
     // A sealed call is content-addressed, and `read` is sealed: the same path
     // asked twice is one boundary. But "the same path against the tree as it

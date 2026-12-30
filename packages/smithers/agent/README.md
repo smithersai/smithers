@@ -59,6 +59,10 @@ are inclusive and start at one. The equivalent page uses `{ path, offset: 10,
 limit: 3 }`. Choose one form per call. A partial, reversed or mixed range
 fails before the file is read.
 
+For an exact edit, copy a unique `oldString` from the current file. The
+workspace flow rejects a `newString` identical to `oldString` or `expect`
+before opening the file. You can correct the input in the same cell.
+
 For a guarded range edit, pass the same bounds and one exact string as
 `expect`. For example, use `expect: "first\nsecond"` to guard two lines
 in a file with LF line endings. A mismatch leaves the file unchanged.

@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The workspace edit flow rejects a `newString` identical to the supplied
+  `oldString` or `expect` before writing or reporting a replacement.
+
 - Explain the string guard and surrounding context in the workspace edit description.
 
 - Show inclusive read ranges, the optional `expect` guard on line edits and
