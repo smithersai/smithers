@@ -13,7 +13,7 @@ On macOS or Linux, run this in your project. The installer downloads and checks 
 curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands. Choose **2** to chat without giving the model file or shell access, or **q** to finish.
 
 Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
 
@@ -43,10 +43,10 @@ Smithers uses a login or key you already have. Set up one of these in the shell 
 
 ```sh
 cd path/to/your/repo
-smthrs code
+smthrs code --plugin workspace
 ```
 
-To request confirmation explicitly, start with `smthrs code --approve ask`. Press **y** to allow an action or **n** to refuse it.
+The workspace plugin lets the model read your project and ask before editing files or running commands. Plain `smthrs` opens a sandbox. To request confirmation explicitly, start with `smthrs code --plugin workspace --approve ask`. Press **y** to allow an action or **n** to refuse it.
 
 If the command says it needs a newer Node.js, upgrade Node.js. You can also set `SMITHERS_BUN` to the path of a Bun executable. If it says no model is available, return to [Connect a model](#connect-a-model) and use the same shell.
 
@@ -64,7 +64,7 @@ If no model is connected, a menu opens first. When Codex or Claude Code is insta
 
 Without those tools, you can enter an OpenAI or Anthropic API key for this session. The terminal hides your typing. Model requests use your API account. For a walkthrough without an account, choose the practice repair. Press Enter to look around first. Use `/help` to explore commands without a model. Type `/login` or `/connect` to connect one. If you write a message first, pressing Enter opens setup. Your message stays a draft until you return to the conversation and press Enter again.
 
-Continue the latest conversation in the directory with `smthrs code -c`, or pick one with `smthrs -r`.
+Continue the latest conversation in the directory with `smthrs code --plugin workspace -c`, or pick one with `smthrs code --plugin workspace -r`.
 
 To repeat the task on another file, type `/save-flow`. Choose your instructions and the access the task needs. Pick the words to replace on each run. For multiple inputs, enter a second or third change and its example. Each input starts with the original words. Review the files and press **y** to save. Press **t** to test the inputs offline or **r** to run the flow. A flow that edits files needs a Jujutsu workspace for snapshots. See [Save a conversation](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/save-as-flow.md).
 

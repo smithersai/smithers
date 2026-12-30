@@ -36,7 +36,7 @@ On macOS or Linux, run this in your project. The installer downloads and checks 
 curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/main/packages/smithers/scripts/install-terminal.sh | sh -s -- setup
 ```
 
-Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands.
+Review the proposed PATH change. Type **y** to add it to your shell profile, or press Enter to leave the file alone. Choose **1** to work in your project. Smithers asks before making edits or running commands. Choose **2** to chat without giving the model file or shell access, or **q** to finish.
 
 Omit `-s -- setup` to install only. If you skipped the PATH change, use `~/.smthrs/bin/smthrs` in place of `smthrs`. See [the installer guide](https://github.com/smithersai/smithers/blob/main/packages/smithers/docs/terminal-install.md) for upgrades, repair and removal.
 
@@ -53,7 +53,7 @@ npm install -g @smthrs/cli@1.0.0-rc.31
 codex login
 export SMITHERS_OPENAI_AUTH=chatgpt
 cd path/to/your/repo
-smthrs code
+smthrs code --plugin workspace
 ```
 
 The `export` line opts in to your Codex login. With a Claude Code login or a provider API key, skip both Codex lines and [connect that model](https://smithers.sh/docs/local-quickstart/#connect-a-model).
@@ -64,7 +64,7 @@ Ask for something you can check:
 Find an untested edge case, add a test for it, then run the tests and show me the result.
 ```
 
-To request confirmation explicitly, start with `smthrs code --approve ask`. Add `-c` to continue your last conversation or `-r` to choose one.
+The workspace plugin lets the model read your project and ask before editing files or running commands. Plain `smthrs` opens a sandbox. To request confirmation explicitly, start with `smthrs code --plugin workspace --approve ask`. Add `-c` to continue your last conversation or `-r` to choose one.
 
 ## Change a flow and keep the work
 

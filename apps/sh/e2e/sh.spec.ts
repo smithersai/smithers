@@ -42,7 +42,7 @@ test.describe("smithers.sh E2E (runs locally pre-deploy AND against production p
     const commands = Array.from(raw.matchAll(/<code>([^<]+)<\/code>/g), match => match[1]!)
     expect(commands[0]).toMatch(/^npm install -g @smthrs\/cli@\d+\.\d+\.\d+(-rc\.\d+)?$/)
     expect(commands).toContain(LOCAL_VALUES.terminalStart)
-    expect(LOCAL_VALUES.terminalStart).toMatch(/^smthrs code(?: --plugin workspace)?$/)
+    expect(LOCAL_VALUES.terminalStart).toBe("smthrs code --plugin workspace")
     expect(raw).not.toContain("{{")
 
     await page.goto("/", { waitUntil: "networkidle" })

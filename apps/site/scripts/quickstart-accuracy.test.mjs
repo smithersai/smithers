@@ -63,6 +63,8 @@ test("both guides offer setup, offline practice and reuse in the published CLI",
   for (const text of [read("../../../README.md"), page("local-quickstart")]) {
     const section = text.split("## Start in your terminal\n")[1]?.split("\n## ")[0]
     assert.match(section, /install-terminal\.sh \| sh -s -- setup/)
+    assert.match(section, /^smthrs code --plugin workspace$/m)
+    assert.ok(section.includes("Choose **2** to chat"))
     assert.match(section, /smthrs try\b/)
     assert.match(section, /\/save-flow\b/)
     assert.doesNotMatch(section, /unreleased|not in the published CLI|without asking/i)
