@@ -1,5 +1,5 @@
 /** Offline provider transport for the coding guide's real CLI host. */
-import { writeFileSync } from "node:fs"
+import { renameSync, writeFileSync } from "node:fs"
 import { isMainThread } from "node:worker_threads"
 import "./scripted-native-host.ts"
 
@@ -28,9 +28,12 @@ if (isMainThread && !compiler) {
         ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")
         agent.get("https://api.openai.com").intercept({ method: "POST", path: "/v1/responses" })
           .reply(() => {
-            if (process.env.SMITHERS_TEST_CODING_STARTED) {
+            const marker = process.env.SMITHERS_TEST_CODING_STARTED
+            if (marker) {
               writeFileSync("index.js", "export const name = \"coding in progress\"\n")
-              writeFileSync(process.env.SMITHERS_TEST_CODING_STARTED, String(process.pid))
+              // The parent can read the PID as soon as the marker exists.
+              writeFileSync(marker + ".tmp", String(process.pid))
+              renameSync(marker + ".tmp", marker)
             }
             return {
               statusCode: 200,
