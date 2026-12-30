@@ -7,7 +7,9 @@ import { promisify } from "node:util"
 for (const runtime of ["node", "bun"]) {
   test(`shared provider transport streams, rebuilds and closes on ${runtime}`, { timeout: 90_000 }, async () => {
     const worker = fileURLToPath(new URL("./provider-runtime-worker.ts", import.meta.url))
-    const { stdout } = await promisify(execFile)(runtime === "node" ? process.execPath : "bun", [worker], {
+    // execFile starts a fresh Node process without the test runner's --import flag.
+    const args = runtime === "node" ? ["--import=vibelang/register", worker] : [worker]
+    const { stdout } = await promisify(execFile)(runtime === "node" ? process.execPath : "bun", args, {
       timeout: 85_000,
       killSignal: "SIGKILL"
     })
