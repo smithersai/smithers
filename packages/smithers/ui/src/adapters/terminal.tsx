@@ -92,7 +92,7 @@ export type TerminalProps = Omit<ComponentProps<"div">, "onResize"> & {
   stream?: TerminalStream;
   /** User keystrokes / input bytes out of the emulator (interactive sessions). */
   onData?: (data: string) => void;
-  /** Reports the initial fit and each successful refit, even if the size is unchanged. */
+  /** Reports the first measurable fit and each successful refit, even if the size is unchanged. */
   onResize?: (size: { cols: number; rows: number }) => void;
   /** Escape hatch to the raw xterm.js instance (load addons, search, read buffer). */
   onReady?: (terminal: TerminalInstance) => void;
@@ -204,7 +204,7 @@ export function Terminal({
     // after a successful open used to leak the emulator + ResizeObserver.
     const ac = new AbortController();
     let term: XTerminal | null = null;
-    let resizeObserver: ResizeObserver | null = null;
+    let disconnectResize: (() => void) | undefined;
     let dataDisposable: IDisposable | null = null;
     let streamTeardown: (() => void) | void;
     let motionTeardown: (() => void) | null = null;
@@ -241,13 +241,15 @@ export function Terminal({
         boundTerm.options.cursorBlink = cursorBlink && !reduced;
       });
       const fitAndReport = () => {
+        // FitAddon can shrink a collapsed screen to its minimum grid without throwing.
+        if (ac.signal.aborted || !host.clientWidth || !host.clientHeight) return;
         try {
           fitAddon.fit();
         } catch {
           // The host may not be measurable until the next resize.
           return;
         }
-        onResizeRef.current?.({ cols: boundTerm.cols, rows: boundTerm.rows });
+        if (!ac.signal.aborted) onResizeRef.current?.({ cols: boundTerm.cols, rows: boundTerm.rows });
       };
       fitAndReport();
       if (ac.signal.aborted) return;
@@ -259,8 +261,15 @@ export function Terminal({
 
       dataDisposable = boundTerm.onData((data) => onDataRef.current?.(data));
 
-      resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fitAndReport) : null;
-      resizeObserver?.observe(host);
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(fitAndReport);
+        disconnectResize = () => observer.disconnect();
+        observer.observe(host);
+      } else {
+        const view = host.ownerDocument.defaultView;
+        view?.addEventListener("resize", fitAndReport);
+        disconnectResize = () => view?.removeEventListener("resize", fitAndReport);
+      }
 
       onReadyRef.current?.(boundTerm);
       streamTeardown = streamRef.current?.(write) ?? undefined;
@@ -272,7 +281,7 @@ export function Terminal({
       ac.abort();
       if (typeof streamTeardown === "function") streamTeardown();
       motionTeardown?.();
-      resizeObserver?.disconnect();
+      disconnectResize?.();
       dataDisposable?.dispose();
       if (terminalRef.current === term) terminalRef.current = null;
       term?.dispose();

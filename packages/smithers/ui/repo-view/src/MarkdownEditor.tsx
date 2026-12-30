@@ -4,6 +4,7 @@ import {
   useEffect,
   useImperativeHandle,
   useInsertionEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -120,7 +121,7 @@ export type MarkdownEditorProps = {
   resetKey?: string | number;
   /** Extra class names on the editor host / fallback textarea. */
   className?: string;
-  /** Accessible label, forwarded to the host and fallback textarea. */
+  /** Accessible label for the host, rich editor and fallback textarea. */
   "aria-label"?: string;
   /**
    * Whether Tab and Shift+Tab move focus out of the editor rather than
@@ -437,6 +438,18 @@ const loadMilkdown = async (): Promise<MarkdownEditorModule> => {
   };
 };
 
+const syncTextboxLabels = (host: HTMLElement, readOnly: boolean): void => {
+  const editorLabel = host.getAttribute("aria-label");
+  for (const content of host.querySelectorAll<HTMLElement>('.ProseMirror,[role="textbox"]')) {
+    const label = content.classList.contains("ProseMirror") ? editorLabel : "Code";
+    if (content.getAttribute("aria-label") !== label) {
+      if (label === null) content.removeAttribute("aria-label");
+      else content.setAttribute("aria-label", label);
+    }
+    if (content.getAttribute("aria-readonly") !== String(readOnly)) content.setAttribute("aria-readonly", String(readOnly));
+  }
+};
+
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(function MarkdownEditor(
   {
     value,
@@ -557,6 +570,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     [],
   );
 
+  // A rename changes the host label without triggering the child-list observer.
+  useLayoutEffect(() => {
+    const host = hostRef.current;
+    if (host && readyRef.current) syncTextboxLabels(host, readOnly);
+  }, [ariaLabel, readOnly]);
+
   // Reseed the document whenever `resetKey` changes (declared BEFORE the
   // editor effect so the fresh markdown is visible when Crepe re-initializes).
   useEffect(() => {
@@ -653,11 +672,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         readyRef.current = true;
         const labelContent = () => {
           markdownLinkNames(host);
-          for (const content of host.querySelectorAll<HTMLElement>('.ProseMirror,[role="textbox"]')) {
-            const label = content.classList.contains("ProseMirror") ? ariaLabel : "Code";
-            if (label && content.getAttribute("aria-label") !== label) content.setAttribute("aria-label", label);
-            if (content.getAttribute("aria-readonly") !== String(readOnly)) content.setAttribute("aria-readonly", String(readOnly));
-          }
+          syncTextboxLabels(host, readOnly);
         };
         labelContent();
         accessibleContent = new MutationObserver(labelContent);

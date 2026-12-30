@@ -316,6 +316,32 @@ describe("MarkdownEditor scrollToLine (WYSIWYG path)", () => {
     return { ...stub, load: async () => stub.module };
   };
 
+  test("renaming a file updates and clears the existing editor's accessible name", async () => {
+    const stub = headingStub();
+    const props = { value: "# Page", resetKey: "file", fallback: false, loadEditor: stub.load };
+    await render(<MarkdownEditor {...props} aria-label="old.md" />);
+    const editor = host().querySelector<HTMLElement>(".ProseMirror")!;
+    expect(editor.getAttribute("aria-label")).toBe("old.md");
+
+    await rerender(<MarkdownEditor {...props} aria-label="new.md" />);
+    expect(host().querySelector(".ProseMirror")).toBe(editor);
+    expect(editor.getAttribute("aria-label")).toBe("new.md");
+
+    const code = document.createElement("div");
+    code.setAttribute("role", "textbox");
+    await act(async () => { editor.append(code) });
+    expect(code.getAttribute("aria-label")).toBe("Code");
+    expect(editor.getAttribute("aria-label")).toBe("new.md");
+
+    await rerender(<MarkdownEditor {...props} />);
+    expect(host().querySelector(".ProseMirror")).toBe(editor);
+    expect(editor.hasAttribute("aria-label")).toBe(false);
+    await act(async () => { editor.append(document.createElement("p")) });
+    expect(editor.hasAttribute("aria-label")).toBe(false);
+    expect(code.getAttribute("aria-label")).toBe("Code");
+    expect(stub.created).toEqual(["# Page"]);
+  });
+
   test("initialLine waits for ready and runs once per reset with accessible content", async () => {
     const stub = headingStub();
     let resolveLoad!: (module: MarkdownEditorModule) => void;

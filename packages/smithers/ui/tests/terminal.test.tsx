@@ -4,7 +4,7 @@
 // via waitFor until the async open + write queue has flushed.
 //
 // The DOM comes from tests/happy-dom-preload.ts (bunfig `[test] preload`).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ITerminalAddon, Terminal as XTerminal } from "@xterm/xterm";
@@ -235,13 +235,17 @@ describe("<Terminal> headless rendering", () => {
 
 describe("<Terminal> sizing", () => {
   // happy-dom has no layout. Supply measurements to xterm's real buffer.
-  async function sizingModules(fit: (display: XTerminal) => void) {
+  async function sizingModules(fit: (display: XTerminal) => void, screen = { width: 900, height: 400 }) {
     const { Terminal: Xterm } = await import("@xterm/xterm");
     const { FitAddon } = await import("@xterm/addon-fit");
     let display: XTerminal;
     class HeadlessTerminal extends Xterm {
-      override open() {
+      override open(host: HTMLElement) {
         display = this;
+        Object.defineProperties(host, {
+          clientWidth: { get: () => screen.width },
+          clientHeight: { get: () => screen.height },
+        });
       }
     }
     class TestFit extends FitAddon {
@@ -267,7 +271,50 @@ describe("<Terminal> sizing", () => {
     expect(events).toEqual([{ cols: 113, rows: 37 }, "ready"]);
   });
 
-  test("a failed fit skips stale dimensions until the next observed resize", async () => {
+  test("without ResizeObserver the window refits a revealed screen and detaches on unmount", async () => {
+    Reflect.set(globalThis, "ResizeObserver", undefined);
+    const view = document.defaultView!;
+    const add = spyOn(view, "addEventListener");
+    const remove = spyOn(view, "removeEventListener");
+    try {
+      const screen = { width: 0, height: 400 };
+      const sizes: Array<{ cols: number; rows: number }> = [];
+      let ready = false;
+      let fits = 0;
+      const loadModules = () =>
+        sizingModules((display) => {
+          fits++;
+          display.resize(screen.width / 10, 25);
+        }, screen);
+      await render(
+        <Terminal loadModules={loadModules} onResize={(size) => sizes.push(size)} onReady={() => (ready = true)} />,
+      );
+      await waitFor(() => ready);
+      const listener = add.mock.calls.find(([type]) => type === "resize")?.[1];
+      expect(listener).toBeDefined();
+      expect(fits).toBe(0);
+      expect(sizes).toEqual([]);
+
+      screen.width = 900;
+      view.dispatchEvent(new Event("resize"));
+      screen.width = 700;
+      view.dispatchEvent(new Event("resize"));
+      expect(sizes).toEqual([{ cols: 90, rows: 25 }, { cols: 70, rows: 25 }]);
+
+      const mounted = root!;
+      await act(async () => mounted.unmount());
+      root = undefined;
+      expect(remove).toHaveBeenCalledWith("resize", listener);
+      view.dispatchEvent(new Event("resize"));
+      expect(fits).toBe(2);
+      expect(sizes).toHaveLength(2);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  function mockResizeObserver() {
     let resize: (() => void) | undefined;
     globalThis.ResizeObserver = class {
       private readonly report: ResizeObserverCallback;
@@ -282,6 +329,11 @@ describe("<Terminal> sizing", () => {
         resize = undefined;
       }
     };
+    return () => resize;
+  }
+
+  test("a failed fit skips stale dimensions until the next observed resize", async () => {
+    const getResize = mockResizeObserver();
     const sizes: Array<{ cols: number; rows: number }> = [];
     let measurable = false;
     const loadModules = () =>
@@ -290,12 +342,54 @@ describe("<Terminal> sizing", () => {
         display.resize(92, 28);
       });
     await render(<Terminal loadModules={loadModules} onResize={(size) => sizes.push(size)} />);
-    const notify = await waitFor(() => resize);
+    const notify = await waitFor(getResize);
     notify();
     expect(sizes).toEqual([]);
     measurable = true;
     notify();
     expect(sizes).toEqual([{ cols: 92, rows: 28 }]);
+    measurable = false;
+    notify();
+    expect(sizes).toEqual([{ cols: 92, rows: 28 }]);
+  });
+
+  test("skips collapsed screens and reports each measurable fit, even at the same grid size", async () => {
+    const getResize = mockResizeObserver();
+    const screen = { width: 0, height: 400 };
+    const sizes: Array<{ cols: number; rows: number }> = [];
+    let fits = 0;
+    const loadModules = () =>
+      sizingModules((display) => {
+        fits++;
+        display.resize(80, 24);
+      }, screen);
+    await render(<Terminal loadModules={loadModules} onResize={(size) => sizes.push(size)} />);
+    const notify = await waitFor(getResize);
+    expect(fits).toBe(0);
+    expect(sizes).toEqual([]);
+
+    screen.width = 800;
+    notify();
+    expect(sizes).toEqual([{ cols: 80, rows: 24 }]);
+
+    screen.height = 0;
+    notify();
+    expect(fits).toBe(1);
+    expect(sizes).toEqual([{ cols: 80, rows: 24 }]);
+
+    screen.height = 400;
+    notify();
+    document.defaultView!.dispatchEvent(new Event("resize"));
+    expect(fits).toBe(2);
+    expect(sizes).toEqual([{ cols: 80, rows: 24 }, { cols: 80, rows: 24 }]);
+
+    const mounted = root!;
+    await act(async () => mounted.unmount());
+    root = undefined;
+    expect(getResize()).toBeUndefined();
+    notify(); // A queued observer callback can outlive the terminal.
+    expect(fits).toBe(2);
+    expect(sizes).toHaveLength(2);
   });
 });
 
