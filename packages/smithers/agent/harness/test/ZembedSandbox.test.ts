@@ -37,6 +37,23 @@ const run = (sources: ReadonlyArray<string>, limits?: Sandbox.Limits) =>
   }).pipe(Effect.scoped, Effect.runPromise)
 
 describe("zembed Code Mode", () => {
+  it("distinguishes a thrown SyntaxError after a completed call from a compilation failure", async () => {
+    const { events, frames } = await run([
+      "await ctx.call(\"save\", { value: 1 }); console.log(\"saved\"); JSON.parse(undefined)",
+      "throw new SyntaxError(\"bad input\")",
+      "ctx.done(\"finished\")"
+    ])
+    expect(events).toEqual(["0/save/"])
+    expect(frames[0]?.prints).toBe("saved")
+    expect(frames[0]?.outcome).toMatchObject({
+      _tag: "raised",
+      name: "SyntaxError",
+      message: expect.stringContaining("undefined")
+    })
+    expect(frames[1]?.outcome).toMatchObject({ _tag: "raised", name: "SyntaxError", message: "bad input" })
+    expect(frames[2]?.outcome).toMatchObject({ _tag: "settled" })
+  })
+
   it("rejects an invalid heap limit without opening an overflow runtime or disturbing a live realm", async () => {
     const instances = vi.spyOn(WebAssembly, "instantiate")
     try {

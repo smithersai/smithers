@@ -61,9 +61,11 @@ const envelope = (result: Cell.CallResult) =>
       : { ok: false, aborted: false, failure: Cell.callFailure(result) }
   )
 
-const guestFailure = (message: string): Cell.Outcome => {
+const guestFailure = (message: string, stack?: string): Cell.Outcome => {
   if (message === "The cell waits without a pending call.") return new Cell.Rejected({ code: "stalled", message })
-  if (message.startsWith("SyntaxError:")) {
+  // zembed points parser failures at <cell>. JSON.parse and explicit throws
+  // can raise SyntaxError after earlier statements have already run.
+  if (message.startsWith("SyntaxError:") && stack?.startsWith(`${message}\n    at <cell>:`)) {
     return new Cell.Rejected({ code: "compile_failed", message: "The cell did not compile: " + message })
   }
   if (/^the cell ran past its step budget$|^(InternalError: )?out of memory$|report limit/i.test(message)) {
@@ -214,7 +216,7 @@ const open = (allocate: ReturnType<typeof allocator>, options: Sandbox.RealmOpti
               } else justification = Cell.renderText(report.value)
             }
             if (state.status === "failed") {
-              stopped = guestFailure(state.error.message)
+              stopped = guestFailure(state.error.message, state.error.stack)
               pending.length = 0
             }
             if (state.status === "done") stopped = protocol.replOutcome(recorded, justification)

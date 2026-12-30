@@ -33,6 +33,9 @@
 
 ### Fixed
 
+- Distinguish a runtime `SyntaxError` in zembed from a compilation failure.
+  Code before the exception may already have changed the workspace.
+
 - When a cell ends inside a call, the compiler suggests a closing parenthesis
   only if adding it clears the syntax errors. The cell still has to be resubmitted.
 
