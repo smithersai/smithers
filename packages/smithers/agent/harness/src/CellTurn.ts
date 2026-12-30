@@ -4249,7 +4249,7 @@ const frame = (
       }
       // The same refusal frame after frame is a repeated failure too, so the
       // runaway guard ends a run whose cap is disarmed.
-      const failureKey = `rejected:${rejection.code}`
+      const failureKey = `rejected:${rejection.code}:${Digest.digest(rejection.message)}`
       const rejected = settling(contextWindow.digest, "", {
         truncatedOutputs: TruncatedOutput.retain(state.truncatedOutputs),
         readOnlyFrames: rejectedFrames,

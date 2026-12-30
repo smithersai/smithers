@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- Count identical cell rejections by their diagnostic and code. Distinct syntax errors can now be corrected within the existing frame budget.
+
 - Limit a syntax error excerpt to 80 UTF-8 bytes on each side of the parser position.
 
 - Keep source lines and command output readable when printing workspace results.

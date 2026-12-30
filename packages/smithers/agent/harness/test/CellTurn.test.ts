@@ -689,6 +689,33 @@ console.log(kept)`
     }
   }
 
+  it("lets a corrected cell finish after different compiler diagnostics", async () => {
+    const { events, failure, model } = await run({
+      script: [
+        emits("const value = \"unfinished"),
+        emits("const value = )"),
+        emits("console.log(1"),
+        emits("if (true) {"),
+        emits("const = 1"),
+        emits("ctx.done(\"fixed\")")
+      ],
+      state: state({ maxFrames: 10, revalidations: 0 })
+    })
+    expect(failure).toBeUndefined()
+    expect(model.recorder.requests).toHaveLength(6)
+    expect(of(events, "resolved")).toHaveLength(1)
+  })
+
+  it("still stops at five identical compiler diagnostics", async () => {
+    const { failure, model } = await run({
+      script: Array.from({ length: 10 }, () => emits("const privateName = )")),
+      state: state({ maxFrames: 10, revalidations: 0 })
+    })
+    expect(model.recorder.requests).toHaveLength(5)
+    expect(String(failure)).toContain("rejected:compile_failed")
+    expect(String(failure)).not.toContain("privateName")
+  })
+
   it("fails a run after five identical throwing cells", async () => {
     const { events, failure, model } = await run({
       script: Array.from({ length: 30 }, () => emits(`throw new Error("bash exited 1")`)),
