@@ -187,6 +187,20 @@ const miss = (path: string, content: string, needle: string, subject: string): S
   })
 }
 
+// Delimit both ends so substrings and a phantom last line cannot suggest a range.
+// Check overlapping matches too. This hint never changes which lines are edited.
+const guardHint = (content: string, expected: string): string => {
+  const review = "Check the current lines before retrying."
+  if (expected.trim() === "") return review
+  const lines = "\n" + content + (content.endsWith("\n") ? "" : "\n")
+  const block = "\n" + expected + "\n"
+  const offset = lines.indexOf(block)
+  if (offset < 0 || lines.indexOf(block, offset + 1) >= 0) return review
+  const first = Match.lineAt(content, offset)
+  const last = Match.lineAt(content, offset + expected.length)
+  return `expect matches lines ${first}-${last}. Check that range before retrying.`
+}
+
 /** The byte span of an inclusive 1-based line range, or the failure explaining why not. */
 const lineSpan = (
   path: string,
@@ -314,10 +328,9 @@ export const run = Effect.fn("Edit.run")(function*(
         return yield* Effect.fail(
           new StdError.StdError({
             code: "no_match",
-            message:
-              `Lines ${input.startLine}-${input.endLine} of ${input.path} do not hold expect. They hold this, raw:\n${
-                content.slice(span.start, span.end)
-              }\n\nRe-read the file: it moved under the line numbers you anchored on.`,
+            message: `Lines ${input.startLine}-${input.endLine} of ${input.path} do not hold expect. ${
+              guardHint(content, input.expect)
+            } Current text at lines ${input.startLine}-${input.endLine}:\n${content.slice(span.start, span.end)}`,
             path: input.path
           })
         )

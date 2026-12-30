@@ -221,6 +221,45 @@ describe("Edit anchoring", () => {
     expect(content).toBe("one\ntwo\nthree\n")
   })
 
+  it.each(
+    [
+      ["header\n\nif (enabled) {\n  send()\n}\n", "if (enabled) {\n  send()\n}", 1, 3, "3-5"],
+      ["first\r\nsecond\r\n", "first\r", 2, 2, "1-1"],
+      ["one\ntwo\nthree", "three", 1, 1, "3-3"]
+    ] as const
+  )(
+    "locates a unique exact guard without applying the stale edit in %j",
+    async (file, guard, startLine, endLine, range) => {
+      const { content, failure } = await refusal(
+        { "/f": file },
+        { path: "/f", startLine, endLine, expect: guard, newString: "wrong" }
+      )
+      expect(failure?.code).toBe("no_match")
+      expect(failure?.message).toContain("expect matches lines " + range)
+      expect(content).toBe(file)
+    }
+  )
+
+  it.each(
+    [
+      ["header\nsame\nsame\n", "same"],
+      ["header\na\na\na\n", "a\na"],
+      ["header\nprefix value\n", "value"],
+      ["header\nvalue suffix\n", "value"],
+      ["header\n", "header\n"],
+      ["header\n\n", ""]
+    ] as const
+  )("never suggests ambiguous, partial or empty guard text in %j", async (file, guard) => {
+    const { content, failure } = await refusal(
+      { "/f": file },
+      { path: "/f", startLine: 1, endLine: 1, expect: guard, newString: "wrong" }
+    )
+    expect(failure?.code).toBe("no_match")
+    expect(failure?.message).not.toContain("expect matches lines")
+    expect(failure?.message).not.toContain("it moved")
+    expect(content).toBe(file)
+  })
+
   it("refuses a line range outside the file", async () => {
     const { failure } = await refusal(
       { "/h.py": "one\n" },

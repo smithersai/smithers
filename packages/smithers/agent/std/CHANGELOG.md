@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- A refused line edit reports a unique exact range for `expect` when one exists.
 - A failed exact edit shows the longest matching line and its surroundings
   even when the first line has changed. A partial match never edits the file.
 

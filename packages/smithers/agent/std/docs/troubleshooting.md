@@ -106,11 +106,12 @@ pass `replaceAll: true` if you mean all of them.
 
 ## no_match: lines do not hold expect
 
-**What happened.** A line-range anchor whose `expect` does not match what those
-lines currently hold. The file moved under the line numbers you anchored on.
+The requested lines differ from the `expect` string. The file is unchanged.
 
-**What to change.** Re-read the file and anchor again. The message prints what
-the lines actually hold, raw.
+The error shows the current text at the requested lines. If the same string
+matches exactly one range of whole lines elsewhere in the file, the error also
+gives those line numbers. Check which range you meant before retrying with
+`startLine`, `endLine` and the exact `expect` string.
 
 ## is_directory, binary_file, offset_out_of_range
 
