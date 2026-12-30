@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- A read past the end of a file reports its last line number or says the file is empty.
+
 - A complete `read` page now gives the next line number when more lines remain.
   The truncation warning is reserved for clipped lines and byte limits.
 

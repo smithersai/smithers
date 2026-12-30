@@ -126,7 +126,7 @@ Handlers keep ordinary outcomes in the success channel: a non-zero exit code, an
 | `not_a_directory`          | A directory operation was aimed at something that is not one. |
 | `is_directory`             | A read was aimed at a directory.                              |
 | `binary_file`              | The bytes hold a NUL or are not valid UTF-8.                  |
-| `offset_out_of_range`      | The requested page or line span is past the end.              |
+| `offset_out_of_range`      | Past the end. Read reports the last line or an empty file.    |
 | `invalid_pattern`          | The search pattern does not compile.                          |
 | `invalid_input`            | The input is self-contradictory or names an unusable value.   |
 | `no_match`                 | The edit anchor or patch context is not in the file.          |

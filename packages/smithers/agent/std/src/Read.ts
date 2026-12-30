@@ -343,10 +343,11 @@ export const run = Effect.fn("Read.run")(function*(
   // the caller asked for the first page and there is nothing on it. Only an
   // offset past the first line of a file that has none is out of range.
   if (offset > Math.max(page.totalLines, 1)) {
+    const boundary = page.totalLines === 0 ? "File is empty." : `Last line is ${page.totalLines}.`
     return yield* Effect.fail(
       new StdError.StdError({
         code: "offset_out_of_range",
-        message: `Line offset ${offset} is outside ${input.path}`,
+        message: `Line offset ${offset} is outside ${input.path}. ${boundary}`,
         path: input.path
       })
     )

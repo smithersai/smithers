@@ -77,7 +77,11 @@ describe("Read", () => {
     ))
     expect(Exit.isFailure(exit)).toBe(true)
     if (Exit.isFailure(exit)) {
-      expect(exit.cause.reasons.find(Cause.isFailReason)?.error).toMatchObject({ code: "offset_out_of_range" })
+      expect(exit.cause.reasons.find(Cause.isFailReason)?.error).toMatchObject({
+        code: "offset_out_of_range",
+        path: "/a.txt",
+        message: "Line offset 3 is outside /a.txt. Last line is 2."
+      })
     }
   })
 
@@ -208,7 +212,10 @@ describe("Read", () => {
     expect(Exit.isFailure(exit)).toBe(true)
     if (Exit.isFailure(exit)) {
       const reason = exit.cause.reasons[0]
-      expect(Cause.isFailReason(reason!) && reason!.error).toMatchObject({ code: "offset_out_of_range" })
+      expect(Cause.isFailReason(reason!) && reason!.error).toMatchObject({
+        code: "offset_out_of_range",
+        message: "Line offset 2 is outside /a.txt. File is empty."
+      })
     }
   })
 
