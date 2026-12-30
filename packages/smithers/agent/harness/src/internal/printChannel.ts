@@ -38,6 +38,7 @@
 import { isRecord } from "@smthrs/canonical/Record"
 import * as CanonicalJson from "@smthrs/model/CanonicalJson"
 import type { Schema } from "effect"
+import * as Cell from "../Cell.ts"
 import * as bytes from "./bytes.ts"
 import * as elide from "./elide.ts"
 
@@ -282,10 +283,13 @@ export const render = (value: Schema.Json): string => {
     Object.keys(error).every((key) => key === "code" || key === "message" || key === "hint" || key === "output") &&
     (!Object.hasOwn(error, "hint") || typeof error.hint === "string")
   ) {
-    // What a timed-out call produced follows its one line, once.
-    return `failed (${error.code}): ${error.message}${Object.hasOwn(error, "hint") ? ` — hint: ${error.hint}` : ""}${
-      Object.hasOwn(error, "output") ? `\n${render(error.output!)}` : ""
-    }`
+    // The default advice just points to the message already on display.
+    const generic = error.code === "flow_failed" && error.hint === Cell.callFailureHint.flow_failed
+    const hint = Object.hasOwn(error, "hint") && !generic
+      ? (error.message.includes("\n") ? "\nhint: " : " — hint: ") + error.hint
+      : ""
+    const output = Object.hasOwn(error, "output") ? "\n" + render(error.output!) : ""
+    return `failed (${error.code}): ${error.message}${hint}${output}`
   }
   // Plain command output. Keep unexpected fields, errors and truncation visible below.
   if (

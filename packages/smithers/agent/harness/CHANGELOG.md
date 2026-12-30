@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- Keep the last line of a failed edit separate from its hint. The printed
+  failure omits the default reminder to read the message already shown.
+
 - Explain misplaced properties in calls such as `fn({ path }, limit: 3)`.
   The diagnostic keeps the source location and excerpt. No code runs.
 

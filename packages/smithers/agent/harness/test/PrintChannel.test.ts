@@ -13,6 +13,7 @@ import * as CanonicalJson from "@smthrs/model/CanonicalJson"
 import type { Schema } from "effect"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
+import * as Cell from "../src/Cell.ts"
 import * as bytes from "../src/internal/bytes.ts"
 import * as elide from "../src/internal/elide.ts"
 import * as printChannel from "../src/internal/printChannel.ts"
@@ -420,6 +421,22 @@ describe("printChannel.render", () => {
     })).toBe("failed (flow_failed): File not found — hint: Check the path")
     expect(printChannel.render({ ok: false, error: { code: "", message: "", hint: "" } }))
       .toBe("failed ():  — hint: ")
+  })
+
+  it("keeps the last line of a failed edit separate from advice", () => {
+    const message = "Current text at lines 2-3:\n  a\n  b "
+    const error = { code: "flow_failed", message, hint: Cell.callFailureHint.flow_failed }
+    expect(printChannel.render({ ok: false, error })).toBe(`failed (flow_failed): ${message}`)
+    expect(error.hint).toBe(Cell.callFailureHint.flow_failed)
+    expect(printChannel.render({ ok: false, error: { ...error, hint: "Read again" } }))
+      .toBe(`failed (flow_failed): ${message}\nhint: Read again`)
+  })
+
+  it("omits only the generic flow failure hint and still shows output", () => {
+    const error = { code: "flow_failed", message: "Missing", hint: Cell.callFailureHint.flow_failed, output: "partial" }
+    expect(printChannel.render({ ok: false, error })).toBe("failed (flow_failed): Missing\npartial")
+    expect(printChannel.render({ ok: false, error: { ...error, code: "timeout" } }))
+      .toBe(`failed (timeout): Missing — hint: ${error.hint}\npartial`)
   })
 
   it("renders a failed call's output once, after its one-line failure", () => {
