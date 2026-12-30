@@ -16,7 +16,7 @@ export interface CustomerPromptOptions {
   readonly commitsToMeasure?: number
 }
 
-const DEFAULT_PACKAGE_SPEC = "smithers-ci@1.0.0-rc.30"
+const DEFAULT_PACKAGE_SPEC = "smithers-ci@1.0.0-rc.31"
 const DEFAULT_DOCS_URL = "https://ci.smithers.sh"
 const DEFAULT_COMMITS = 1
 

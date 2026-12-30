@@ -107,7 +107,7 @@ Chat needs nothing else. A flow that edits files also needs [Jujutsu](https://jj
 ```text
 ~/.smthrs/
   bin/smthrs              the command
-  cli/<version>.<id>/     @smthrs/cli@1.0.0-rc.30 from registry.npmjs.org
+  cli/<version>.<id>/     @smthrs/cli@1.0.0-rc.31 from registry.npmjs.org
   node/<version>.<id>/    Node 26.15.1 from nodejs.org, when you need it
 ```
 

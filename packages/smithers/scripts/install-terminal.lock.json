@@ -4,7 +4,7 @@
   "packages": {
     "": {
       "dependencies": {
-        "@smthrs/cli": "1.0.0-rc.30",
+        "@smthrs/cli": "1.0.0-rc.31",
         "effect": "4.1.1"
       }
     },
@@ -1179,28 +1179,28 @@
       }
     },
     "node_modules/@smthrs/agent": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/agent/-/agent-1.0.0-rc.30.tgz",
-      "integrity": "sha512-H50sJCurC3j8Kcb16UsnAvHJJbPeRz0RD4xY2y8gynLYUSQ/NeDgje+qXh4bVSxhqab5B8RtWnPW1o7JTlItFg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/agent/-/agent-1.0.0-rc.31.tgz",
+      "integrity": "sha512-XwQ/gSYY8dLDxsbjGzO92kg965vvmUmUQA4GAYaRBHn0T8vGUNrTHy9hkwazb7quVHqWD7PqNCmOCHEkEpG/pw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/harness": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/memory": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/notifications": "1.0.0-rc.30",
-        "@smthrs/observability": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/plugin": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/std": "1.0.0-rc.30"
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/harness": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/memory": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/notifications": "1.0.0-rc.31",
+        "@smthrs/observability": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/plugin": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/std": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1210,13 +1210,13 @@
       }
     },
     "node_modules/@smthrs/app-core": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/app-core/-/app-core-1.0.0-rc.30.tgz",
-      "integrity": "sha512-se9asxhmExFjpuzCrrW89BqWvSxx1T7GUu2zRjUz5Hkrh8X7crDijWDRKU9RwXrXJJiY3Av/KgVnrs+qQ0fQkg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/app-core/-/app-core-1.0.0-rc.31.tgz",
+      "integrity": "sha512-iUvf94LYGDf7MY1qbG5uh28bSVjRBcNBbkgIsuQdKtCL6XYWs7n2pw2Co+2Ci586MiTnGaTpD5jFdpn9z6FsJA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/plugin": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/plugin": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1226,12 +1226,12 @@
       }
     },
     "node_modules/@smthrs/artifacts": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/artifacts/-/artifacts-1.0.0-rc.30.tgz",
-      "integrity": "sha512-ciZ30R8dpn26yHSpiiQEsoBG8n4upsqcwA5qy52fizyyPQNT/fQgst9PC132V5FssT2FoItRPYkKbOZ8nfDwyw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/artifacts/-/artifacts-1.0.0-rc.31.tgz",
+      "integrity": "sha512-nsq0Wfz4jR5XDw6EaacHT3pSQbUX3xIVfe/STgHeh9/l1qR42VbhHix12DyoA3i3uaOsgCIGzUjU6HNkOMctbA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/crypto": "1.0.0-rc.30"
+        "@smthrs/crypto": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1241,14 +1241,14 @@
       }
     },
     "node_modules/@smthrs/build": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/build/-/build-1.0.0-rc.30.tgz",
-      "integrity": "sha512-CFNn0MzM1BEkQophfz2K4wsgyYWJJxJf9lazlIVKTcmK4a6+m8jr98mcO3JtBd0Ce1pHa2lzmuG8CAXne6qMdA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/build/-/build-1.0.0-rc.31.tgz",
+      "integrity": "sha512-L6IFBuaZugVYZI4RtM9Y1YEEo0htVRRxjkZ8NBoXes63nrrAUuJqXKmI2QteNLfpr8zDEVrQ/QCTHbCczEv5jQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
         "jsonc-parser": "3.3.1",
         "smol-toml": "1.9.1",
         "yaml": "2.9.1"
@@ -1261,25 +1261,25 @@
       }
     },
     "node_modules/@smthrs/build-cli": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/build-cli/-/build-cli-1.0.0-rc.30.tgz",
-      "integrity": "sha512-j42cmztU4M5z8YDXjN7d3MV72eTZVFQeiS2qgrUYvycbe3ezPCzOMVTrLb13glGjrBHnjjOb+M44OZonFDQzvw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/build-cli/-/build-cli-1.0.0-rc.31.tgz",
+      "integrity": "sha512-uPGPBX9fnNYBn3BMNr0Y1oQH68KmMJ9HPoaLeM4Yj/8naz18pcLwC54uVwMxXbv7dq4PtX+22XVRyG++CXMCQw==",
       "license": "MIT",
       "dependencies": {
         "@clack/prompts": "1.9.0",
-        "@smthrs/build": "1.0.0-rc.30",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/platform-node": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
-        "@smthrs/sandbox": "1.0.0-rc.30",
-        "@smthrs/targets": "1.0.0-rc.30",
+        "@smthrs/build": "1.0.0-rc.31",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/platform-node": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
+        "@smthrs/sandbox": "1.0.0-rc.31",
+        "@smthrs/targets": "1.0.0-rc.31",
         "@types/ws": "8.18.2",
         "ignore": "7.0.18",
         "incur": "0.5.1",
@@ -1308,9 +1308,9 @@
       }
     },
     "node_modules/@smthrs/canonical": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/canonical/-/canonical-1.0.0-rc.30.tgz",
-      "integrity": "sha512-bQsBLPfDkcrJys1ju2g+LvkBtDwoGTSGmzAd7N/ini+3HIcxQ22gftj7bQqlnGWz8yBj2vs4DknxGUuty7m7CQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/canonical/-/canonical-1.0.0-rc.31.tgz",
+      "integrity": "sha512-EIvBnCz14RGAuk04TGztCHq/FLw1AC8mHC7f3JpNFg6pb37aL5uRQvm0FSkPqFUv/P2YuWAPj0McHBc2Eku1Pg==",
       "license": "MIT",
       "engines": {
         "node": ">=22.19.0"
@@ -1320,12 +1320,12 @@
       }
     },
     "node_modules/@smthrs/capability": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/capability/-/capability-1.0.0-rc.30.tgz",
-      "integrity": "sha512-T79Q1BjljdCgFt/dCnzEUxEEX9G3oTaFfk1Th2F6NFq0tYiVnUOhCaZDAAVSGd9IqEISfZgG421RNK7vE1uR5Q==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/capability/-/capability-1.0.0-rc.31.tgz",
+      "integrity": "sha512-Jv7RukxViQ0AuK8hvyfKWIHjd0yWN2ahbWk9Mp4Pm0BC4n61IoXKEcTSokFgDuTAlFInlXbsH65emueCp6PLgQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1335,53 +1335,53 @@
       }
     },
     "node_modules/@smthrs/cli": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/cli/-/cli-1.0.0-rc.30.tgz",
-      "integrity": "sha512-ptbJstg5P+GuvsIXHWSDhSHrLbMlk8K/NcRf3gsMZZ12k00Kmrxd2m7MZXTr0e25WY51YT7mDt2jVbbOerKGPA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/cli/-/cli-1.0.0-rc.31.tgz",
+      "integrity": "sha512-wqM0H+mHTBlR5WPTBcUqTy17JDkNtroscH8ZsbfAgNOe19+b923Cg577qzoBQq/68NpxJXiM62WUYuwyPdTTug==",
       "license": "MIT",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.352",
         "@clack/prompts": "1.9.0",
         "@effect/sql-pg": "4.1.1",
         "@effect/sql-sqlite-node": "4.1.1",
-        "@smthrs/agent": "1.0.0-rc.30",
-        "@smthrs/app-core": "1.0.0-rc.30",
-        "@smthrs/build-cli": "1.0.0-rc.30",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/evals": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/flows": "1.0.0-rc.30",
-        "@smthrs/gateway": "1.0.0-rc.30",
-        "@smthrs/harness": "1.0.0-rc.30",
-        "@smthrs/integrations": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/mcp": "1.0.0-rc.30",
-        "@smthrs/memory": "1.0.0-rc.30",
-        "@smthrs/migrate": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/notifications": "1.0.0-rc.30",
-        "@smthrs/observability": "1.0.0-rc.30",
-        "@smthrs/patterns": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/platform-node": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/sandbox": "1.0.0-rc.30",
-        "@smthrs/scorers": "1.0.0-rc.30",
-        "@smthrs/std": "1.0.0-rc.30",
-        "@smthrs/step-cache": "1.0.0-rc.30",
-        "@smthrs/sync": "1.0.0-rc.30",
-        "@smthrs/targets": "1.0.0-rc.30",
-        "@smthrs/time-travel": "1.0.0-rc.30",
-        "@smthrs/triggers": "1.0.0-rc.30",
+        "@smthrs/agent": "1.0.0-rc.31",
+        "@smthrs/app-core": "1.0.0-rc.31",
+        "@smthrs/build-cli": "1.0.0-rc.31",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/evals": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/flows": "1.0.0-rc.31",
+        "@smthrs/gateway": "1.0.0-rc.31",
+        "@smthrs/harness": "1.0.0-rc.31",
+        "@smthrs/integrations": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/mcp": "1.0.0-rc.31",
+        "@smthrs/memory": "1.0.0-rc.31",
+        "@smthrs/migrate": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/notifications": "1.0.0-rc.31",
+        "@smthrs/observability": "1.0.0-rc.31",
+        "@smthrs/patterns": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/platform-node": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/sandbox": "1.0.0-rc.31",
+        "@smthrs/scorers": "1.0.0-rc.31",
+        "@smthrs/std": "1.0.0-rc.31",
+        "@smthrs/step-cache": "1.0.0-rc.31",
+        "@smthrs/sync": "1.0.0-rc.31",
+        "@smthrs/targets": "1.0.0-rc.31",
+        "@smthrs/time-travel": "1.0.0-rc.31",
+        "@smthrs/triggers": "1.0.0-rc.31",
         "@types/ws": "8.18.2",
         "diff": "9.0.0",
         "incur": "0.5.1",
@@ -1409,7 +1409,7 @@
       "peerDependencies": {
         "@effect/sql-pg": "4.1.1",
         "@effect/sql-sqlite-node": "4.1.1",
-        "@smthrs/platform-bun": "1.0.0-rc.30",
+        "@smthrs/platform-bun": "1.0.0-rc.31",
         "effect": "^4.1.1",
         "electrobun": "1.18.1"
       },
@@ -1423,21 +1423,21 @@
       }
     },
     "node_modules/@smthrs/control": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/control/-/control-1.0.0-rc.30.tgz",
-      "integrity": "sha512-oXjGZJJEVVx/Ato831qrb4clTdbvrbmDkjika4QJkgvwLmrhTFhmiw298XI42UZceKayK438hVOD5LassntPNg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/control/-/control-1.0.0-rc.31.tgz",
+      "integrity": "sha512-S7XkaR84nq0IKVzJR658bpQOTv+8U/MK9HM7Hu7GSqAn+xkHqIDkJX1cHbmZuDEhAJrX1EQGA0JjvsY9Ogc8DA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/notifications": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/notifications": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1447,15 +1447,15 @@
       }
     },
     "node_modules/@smthrs/core": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/core/-/core-1.0.0-rc.30.tgz",
-      "integrity": "sha512-sj8H4ujDh0Q49MlEdLHWhDaqTjCylQ/NixbAkwaAlwr3xE28qABx/p5lwOpx2D8jJ9THBCnj3eEdD1sPmUSkhw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/core/-/core-1.0.0-rc.31.tgz",
+      "integrity": "sha512-diRUpZKteCXO7wokY9I0UJh3L6PYrYV9IQKETYbIzflG8fhCtW209mlTJKA9CLOUo4tXAcEAuLScTT8qBiqOtw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
         "yaml": "2.9.1"
       },
       "engines": {
@@ -1466,9 +1466,9 @@
       }
     },
     "node_modules/@smthrs/crypto": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/crypto/-/crypto-1.0.0-rc.30.tgz",
-      "integrity": "sha512-6Y5sWOqw5SxgOoudo7gq5U77HWf53smVDSHvZqdAT0T0Eqb3I5PNzYrKQ1kToOu0O/jbB9G9H5ihjoEYjhPl0A==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/crypto/-/crypto-1.0.0-rc.31.tgz",
+      "integrity": "sha512-BWUwtVl4+MOvnJx9qoY2Ys8ZWe4Fa0dXVRGTXRTtrLSS5nyRTB2gOyqW3GGFi4+OSY+q8hkK+tJxhoyHiPsuVQ==",
       "license": "MIT",
       "engines": {
         "node": ">=22.19.0"
@@ -1478,9 +1478,9 @@
       }
     },
     "node_modules/@smthrs/database": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/database/-/database-1.0.0-rc.30.tgz",
-      "integrity": "sha512-g1rks7AOThjd15qgJbX4LiKqnVueQZbKsa2glmh8bTLhcREuciq4lWKLePAbWIbiPoiRL0euSDFxuVyb375U9w==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/database/-/database-1.0.0-rc.31.tgz",
+      "integrity": "sha512-VKyjsA96Ddg623WH8QseZCz3v1edkdNVp7Y4VXturvrjEyMGr+7XfWs/SWCrll68SHa89x1zciDd3HH4RIkq2w==",
       "license": "MIT",
       "engines": {
         "node": ">=22.19.0"
@@ -1498,18 +1498,18 @@
       }
     },
     "node_modules/@smthrs/engine": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/engine/-/engine-1.0.0-rc.30.tgz",
-      "integrity": "sha512-VlyQYtujiyJ0EiXbImxLIIHeWlAFU9OtREZh2xwHoWoAMKf1S2sQjD/VsLMUBNytQJuLJZ7kyFRju3HSy95ctg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/engine/-/engine-1.0.0-rc.31.tgz",
+      "integrity": "sha512-7N3oO9gVZIQAKT84PvKvkthBVJhTd4wuK3hjp2WsSInic9Fan87DZBvPztG1+9Rsd44ccuP53EnEQEwAwYcvOw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1519,25 +1519,25 @@
       }
     },
     "node_modules/@smthrs/engine-store": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/engine-store/-/engine-store-1.0.0-rc.30.tgz",
-      "integrity": "sha512-yN+3nEIZprOQx6mzpmZSSetTw3b3ucrqJZfMwglev83+mX/tXTh8RCQ+1/56xbseoxu6vueVV/V4BHcUZNymxw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/engine-store/-/engine-store-1.0.0-rc.31.tgz",
+      "integrity": "sha512-zBbJKFXCoEq4S/pujhZVQcQoiCSfK9AJrnYbdNEatho29QLA87f0ndfZDosxp5IrE5H7d77wI2WKSqrxoFRfCA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/artifacts": "1.0.0-rc.30",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/plan-store": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/step-cache": "1.0.0-rc.30"
+        "@smthrs/artifacts": "1.0.0-rc.31",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/plan-store": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/step-cache": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1552,9 +1552,9 @@
       }
     },
     "node_modules/@smthrs/errors": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/errors/-/errors-1.0.0-rc.30.tgz",
-      "integrity": "sha512-OHpwL79RZw51D6ntiYw92+ojMyhJZZip89c37Heg0Pa3VKD+I0CAfsdeGXN78HWU4Z3uP9rGkEJOrhx3kIlF+w==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/errors/-/errors-1.0.0-rc.31.tgz",
+      "integrity": "sha512-OzRSLB+x/QMdTqo98vNpwsSTjG+z7Fwio9D0q9MAgQR4vyg24rh1cd0K55tBJkUSYjVUoxvc4ZNJFssmUcPx8w==",
       "license": "MIT",
       "engines": {
         "node": ">=22.19.0"
@@ -1564,13 +1564,13 @@
       }
     },
     "node_modules/@smthrs/evals": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/evals/-/evals-1.0.0-rc.30.tgz",
-      "integrity": "sha512-zYe+0/GYhSSQD8ndfDcdByExC7RgM9EG1Rdu2fMgGK5gvgO9Fbg0U11QAmOwdPoAfLl/RNmmo3GXpkqfsFH1sw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/evals/-/evals-1.0.0-rc.31.tgz",
+      "integrity": "sha512-7HrNQQVCKkPIqnyRhjVQlOAQStupjHVySahSya8oovQI5wfAxyXS/0gINSbw+hJu+P0ThNHzc/6CG8dXdZDkzQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/scorers": "1.0.0-rc.30",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/scorers": "1.0.0-rc.31",
         "devalue": "6.0.4"
       },
       "engines": {
@@ -1581,16 +1581,16 @@
       }
     },
     "node_modules/@smthrs/flow": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/flow/-/flow-1.0.0-rc.30.tgz",
-      "integrity": "sha512-Yt1flBjxafgkfZ8vQT7ymMi2OLY56QaNQuO9RsCLNSDDddGrN3Na9yBYSMu8G7EPC2jY8Cx7X7xgwEZuM8GhOg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/flow/-/flow-1.0.0-rc.31.tgz",
+      "integrity": "sha512-/a4uBaDo/CJsZ8SLaPHdd6ptcCnpLHOFuWeEmS8e/Oej6wzgxuJFf6AkMyg+SXAUvMwg9qL/eEdrsTc+EOnTdg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1600,31 +1600,31 @@
       }
     },
     "node_modules/@smthrs/flows": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/flows/-/flows-1.0.0-rc.30.tgz",
-      "integrity": "sha512-WuiZ5JPrXXmk4AldeiYDp1COiuqL9VgOwvO42m8GiImzOa3uUsBjWDX/hvrtjH/LvVZ4ziKh1FOk+/cJsDyPBg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/flows/-/flows-1.0.0-rc.31.tgz",
+      "integrity": "sha512-9N7DFuklrKTEYsaa0WUUlo2ic3yyNIBjTyP5BNJK1YBJDnSVplxIQR2HoDCLRdQZE5EyIG4qjgfIvzsBR55zPA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/artifacts": "1.0.0-rc.30",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/observability": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/plan-store": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/sandbox": "1.0.0-rc.30",
-        "@smthrs/step-cache": "1.0.0-rc.30",
-        "@smthrs/sync": "1.0.0-rc.30",
-        "@smthrs/time-travel": "1.0.0-rc.30"
+        "@smthrs/artifacts": "1.0.0-rc.31",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/observability": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/plan-store": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/sandbox": "1.0.0-rc.31",
+        "@smthrs/step-cache": "1.0.0-rc.31",
+        "@smthrs/sync": "1.0.0-rc.31",
+        "@smthrs/time-travel": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1634,17 +1634,17 @@
       }
     },
     "node_modules/@smthrs/gateway": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/gateway/-/gateway-1.0.0-rc.30.tgz",
-      "integrity": "sha512-WWJ7srHI8rSBRcM2LF593q7/Sxo/eve0CCgdTcz6CZn98SalNdm3ZXChlA1potQ+r3FIMTD0pXWJC/uqpnhBjg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/gateway/-/gateway-1.0.0-rc.31.tgz",
+      "integrity": "sha512-APt3AmgXiIjcSgoecDgtnmkMv01bC1CygUQhChtT9seBtfuzRxCkjA+YQtW4O7sZSp/mdIDFV6iNAXx/RP+lzA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
-        "@smthrs/sync": "1.0.0-rc.30",
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
+        "@smthrs/sync": "1.0.0-rc.31",
         "@types/ws": "8.18.2",
         "redis": "6.4.0",
         "undici": "8.14.1",
@@ -1658,26 +1658,26 @@
       }
     },
     "node_modules/@smthrs/harness": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/harness/-/harness-1.0.0-rc.30.tgz",
-      "integrity": "sha512-FQEDfCS1BtIizlxiY6BWFFn+LvZl42L9xtNCh+HGyNf3TfsmW9AE+iYTCX/oJvoyyqgGt9iMlH8EVJBn/cYx4w==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/harness/-/harness-1.0.0-rc.31.tgz",
+      "integrity": "sha512-YobFJpQYbvdg/j1OBkPHIqoaWhKGc2nF6VDXxUuu4Rr5ryGJs8lwK3P/FNcXyY71egbOxI+gVeAbSh8jNgkGrw==",
       "license": "MIT",
       "dependencies": {
         "@babel/parser": "8.1.8",
         "@babel/types": "8.1.8",
         "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
         "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/notifications": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/notifications": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31",
         "quickjs-emscripten-core": "0.32.0",
         "sucrase": "3.35.1",
         "zembed": "0.6.0"
@@ -1690,19 +1690,19 @@
       }
     },
     "node_modules/@smthrs/integrations": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/integrations/-/integrations-1.0.0-rc.30.tgz",
-      "integrity": "sha512-NvvubcpXkq4HqOiR6G2KZG+Un4q1CdzQlklMn/POMuBEN9Sj6qcjPStQzezZ98fE/OlybZbZsw6KvqezUMiHkg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/integrations/-/integrations-1.0.0-rc.31.tgz",
+      "integrity": "sha512-Yor2fPvFiZqJaJAOHXGluaV8hnpUv2LNwK+eqRg2+fjFRy0LLRQ95TJELTJJURsOTExzqTkYAX6yvkv+eETnzA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/errors": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/notifications": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/errors": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/notifications": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1712,13 +1712,13 @@
       }
     },
     "node_modules/@smthrs/jj": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/jj/-/jj-1.0.0-rc.30.tgz",
-      "integrity": "sha512-N2UmE9R1ybk1h7gmSKrgYCFpy+tgM1pge/U0Oz0IA6zRDl1L5jBHJNsjuayhd4SCH0eAYZBu74D2p7xDRuPKRQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/jj/-/jj-1.0.0-rc.31.tgz",
+      "integrity": "sha512-z0wK3Sw6wjYpGec297pK4CKQIDOpEtFn51PUyQDrVrYXdcn/YQ6a+qNIMh+OxeAjFR0bcGwQZsZ7hdN/5SGLRQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1728,12 +1728,12 @@
       }
     },
     "node_modules/@smthrs/journal": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/journal/-/journal-1.0.0-rc.30.tgz",
-      "integrity": "sha512-o5zGXNyDAhuxWxjB/wLVCXOyL6FXONN7vXPDCIN8v8Kv3GVeosTNYJATbRr/Z+nh3cklS6c8CCzWf7eg46OCkw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/journal/-/journal-1.0.0-rc.31.tgz",
+      "integrity": "sha512-wmQG5yRZbERVVyE8NEyZ9jk0iUSDsTfEATpVfDDyg1f1ArPH1CCiaYvOj/HDW67i3RpDbqsd1eXgnJIlCIwO9Q==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/database": "1.0.0-rc.30"
+        "@smthrs/database": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1743,15 +1743,15 @@
       }
     },
     "node_modules/@smthrs/kernel": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/kernel/-/kernel-1.0.0-rc.30.tgz",
-      "integrity": "sha512-yIG398ufI30hIDAcLPVpYNIA9Ds8EuftDA0fXSJ6JuNijeThY8mi2LR0l1D9hwrdaK0eQz5NpS6w/t6aAFBA+Q==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/kernel/-/kernel-1.0.0-rc.31.tgz",
+      "integrity": "sha512-ltdJRUaATmj9iD9DXfaURQixuwylSuGC8WLrcQ+86GJvpx/RRdsAgsHQxwBXiT+y830GwGzlBK1qvnk0yLu7Xw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30"
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1770,13 +1770,13 @@
       }
     },
     "node_modules/@smthrs/keys": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/keys/-/keys-1.0.0-rc.30.tgz",
-      "integrity": "sha512-SX5V2Mss2P3a/zSD3EkhbMUIVYazsGhWsxtlqLSphRung2vGefNOHyaA0Plnh8IIRWBiEG2D/dp1tvJIw6OawQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/keys/-/keys-1.0.0-rc.31.tgz",
+      "integrity": "sha512-3URBQkJAGUqo4td2WW5BhjcuX2U3cUKSZvU4JIirWNXHGjrsJ6BtjBtXFD75UwwBta11+M6q8qo2vXhIHPTIYA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1786,17 +1786,17 @@
       }
     },
     "node_modules/@smthrs/mcp": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/mcp/-/mcp-1.0.0-rc.30.tgz",
-      "integrity": "sha512-CDPDxSB2Rt4q+E8M9Z6/NTDT32J99hKFOADjNQWUbzPsiJAw1xepY1K0pJGsrh21C1EroT1PQl5n+fITEh8aag==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/mcp/-/mcp-1.0.0-rc.31.tgz",
+      "integrity": "sha512-kIu548HXz0gloF0uF4M0qyM8Ar0K7+0qKIEHEn3NOnB5Cg9Jd9cC9NQ2u5yZ97TxMhYcTXo2ZFguC52F7FXQ5Q==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/harness": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/harness": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1806,15 +1806,15 @@
       }
     },
     "node_modules/@smthrs/memory": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/memory/-/memory-1.0.0-rc.30.tgz",
-      "integrity": "sha512-6W8mOutezbn8z4K9qBELTmofjjNHZlI/nFOY5ROa9709JHGfYcPVyxD0BgZrTH1Gmj0dhMhDtI1ArDm4CKiT5w==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/memory/-/memory-1.0.0-rc.31.tgz",
+      "integrity": "sha512-ZwFh6f1pD9CKZ2ggcs7KgDs1QAktlj9wkdUDTrTupi94IF23d4exlDJOPRgamaoHkj9p2JLNvGiUE5aQhlWseg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/patterns": "1.0.0-rc.30"
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/patterns": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1824,9 +1824,9 @@
       }
     },
     "node_modules/@smthrs/migrate": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/migrate/-/migrate-1.0.0-rc.30.tgz",
-      "integrity": "sha512-+RIUPlrx71OJKcKPx/qycJNZmKnuESoBi8a/DBZzjUChciP1gn/zNLcsRuRr596TdjqOVA3B0/uhKBDxf+eafA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/migrate/-/migrate-1.0.0-rc.31.tgz",
+      "integrity": "sha512-UBYb2NlIRNhT9NFFBOdLZnlbR6wmWn0M0eZr8alSuW53c8PZi8RNjxt5uZOl99/WjMk9VoRAYOmEZdR/DbBRzQ==",
       "license": "MIT",
       "dependencies": {
         "@types/ws": "8.18.2",
@@ -1842,35 +1842,35 @@
         "node": ">=22.19.0"
       },
       "optionalDependencies": {
-        "@smthrs/agent": "1.0.0-rc.30",
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/harness": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/platform-node": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30"
+        "@smthrs/agent": "1.0.0-rc.31",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/harness": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/platform-node": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31"
       },
       "peerDependencies": {
         "effect": "^4.1.1"
       }
     },
     "node_modules/@smthrs/model": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/model/-/model-1.0.0-rc.30.tgz",
-      "integrity": "sha512-iycXpaDBJ9CbHcIG4CvmMLwbAG3bmFm6oqI//aJPnrlOmj62hTTVyQw7nkbN1AEL9fUxy5DvuXgTUNMBzDddOw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/model/-/model-1.0.0-rc.31.tgz",
+      "integrity": "sha512-AiT8O7lRzB2Cs1tLsHltohhJm02FzWM0wLCpMCuI19zUUypnjjAFKEhHOWW9PpjjpDOQEny/R0zZcuyy+ZcTrg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1880,14 +1880,14 @@
       }
     },
     "node_modules/@smthrs/notifications": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/notifications/-/notifications-1.0.0-rc.30.tgz",
-      "integrity": "sha512-ZJE46Fdw1ObCLc2fwWxx0wxtvGf8CUqiqvoFTAYDTmLeGrfoVoENsoJqOX7vVg3rymRnyjWTcBsy6qPrvK1vaQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/notifications/-/notifications-1.0.0-rc.31.tgz",
+      "integrity": "sha512-4aNJ/3ZUXPZ/Bcz/jxVPyyd2DddkaYkQkcRmowvVyf0xCiDLuyx6P7GQXRWBb5I5mjiWhEQu+WA2deU5HhICGA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1897,15 +1897,15 @@
       }
     },
     "node_modules/@smthrs/observability": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/observability/-/observability-1.0.0-rc.30.tgz",
-      "integrity": "sha512-vRu6Rbr6DsiM+RKJZYqnqrnt1dM3TuSz5KXSpICsRYJ5SWHobz96f+R3IXQhkuPUSg6sOVMGU8bnzmtZNVC1Qg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/observability/-/observability-1.0.0-rc.31.tgz",
+      "integrity": "sha512-DTMtQpUL1MAFk5YZF0dcFWfJg6AH/+d8IFFIisWdPvfAn1NVk4Zi3S64qClLJcwdAi9jlizU++GcRu6APEo4IQ==",
       "license": "MIT",
       "dependencies": {
         "@effect/opentelemetry": "4.1.1",
         "@opentelemetry/sdk-logs": "0.222.0",
         "@opentelemetry/sdk-metrics": "2.11.0",
-        "@smthrs/journal": "1.0.0-rc.30"
+        "@smthrs/journal": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1942,13 +1942,13 @@
       }
     },
     "node_modules/@smthrs/patterns": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/patterns/-/patterns-1.0.0-rc.30.tgz",
-      "integrity": "sha512-Jk3YAYEhGCx2+VSvhIRAVbP68EHLT0mEqaQ+2yAKcABxAs6o0dF2N/iyr+DL/lewd8Ypvfem0xmdTCRtymW8Tg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/patterns/-/patterns-1.0.0-rc.31.tgz",
+      "integrity": "sha512-0Xym7BKdEBhNcy8NsITSp8zyFgrDwo+9NQWOz3YMo6tWONQCG9T4zCuPWM4JmuxNqOMzDYNBumSIKF2JzuhwRw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1958,14 +1958,14 @@
       }
     },
     "node_modules/@smthrs/plan": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/plan/-/plan-1.0.0-rc.30.tgz",
-      "integrity": "sha512-2udpuVlvmYwOacUEx4Q1TJ3YBKqxf91/4GszI964O/N6GWJe9Waplb30LwPXEIsfq2UZ+wWOGPepchxH2RIhfQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/plan/-/plan-1.0.0-rc.31.tgz",
+      "integrity": "sha512-gy+JZtk6+ExaOSJYZeO0QGdVLm28Bf8oEpZznrlNqZ6uYEaNwxWlF9X1hrAoBq2b/yn6f1mOUADHM9WUs/RTlA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1975,14 +1975,14 @@
       }
     },
     "node_modules/@smthrs/plan-store": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/plan-store/-/plan-store-1.0.0-rc.30.tgz",
-      "integrity": "sha512-6TmGt9RRm6J0gvJv5tJJYD3QcMgSs5xtDoEW2sF0IokMA4VRcRFtsjI3gvWqc96n2+acfnG++5xgwviZnHGOFw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/plan-store/-/plan-store-1.0.0-rc.31.tgz",
+      "integrity": "sha512-1ZMpyxBGeQ8Y7NeIas3daZEbqidG0Af/39g+2IE6NlVOrhdF0pR9+JsGVx8gdJ1neEgp5/ymVtL6F8KHkAB7Rw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/keys": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/keys": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -1992,26 +1992,26 @@
       }
     },
     "node_modules/@smthrs/platform-node": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/platform-node/-/platform-node-1.0.0-rc.30.tgz",
-      "integrity": "sha512-R07CKGkixGbB4i32m8CnAKogVtEDYYRkjEix3AnD6mQB4JGwniUJNp4PZ94r/zIsWxyivLSkr7bqfEFYOcNIcg==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/platform-node/-/platform-node-1.0.0-rc.31.tgz",
+      "integrity": "sha512-QlhVQsTPt5DoENptv6dJWrx8lIctL3RoZ3asz/3++z8kNYgSAAiq5orqD7xPTFpITIVhKYJBnWEW4pjuioXeeQ==",
       "license": "MIT",
       "dependencies": {
         "@effect/sql-sqlite-node": "4.1.1",
-        "@smthrs/artifacts": "1.0.0-rc.30",
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/engine": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/flows": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/sandbox": "1.0.0-rc.30",
-        "@smthrs/std": "1.0.0-rc.30",
+        "@smthrs/artifacts": "1.0.0-rc.31",
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/engine": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/flows": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/sandbox": "1.0.0-rc.31",
+        "@smthrs/std": "1.0.0-rc.31",
         "@types/ws": "8.18.2",
         "esbuild": "0.28.2",
         "redis": "6.4.0",
@@ -2032,14 +2032,14 @@
       }
     },
     "node_modules/@smthrs/plugin": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/plugin/-/plugin-1.0.0-rc.30.tgz",
-      "integrity": "sha512-N4/HHWXjdIX5bMHrYNtV06yEY/W+KK/0VCYQRoC8T0LMSUyit8GO7RJLdZBC62C038lZKlk5P2NH4v43voAtFw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/plugin/-/plugin-1.0.0-rc.31.tgz",
+      "integrity": "sha512-BspA0ZpZ/qX5wSZkrwM1HmdbqSQ1R0NbrQ8feju1cw0/ObZ3yWXnkyuXkPOzhoZxnrLy+rvme9DhI3yLIILhxg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/registry": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/registry": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2049,17 +2049,17 @@
       }
     },
     "node_modules/@smthrs/registry": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/registry/-/registry-1.0.0-rc.30.tgz",
-      "integrity": "sha512-U07BQXY0q50GNbH94SFcbg95ZADIKehP1ZIhe9cWFpBK048HPh/Vrdc6ia++zhS63W+BJRpLcBxpX5mTY5mBdA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/registry/-/registry-1.0.0-rc.31.tgz",
+      "integrity": "sha512-nFVG2R6K1yF4rbKdGVrVugvpWRnhZsYM/JGAjzbNtiTR72rRT0XPvDKFllYcNrk41wzuB/D2tu6mGTrPZG76fw==",
       "license": "MIT",
       "dependencies": {
         "@babel/parser": "7.29.20",
         "@mdx-js/mdx": "3.1.1",
-        "@smthrs/artifacts": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
+        "@smthrs/artifacts": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
         "yaml": "2.9.1"
       },
       "engines": {
@@ -2116,15 +2116,15 @@
       }
     },
     "node_modules/@smthrs/run-store": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/run-store/-/run-store-1.0.0-rc.30.tgz",
-      "integrity": "sha512-skuM1e9Kcqzc66dU0CVTAeMnK7SCj0Dhc6BUYb+YW8Ws0a+SlJHp1JXjevAbQUBwikmnXSmVlF6Q90h7GTGnQA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/run-store/-/run-store-1.0.0-rc.31.tgz",
+      "integrity": "sha512-yTlbVRbPnowVc27J6iy0LOsIhkoSy5L+qNpsyV7MsHHHQMVNBt8kKoQtrdfCeTn47Y/Y0fyLdBut/PQjO80vJA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/observability": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/observability": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2134,17 +2134,17 @@
       }
     },
     "node_modules/@smthrs/sandbox": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/sandbox/-/sandbox-1.0.0-rc.30.tgz",
-      "integrity": "sha512-Sog959khWbFGuHDwgWm8GoMfjiL/WbdozgFhZUJI0UxQQ5yeqkwu9D2gIKr5m2Us7WkVDIuIF795xTj7LtGOFw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/sandbox/-/sandbox-1.0.0-rc.31.tgz",
+      "integrity": "sha512-EkeBZSWgcXS07ZTP30cyBYLb7nbLlHTBefh774HGQ3VB2iZJIuZMWddWLpzwYT3ZuO/D5RNJQksGi55F4cU9Yg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2154,15 +2154,15 @@
       }
     },
     "node_modules/@smthrs/scorers": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/scorers/-/scorers-1.0.0-rc.30.tgz",
-      "integrity": "sha512-rC+eJVapezmFyXC+OzOXfJB3IXOehAcVPayU1lsgu/YOxaU0IAhZOBDfVpq8z4rGkjWpnTjg+qBgOa4TOTlD0Q==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/scorers/-/scorers-1.0.0-rc.31.tgz",
+      "integrity": "sha512-hfDVLRpfuxzUr10ES8CCBNr7AHCgaonyvLeF5FWLmKHIMmflIuTFMNHYNYFyo4ZPLv/q7jXGXih30Gb8slvsIQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/sandbox": "1.0.0-rc.30"
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/sandbox": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2172,16 +2172,16 @@
       }
     },
     "node_modules/@smthrs/std": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/std/-/std-1.0.0-rc.30.tgz",
-      "integrity": "sha512-qbW9dUrPdo5Lf9VBR9z6ZSXQDXB5Dg9HfosTKz9Cc9EPEZyS1GtUt18aRipR4Cn4hPykY7TrJE+8ijDtPsHoxw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/std/-/std-1.0.0-rc.31.tgz",
+      "integrity": "sha512-BUaALJuW9YWP9QAOWKn023wV3HTUMMjzj36gYFLaAtNZWli0P1BxKF8EpVxjjac+IQzV5Zy1LDvao09d3HEAfQ==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/capability": "1.0.0-rc.30",
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/core": "1.0.0-rc.30",
-        "@smthrs/kernel": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30"
+        "@smthrs/capability": "1.0.0-rc.31",
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/core": "1.0.0-rc.31",
+        "@smthrs/kernel": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2191,13 +2191,13 @@
       }
     },
     "node_modules/@smthrs/step-cache": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/step-cache/-/step-cache-1.0.0-rc.30.tgz",
-      "integrity": "sha512-PYBjiTlQgRMqPa2HStuaxoYizwSlRX4R/xsDMUSsfRoyw43FhJm5If9uInYIG5Hl3MVz5JeroSFT2w4Zs0TqRA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/step-cache/-/step-cache-1.0.0-rc.31.tgz",
+      "integrity": "sha512-VNqONE/V2Y7wELnJLE05FMjyuXTRNcsJwXxP3WH/ZxUBuMFGcNfLEDVTCj0v6AW0lq+uaEYoJsjl9INqU9lr7w==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30"
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2207,14 +2207,14 @@
       }
     },
     "node_modules/@smthrs/sync": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/sync/-/sync-1.0.0-rc.30.tgz",
-      "integrity": "sha512-4ApzGKBBkPHSm+Gh8KY9CzvrMc1XZuI+YJfUInU9kR+IzNHLz+/vlnTDmITzFeCdI2mRXOyMrStQUgwfzw98GA==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/sync/-/sync-1.0.0-rc.31.tgz",
+      "integrity": "sha512-pBzYU4AEVjEqa9H3yh/S5T7p5PTsWY97wrPMGUSh0J6LvDpaI4ePHmXUafVRgMOn0pO0x5CBOoa+reHFOL3VTg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/canonical": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
+        "@smthrs/canonical": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
         "yjs": "13.6.33"
       },
       "engines": {
@@ -2225,18 +2225,18 @@
       }
     },
     "node_modules/@smthrs/targets": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/targets/-/targets-1.0.0-rc.30.tgz",
-      "integrity": "sha512-hdar2cJucT9rE9ZnAFnlc5IW4rMXFXQ9VeCkSy2PfScHk00RKLdkAXp/wP/H1h6b+KuNQGsxnua+OIQSv6Ks/w==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/targets/-/targets-1.0.0-rc.31.tgz",
+      "integrity": "sha512-Pf45qcOwdVMipOI8ddEhEksgO0xVYsVCQHAmpTNiMVbkzAlAgHy2WwAHQxGFjVtD/Z18HbVgnFxtdUvHz4TCvw==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/build": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/model": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30",
-        "@smthrs/platform-node": "1.0.0-rc.30",
-        "@smthrs/triggers": "1.0.0-rc.30",
-        "@smthrs/views": "1.0.0-rc.30",
+        "@smthrs/build": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/model": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31",
+        "@smthrs/platform-node": "1.0.0-rc.31",
+        "@smthrs/triggers": "1.0.0-rc.31",
+        "@smthrs/views": "1.0.0-rc.31",
         "ignore": "7.0.18",
         "minimatch": "11.0.15",
         "smol-toml": "1.9.1",
@@ -2250,17 +2250,17 @@
       }
     },
     "node_modules/@smthrs/time-travel": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/time-travel/-/time-travel-1.0.0-rc.30.tgz",
-      "integrity": "sha512-JSydA7y+ZP/FsOmlHz19isY/pmFtiqFIX7BdQEHAkxDjpTAfqE6YoDRC9FU7Dd8OPgPaHH7jNsLyfjne5UKFVQ==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/time-travel/-/time-travel-1.0.0-rc.31.tgz",
+      "integrity": "sha512-UN4rxAqQv8zgTuMA2WAW+hDZFsTd7r59jNyJvBZdJ6DBIWWZPOxRGuK1HUaX5vBC+XIKyEibnto2a6kf9WX+vg==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/engine-store": "1.0.0-rc.30",
-        "@smthrs/jj": "1.0.0-rc.30",
-        "@smthrs/journal": "1.0.0-rc.30",
-        "@smthrs/run-store": "1.0.0-rc.30",
-        "@smthrs/step-cache": "1.0.0-rc.30"
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/engine-store": "1.0.0-rc.31",
+        "@smthrs/jj": "1.0.0-rc.31",
+        "@smthrs/journal": "1.0.0-rc.31",
+        "@smthrs/run-store": "1.0.0-rc.31",
+        "@smthrs/step-cache": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2270,15 +2270,15 @@
       }
     },
     "node_modules/@smthrs/triggers": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/triggers/-/triggers-1.0.0-rc.30.tgz",
-      "integrity": "sha512-qwC98Mg6NljB/yPdWCpVYHR2ijcyjbsrXeQw8eDKU3IjHPP/BBrDveTXr6CUvWeav+kvuNuY7TbjcDzq0xExBw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/triggers/-/triggers-1.0.0-rc.31.tgz",
+      "integrity": "sha512-QShPPQ/j0ftjz6Np3SfKkTVxUauX/6XuNs0UU4pPWvfwhHUmoJ8N2YLbDtQSosfYGLOrii9yzVtWpcy6I1UCBA==",
       "license": "MIT",
       "dependencies": {
-        "@smthrs/control": "1.0.0-rc.30",
-        "@smthrs/database": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/plan": "1.0.0-rc.30"
+        "@smthrs/control": "1.0.0-rc.31",
+        "@smthrs/database": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/plan": "1.0.0-rc.31"
       },
       "engines": {
         "node": ">=22.19.0"
@@ -2288,15 +2288,15 @@
       }
     },
     "node_modules/@smthrs/views": {
-      "version": "1.0.0-rc.30",
-      "resolved": "https://registry.npmjs.org/@smthrs/views/-/views-1.0.0-rc.30.tgz",
-      "integrity": "sha512-1zdkM9GcDvEWO4Wisi1UaH4RRiE39apCaNhsGMYf01YwdZNmj5VZ6fGuz4UA39vEI9ecuYTiyZ0G1L5w9CfvBw==",
+      "version": "1.0.0-rc.31",
+      "resolved": "https://registry.npmjs.org/@smthrs/views/-/views-1.0.0-rc.31.tgz",
+      "integrity": "sha512-Y6DsXjUelw649pgQDoZoR4fnR2E2RmJBOPiNH3artqGhoiyv+aIJXYMjhqQgtBw/a7RXiegTVXdwf/L5AS3YMQ==",
       "license": "MIT",
       "dependencies": {
         "@babel/parser": "8.1.8",
-        "@smthrs/crypto": "1.0.0-rc.30",
-        "@smthrs/flow": "1.0.0-rc.30",
-        "@smthrs/harness": "1.0.0-rc.30",
+        "@smthrs/crypto": "1.0.0-rc.31",
+        "@smthrs/flow": "1.0.0-rc.31",
+        "@smthrs/harness": "1.0.0-rc.31",
         "quickjs-emscripten-core": "0.32.0",
         "sucrase": "3.35.1"
       },

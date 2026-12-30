@@ -49,7 +49,7 @@ If you already installed Smithers with guided setup, skip the npm install comman
 Run a coding agent in a repository you already have. You need Node.js 26.15.1 or later and a model login.
 
 ```bash
-npm install -g @smthrs/cli@1.0.0-rc.30
+npm install -g @smthrs/cli@1.0.0-rc.31
 codex login
 export SMITHERS_OPENAI_AUTH=chatgpt
 cd path/to/your/repo
@@ -73,7 +73,7 @@ Zero build step on Node.js 22.19+ (using the published release candidate and its
 ```bash
 mkdir fix && cd fix
 npm init -y && npm pkg set type=module
-npm install @smthrs/platform-node@1.0.0-rc.30 @smthrs/flows@1.0.0-rc.30 effect@4.1.1
+npm install @smthrs/platform-node@1.0.0-rc.31 @smthrs/flows@1.0.0-rc.31 effect@4.1.1
 ```
 
 Copy `fix.ts` and the real `workspace/math.test.mjs` test file from [Change a flow and keep the work](./packages/smithers/flows/docs/guides/change-a-flow-and-keep-the-work.md):
@@ -113,10 +113,10 @@ In the five-case experiment in [How Smithers Flows work](./packages/smithers/flo
 [Smithers CI](https://ci.smithers.sh) is fast, correct CI that optimizes itself to your codebase, tracing exact file inputs to reuse unchanged checks and learning from past PRs to run likely failures first on your existing CI. Try the local preview in a trusted TypeScript checkout on Linux with working bubblewrap, Git, the Node.js release in [the quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) and your project’s tools.
 
 ```bash
-bunx smithers-ci@1.0.0-rc.30 --commits 10
+bunx smithers-ci@1.0.0-rc.31 --commits 10
 ```
 
-Keep the version pin so every run uses the same CLI. Use `npx smithers-ci@1.0.0-rc.30 --commits 10` with npm.
+Keep the version pin so every run uses the same CLI. Use `npx smithers-ci@1.0.0-rc.31 --commits 10` with npm.
 
 A full run needs at least 11 first-parent commits. Smithers uses one for warmup and measures the next ten. Check [which jobs ran](./packages/ci/docs/getting-started/quickstart.md) and whether their results agree before comparing times. Replay exits `1` on a mismatch. A short check can take longer to record than to run again. The [benchmarks](./packages/ci/docs/about/benchmarks.md) cover specific workloads, including warm offline checks on WhatsABI and a simulation with four workers. Keep your existing checks required while comparing workflows.
 
@@ -139,7 +139,7 @@ The libraries install from npm; start with the
 ([Installation](https://smithers.sh/docs/installation/#install-the-cli)):
 
 ```bash
-npm install -g @smthrs/cli@1.0.0-rc.30
+npm install -g @smthrs/cli@1.0.0-rc.31
 ```
 
 ## Get started
