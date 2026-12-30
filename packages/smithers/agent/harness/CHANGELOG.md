@@ -33,6 +33,9 @@
 
 ### Fixed
 
+- When a cell ends inside a call, the compiler suggests a closing parenthesis
+  only if adding it clears the syntax errors. The cell still has to be resubmitted.
+
 - Keep the request prefix stable between trims for Qwen3.5-9B workspace sessions. Show how to rerun a focused check after editing.
 
 - Stop Code Mode after five consecutive identical failures. A successful cell clears the count.

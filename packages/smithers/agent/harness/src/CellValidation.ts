@@ -106,18 +106,31 @@ const nonErasableSyntax = (source: Syntax.File): string | undefined => {
  *
  * @private
  */
-const located = (text: string, cause: unknown): string => {
+const located = (cell: Cell.Source, cause: unknown): string => {
+  const { text } = cell
   const error = (cause instanceof Error ? cause : new Error(String(cause))) as Error & {
-    loc?: { line: number; column: number }
+    loc?: { line: number; column: number; index?: number }
   }
   const message = error.message.replace(/ \(\d+:\d+\)$/, "")
   const at = error.loc
   if (at === undefined) return message
+  const position = `line ${at.line}, column ${at.column + 1}`
+  // At end of input the parser can ask for a comma in an unclosed call.
+  // Check the suggestion by parsing only. The original cell stays rejected.
+  if (at.index === text.length) {
+    try {
+      if (parseCell(text + ")", cell.language === "typescript").errors?.length === 0) {
+        return `${position}: Add one closing parenthesis ')' at the end and resubmit the cell.`
+      }
+    } catch {
+      // Keep the original error if the suggestion also fails to parse.
+    }
+  }
   // A compiler points past the last token when the thing that is missing is a
   // closing one, so the named line is regularly blank. Quoting a blank line
   // says nothing and reads like a truncation, so it is left out.
   const line = (text.split(/\r\n?|\n|\u2028|\u2029/)[at.line - 1] ?? "").trim()
-  return `line ${at.line}, column ${at.column + 1}: ${message}${line === "" ? "" : `\n  ${line}`}`
+  return `${position}: ${message}${line === "" ? "" : `\n  ${line}`}`
 }
 
 const parseCell = (text: string, typescript = false, parse: typeof babelParse = babelParse) =>
@@ -379,7 +392,7 @@ export const validate = (cell: Cell.Source, parse: typeof babelParse = babelPars
     return { rejected: undefined, compiled: normalize(compiled) }
   } catch (cause) {
     return refuse(
-      new Cell.Rejected({ code: "compile_failed", message: `The cell did not compile — ${located(cell.text, cause)}` })
+      new Cell.Rejected({ code: "compile_failed", message: `The cell did not compile — ${located(cell, cause)}` })
     )
   }
 }
