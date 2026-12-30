@@ -310,6 +310,7 @@ const withoutRunPolicies = <A, E, R>(body: Effect.Effect<A, E, R>): Effect.Effec
   )
 
 const collect = (options: {
+  readonly exchanges?: Agent.Options["exchanges"]
   readonly profile?: Agent.Options["profile"]
   readonly codeModeLanguage?: Agent.Options["codeModeLanguage"]
   readonly session?: string | undefined
@@ -355,6 +356,7 @@ const collect = (options: {
       ...(options.fallbackSeats === undefined ? {} : { fallbackSeats: options.fallbackSeats }),
       ...(options.capacity === undefined ? {} : { capacity: options.capacity }),
       ...(options.modelRetryPolicy === undefined ? {} : { modelRetryPolicy: options.modelRetryPolicy }),
+      exchanges: options.exchanges,
       profile: options.profile,
       codeModeLanguage: options.codeModeLanguage,
       prompt: "write the first file",
@@ -395,6 +397,32 @@ const collect = (options: {
     }
     return events
   }).pipe(Effect.provide(Agent.layer), Effect.provide(Safety.layer))
+
+it("keeps prior Code Mode exchanges in their original roles without replaying their cells", async () => {
+  const events: AgentEvent.AgentEvent[] = []
+  const answer = "```cell\nctx.done('earlier answer')\n```"
+  const outcome = await drive(collect({
+    profile: "code",
+    model: recordedCells([], ["console.log(1)", "ctx.done('new answer')"]),
+    exchanges: [{ user: "earlier task", answer }, { user: "another task", answer: "another response" }],
+    registry: registryOf([]),
+    sink: events
+  }))
+  expect(outcome._tag).toBe("completed")
+  const requests = events.filter((event) => event._tag === "model-requested")
+  expect(requests).toHaveLength(2)
+  for (const { request } of requests) {
+    expect(JSON.stringify(request.system)).not.toMatch(/earlier task|earlier answer|another task|another response/)
+    expect(request.messages.slice(0, 5)).toEqual([
+      ModelRequest.Message.user("earlier task"),
+      ModelRequest.Message.assistant(answer, { stopReason: "stop" }),
+      ModelRequest.Message.user("another task"),
+      ModelRequest.Message.assistant("another response", { stopReason: "stop" }),
+      ModelRequest.Message.user("write the first file")
+    ])
+  }
+  expect(events.find((event) => event._tag === "resolved")?.message.content).toMatchObject([{ text: "new answer" }])
+})
 
 describe("capacity seat chain", () => {
   it("uses the host's captured policies when a run supplies no policy overrides", async () => {

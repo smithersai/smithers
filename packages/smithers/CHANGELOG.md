@@ -115,6 +115,9 @@
 
 ### Fixed
 
+- Keep conversation history out of system instructions in Code Mode and
+  the workspace plugin. Shell output and undo records stay in order.
+
 - When continuing a stopped turn, the terminal keeps one cell in bare Code Mode or two with the workspace plugin. `--continue` stops replaying those cells after a later turn answers. The full journal stays on disk.
 
 - Local `runs list` and `runs show` flag an exited worker while preserving the

@@ -24,6 +24,9 @@
 
 ### Added
 
+- Pass prior user and assistant turns to Code Mode with `Agent.Options.exchanges`.
+  Each model request keeps their original roles.
+
 - Give Qwen3.5-9B a worked example and up to 4,096 estimated tokens of earlier exchanges in Code Mode when the host provides read, edit and shell flows.
 
 - Hosts that measure a live tree without snapshots can now pass

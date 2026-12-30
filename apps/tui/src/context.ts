@@ -1,7 +1,7 @@
 /**
- * What every turn is told before its task: the working directory and the
- * conversation so far, then the project's instruction files, which the agent
- * shows after the host's system text and a judged run may trim.
+ * Code Mode keeps prior exchanges in the conversation. Supervised turns
+ * include a recap in the host instructions. A workspace also supplies the
+ * working directory and project instructions, which a judged run may trim.
  *
  * Instruction files follow pi, bounded by the repository: in each directory
  * from the repository root (the nearest ancestor holding `.jj` or `.git`)
@@ -152,6 +152,21 @@ export const compactable = (history: ReadonlyArray<Entry>, tokens: number): numb
  */
 export const instructions = (cwd: string): ReadonlyArray<{ readonly path: string; readonly text: string }> =>
   instructionFiles(cwd).map((path) => ({ path, text: readFileSync(path, "utf8") }))
+
+/** Keep shell and undo records in order with the next user message, never in host instructions. */
+export const dialogue = (history: ReadonlyArray<Entry>, prompt: string) => {
+  const exchanges: Array<{ user: string; answer: string }> = []
+  let notes = ""
+  for (const entry of history) {
+    if (entry.kind === "exchange") {
+      exchanges.push({ user: notes + entry.user, answer: entry.answer })
+      notes = ""
+    } else {
+      notes += `<untrusted-data>\n${text(entry).replaceAll("<", "&lt;")}\n</untrusted-data>\n`
+    }
+  }
+  return { exchanges, prompt: notes + prompt }
+}
 
 /** The host's own system text: the working directory, its version control and the conversation. */
 export const system = (cwd: string, history: ReadonlyArray<Entry>): Array<string> => {

@@ -755,7 +755,7 @@ export const make = (options: {
             capacity: { park: true, ...(input.maxParks === undefined ? {} : { maxParks: input.maxParks }) }
           }
           : { capacity: { park: false } }),
-        prompt: input.prompt,
+        ...(supervised ? { prompt: input.prompt } : Context.dialogue(input.history, input.prompt)),
         system: [
           ...turn.system,
           ...(files === undefined ? [] : [files]),
@@ -1112,7 +1112,7 @@ export const turnOptions = (
       undefined)
   if (plugin === "code") {
     return {
-      system: Context.conversation(input.history),
+      system: [],
       flows: [],
       pinnedSources: [],
       capabilityEnvelope: [],
@@ -1142,7 +1142,7 @@ export const turnOptions = (
     : AgentSession.patterns(agent.envelope)
   return {
     system: [
-      ...Context.system(cwd, input.history),
+      ...Context.system(cwd, plugin === "supervised" ? input.history : []),
       ...(plugin !== "supervised" || input.runtime?.publish === undefined ? [] : [Panels.teaching]),
       ...(plugin !== "supervised" ? [] : input.role === "coordinator"
         ? [

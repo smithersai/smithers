@@ -140,6 +140,8 @@ export interface Options {
   readonly contextWindowTokensFor?: CellTurn.Input["contextWindowTokensFor"]
   /** The task the run was admitted with. */
   readonly prompt: string
+  /** Prior Code Mode turns, oldest first. The host controls how many to include. */
+  readonly exchanges?: ReadonlyArray<{ readonly user: string; readonly answer: string }> | undefined
   /** Stable system teaching placed ahead of the cell contract. */
   readonly system?: ReadonlyArray<string> | undefined
   /** Opt into a closed, read-only workspace-v1 grammar. Omit for normal JS/TS cells. */
@@ -562,7 +564,15 @@ const opening = (
   // Keep the task across cells without elevating a user's request to
   // system instructions. Supervised runs retain their original contract.
   if (options.profile === "code") {
-    declared.push({ kind: "instructions", zone: "prefix", content: [ModelRequest.Message.user(options.prompt)] })
+    const prior = (options.exchanges ?? []).flatMap(({ user, answer }) => [
+      ModelRequest.Message.user(user),
+      ModelRequest.Message.assistant(answer, { stopReason: "stop" })
+    ])
+    declared.push({
+      kind: "instructions",
+      zone: "prefix",
+      content: [...prior, ModelRequest.Message.user(options.prompt)]
+    })
   } else {
     declared.push(
       {

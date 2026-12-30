@@ -194,6 +194,12 @@ approved envelope budget, takes precedence. The default path runs `CellTurn` on 
 sandbox and `FlowEngineLike` and returns a `Stream<AgentEvent>`. A host that
 supplies a registry, flows or plugins also enables call resolution and hooks.
 
+For a Code Mode follow-up, pass the current request as `prompt` and earlier
+turns in `exchanges`, oldest first. Each pair has a `user` string and an
+`answer` string. The model receives them as user and assistant messages.
+The host chooses which turns to include. Earlier answers never run as cells.
+Omit `exchanges` to start with the current request alone.
+
 ```ts
 import { Agent, Budget, ChildFlows, QuotaPolicy, SeatResolver, StandardFlows } from "@smthrs/agent"
 import type * as ChildProcessSpawner from "@smthrs/kernel/ChildProcessSpawner"

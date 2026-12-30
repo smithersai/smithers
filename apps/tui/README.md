@@ -201,6 +201,9 @@ the latest conversation in the directory, whether it was printed or interactive,
 and exits 1 when there is none. A run that was killed or failed is continued from
 the steps it had taken. Opening a printed conversation with `-c` alone shows its
 answers and workers, and never restarts a print run that was killed.
+In Code Mode and with the workspace plugin, earlier requests and answers
+keep their user and assistant roles. Shell and undo records accompany the
+next request as data. Continuing a conversation does not execute saved code.
 While another Smithers process has the conversation open, `-c -p` exits 1 and
 changes nothing. A terminal does not open one that a print run is still writing.
 
