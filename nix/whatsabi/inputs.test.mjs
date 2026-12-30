@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { digest, fingerprint, settings } from "../../packages/smithers/bin/affected/inputs.mjs"
 
 function checkout(t) {
   const cwd = process.cwd()
@@ -19,10 +18,12 @@ function checkout(t) {
     writeFileSync(path, "{}")
   writeFileSync("pnpm-lock.yaml", "lockfileVersion: '9.0'")
   writeFileSync("node_modules/.modules.yaml", "packageManager: pnpm")
+  // The adapter chooses its profile once, when the worker loads it.
+  return import("../../packages/smithers/bin/affected/inputs.mjs")
 }
 
-test("affected requires both the pnpm lock and the installed modules marker", (t) => {
-  checkout(t)
+test("affected requires both the pnpm lock and the installed modules marker", async (t) => {
+  const { fingerprint } = await checkout(t)
   const initial = fingerprint()
   writeFileSync("node_modules/.modules.yaml", "packageManager: pnpm@11")
   assert.notEqual(fingerprint(), initial)
@@ -33,15 +34,15 @@ test("affected requires both the pnpm lock and the installed modules marker", (t
   assert.throws(() => fingerprint(), /pnpm-lock\.yaml/)
 })
 
-test("affected refuses source links that would disappear from the snapshot", (t) => {
-  checkout(t)
+test("affected refuses source links that would disappear from the snapshot", async (t) => {
+  const { fingerprint } = await checkout(t)
   writeFileSync("other.ts", "export const value = 1")
   symlinkSync("../other.ts", "src/value.ts")
   assert.throws(() => fingerprint(true), /value\.ts/)
 })
 
-test("source edits preserve the generation but membership and root config edits replace it", (t) => {
-  checkout(t)
+test("source edits preserve the generation but membership and root config edits replace it", async (t) => {
+  const { fingerprint } = await checkout(t)
   const empty = fingerprint()
   writeFileSync("src/value.ts", "export const value = 1")
   const generation = fingerprint()
@@ -56,8 +57,8 @@ test("source edits preserve the generation but membership and root config edits 
   assert.notEqual(fingerprint(), empty)
 })
 
-test("a linked root config invalidates the generation when its content changes", (t) => {
-  checkout(t)
+test("a linked root config invalidates the generation when its content changes", async (t) => {
+  const { fingerprint } = await checkout(t)
   writeFileSync("base", "{}")
   symlinkSync("base", "tsconfig.json")
   const before = fingerprint()
@@ -65,15 +66,15 @@ test("a linked root config invalidates the generation when its content changes",
   assert.notEqual(fingerprint(), before)
 })
 
-test("replacing the checkout's Vitest manifest invalidates the worker", (t) => {
-  checkout(t)
+test("replacing the checkout's Vitest manifest invalidates the worker", async (t) => {
+  const { fingerprint } = await checkout(t)
   const before = fingerprint()
   writeFileSync("node_modules/vitest/package.json", '{"version":"0.34.6"}')
   assert.notEqual(fingerprint(), before)
 })
 
-test("affected reads the exported Vitest environment and refuses a stale or ambiguous profile", (t) => {
-  checkout(t)
+test("affected reads the exported Vitest environment and refuses a stale or ambiguous profile", async (t) => {
+  const { digest, fingerprint, settings } = await checkout(t)
   const profile = (options) => writeFileSync(".smithers/affected.json", JSON.stringify(options))
   profile({ env: { LEGACY: "1" } })
   assert.deepEqual(settings().env, { LEGACY: "1" })

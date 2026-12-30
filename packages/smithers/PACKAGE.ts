@@ -682,6 +682,7 @@ const localSmithersUnit = Smithers.NodeTest({
 /** Exercise the same standalone selector invoked by the pnpm setup prompt. */
 const affectedWorkspace = Smithers.NodeTest({
   runner: Smithers.testRunner([
+    Smithers.file("//nix/whatsabi/inputs.test.mjs"),
     Smithers.file("//packages/smithers/test/affected-consumers.test.mjs"),
     Smithers.file("//packages/smithers/test/affected-first-merge.test.mjs"),
     Smithers.file("//packages/smithers/test/affected-workspace.test.mjs")

@@ -7,6 +7,8 @@
  * no `continue-on-error` key, on the job or any step.
  */
 
+import { posix } from "node:path"
+
 /** Where `job` sets `continue-on-error`, as `job` or `step <name or index>`; empty for a required job. */
 export const advisoryFlags = (job) => [
   ...(job["continue-on-error"] === undefined ? [] : ["job"]),
@@ -36,7 +38,11 @@ const disabled = (entry) => /^(?:\$\{\{\s*)?false(?:\s*\}\})?$/i.test(String(ent
 export const requiredCommands = (workflow) =>
   Object.values(workflow.jobs)
     .filter((job) => !disabled(job) && advisoryFlags(job).length === 0)
-    .flatMap((job) => job.steps ?? [])
+    .flatMap((job) => (job.steps ?? []).map((step) => ({
+      ...step,
+      folder: step["working-directory"] ?? job.defaults?.run?.["working-directory"] ??
+        workflow.defaults?.run?.["working-directory"] ?? "."
+    })))
     .filter((step) => !disabled(step) && !/(?:^\s*set\s+\+e\b|<<)/m.test(step.run ?? ""))
     .flatMap((step) =>
       (step.run ?? "").replaceAll("\\\n", " ").split("\n").map((line) => {
@@ -44,7 +50,8 @@ export const requiredCommands = (workflow) =>
         // Only count standalone invocations. A list, pipeline or background
         // command can report success even when the suite fails.
         const command = /[|;&]/.test(text) || /(?:^| )--(?:plan|dry-run|help|list|version)(?:[= ]|$)/.test(text) ? "" : text
-        const folder = /--dir (\S+)/.exec(command)?.[1] ?? step["working-directory"] ?? "."
+        const dir = /^pnpm --dir (\S+)/.exec(command)?.[1]
+        const folder = dir === undefined ? step.folder : posix.isAbsolute(dir) ? dir : posix.join(step.folder, dir)
         return { command, folder }
       }).filter(({ command }) => command !== "")
     )

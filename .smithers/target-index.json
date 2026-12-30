@@ -162682,6 +162682,10 @@
     "inputs": [
       {
         "kind": "file",
+        "path": "nix/whatsabi/inputs.test.mjs"
+      },
+      {
+        "kind": "file",
         "path": "packages/smithers/test/affected-consumers.test.mjs"
       },
       {

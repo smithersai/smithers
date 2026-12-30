@@ -38,6 +38,8 @@ const testFile = /\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/
 const fixture = /(?:^|\/)(?:__)?fixtures?(?:__)?\//
 
 const directTest = /^(?:node (?:--import[= ]\S+ )*--test|bun test|(?:pnpm (?:--dir \S+ )?exec )?vitest run) /
+// Even a successful filtered run can have selected no tests in a named file.
+const filteredTest = /(?:^| )(?:-t|--(?:test-only|test-name-pattern|test-skip-pattern|test-rerun-failures|testNamePattern|only))(?:[= ]|$)/
 
 /**
  * What the steps of a workflow run, less the jobs whose failure it ignores.
@@ -49,12 +51,12 @@ export const runsOf = (workflow) => {
   const files = []
   for (const job of Object.values(workflow.jobs)) {
     let installed = false
-    for (const { command, folder } of requiredCommands({ jobs: { job } })) {
+    for (const { command, folder } of requiredCommands({ defaults: workflow.defaults, jobs: { job } })) {
       labels.push(...testLabels(command))
       if (folder === "." && command === 'node apps/mvp/scripts/factory/setup.mjs "$RUNNER_TEMP/factory-host"') {
         installed = true
       }
-      if (!directTest.test(command)) continue
+      if (!directTest.test(command) || filteredTest.test(command)) continue
       for (const word of command.split(/[\s"']+/)) {
         if (!testFile.test(word)) continue
         // setup.mjs copies these scripts verbatim. An installation is local to
@@ -255,12 +257,32 @@ describe("test reach", () => {
     assert.deepEqual(missing(run), [suite])
   })
 
+  it("resolves test paths from the step, job or workflow before applying pnpm --dir", () => {
+    const defaults = (folder) => ({ run: { "working-directory": folder } })
+    const run = "node --test unit.test.mjs"
+    const workflow = {
+      defaults: defaults("packages"),
+      jobs: {
+        first: { steps: [{ run }, { run: "pnpm --dir a exec vitest run a.test.ts" }] },
+        second: {
+          defaults: defaults("apps"),
+          steps: [{ run }, { run, "working-directory": "tools" }]
+        }
+      }
+    }
+    assert.deepEqual(runsOf(workflow).files, [
+      "packages/unit.test.mjs", "packages/a/a.test.ts", "apps/unit.test.mjs", "tools/unit.test.mjs"
+    ])
+  })
+
   it("counts only the Factory scripts installed before the test on the same runner", () => {
     const file = "apps/mvp/scripts/factory/browser.test.mjs"
     const setup = { run: 'node apps/mvp/scripts/factory/setup.mjs "$RUNNER_TEMP/factory-host"' }
     const test = { run: 'node --test --test-concurrency=1 "$RUNNER_TEMP/factory-host/' + file + '"' }
     const files = (...steps) => runsOf({ jobs: { other: { steps: [setup] }, local: { steps } } }).files
     assert.deepEqual(files(setup, test), [file])
+    assert.deepEqual(files(setup, { run: test.run.replace("--test ", "--test --test-only ") }), [])
+    assert.deepEqual(files({ ...setup, "working-directory": "elsewhere" }, test), [])
     assert.deepEqual(files(test, setup), [])
     assert.deepEqual(files({ ...setup, if: false }, test), [])
     assert.deepEqual(files(setup, { ...test, "continue-on-error": true }), [])
@@ -294,6 +316,11 @@ describe("test reach", () => {
           { run: "node --test valid.test.ts" },
           { run: "bun test --help " + file },
           { run: "node --test --list " + file },
+          { run: "node --test --test-name-pattern=missing " + file },
+          { run: "node --test --test-skip-pattern .* " + file },
+          { run: "bun test --only " + file },
+          { run: "vitest run " + file + " -t missing" },
+          { run: "pnpm exec vitest run --testNamePattern=missing " + file },
           { run: "node --test # " + file },
           { run: "pnpm exec smthrs ci '//a:*'" }
         ]

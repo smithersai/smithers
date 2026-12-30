@@ -1170,10 +1170,9 @@
     ]
   },
   {
-    "reason": "These run inside the WhatsABI checkout.",
+    "reason": "The replay runs inside a configured WhatsABI checkout.",
     "files": [
-      "nix/whatsabi/affected.test.mjs",
-      "nix/whatsabi/inputs.test.mjs"
+      "nix/whatsabi/affected.test.mjs"
     ]
   },
   {
