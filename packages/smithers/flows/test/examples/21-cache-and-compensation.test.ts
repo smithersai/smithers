@@ -10,7 +10,7 @@ import * as Layer from "effect/Layer"
 import * as PlatformError from "effect/PlatformError"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { cached, compensated, directoryJj, engine, Package } from "../../examples/21-cache-and-compensation.ts"
 
 const failure = (method: string) =>
@@ -94,10 +94,13 @@ const partialCopy: Fault = (fs) => ({
 })
 const failedSwap = (rollback: boolean): Fault => (fs) => ({
   ...fs,
-  rename: (source, destination) =>
-    source.endsWith("/workspace") && source.includes(".restore-") || rollback && source.endsWith("/backup")
+  rename: (source, destination) => {
+    const staged = basename(dirname(source)).startsWith(".restore-")
+    const name = basename(source)
+    return staged && (name === "workspace" || (rollback && name === "backup"))
       ? Effect.fail(failure("rename"))
       : fs.rename(source, destination)
+  }
 })
 
 const fixture = () => {
