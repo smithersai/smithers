@@ -94,7 +94,7 @@ const withoutLiterals = (source: string): string => {
  * shape the realm does not have.
  *
  * The guard reads this file like any other, because `withoutLiterals` already
- * drops the template literal the example lives in. What stays pinned is the
+ * drops the string literals that contain the examples. What stays pinned is the
  * exact text below: editing the worked example requires updating that list,
  * with the same deliberateness the contract's own digest and token ceiling ask for.
  */
@@ -112,6 +112,11 @@ const TEACHING_LINES = [
   "    else if (after.ok === false) console.log(after.error.message)",
   "      console.log(applied.hunk, before.exitCode, after.exitCode, after.stdout)",
   "console.log(found.ok === false ? found.error.message : judged.ok === false ? judged.error.message : { count: files.length, kept, uncertain })",
+  String.raw`  "console.log(await ctx.call(\"bash\", {command: \"ls && cat src/math.js test/math.js\"}))",`,
+  String.raw`  "console.log(await ctx.call(\"bash\", {command: check}))",`,
+  String
+    .raw`  "console.log(await ctx.call(\"edit\", {path: \"src/math.js\", oldString: \"return a - b\", newString: \"return a + b\"}))",`,
+  String.raw`  "console.log(await ctx.call(\"bash\", {command: check + \" && npm test\"}))",`,
   "  if (result.ok === false) console.log(result.error.message)",
   "  else console.log(result.exitCode, result.stdout.slice(-600), result.stderr.slice(-600))"
 ]
