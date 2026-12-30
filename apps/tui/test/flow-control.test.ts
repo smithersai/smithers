@@ -470,13 +470,14 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
     try {
       const runId = await local.start(await local.plan("held", {}, key()))
       const records: Array<Session.Record> = []
-      const stops: Array<string> = []
+      const stops: Array<{ id: string; done: Promise<void> }> = []
       const runs = new FlowRuns({
         port: {
           ...local,
           cancel: (id) => {
-            stops.push(id)
-            return local.cancel(id)
+            const done = local.cancel(id)
+            stops.push({ id, done })
+            return done
           }
         },
         persist: (record) => records.push(record),
@@ -508,8 +509,16 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
         expect(until()).toBe(true)
       }
       try {
-        for (const id of ["a", "b", "c"]) runs.request({ id, flow: "held", input: {}, by: "user" })
-        await wait(() => ["a", "b", "c"].every((id) => runs.get(id)?.status === "running"))
+        // A launch receipt can precede execution. Exercise a full pool with
+        // all three actions in flight before retrying the saved stop.
+        const seats = ["a", "b", "c"]
+        for (const id of seats) runs.request({ id, flow: "held", input: {}, by: "user" })
+        await wait(() =>
+          seats.every((id) =>
+            runs.get(id)?.status === "running" &&
+            runs.nodes(id).some((step) => step.label === "Hold" && step.status === "running")
+          )
+        )
         expect(runs.retry("stopped")).toEqual({ id: "stopped", status: "queued" })
         expect(runs.get("stopped")).toMatchObject({ runId, stopRequested: true, attempt: 2 })
         expect(records.at(-1)).toMatchObject({
@@ -527,7 +536,7 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
           expect(statusAfterStop).toBe("requested")
         }
         expect(runs.get("stopped")?.runId).toBe(runId)
-        expect(stops.filter((id) => id === runId)).toHaveLength(1)
+        expect(stops.filter((stop) => stop.id === runId)).toHaveLength(1)
         const kinds = (await local.events(runId)).map((event) => event.kind)
         expect(kinds).toContain("control.run.cancel-requested")
         expect(kinds).not.toContain("control.run.resume")
@@ -537,17 +546,35 @@ for (const next of ["admit", "stop", "stop-after-admit"] as const) {
           runs.cancel("a")
           await wait(() => runs.get("a")?.status === "cancelled")
         }
-        expect((await local.runs!()).map((run) => run.runId).sort()).toEqual(
-          [runId, ...["a", "b", "c"].map((id) => runs.get(id)!.runId!)].sort()
-        )
+        // The watch can settle before cancel finishes updating the control store.
+        await Promise.all(stops.map((stop) => stop.done))
+        const stopped = [runId, runs.get("a")!.runId!].sort()
+        expect(stops.map((stop) => stop.id).sort()).toEqual(stopped)
+        // The engine owns the final status. Its list can lag the cancellation receipt.
+        const limit = Date.now() + 30_000
+        let saved = await local.runs!()
+        while (stopped.some((id) => !saved.some((run) => run.runId === id && run.status === "cancelled"))) {
+          if (Date.now() >= limit) break
+          await Bun.sleep(25)
+          saved = await local.runs!()
+        }
+        expect(saved.filter((run) => run.status === "cancelled").map((run) => run.runId).sort()).toEqual(stopped)
+        const expected = [runId, ...seats.map((id) => runs.get(id)!.runId!)]
+        expect(saved.map((run) => run.runId).sort()).toEqual(expected.sort())
       } finally {
         unsubscribe()
         await runs.dispose()
+        await Promise.allSettled(stops.map((stop) => stop.done))
       }
     } finally {
-      for (const run of await local.runs!()) await local.cancel(run.runId)
-      await local.dispose()
-      rmSync(directory, { recursive: true, force: true })
+      try {
+        for (const run of await local.runs!()) {
+          if (run.status !== "cancelled") await local.cancel(run.runId)
+        }
+      } finally {
+        await local.dispose()
+        rmSync(directory, { recursive: true, force: true })
+      }
     }
   }, 120_000)
 }
