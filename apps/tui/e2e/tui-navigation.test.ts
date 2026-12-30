@@ -335,7 +335,8 @@ describe("search palette", () => {
 
   it("conversation: resumes a past conversation", async () => {
     const first = await start()
-    await first.tui.type("!echo remembered-output")
+    // Only the command's output contains the whole marker. Wait for it before restarting.
+    await first.tui.type("!printf 'remembered-%s\\n' output")
     await first.tui.press(key.enter)
     await first.tui.until((screen) => screen.includes("remembered-output"))
     await first.tui.stop()
@@ -353,7 +354,12 @@ describe("search palette", () => {
     await tui.until(drawn, 20_000, "first draw")
     await tui.press(key.ctrlK)
     await tui.type("conversation:")
-    await tui.until((screen) => /Search[\s\S]*_[0-9a-f]{8}-/.test(screen), 5_000, "session row")
+    const picker = await tui.until(
+      (screen) => /Search[\s\S]*conversation:[\s\S]*Untitled conversation/.test(screen),
+      5_000,
+      "shell-only session row"
+    )
+    expect(picker).not.toMatch(/_[0-9a-f]{8}-/)
     await tui.press(key.enter)
     await tui.until((screen) => screen.includes("Resumed") && screen.includes("remembered-output"), 5_000, "resumed")
   }, 90_000)
