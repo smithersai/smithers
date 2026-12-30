@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import { createServer } from "node:http"
-import { modelTransport } from "../release-support/runtime.ts"
+import { modelTransport } from "../release-support/model-transport.ts"
 
 let redirected = 0
 const server = createServer((request, response) => {

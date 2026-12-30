@@ -7,33 +7,18 @@ import * as QuotaPolicy from "@smthrs/agent/QuotaPolicy"
 import * as SeatResolver from "@smthrs/agent/SeatResolver"
 import type * as SeatRouter from "@smthrs/agent/SeatRouter"
 import * as StandardFlows from "@smthrs/agent/StandardFlows"
-import {
-  environmentDispatcher,
-  layerSeatCatalog,
-  rebuildableTransport,
-  seatResolver,
-  supervisorStance
-} from "@smthrs/cli/NodeControl"
+import { layerSeatCatalog, seatResolver, supervisorStance } from "@smthrs/cli/NodeControl"
 import type * as Evaluator from "@smthrs/model/Evaluator"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import * as Registry from "@smthrs/registry/Registry"
-import { Effect, Layer, type Scope } from "effect"
-import * as FetchHttpClient from "effect/http/FetchHttpClient"
-import * as HttpClient from "effect/http/HttpClient"
+import { Effect, Layer } from "effect"
+import type * as HttpClient from "effect/http/HttpClient"
 import { evaluatorLayer } from "../coding/evaluator.ts"
 import * as Content from "../release-content/workflow.ts"
 import * as Release from "../release/workflow.ts"
+import { modelTransport } from "./model-transport.ts"
 
-/** Host composition only. Bun owns its fetch pool; Node owns replaceable Undici
- * agents, built from the egress proxy this process's environment names so a
- * proxied host reaches the provider at all. */
-export const modelTransport: Effect.Effect<RequestExecutor.Transport, never, Scope.Scope> = Effect.suspend(() =>
-  typeof (globalThis as { Bun?: unknown }).Bun === "undefined"
-    ? rebuildableTransport(environmentDispatcher(process.env))
-    : Effect.map(HttpClient.HttpClient, RequestExecutor.fixed).pipe(Effect.provide(
-      FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "manual" })))
-    ))
-)
+export { modelTransport }
 
 /** The same provider/auth routing as the Smithers CLI, with named release roles. */
 export const liveSeats = (model: string) =>

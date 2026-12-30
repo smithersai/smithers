@@ -63,8 +63,8 @@ not the checkout around it.
 ## Gates
 
 The shared release and wiki model-seat composition in
-`release-support/runtime.ts` selects the HTTP adapter at the executable host
-boundary. Node owns a replaceable Undici dispatcher; Bun uses Effect's fetch
+`release-support/model-transport.ts` selects the HTTP adapter at the executable
+host boundary. Node owns a replaceable Undici dispatcher. Bun uses Effect's fetch
 client through dependency injection and `RequestExecutor.fixed`, because Bun
 owns that connection pool. Both transports leave redirects un-followed. The
 model, provider routing, authentication and agent actions remain unchanged.

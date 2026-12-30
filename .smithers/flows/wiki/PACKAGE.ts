@@ -21,6 +21,7 @@ const data = [
     ".smithers/flows/coding/clip.ts",
     ".smithers/flows/coding/schema.ts",
     ".smithers/flows/coding/wiki-output.ts",
+    ".smithers/flows/release-support/model-transport.ts",
     ".smithers/flows/release-support/runtime.ts"
   ])
 ].map((file) => S.file(`//${file}`))
