@@ -271,7 +271,7 @@ export const filesystem = (
         flow: {
           ...declared(Edit.flow),
           description:
-            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString, expect?}. Set expect to the current lines to guard the edit. Returns the edited hunk."
+            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString, expect?}. expect is one string matching the whole lines. The hunk includes surrounding lines."
         },
         handler: (input, call) => Edit.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,

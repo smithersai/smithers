@@ -626,6 +626,8 @@ describe("the standard capability catalog", () => {
     expect(text).toContain("edit {path, oldString, newString")
     expect(text).toContain("apply_patch {input}")
     expect(text).toContain("{path, startLine, endLine, newString, expect?}")
+    expect(text).toContain("expect is one string matching the whole lines")
+    expect(text).toContain("hunk includes surrounding lines")
     expect(text).toContain("bash {command, timeoutMs?} or {script, interpreter, timeoutMs?}")
     expect(text).toContain("console.log(await ctx.call(\"bash\", {command: \"ls\"}))")
     expect(text).toContain("No imports")

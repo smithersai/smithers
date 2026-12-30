@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- Explain the string guard and surrounding context in the workspace edit description.
+
 - Show inclusive read ranges, the optional `expect` guard on line edits and
   `timeoutMs` for shell calls in the workspace tool descriptions.
 
@@ -19,7 +21,7 @@
 
 ### Added
 
-- Give Qwen3.5-9B a worked example and up to three earlier exchanges in Code Mode when the host provides read, edit and shell flows.
+- Give Qwen3.5-9B a worked example and up to 4,096 estimated tokens of earlier exchanges in Code Mode when the host provides read, edit and shell flows.
 
 - Hosts that measure a live tree without snapshots can now pass
   `mutations: "irreversible"` to `StandardFlows.filesystem`. Use
