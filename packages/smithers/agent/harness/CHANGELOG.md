@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- Explain misplaced properties in calls such as `fn({ path }, limit: 3)`.
+  The diagnostic keeps the source location and excerpt. No code runs.
+
 - Complete commands that write to stderr now show the exit code and labeled streams
   without empty truncation fields. Partial output still includes its limits.
 

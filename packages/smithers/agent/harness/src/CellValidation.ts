@@ -137,7 +137,11 @@ const located = (cell: Cell.Source, cause: unknown): string => {
   const left = bytes.tailSlice(before, 80)
   const right = bytes.headSlice(after, 80)
   const line = ((left === before ? "" : "…") + left + right + (right === after ? "" : "…")).trim()
-  return `${position}: ${message}${line === "" ? "" : `\n  ${line}`}`
+  // A comma after the closed object starts a new argument, not another field.
+  const detail = right.startsWith(":") && /\}\s*,\s*[a-zA-Z_$][\w$]*\s*$/.test(left)
+    ? "Property outside the object. Put required fields inside the braces and remove extra arguments."
+    : message
+  return `${position}: ${detail}${line === "" ? "" : `\n  ${line}`}`
 }
 
 const parseCell = (text: string, typescript = false, parse: typeof babelParse = babelParse) =>

@@ -144,6 +144,24 @@ describe("portable cell compiler", () => {
     }
   )
 
+  it.each([
+    "await ctx.call('edit', {path: 'a'}, startLine: 3)",
+    "await ctx.call('bash', {command: 'ls'}, timeoutMs: 1000})",
+    "fn({x: '📝'} , extra : 2)"
+  ])("points to a property outside the input object in %s without running it", (text) => {
+    const result = CellValidation.validate(Cell.source(text))
+    expect(result.rejected?.code).toBe("compile_failed")
+    expect(result.rejected?.message).toContain("outside the object")
+    expect(result.rejected?.message).toContain(text)
+    expect(result.compiled).toBeUndefined()
+  })
+
+  it("keeps other parser errors and accepts properties inside the object", () => {
+    expect(CellValidation.validate(Cell.source("fn({x: 1}, field.)")).rejected?.message)
+      .not.toContain("outside the object")
+    expect(CellValidation.validate(Cell.source("fn({x: 1, extra: 2})")).compiled).toBeDefined()
+  })
+
   it("refuses excessive parser nesting and remains usable afterwards", () => {
     const result = CellValidation.validate(Cell.source("(".repeat(20_000) + "0" + ")".repeat(20_000)))
     expect(result.rejected?.code).toBe("compile_failed")
