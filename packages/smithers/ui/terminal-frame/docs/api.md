@@ -62,6 +62,12 @@ once, and transfers a `MessagePort`; everything after uses the port.
 | `terminal/key` | frame to page | a `TerminalFrameKey`, for ⌘K and Ctrl+K only |
 | `terminal/link` | frame to page | `{ url }`, an `http:` or `https:` URL of at most 2048 characters |
 
+Calling `focus()` before the mounted iframe connects queues one request for
+that document. Typing works as soon as the connection opens. Moving focus to
+another control cancels the request. An offscreen terminal without a mounted
+frame ignores it. A pending render keeps the visible terminal's input policy
+and callbacks until React commits the update.
+
 `onResize` reports the initial grid once, using xterm's default size if the
 screen opens with zero width or height. While the screen is collapsed the
 terminal keeps its grid. When both dimensions are positive again, the frame

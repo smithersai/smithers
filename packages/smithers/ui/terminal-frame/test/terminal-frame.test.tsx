@@ -5,7 +5,7 @@
 // on that window's postMessage to take the transferred port.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ViewCsp } from "@smthrs/views";
-import { act, createRef, type ReactElement } from "react";
+import { act, createRef, type ReactElement, startTransition, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
   TerminalFrame,
@@ -158,8 +158,11 @@ describe("TerminalFrame frames the terminal", () => {
     const firstNonce = nonceOf(iframe().srcdoc);
     const first = await handshake();
     expect(rendered.writers).toHaveLength(1);
-    await rendered.rerender({ runtime: "/* second runtime */" });
-    expect(iframe().srcdoc).toContain("<script>/* second runtime */</script>");
+    await rendered.rerender({ runtime: "/* second runtime */", theme: "dark" });
+    const secondDoc = iframe().srcdoc;
+    expect(secondDoc).toBe(
+      ViewCsp.frameDocument({ runtime: "/* second runtime */", nonce: nonceOf(secondDoc), theme: "dark", styles: terminalFrameCss }),
+    );
     expect(nonceOf(iframe().srcdoc)).not.toBe(firstNonce);
     expect(rendered.teardowns).toEqual([0]);
     expect((await handshake({ nonce: firstNonce })).posted).toEqual([]);
@@ -176,7 +179,8 @@ describe("TerminalFrame frames the terminal", () => {
     });
     expect(first.received).toEqual([]);
     expect(second.received.map((message) => new TextDecoder().decode(message.params.bytes))).toEqual(["fresh output"]);
-    await rendered.rerender({ runtime: "/* second runtime */", theme: "dark" });
+    await rendered.rerender({ runtime: "/* second runtime */", theme: "light" });
+    expect(iframe().srcdoc).toBe(secondDoc);
     expect(rendered.teardowns).toEqual([0]);
     expect(rendered.writers).toHaveLength(2);
     const mounted = root!;
@@ -316,6 +320,61 @@ describe("TerminalFrame routes the frame's messages", () => {
     expect(rendered.inputs).toEqual(["pwd\r"]);
   });
 
+  test("keeps the committed terminal's access and callbacks while a replacement suspends", async () => {
+    const inputs: string[] = [];
+    const sizes: string[] = [];
+    let suspended = false;
+    let resume!: () => void;
+    const wait = new Promise<void>((resolve) => { resume = resolve; });
+    let ready = false;
+    function Pending() {
+      if (!ready) {
+        suspended = true;
+        throw wait;
+      }
+      return null;
+    }
+    const view = (title: string, readOnly: boolean) => (
+      <Suspense fallback={null}>
+        <TerminalFrame
+          title={title}
+          theme="light"
+          readOnly={readOnly}
+          stream={() => () => {}}
+          onInput={(data) => inputs.push(title + data)}
+          onResize={() => sizes.push(title)}
+        />
+        {!readOnly && <Pending />}
+      </Suspense>
+    );
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const mounted = root;
+    await act(async () => mounted.render(view("Watching", true)));
+    const { port } = await handshake();
+    await act(async () => {
+      startTransition(() => mounted.render(view("Editing", false)));
+    });
+    expect(suspended).toBe(true);
+    expect(iframe().title).toBe("Watching");
+    await send(port!, "terminal/input", { data: " before commit" });
+    await send(port!, "terminal/resize", { cols: 100, rows: 30 });
+    expect(inputs).toEqual([]);
+    expect(sizes).toEqual(["Watching"]);
+
+    await act(async () => {
+      ready = true;
+      resume();
+      await wait;
+    });
+    expect(iframe().title).toBe("Editing");
+    await send(port!, "terminal/input", { data: " after commit" });
+    await send(port!, "terminal/resize", { cols: 120, rows: 40 });
+    expect(inputs).toEqual(["Editing after commit"]);
+    expect(sizes).toEqual(["Watching", "Editing"]);
+  });
+
   test("a key without an onKey goes nowhere, and the frame keeps working", async () => {
     const rendered = await render({ onKey: undefined });
     const { port } = await handshake();
@@ -398,27 +457,101 @@ describe("TerminalFrame sends the frame", () => {
     ]);
   });
 
-  test("focus through its handle, and nothing while the frame is away", async () => {
+  test("ignores focus while away and forgets a pending request when the frame leaves", async () => {
+    let report!: (entries: Array<{ isIntersecting: boolean }>) => void;
     (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
+      constructor(callback: typeof report) {
+        report = callback;
+      }
       observe() {}
       disconnect() {}
     };
-    const away = createRef<TerminalFrameHandle>();
-    await render({ ref: away });
+    const handle = createRef<TerminalFrameHandle>();
+    await render({ ref: handle });
     expect(container!.querySelector("iframe")).toBeNull();
-    away.current!.focus();
+    handle.current!.focus();
     expect(document.activeElement).toBe(document.body);
+    await act(async () => report([{ isIntersecting: true }]));
+    iframe().focus();
+    const first = await handshake();
+    await tick();
+    expect(first.received).toEqual([]);
+
+    await act(async () => report([{ isIntersecting: false }]));
+    await act(async () => report([{ isIntersecting: true }]));
+    handle.current!.focus();
+    await act(async () => report([{ isIntersecting: false }]));
+    await act(async () => report([{ isIntersecting: true }]));
+    iframe().focus();
+    const next = await handshake();
+    await tick();
+    expect(next.received).toEqual([]);
   });
 
-  test("focus through its handle", async () => {
+  test("delivers one pending focus on the first valid handshake", async () => {
     const handle = createRef<TerminalFrameHandle>();
     await render({ ref: handle });
     handle.current!.focus();
+    handle.current!.focus();
+    expect(document.activeElement).toBe(iframe());
+    expect((await handshake({ nonce: "wrong" })).posted).toEqual([]);
     const { received } = await handshake();
-    await act(async () => {
-      handle.current!.focus();
-      await tick();
-    });
+    expect((await handshake()).posted).toEqual([]);
+    await tick();
+    expect(received).toEqual([{ jsonrpc: "2.0", method: "terminal/focus", params: {} }]);
+  });
+
+  test("never takes focus back from another control on connection", async () => {
+    const handle = createRef<TerminalFrameHandle>();
+    await render({ ref: handle });
+    handle.current!.focus();
+    const button = container!.appendChild(document.createElement("button"));
+    button.focus();
+    const { received } = await handshake();
+    await tick();
+    expect(document.activeElement).toBe(button);
+    expect(received).toEqual([]);
+  });
+
+  test("a blur cancels pending focus even if the iframe regains focus", async () => {
+    const handle = createRef<TerminalFrameHandle>();
+    await render({ ref: handle });
+    handle.current!.focus();
+    iframe().blur();
+    iframe().focus();
+    expect(document.activeElement).toBe(iframe());
+    const { received } = await handshake();
+    await tick();
+    expect(received).toEqual([]);
+  });
+
+  test("does not carry pending focus to another document on the same iframe", async () => {
+    const handle = createRef<TerminalFrameHandle>();
+    const rendered = await render({ ref: handle });
+    handle.current!.focus();
+    await rendered.rerender({ runtime: "/* replacement */" });
+    iframe().focus();
+    const { received } = await handshake();
+    await tick();
+    expect(received).toEqual([]);
+  });
+
+  test("does not carry pending focus to a replacement window with the same nonce", async () => {
+    const handle = createRef<TerminalFrameHandle>();
+    await render({ ref: handle });
+    handle.current!.focus();
+    Object.defineProperty(iframe(), "contentWindow", { configurable: true, value: { postMessage() {} } });
+    const { received } = await handshake();
+    await tick();
+    expect(received).toEqual([]);
+  });
+
+  test("focus through its handle after connection", async () => {
+    const handle = createRef<TerminalFrameHandle>();
+    await render({ ref: handle });
+    const { received } = await handshake();
+    handle.current!.focus();
+    await tick();
     expect(received).toEqual([{ jsonrpc: "2.0", method: "terminal/focus", params: {} }]);
   });
 });

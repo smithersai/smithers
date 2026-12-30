@@ -303,12 +303,20 @@ arrived meanwhile (`SharedText.replace(value, { base, caret })`). A `value`
 that changes from outside goes in without coming back out as an edit.
 
 - `CodeEditor` is CodeMirror. Pass a stable `fileId` when one editor can show
-  several files. Changing it clears the selection and Undo history. Updating
-  the accessible name or receiving a peer edit keeps the history.
-  An outside `value` goes in as one change that
-  CodeMirror maps the person's selection through. `onChange` also carries the
-  selection after the edit, and `onSelectionChange` the selection when only it
-  moves. `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's
+  several files. Changing it clears the selection and Undo history. If a file
+  switch suspends, edits still go to the visible file until the switch commits.
+  Undo and Redo restore the original line endings, including mixed CRLF and LF.
+  For example, deleting the only line break in `"a\r\nb"` yields `"ab"`, and
+  Undo brings back both characters of that break.
+
+  Each outside `value` goes in as a single transaction. When a peer edits both
+  sides of a selection, the editor looks for unchanged text that occurs once
+  in each version. It splits the edit around those matches into at most eight
+  ranges so CodeMirror can keep the selection and local Undo history. Ambiguous
+  or overlapping replacements can still remove the selected text or its history.
+  `onChange` includes the selection after an edit. For selection changes
+  without an edit, use `onSelectionChange`.
+  `collaborators` (`@smthrs/ui`'s `Collaborator`) draws everyone else's
   carets and selections in their colors, flagged with their names, with
   `@smthrs/ui`'s styles on the page. `readOnly` shows the text without editing.
   Selections and collaborator carets count UTF-16 code units in the file text,

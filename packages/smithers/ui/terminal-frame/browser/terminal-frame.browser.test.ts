@@ -61,8 +61,21 @@ describe("terminal-frame browser probes", () => {
     readonly width?: number;
     readonly output?: string;
     readonly withoutResizeObserver?: boolean;
+    readonly focusAtConnect?: "keep" | "move";
   }): Promise<Opened> => {
     const page = await browser.newPage();
+    if (probe.focusAtConnect) {
+      // Request focus during the actual handshake, before the host opens its port.
+      await page.addInitScript((choice) => {
+        if (window !== window.parent) return;
+        window.addEventListener("message", (event) => {
+          if (event.source !== document.querySelector("iframe")?.contentWindow) return;
+          if (event.data?.method !== "terminal/initialize") return;
+          window.focusTerminal();
+          if (choice === "move") document.getElementById("before-terminal")!.focus();
+        }, true);
+      }, probe.focusAtConnect);
+    }
     if (probe.withoutResizeObserver) {
       await page.addInitScript(() => {
         if (window !== window.parent) Object.defineProperty(window, "ResizeObserver", { value: undefined });
@@ -123,6 +136,29 @@ describe("terminal-frame browser probes", () => {
   const logged = (page: Page, done: string) => page.waitForFunction(done);
 
   describe("the terminal frame in Chromium", () => {
+    test("honors startup focus without a second request", async () => {
+      const { page, frame } = await open({ readOnly: false, focusAtConnect: "keep" });
+      try {
+        await until(() => frame.evaluate(() => document.hasFocus() && document.activeElement?.matches(".xterm textarea")));
+        await page.keyboard.type("q");
+        await logged(page, "window.log.inputs.join('') === 'q'");
+        expect((await log(page)).connections).toBe(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("leaves focus on a control chosen during startup", async () => {
+      const { page } = await open({ readOnly: false, focusAtConnect: "move" });
+      try {
+        expect(await page.evaluate(() => document.activeElement?.id)).toBe("before-terminal");
+        await page.keyboard.type("q");
+        expect((await log(page)).inputs).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
     test("renders xterm under its policy: injected sheets and 24-bit color apply, nothing is refused or fetched", async () => {
       const { frame, leaks, page, violations } = await open({ readOnly: false });
       const rendered = await frame.evaluate(() => {

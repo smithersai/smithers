@@ -2,7 +2,8 @@
 // `LiveMarkdownEditor` renders the Markdown editor's controlled `<textarea>` fallback, as the Markdown editor's own
 // tests do. e2e/coedit.spec.ts in apps/mvp drives both in Chromium.
 import { afterEach, describe, expect, test } from "bun:test";
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
+import { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Collaborator, FieldSelection } from "@smthrs/ui";
 import { personLane } from "@smthrs/ui";
@@ -180,6 +181,199 @@ describe("CodeEditor", () => {
     await render(<CodeEditor value={"a\rb\nc"} onChange={(value) => edits.push(value)} />);
     await act(async () => view().dispatch({ changes: { from: 2, to: 3 } }));
     expect(edits).toEqual(["a\r\n\nc"]);
+  });
+
+  for (const [initial, from, joined, restoredHead] of [
+    ["a\r\nb", 1, "ab", 3],
+    ["a\nb\r\nc", 3, "a\nbc", 5],
+    ["a\r\nb\nc", 3, "a\r\nbc", 5],
+    ["a\nb\rc", 3, "a\nbc", 4],
+  ] as const) {
+    test(`undo and redo restore the exact break and file offsets in ${JSON.stringify(initial)}`, async () => {
+      const edits: Array<[string, string, FieldSelection]> = [];
+      const show = (value: string) => render(
+        <CodeEditor fileId="a" value={value} onChange={(next, edit) => edits.push([next, edit.base, edit.selection])} />,
+      );
+      await show(initial);
+      await act(async () => {
+        view().dispatch({ selection: { anchor: from + 1 } });
+        view().dispatch({ changes: { from, to: from + 1 }, selection: { anchor: from } });
+      });
+      await show(joined);
+      await act(async () => { expect(undo(view())).toBe(true); });
+      const joinedHead = restoredHead - (initial.length - joined.length);
+      const deletion = [joined, initial, { anchor: joinedHead, head: joinedHead }];
+      expect(edits).toEqual([deletion, [initial, joined, { anchor: restoredHead, head: restoredHead }]]);
+      await show(initial);
+      await act(async () => { expect(redo(view())).toBe(true); });
+      expect(edits[2]).toEqual(deletion);
+    });
+  }
+
+  test("restores mixed replacements through a peer prefix and keeps the original insertion on redo", async () => {
+    const edits: Array<[string, string]> = [];
+    const show = (value: string) => render(
+      <CodeEditor fileId="a" value={value} onChange={(next, edit) => edits.push([next, edit.base])} />,
+    );
+    const initial = "a\nb\r\nc\rd\nz";
+    const changed = "a\nb!\n?d\nz";
+    const prefix = "peer\r\n";
+    await show(initial);
+    await act(async () => view().dispatch({ changes: { from: 3, to: 6, insert: "!\n?" } }));
+    await show(changed);
+    await show(prefix + changed);
+    await act(async () => { expect(undo(view())).toBe(true); });
+    await show(prefix + initial);
+    await act(async () => { expect(redo(view())).toBe(true); });
+    expect(edits).toEqual([
+      [changed, initial],
+      [prefix + initial, prefix + changed],
+      [prefix + changed, prefix + initial],
+    ]);
+  });
+
+  test("a grouped forward delete restores each break in source order", async () => {
+    const edits: string[] = [];
+    await render(<CodeEditor value={"a\r\n\nb"} onChange={(next) => edits.push(next)} />);
+    await act(async () => {
+      for (const time of [100, 101]) {
+        view().dispatch({ changes: { from: 1, to: 2 }, userEvent: "delete.forward", annotations: Transaction.time.of(time) });
+      }
+      expect(undo(view())).toBe(true);
+      expect(redo(view())).toBe(true);
+    });
+    expect(edits).toEqual(["a\nb", "ab", "a\r\n\nb", "ab"]);
+  });
+
+  test("a peer prefix between grouped backspaces moves both restored breaks together", async () => {
+    const edits: string[] = [];
+    const show = (value: string) => render(<CodeEditor value={value} onChange={(next) => edits.push(next)} />);
+    const backspace = (from: number, time: number) => view().dispatch({
+      changes: { from, to: from + 1 }, userEvent: "delete.backward", annotations: Transaction.time.of(time),
+    });
+    await show("a\n\r\nb");
+    await act(async () => backspace(2, 100));
+    await show("peer\na\nb");
+    await act(async () => {
+      backspace(6, 101);
+      expect(undo(view())).toBe(true);
+      expect(redo(view())).toBe(true);
+    });
+    expect(edits).toEqual(["a\nb", "peer\nab", "peer\na\n\r\nb", "peer\nab"]);
+  });
+
+  test("undo reverses the extra LF needed when a deletion joins a lone CR to a lone LF", async () => {
+    const edits: string[] = [];
+    await render(<CodeEditor value={"a\rb\nc"} onChange={(next) => edits.push(next)} />);
+    await act(async () => {
+      view().dispatch({ changes: { from: 2, to: 3 } });
+      expect(undo(view())).toBe(true);
+      expect(redo(view())).toBe(true);
+    });
+    expect(edits).toEqual(["a\r\n\nc", "a\rb\nc", "a\r\n\nc"]);
+  });
+
+  test("a peer prefix moves the lone CR boundary before an inserted LF", async () => {
+    const edits: string[] = [];
+    const show = (value: string) => render(<CodeEditor value={value} onChange={(next) => edits.push(next)} />);
+    await show("a\nb\rc");
+    await act(async () => view().dispatch({ changes: { from: 4, insert: "\nX" } }));
+    expect(edits).toEqual(["a\nb\r\n\nXc"]);
+    await show("P\na\nb\r\n\nXc");
+    await act(async () => {
+      expect(undo(view())).toBe(true);
+      expect(redo(view())).toBe(true);
+    });
+    expect(edits.slice(1)).toEqual(["P\na\nb\rc", "P\na\nb\r\n\nXc"]);
+  });
+
+  test("short edits round-trip across every combination of three line endings", async () => {
+    const endings = ["\n", "\r\n", "\r"];
+    const plain = "a\nb\nc\nd";
+    // 27 documents, 36 edit ranges and 6 replacements, excluding no-ops.
+    for (const a of endings) for (const b of endings) for (const c of endings) {
+      const initial = "a" + a + "b" + b + "c" + c + "d";
+      const edits: string[] = [];
+      await render(<CodeEditor fileId={initial} value={initial} onChange={(next) => edits.push(next)} />);
+      const editor = view();
+      await act(async () => {
+        for (let from = 0; from <= plain.length; from++) {
+          for (let to = from; to <= plain.length; to++) {
+            for (const insert of ["", "x", "\n", "\nx", "x\n", "\n\n"]) {
+              if (from === to && !insert) continue;
+              edits.length = 0;
+              editor.dispatch({ changes: { from, to, insert } });
+              const changed = edits[0]!;
+              expect(changed.replace(/\r\n?/g, "\n")).toBe(plain.slice(0, from) + insert + plain.slice(to));
+              expect(undo(editor) && redo(editor) && undo(editor)).toBe(true);
+              expect(edits).toEqual([changed, initial, changed, initial]);
+            }
+          }
+        }
+      });
+    }
+  }, 60_000);
+
+  test("a peer edit on each side maps a backward selection and keeps local Undo and Redo", async () => {
+    const edits: Array<[string, string]> = [];
+    const show = (value: string) => render(
+      <CodeEditor fileId="a" value={value} onChange={(next, edit) => edits.push([next, edit.base])} />,
+    );
+    const initial = "left\ncenter\nright";
+    const local = "left\ncen!ter\nright";
+    const peer = "P\nleft\ncen!ter\nright\nQ";
+    const undone = "P\nleft\ncenter\nright\nQ";
+    await show(initial);
+    await act(async () => view().dispatch({ changes: { from: 8, insert: "!" } }));
+    await show(local);
+    await act(async () => view().dispatch({ selection: { anchor: 10, head: 6 } }));
+    await show(peer);
+    expect(view().state.doc.toString()).toBe(peer);
+    expect([view().state.selection.main.anchor, view().state.selection.main.head]).toEqual([12, 8]);
+    expect(edits).toEqual([[local, initial]]);
+
+    await act(async () => { expect(undo(view())).toBe(true); });
+    expect(view().state.doc.toString()).toBe(undone);
+    await show(undone);
+    await act(async () => { expect(redo(view())).toBe(true); });
+    expect(view().state.doc.toString()).toBe(peer);
+    expect(edits).toEqual([[local, initial], [undone, peer], [peer, undone]]);
+  });
+
+  test("maps local history outside the selection through several inline peer edits", async () => {
+    const edits: Array<[string, string]> = [];
+    const show = (value: string) => render(
+      <CodeEditor value={value} onChange={(next, edit) => edits.push([next, edit.base])} />,
+    );
+    const initial = "A first B middle C last D";
+    const local = "A first! B middle C last? D";
+    const peer = "AA first! BB middle CC last? DD";
+    const undone = "AA first BB middle CC last DD";
+    await show(initial);
+    await act(async () => view().dispatch({ changes: [{ from: 7, insert: "!" }, { from: 23, insert: "?" }] }));
+    await show(local);
+    await act(async () => view().dispatch({ selection: { anchor: 11, head: 17 } }));
+    await show(peer);
+    expect(view().state.doc.toString()).toBe(peer);
+    expect([view().state.selection.main.anchor, view().state.selection.main.head]).toEqual([13, 19]);
+    await act(async () => { expect(undo(view())).toBe(true); });
+    expect(view().state.doc.toString()).toBe(undone);
+    expect(edits).toEqual([[local, initial], [undone, peer]]);
+  });
+
+  test("uses the surrounding text to keep a caret on the right occurrence of a repeated token", async () => {
+    const repeated = "same ".repeat(1024);
+    const body = repeated + "[same] " + repeated;
+    const initial = "old " + body + "tail";
+    const peer = "new prefix " + body + "new suffix";
+    const edits: string[] = [];
+    const show = (value: string) => render(<CodeEditor value={value} onChange={(next) => edits.push(next)} />);
+    await show(initial);
+    await act(async () => view().dispatch({ selection: { anchor: initial.indexOf("[same]") + 3 } }));
+    await show(peer);
+    expect(view().state.doc.toString()).toBe(peer);
+    expect(view().state.selection.main.head).toBe(peer.indexOf("[same]") + 3);
+    expect(edits).toEqual([]);
   });
 
   test("says what the person typed, with the text it was typed on and the selection after", async () => {
