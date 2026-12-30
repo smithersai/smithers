@@ -34,7 +34,9 @@ const Model = Schema.Struct({
   /** Reads in flight, so a tick never replaces one that is slower than the tick. */
   listing: Schema.Boolean,
   viewing: Schema.Boolean,
-  /** Whether `error` is a refused rerun, which a list refresh must not clear. */
+  /** One request across the toolbar and keyboard, even while the user changes frames. */
+  starting: Schema.Boolean,
+  /** Keep a refused action visible across list refreshes. */
   refused: Schema.Boolean
 })
 export type Model = typeof Model.Type
@@ -46,6 +48,7 @@ export const Message = UiSchema.TaggedEnum({
   FailedLists: { message: Schema.String },
   FailedView: { runId: Schema.String, message: Schema.String },
   StartedRun: { runId: Schema.String },
+  FailedLookup: { message: Schema.String },
   FailedStart: { message: Schema.String },
   SelectedRun: { runId: Schema.String },
   SelectedScript: { scriptId: Schema.String },
@@ -111,9 +114,9 @@ export class OpenNewestRun extends Command.Service<OpenNewestRun>()("debugger/Op
           Effect.match({
             onSuccess: ({ runs }) =>
               runs[0] === undefined
-                ? Message.FailedStart({ message: `No run of "${scriptId}" was found` })
+                ? Message.FailedLookup({ message: `No run of "${scriptId}" was found` })
                 : Message.SelectedRun({ runId: runs[0].runId }),
-            onFailure: (error) => Message.FailedStart({ message: error.message })
+            onFailure: (error) => Message.FailedLookup({ message: error.message })
           })
         )
     })
@@ -163,6 +166,10 @@ const pretty = (text: string | null): string => {
 
 const short = (runId: string): string => runId.length > 24 ? runId.slice(0, 10) : runId
 
+// Only a root frame carries the input needed to start the script again.
+const canRerun = (model: Model, view: RunView): boolean =>
+  !model.starting && view.runId === view.rootRunId && view.stack.length > 0
+
 const selectedStep = (model: Model): Step | undefined => model.view?.steps[model.step]
 
 /** The line the source pane centers on: the selected step's call, else the flow's declaration. */
@@ -190,6 +197,7 @@ export const App = Def.make({
       pane: "step",
       listing: true,
       viewing: false,
+      starting: false,
       refused: false
     }).run(LoadLists.make()),
 
@@ -242,10 +250,12 @@ export const App = Def.make({
     FailedView: ($, { message, runId }) => runId === $.model.frame ? $.evolve({ viewError: message, viewing: false }) : $.model,
 
     StartedRun: ($, { runId }) =>
-      $.evolve({ frame: runId, view: null, viewError: null, step: 0, cameFrom: null, error: null, refused: false, listing: true, viewing: true })
+      $.evolve({ frame: runId, view: null, viewError: null, step: 0, cameFrom: null, error: null, refused: false, starting: false, listing: true, viewing: true })
         .run(LoadLists.make(), LoadView.make({ runId })),
 
-    FailedStart: ($, { message }) => $.evolve({ error: message, refused: true }),
+    FailedStart: ($, { message }) => $.evolve({ starting: false, error: message, refused: true }),
+
+    FailedLookup: ($, { message }) => $.evolve({ error: message, refused: true }),
 
     SelectedRun: ($, { runId }) =>
       runId === $.model.frame
@@ -306,12 +316,8 @@ export const App = Def.make({
 
     RequestedRerun: ($) => {
       const view = $.model.view
-      const root = view?.stack[0]
-      if (view === null || root === undefined) return $.model
-      // The root frame's input is the script's payload; a child frame reruns its script, not itself.
-      return view.runId === view.rootRunId
-        ? $.run(StartRun.make({ scriptId: view.scriptId, revision: view.revision, input: view.input }))
-        : $.model
+      if (view === null || !canRerun($.model, view)) return $.model
+      return $.evolve({ starting: true }).run(StartRun.make({ scriptId: view.scriptId, revision: view.revision, input: view.input }))
     },
 
     ScrolledToLine: ($) => $.model
@@ -393,14 +399,22 @@ export const App = Def.make({
     )
 
     const source = (current: RunView) => {
-      const byLine = new Map<number, Step>()
-      for (const entry of current.steps) if (entry.line !== null && !byLine.has(entry.line)) byLine.set(entry.line, entry)
+      // A line can run many times. Prefer its first failure over an earlier successful call.
+      const byLine = new Map<number, number>()
+      current.steps.forEach((entry, index) => {
+        if (entry.line === null) return
+        const prior = byLine.get(entry.line)
+        if (prior === undefined || (entry.status === "failed" && current.steps[prior]?.status !== "failed")) {
+          byLine.set(entry.line, index)
+        }
+      })
       const lines = current.source.text.replace(/\n$/, "").split("\n")
       return h.div.class("code").children(
         h.ol.class("source").attr("role", "list").attr("aria-label", `Source of ${current.scriptId} revision ${current.revision}`).children(
           lines.map((text, index) => {
             const number = index + 1
-            const called = byLine.get(number)
+            const indexOnLine = byLine.get(number) ?? -1
+            const called = current.steps[indexOnLine]
             const inFlow = current.source.line !== null && current.source.endLine !== null && number >= current.source.line && number <= current.source.endLine
             const selected = step?.line === number
             const row = called === undefined
@@ -409,7 +423,7 @@ export const App = Def.make({
                 .attr("type", "button")
                 .attr("aria-current", selected ? "step" : undefined)
                 .attr("aria-label", `Line ${number}, ${called.tag}, ${called.status}: ${text.trim()}`)
-                .on("click", Message.SelectedStep({ index: current.steps.indexOf(called) }))
+                .on("click", Message.SelectedStep({ index: indexOnLine }))
             return h.li.key(String(number)).ref(Line.at(String(number))).children(
               row.class(
                 "line",
@@ -555,7 +569,7 @@ export const App = Def.make({
             ),
             h.span.attr("title", "Run again with the same input (r)").children(
               button(h, "↻ Rerun", {
-                size: "sm", variant: "outline", disabled: view.runId !== view.rootRunId,
+                size: "sm", variant: "outline", disabled: !canRerun(model, view),
                 onClick: () => Message.RequestedRerun()
               })
             )

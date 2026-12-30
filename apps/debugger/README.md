@@ -140,7 +140,14 @@ script again creates a new run.
 | `[` `]` | Previous and next run. |
 | `r` | Run the script again with the same input. |
 
-`Enter` and `Space` stay with the focused button.
+`Enter` and `Space` stay with the focused button. If several steps share a
+source line, its button selects the first failure on that line. When all
+steps succeeded, it selects the first call. Use the Steps list to inspect
+each call separately.
+
+Rerun is available on a root run with an input frame. While a start is
+pending, the button is disabled and pressing `r` again has no effect. If
+the start fails, you can retry from the same frame.
 
 "Into" and "out" move the view between a run and the child run it started. The
 engine has no breakpoints, so nothing pauses or single-steps a run.

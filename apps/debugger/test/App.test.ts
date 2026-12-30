@@ -178,6 +178,72 @@ describe("App", () => {
       assert.strictEqual((s.model.view as RunView | null)?.runId, "child-1")
     }))
 
+  it.effect("labels a shared source line with its first failure and selects that step", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(App, {})
+      const first = root.steps[0]!
+      const failed = { ...first, nodeId: "two", tag: "Second call", status: "failed" }
+      const later = { ...failed, nodeId: "three", tag: "Third call" }
+      arrive(s.resolve(LoadLists, lists), { ...root, status: "failed", steps: [first, failed, later] })
+      const line = HtmlLocator.role("button", { name: "Line 5, Second call, failed: body: () => Build.child({})" })
+      s.expect(line).toExist()
+      assert.include(s.all(line)[0]?.attrs?.class, "is-failed")
+      s.fireDocument("keydown", { key: "k" }).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.inside(Locator.attr("aria-current", "step"), Locator.text("demo/build"))).toExist()
+      s.click(line).resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.inside(Locator.attr("aria-current", "step"), Locator.text("Second call"))).toExist()
+    }))
+
+  it.effect("keeps the first call on a shared line when none failed", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(App, {})
+      const first = root.steps[0]!
+      const later = { ...first, nodeId: "two", tag: "Later call" }
+      arrive(s.resolve(LoadLists, lists), { ...root, steps: [first, later] })
+      s.expect(HtmlLocator.role("button", { name: "Line 5, demo/build, completed: body: () => Build.child({})" })).toExist()
+    }))
+
+  it.effect("admits only one start across the rerun control and keyboard until a reply", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(App, {})
+      const rerun = HtmlLocator.role("button", { name: "↻ Rerun" })
+      arrive(s.resolve(LoadLists, lists), root)
+      s.click(rerun).keepPending(StartRun)
+      s.fireDocument("keydown", { key: "r" }).expectExact(StartRun)
+      s.expect(rerun).toBeDisabled()
+      s.resolve(StartRun, Message.FailedStart({ message: "Busy" }))
+      s.expect(rerun).toBeDisabled(false)
+      s.fireDocument("keydown", { key: "r" }).expectExact(StartRun)
+      s.resolve(StartRun, Message.StartedRun({ runId: "demo-2" })).resolve(LoadLists, lists)
+      arrive(s, { ...root, runId: "demo-2", rootRunId: "demo-2", stack: [{ ...root.stack[0]!, runId: "demo-2" }] })
+      s.expect(rerun).toBeDisabled(false).expectNone()
+    }))
+
+  it.effect("keeps a start pending when opening another script fails", () =>
+    Effect.gen(function*() {
+      const s = yield* Story.make(App, {})
+      const older = Message.LoadedLists({
+        scripts: [...lists.scripts, { ...lists.scripts[0]!, id: "older" }],
+        runs: lists.runs
+      })
+      arrive(s.resolve(LoadLists, older), root)
+      s.send(Message.RequestedRerun()).keepPending(StartRun)
+      s.send(Message.SelectedScript({ scriptId: "older" }))
+      s.resolve(OpenNewestRun, Message.FailedLookup({ message: "No runs found" }))
+      assert.strictEqual(s.model.error, "No runs found")
+      s.send(Message.RequestedRerun()).expectExact(StartRun)
+      s.resolve(StartRun, Message.FailedStart({ message: "Busy" }))
+      assert.strictEqual(s.model.error, "Busy")
+    }))
+
+  it.effect("disables the rerun control and shortcut for a root without an input frame", () =>
+    Effect.gen(function*() {
+      const s = yield* HtmlScene.make(App, {})
+      arrive(s.resolve(LoadLists, lists), { ...root, stack: [] })
+      s.expect(HtmlLocator.role("button", { name: "↻ Rerun" })).toBeDisabled()
+      s.fireDocument("keydown", { key: "r" }).expectNone()
+    }))
+
   it.effect("reruns the root run's script with the same input, and reports a refusal", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(App, {})
