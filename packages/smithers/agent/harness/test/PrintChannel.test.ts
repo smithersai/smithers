@@ -362,6 +362,44 @@ describe("printChannel.render", () => {
     expect(bytes.size(shown)).toBeLessThan(bytes.size(CanonicalJson.stringify(found)))
   })
 
+  it("keeps source lines literal in printed pages and hunks without losing bounds or notices", () => {
+    const text = "if (ok) {\n\treturn /\\d+/.test(\"12\")\n}"
+    const page = { startLine: 20, endLine: 22, totalLines: 80, truncated: true, notice: "3 of 80 lines" }
+    expect(printChannel.render({ ...page, content: text })).toBe(CanonicalJson.stringify(page) + "\ncontent:\n" + text)
+    const edit = { path: "a.ts", startLine: 20, endLine: 22, replacements: 1 }
+    expect(printChannel.render({ ...edit, hunk: text })).toBe(CanonicalJson.stringify(edit) + "\nhunk:\n" + text)
+  })
+
+  it("keeps the exit status and both command streams, leaving unrelated records in JSON", () => {
+    const meta = { exitCode: 1, stdoutTruncated: true, stdoutDroppedBytes: 10 }
+    const stdout = "testing\n  addition"
+    const stderr = "expected 5\nreceived 6"
+    expect(printChannel.render({ ...meta, stderr, stdout })).toBe(
+      CanonicalJson.stringify(meta) + "\nstdout:\n" + stdout + "\nstderr:\n" + stderr
+    )
+    const unrelated = { stdout, stderr, content: "a\nb", startLine: 2 }
+    expect(printChannel.render(unrelated)).toBe(CanonicalJson.stringify(unrelated))
+    expect(printChannel.render({ exitCode: 0, stdout: "", stderr: "" })).toBe(
+      CanonicalJson.stringify({ exitCode: 0, stdout: "", stderr: "" })
+    )
+  })
+
+  it("compacts only complete command output without losing extra fields", () => {
+    const command = {
+      exitCode: 1,
+      stderr: "",
+      stdout: "first\nsecond",
+      stderrTruncated: false,
+      stdoutTruncated: false,
+      stderrDroppedBytes: 0,
+      stdoutDroppedBytes: 0
+    }
+    expect(printChannel.render(command)).toBe("exitCode 1\nfirst\nsecond")
+    expect(printChannel.render({ ...command, stdout: "" })).toBe("exitCode 1")
+    expect(printChannel.render({ ...command, extra: "retain" })).toContain("retain")
+    expect(printChannel.render({ ...command, stdoutDroppedBytes: 4 })).toContain("\"stdoutDroppedBytes\":4")
+  })
+
   it("renders exact failed-call envelopes with or without a hint, regardless of key order", () => {
     expect(printChannel.render({ ok: false, error: { code: "flow_failed", message: "File not found" } }))
       .toBe("failed (flow_failed): File not found")

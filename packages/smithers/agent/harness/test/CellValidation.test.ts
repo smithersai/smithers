@@ -6,6 +6,26 @@ import * as Cell from "../src/Cell.ts"
 import * as CellValidation from "../src/CellValidation.ts"
 
 describe("portable cell compiler", () => {
+  it("echoes only a single awaited call in Code Mode", () => {
+    const call = "await ctx.call(\"read\", { path: \"file\" })"
+    expect([call, call].map(CellValidation.normalize)).toEqual([call, call])
+    const compile = (program: string) => CellValidation.validate(Cell.source(program), undefined, true).compiled
+    const typed = Cell.source(call, "typescript")
+    expect(CellValidation.validate(typed, undefined, true).compiled).toContain(`console.log(${call})`)
+    expect(compile(`(${call}); // show`)).toBe(`(console.log(${call})); // show`)
+    for (
+      const script of [
+        `console.log(${call})`,
+        `var page = ${call}`,
+        `void ${call}`,
+        `${call}; ctx.done(0)`,
+        `${call}.then(console.log)`,
+        "await other.call(\"read\", {})",
+        "await ctx.done(\"finished\")"
+      ]
+    ) expect(compile(script)).toBe(script)
+  })
+
   it.each([
     "import \"forbidden\"",
     "import x from \"forbidden\"",

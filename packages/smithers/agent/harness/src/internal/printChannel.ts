@@ -252,8 +252,9 @@ export const table = (value: Schema.Json): string | undefined => {
  * An object with exactly one such member becomes that object's other members
  * as JSON, then the member's name, count and rendered list. An exact failed-call
  * envelope becomes its code, message and optional hint, then on the next line
- * its `output` when a timed-out call carried one. Everything else is
- * canonical JSON as before.
+ * its `output` when a timed-out call carried one. Pages, edit hunks and
+ * command streams keep their text below the metadata. Complete stdout with
+ * no stderr needs only its exit code. Other values use canonical JSON.
  *
  * Tables save repeated keys but pay for every column boundary, including
  * absent members. The three-row, two-column floor saves bytes for uniform
@@ -285,6 +286,24 @@ export const render = (value: Schema.Json): string => {
     return `failed (${error.code}): ${error.message}${Object.hasOwn(error, "hint") ? ` — hint: ${error.hint}` : ""}${
       Object.hasOwn(error, "output") ? `\n${render(error.output!)}` : ""
     }`
+  }
+  // Plain command output. Keep unexpected fields, errors and truncation visible below.
+  if (
+    Number.isInteger(value.exitCode) && typeof value.stdout === "string" && value.stderr === "" &&
+    value.stderrDroppedBytes === 0 && value.stdoutDroppedBytes === 0 &&
+    value.stderrTruncated === false && value.stdoutTruncated === false && Object.keys(value).length === 7
+  ) return ("exitCode " + value.exitCode + (value.stdout === "" ? "" : "\n" + value.stdout))
+  // Keep source text literal when a cell prints a page, a patch or command output.
+  // All other fields, including truncation and failure details, stay visible.
+  const fields = Number.isInteger(value.startLine) && Number.isInteger(value.endLine)
+    ? ["content", "hunk"]
+    : Number.isInteger(value.exitCode)
+    ? ["stdout", "stderr"]
+    : []
+  const text = fields.filter((key) => typeof value[key] === "string" && value[key] !== "")
+  if (text.length > 0) {
+    const rest = Object.fromEntries(Object.entries(value).filter(([key]) => !text.includes(key)))
+    return [CanonicalJson.stringify(rest), ...text.map((key) => `${key}:\n${value[key]}`)].join("\n")
   }
   const tabled = Object.entries(value).flatMap(([key, member]) => {
     const rendered = matchList(member) ?? table(member)

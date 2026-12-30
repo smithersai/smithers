@@ -3255,7 +3255,7 @@ interface Produced {
  * The parse the realm used to do, done here instead: a cell that cannot run is
  * refused before the frame commits to it.
  */
-const parsed = (message: ModelRequest.AssistantMessage): Result.Result<Produced, Cell.Rejected> => {
+const parsed = (message: ModelRequest.AssistantMessage, echo: boolean): Result.Result<Produced, Cell.Rejected> => {
   if (message.stopReason === "length") {
     return Result.fail(
       new Cell.Rejected({
@@ -3267,7 +3267,7 @@ const parsed = (message: ModelRequest.AssistantMessage): Result.Result<Produced,
   }
   const extracted = Cell.extract(assistantText(message))
   if (extracted._tag === "Failure") return Result.fail(extracted.failure)
-  const validation = CellValidation.validate(extracted.success.source)
+  const validation = CellValidation.validate(extracted.success.source, undefined, echo)
   return validation.rejected === undefined
     ? Result.succeed({
       source: extracted.success.source,
@@ -3379,7 +3379,7 @@ const seal = (
       )
       let cell: Result.Result<Produced, Cell.Rejected>
       if (input.codeModeLanguage === undefined || settled.message.stopReason === "length") {
-        cell = parsed(settled.message)
+        cell = parsed(settled.message, input.profile === "code")
       } else {
         cell = yield* workspaceLanguage.produce(assistantText(settled.message), input.flows, sandbox.engineId, engine, {
           session: state.session,

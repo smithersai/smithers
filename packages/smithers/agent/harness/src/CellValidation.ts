@@ -278,8 +278,23 @@ const declaredNames = (source: Syntax.File): ReadonlyArray<string> => {
  * @category conversions
  * @since 0.1.0
  */
-export const normalize = (compiled: string): string => {
+export const normalize = (compiled: string): string => normalizeProgram(compiled, false)
+
+const normalizeProgram = (compiled: string, echo: boolean): string => {
   const source = parseCell(compiled)
+  // Only echo the value of a standalone awaited call. Leave explicit printing,
+  // assignments and void alone. The normal sandbox output limit still applies.
+  const [only] = source.program.body
+  if (echo && source.program.body.length === 1 && Syntax.isExpressionStatement(only)) {
+    const expression = only.expression
+    if (
+      Syntax.isAwaitExpression(expression) && Syntax.isCallExpression(expression.argument) &&
+      Syntax.matchesPattern(expression.argument.callee, "ctx.call")
+    ) {
+      return compiled.slice(0, expression.start!) + "console.log(" +
+        compiled.slice(expression.start!, expression.end!) + ")" + compiled.slice(expression.end!)
+    }
+  }
   const splices: Array<Splice> = []
   for (const statement of source.program.body) {
     if (Syntax.isVariableDeclaration(statement)) {
@@ -315,12 +330,14 @@ export const normalize = (compiled: string): string => {
  *
  * The optional parser defaults to Babel and receives the source and parser
  * options. A parser failure becomes a compile rejection.
+ * Code Mode sets `echo` to display a standalone awaited flow call through
+ * the print channel. Other callers retain script semantics by default.
  *
  * @category conversions
  * @since 0.1.0
  * @slop
  */
-export const validate = (cell: Cell.Source, parse: typeof babelParse = babelParse): Validation => {
+export const validate = (cell: Cell.Source, parse: typeof babelParse = babelParse, echo = false): Validation => {
   const isTypeScript = cell.language === "typescript"
   const refuse = (rejected: Cell.Rejected): Validation => ({ rejected, compiled: undefined })
   try {
@@ -389,7 +406,7 @@ export const validate = (cell: Cell.Source, parse: typeof babelParse = babelPars
         }).code
       )
       : cell.text
-    return { rejected: undefined, compiled: normalize(compiled) }
+    return { rejected: undefined, compiled: normalizeProgram(compiled, echo) }
   } catch (cause) {
     return refuse(
       new Cell.Rejected({ code: "compile_failed", message: `The cell did not compile — ${located(cell, cause)}` })

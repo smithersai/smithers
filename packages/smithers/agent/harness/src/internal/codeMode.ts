@@ -61,8 +61,8 @@ export const observation = (prints: string, outcome: Cell.Outcome): string => {
 
 /**
  * Preserve the task and human corrections. Normally replace the last exchange.
- * A workspace lesson can also keep up to three preceding exchanges within
- * 4,096 estimated tokens. Stop at the first exchange that would not fit.
+ * The workspace lesson keeps its previous exchanges while they fit in
+ * 4,096 estimated tokens. After overflow, start with the new cell.
  * @since Unreleased
  * @private
  */
@@ -76,10 +76,10 @@ export const next = (
   const exchanges = recent
     ? window.segments.filter((segment) => segment.zone === "tail" && segment.kind === "transcript")
     : []
-  // On overflow keep one previous exchange. The next two requests can then
-  // append to the cached prefix instead of shifting it on every model call.
-  const prior = exchanges.length >= 4 ? exchanges.slice(-1) : exchanges
-  while (prior.length > 0 && prior.reduce((n, segment) => n + segment.tokens.value, 0) > 4096) prior.shift()
+  // Append until the page fills. The next cell starts a fresh page.
+  const prior = exchanges.reduce((n, segment) => n + segment.tokens.value, 0) <= 4096
+    ? exchanges
+    : []
   return ContextWindow.make({
     modelId: window.modelId,
     segments: [

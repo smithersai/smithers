@@ -35,6 +35,11 @@ task, human corrections and the last cell with its output or error. Variables
 stay in the sandbox. The flow engine records execution independently of that
 short transcript. Use a persistent flow runtime to recover across processes.
 
+A cell containing only `await ctx.call(name, input)` displays the result once
+through the usual bounded print channel. Use `const result = await ctx.call(name, input)`
+to keep it in the sandbox or `void await ctx.call(name, input)` to discard it.
+In longer cells use `console.log` to choose what to show the model.
+
 For file or shell access, supply `flows`, their `capabilityEnvelope` and the
 host's `authorize` callback. The `plugins` option installs hooks. These can be
 used without a judge. Opt into workspace accounting with `profile: "workspace"`
@@ -43,10 +48,9 @@ evidence cap also selects the longer contract. See the
 [host example](./docs/guides/coding-agent.md).
 
 With Qwen3.5-9B and the `read`, `edit` and `bash` flows, the model sees a worked
-example of a focused check before and after an edit. The latest cell can
-travel with up to three earlier exchanges totaling at most 4,096 estimated
-tokens. After four exchanges, the next request keeps the latest two if they
-fit. This gives subsequent requests a shared prefix until the window fills. Each exchange contains the cell and its explicit output or error.
+example of an edit and a timed check. Earlier exchanges stay visible while
+they fit in 4,096 estimated tokens. On overflow only the latest cell and
+its output remain alongside the task and any human corrections.
 The host still controls each call.
 
 With `StandardFlows.filesystem`, a cell can read lines 10 through 12 with

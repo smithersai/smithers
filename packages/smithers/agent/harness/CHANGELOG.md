@@ -4,7 +4,9 @@
 
 ### Added
 
-- Give Qwen3.5-9B a worked example and up to three earlier exchanges in Code Mode when the host provides read, edit and shell flows.
+- In Code Mode, a standalone `await ctx.call(name, input)` prints its result once. Assign or discard the value to keep it out of the next prompt.
+
+- Give Qwen3.5-9B a worked example and up to 4,096 estimated tokens of earlier exchanges in Code Mode when the host provides read, edit and shell flows.
 
 - Use `CellTurn.Input.frameScopedReads` for live reads whose inputs can change
   outside the measured tree. Replaying the same frame can reuse its answer.
@@ -32,6 +34,8 @@
   later write like any result's.
 
 ### Fixed
+
+- Keep source lines and command output readable when printing workspace results.
 
 - Distinguish a runtime `SyntaxError` in zembed from a compilation failure.
   Code before the exception may already have changed the workspace.

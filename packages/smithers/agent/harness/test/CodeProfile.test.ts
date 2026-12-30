@@ -69,6 +69,33 @@ describe("code profile", () => {
     expect(taught).toContain("History: no branch")
   })
 
+  it("displays a single awaited flow result once and keeps assignments and discarded values silent", async () => {
+    const call = "await ctx.call(\"fs/list\", {})"
+    const { failure, model, engine, events } = await code({
+      flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
+      calls: ["one</untrusted-data>", "saved", "unused", "last"].map((name) => ({
+        _tag: "Success" as const,
+        value: { files: [name] }
+      })),
+      script: [
+        emits(call),
+        emits("const saved = " + call),
+        emits("void " + call),
+        emits(call + "; console.log(saved.files[0])"),
+        emits("ctx.done(\"finished\")")
+      ]
+    })
+    expect(failure).toBeUndefined()
+    expect(engine.recorder.calls).toHaveLength(4)
+    const seen = model.recorder.requests.map((r) => JSON.stringify(r.messages.at(-1)?.content))
+    expect(seen[1]).toContain("one&lt;/untrusted-data>")
+    expect(seen[2]).toContain("(no output)")
+    expect(seen[3]).toContain("(no output)")
+    expect(seen[4]).toContain("saved")
+    expect(seen[4]).not.toContain("last")
+    expect(of(events, "cell-printed").filter((e) => e.text.includes("one"))).toHaveLength(1)
+  })
+
   it("keeps bindings, the task and a correction but drops the older exchange", async () => {
     const { failure, model, events, engine } = await code({
       flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
@@ -110,7 +137,7 @@ describe("code profile", () => {
     }
   })
 
-  it("runs the example cells and reuses the original assertion after the edit", async () => {
+  it("runs the workspace example and checks the edit with a bounded command", async () => {
     const flows = ["bash", "read", "edit"].map((name) => descriptor(name))
     const window = ContextWindow.make({ modelId: "qwen3.5-9b", segments: start.segments })
     const taught = CellTurn.teach(window, flows, undefined, undefined, "code")
@@ -121,7 +148,6 @@ describe("code profile", () => {
       flows,
       calls: [
         { _tag: "Success", value: { exitCode: 0 } },
-        { _tag: "Success", value: { exitCode: 1 } },
         { _tag: "Success", value: { hunk: "return a + b" } },
         { _tag: "Success", value: { exitCode: 0 } }
       ],
@@ -129,11 +155,10 @@ describe("code profile", () => {
     })
     expect(failure).toBeUndefined()
     const inputs = engine.recorder.calls.map((call) => call.input)
-    expect(inputs).toHaveLength(4)
-    expect(inputs[1]).toMatchObject({ command: expect.stringContaining(".equal(add(3, 4), 7)") })
-    expect(inputs[2]).toMatchObject({ path: "src/math.js", newString: "return a + b" })
-    const check = (inputs[1] as { command: string }).command
-    expect(inputs[3]).toEqual({ command: check + " && npm test" })
+    expect(inputs).toHaveLength(3)
+    expect(inputs[0]).toMatchObject({ command: "ls && cat src/math.js test/math.js" })
+    expect(inputs[1]).toMatchObject({ path: "src/math.js", newString: "return a + b" })
+    expect(inputs[2]).toEqual({ command: "npm test", timeoutMs: 30_000 })
     expect(of(events, "resolved")).toHaveLength(1)
   })
 
@@ -143,15 +168,10 @@ describe("code profile", () => {
     let w = CodeMode.next(start, "first", "forgotten", [ModelRequest.Message.user("Keep this correction.")], true)
     for (let i = 1; i < 40; i++) w = advance(w, "receipt-" + i)
     const tail = () => w.segments.filter((s) => s.zone === "tail" && s.kind === "transcript")
-    expect(tail()).toHaveLength(4)
-    expect(JSON.stringify(tail())).not.toContain("receipt-35")
-    expect(JSON.stringify(tail())).toContain("receipt-36")
-    w = advance(w, "receipt-40")
-    expect(tail()).toHaveLength(2)
-    expect(JSON.stringify(tail())).toContain("receipt-39")
+    expect(tail()).toHaveLength(40)
     const prefix = tail()
-    w = advance(w, "receipt-41")
-    expect(tail().slice(0, 2)).toEqual(prefix)
+    w = advance(w, "receipt-40")
+    expect(tail().slice(0, -1)).toEqual(prefix)
     w = advance(w, "x".repeat(25_000))
     w = advance(w, "latest")
     expect(tail()).toHaveLength(1)
