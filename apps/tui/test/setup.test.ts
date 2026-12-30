@@ -245,16 +245,25 @@ describe("signing in from the menu", () => {
   })
 
   test("stops the sign-in when Smithers is told to stop", async () => {
-    const { environment, launches } = providers({
-      codex: `trap 'echo stopped >> "$HOME/launches"; exit 0' TERM
-echo started >> "$HOME/launches"
-while :; do /bin/sleep 0.05; done`
-    })
-    const login = { executable: join(environment.PATH!, "codex"), args: ["login"], command: "codex login" }
+    const { environment, launches } = providers({})
+    // A shell can defer its TERM trap until an external sleep exits. Make the
+    // foreground child handle the signal itself and announce readiness last.
+    const stub = String.raw`
+      import { appendFileSync } from "node:fs"
+      const record = event => appendFileSync(process.env.HOME + "/launches", event + "\n")
+      process.once("SIGTERM", () => {
+        record("stopped")
+        process.exit(0)
+      })
+      setTimeout(() => process.exit(1), 8000)
+      record("started")
+    `
+    const login = { executable: process.execPath, args: ["-e", stub], command: "codex login" }
     const controller = new AbortController()
     const running = Effect.runPromise(Setup.runSignIn(login, environment), { signal: controller.signal })
       .then(() => "finished", () => "interrupted")
-    while (launches().length === 0) await Bun.sleep(10)
+    const deadline = performance.now() + 5000
+    while (launches()[0] !== "started" && performance.now() < deadline) await Bun.sleep(10)
     controller.abort()
     expect(await running).toBe("interrupted")
     expect(launches()).toEqual(["started", "stopped"])

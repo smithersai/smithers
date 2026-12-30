@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import {
   appendFileSync,
   mkdirSync,
@@ -47,9 +47,10 @@ const run = (directory = false) => {
   process.argv = ${JSON.stringify(args)}
   await import(${JSON.stringify(app)})`
   const preload = Bun.resolveSync("vibelang/bun", import.meta.dir)
-  return spawnSync(process.execPath, ["--no-install", "--preload", preload, "-e", probe], {
+  const argsForBun = ["--no-install", "--preload", preload, "-e", probe]
+  const options = {
     cwd: directory ? root : cwd,
-    encoding: "utf8",
+    encoding: "utf8" as const,
     timeout: 60_000,
     env: {
       HOME: root,
@@ -58,10 +59,18 @@ const run = (directory = false) => {
       SMITHERS_DEBUG: "true",
       SMITHERS_BOX: "invalid"
     }
+  }
+  // Keep the worker event loop live while the nested Bun process exits.
+  // A missing session is an expected status 1, with its own stderr contract.
+  return new Promise<{ status: number; stdout: string; stderr: string }>((resolve, reject) => {
+    execFile(process.execPath, argsForBun, options, (error, stdout, stderr) => {
+      if (error && (error.killed || error.signal || error.code !== 1)) return reject(error)
+      resolve({ status: error ? 1 : 0, stdout, stderr })
+    })
   })
 }
 
-it("prints only the latest saved change record without starting the terminal or touching the project", () => {
+it("prints only the latest saved change record without starting the terminal or touching the project", async () => {
   const old = Session.create(cwd)
   old.append({ type: "user", at: 1, text: "earlier" })
   utimesSync(old.file, 1, 1)
@@ -76,7 +85,7 @@ it("prints only the latest saved change record without starting the terminal or 
   })
   appendFileSync(writer.file, "{\"type\":\"user\",\"at\":4,")
   const before = readFileSync(writer.file)
-  const result = run(true)
+  const result = await run(true)
   expect(result.status, result.stderr).toBe(0)
   expect(result.stderr).toBe("")
   expect(result.stdout.trimEnd().split("\n")).toHaveLength(1)
@@ -91,8 +100,8 @@ it("prints only the latest saved change record without starting the terminal or 
   expect(readdirSync(Session.root())).toHaveLength(1)
 }, 65_000)
 
-it("fails on a missing session without creating storage", () => {
-  const result = run()
+it("fails on a missing session without creating storage", async () => {
+  const result = await run()
   expect(result.status, result.stderr).toBe(1)
   expect(result.stdout).toBe("")
   expect(result.stderr).toBe("No saved session in this directory.\n")
