@@ -124,10 +124,10 @@ const matchByLine = (
 /**
  * The real region a failed needle was aiming at, with its line range.
  *
- * The loose strategies run in order — trailing whitespace, then collapsed inner
- * whitespace, then the needle's first non-blank line alone — and the first that
- * locates a region wins. `undefined` means not even one line of the needle
- * occurs in the file, which is itself the answer: this is the wrong file.
+ * Try the block with trailing whitespace removed, then with inner whitespace
+ * collapsed. When only part survives, prefer the longest shared nonblank
+ * line so that a brace does not hide a more specific match. This only
+ * selects the diagnostic excerpt. Edits still require an exact match.
  *
  * @category matching
  * @since 1.0.0
@@ -141,9 +141,15 @@ export const nearest = (content: string, needle: string, pad = 3): Nearest | und
   let span = wanted.length
   if (at < 0) at = matchByLine(haystack, wanted, collapsed)
   if (at < 0) {
-    const anchor = wanted.map(collapsed).find((line) => line !== "")
-    if (anchor === undefined) return undefined
-    at = haystack.findIndex((line) => collapsed(line) === anchor)
+    const anchors = new Set(wanted.map(collapsed))
+    let longest = 0
+    for (let index = 0; index < haystack.length; index++) {
+      const line = collapsed(haystack[index]!)
+      if (line.length > longest && anchors.has(line)) {
+        at = index
+        longest = line.length
+      }
+    }
     span = 1
   }
   if (at < 0) return undefined

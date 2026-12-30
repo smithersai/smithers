@@ -27,6 +27,15 @@ describe("Match", () => {
     expect(Match.nearest("", "absent")).toBeUndefined()
   })
 
+  it("locates the longest surviving line and ignores blank lines in a partial match", () => {
+    expect(Match.nearest("}\n\n  if (ready)  {\r\n", "gone\n}\n\nif (ready) {", 0)).toEqual({
+      startLine: 3,
+      endLine: 3,
+      text: "  if (ready)  {\r"
+    })
+    expect(Match.nearest("elsewhere\n\n", "gone\n\nmissing")).toBeUndefined()
+  })
+
   it("does not diagnose an empty or whitespace-only needle against unrelated text", () => {
     for (const needle of ["", "\n\n", " \t\n \t\n"]) {
       expect(Match.nearest("one\ntwo\n", needle)).toBeUndefined()

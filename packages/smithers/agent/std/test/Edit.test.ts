@@ -99,6 +99,18 @@ describe("Edit anchoring", () => {
     expect(failure?.message).toContain("result  =  compute( a ,  b )")
   })
 
+  it("shows a later matching line when the first one is stale, without applying the edit", async () => {
+    const original = "}\n\n// another block\n\ncheck()\n  if (enabled) {\n    start()\n  }\n"
+    const { content, failure } = await refusal(
+      { "/task.js": original },
+      { path: "/task.js", oldString: "} else {\n  stop()\n}\n\nif (enabled) {", newString: "start()" }
+    )
+    expect(content).toBe(original)
+    expect(failure?.code).toBe("no_match")
+    expect(failure?.message).toContain("  if (enabled) {\n    start()")
+    expect(failure?.message).not.toContain("wrong file")
+  })
+
   it("says the file is the wrong one when no line of the anchor occurs in it", async () => {
     const { failure } = await refusal(
       { "/d.py": "before = 0\n" },

@@ -20,6 +20,9 @@
 
 ### Fixed
 
+- A failed exact edit shows the longest matching line and its surroundings
+  even when the first line has changed. A partial match never edits the file.
+
 - `bash` and every other buffered execution return when the command exits,
   not when its pipes close. `server & echo started` exits 0 at once, but the
   background process holds both pipes, so the call waited its whole timeout
