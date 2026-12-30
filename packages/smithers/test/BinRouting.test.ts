@@ -192,13 +192,15 @@ describe("an invocation that never runs a command answers before the control pla
     })
   })
 
-  it("leaves the working directory empty for a one-token command line", () => {
+  it("hints how to send a quoted sentence without echoing it or touching the working directory", () => {
     inEmptyDirectory((cwd) => {
       const result = runIn(cwd, ["gateway status"])
 
       expect(result.error).toBeUndefined()
       expect(result.status).toBe(1)
-      expect(result.stdout).toContain("gateway status")
+      expect(result.stdout).toBe("")
+      expect(result.stderr).toContain("smthrs --print \"<prompt>\"")
+      expect(result.stderr).not.toContain("gateway status")
       expect(readdirSync(cwd)).toEqual([])
     })
   })
