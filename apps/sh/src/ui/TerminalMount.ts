@@ -106,14 +106,50 @@ export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) 
     const text = e.clipboardData?.getData("text/plain").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
     if (text) input(text)
   }
-  const applyChunk = (base: string, chunk: string): string => {
-    let transcript = base
-    // Replay can contain several line redraws. Interpret each the same way as live output.
-    for (const [index, part] of chunk.split(/\r\x1b\[2K/).entries()) {
-      if (index > 0) transcript = transcript.slice(0, transcript.lastIndexOf("\n") + 1)
-      transcript += part.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\r\n/g, "\n")
+  const caret = document.createElement("span")
+  caret.setAttribute("aria-hidden", "true")
+  caret.dataset.terminalCursor = ""
+  caret.style.cssText = "border-left:2px solid currentColor;margin-right:-2px;pointer-events:none"
+  let transcript = ""
+  let pending = ""
+  let cursor = 0
+  let saved: number | undefined
+  const render = () => {
+    if (readOnly) pre.textContent = transcript
+    else pre.replaceChildren(transcript.slice(0, cursor), caret, transcript.slice(cursor))
+    pre.scrollTop = pre.scrollHeight
+  }
+  const append = (chunk: string) => {
+    // A replay and a stream of arbitrary WebSocket chunks use the same decoder.
+    const data = pending + chunk
+    pending = ""
+    for (const part of data.matchAll(/[^\r\x1b]+|\r\n?|\x1b(?:\[[0-?]*[ -/]*[@-~]?)?/g)) {
+      const token = part[0]
+      if (token === "\r" || token === "\x1b" || /^\x1b\[[0-?]*[ -/]*$/.test(token)) {
+        if (part.index + token.length === data.length && token.length <= 64) pending = token
+      } else if (token === "\x1b[2K") {
+        transcript = transcript.slice(0, transcript.lastIndexOf("\n") + 1)
+        cursor = transcript.length
+        saved = undefined
+      } else if (token === "\x1b[s") {
+        saved = cursor
+      } else if (token === "\x1b[u" && saved !== undefined) {
+        cursor = saved
+      } else if (/^\x1b\[\d*D$/.test(token)) {
+        const count = Number(token.slice(2, -1)) || 1
+        cursor = Math.max(transcript.lastIndexOf("\n") + 1, cursor - count)
+      } else if (!token.startsWith("\x1b")) {
+        transcript += token === "\r\n" ? "\n" : token
+        cursor = transcript.length
+      }
     }
-    return transcript.slice(-65536)
+    const excess = transcript.length - 65536
+    if (excess > 0) {
+      transcript = transcript.slice(excess)
+      cursor = Math.max(0, cursor - excess)
+      if (saved !== undefined) saved = Math.max(0, saved - excess)
+    }
+    render()
   }
   pre.addEventListener("keydown", onKeyDown)
   pre.addEventListener("paste", onPaste)
@@ -135,15 +171,17 @@ export const makeFallbackSurface: TerminalSurfaceFactory = (container, options) 
 
   return {
     replace: (chunk) => {
-      pre.textContent = applyChunk("", chunk)
-      pre.scrollTop = pre.scrollHeight
+      transcript = ""
+      pending = ""
+      cursor = 0
+      saved = undefined
+      append(chunk)
     },
-    write: (chunk) => {
-      pre.textContent = applyChunk(pre.textContent ?? "", chunk)
-      pre.scrollTop = pre.scrollHeight
-    },
+    write: append,
     setReadOnly: (next) => {
+      if (readOnly === next) return
       readOnly = next
+      render()
     },
     focus: () => pre.focus(),
     onInput: (fn) => {

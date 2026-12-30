@@ -41,3 +41,69 @@ describe("terminal line editing over a shell pipe", () => {
     expect(transcript).not.toContain("TERMINAL:AB12DF")
   })
 })
+
+describe("editing across input boundaries", () => {
+  const editor = () => {
+    const output: string[] = []
+    return { terminal: new TerminalInput({ prompt: "$ ", output: data => output.push(data) }), output }
+  }
+
+  it("never loses Ctrl-C, Enter, Backspace or a fresh escape to a partial key", () => {
+    for (const prefix of ["\x1b", "\x1bO", "\x1b[", "\x1b[1;"]) {
+      const { terminal, output } = editor()
+      terminal.write("pending" + prefix)
+      expect(terminal.write(TerminalKey.interrupt + "\r")).toEqual([""])
+      expect(output).toContain("^C\r\n$ ")
+      expect(terminal.write("next" + prefix + "\r")).toEqual(["next"])
+      expect(terminal.write("ax" + prefix + TerminalKey.backspace + "\r")).toEqual(["a"])
+      expect(terminal.write("ac" + prefix + TerminalKey.left + "b\r")).toEqual(["abc"])
+    }
+  })
+
+  it("only coalesces an immediately adjacent CRLF, at every split point", () => {
+    const keys = "echo a\r\n" + TerminalKey.up + "\r" + TerminalKey.up + "\n"
+    for (let split = 0; split <= keys.length; split++) {
+      const { terminal } = editor()
+      const commands = [...terminal.write(keys.slice(0, split)), ...terminal.write(keys.slice(split))]
+      expect(commands).toEqual(["echo a", "echo a", "echo a"])
+    }
+  })
+
+  it("moves and erases entire graphemes, including recalled lines", () => {
+    const { left, right, backspace, delete: del, up, home } = TerminalKey
+    for (const glyph of ["界", "e\u0301", "👩🏽‍💻", "🇧🇷"]) {
+      const { terminal } = editor()
+      for (const codePoint of "a" + glyph + "b") terminal.write(codePoint)
+      expect(terminal.write(left + left + "x\r")).toEqual(["ax" + glyph + "b"])
+      expect(terminal.write(up + left + backspace + "\r")).toEqual(["axb"])
+      expect(terminal.write("a" + glyph + "b" + home + right + del + "\r")).toEqual(["ab"])
+      expect(terminal.write(glyph + "b" + home + right + "x\r")).toEqual([glyph + "xb"])
+    }
+  })
+
+  it("keeps the caret outside clusters formed by deletion", () => {
+    const { terminal } = editor()
+    const { left, backspace, delete: del } = TerminalKey
+    for (const keys of [left + backspace, left + left + del]) {
+      expect(terminal.write("🇺x🇸" + keys + "!\r")).toEqual(["🇺🇸!"])
+    }
+  })
+
+  it("moves to the end before echoing an interrupt", () => {
+    const { terminal, output } = editor()
+    terminal.write("abcd" + TerminalKey.home + TerminalKey.interrupt)
+    expect(output.join("")).toMatch(/\r\x1b\[2K\$ abcd\^C\r\n\$ $/)
+  })
+
+  it("redraws once per insertion and leaves cell measurement to the terminal for non-ASCII tails", () => {
+    for (const suffix of ["界b", "\tX", "e\u0301"]) {
+      const { terminal, output } = editor()
+      terminal.write("a" + suffix + TerminalKey.home + TerminalKey.right)
+      const before = output.length
+      const paste = "abc".repeat(1000)
+      terminal.write(paste)
+      expect(output.slice(before)).toEqual(["\r\x1b[2K$ a" + paste + "\x1b[s" + suffix + "\x1b[u"])
+      expect(terminal.write("\r")).toEqual(["a" + paste + suffix])
+    }
+  })
+})

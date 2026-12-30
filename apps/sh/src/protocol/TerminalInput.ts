@@ -15,10 +15,12 @@ interface LineIo {
   readonly output: (data: string) => void
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+
 /** Line editing for the sandbox backends that execute shell commands over pipes. */
 export class TerminalInput {
   readonly #io: LineIo
-  #line: Array<string> = []
+  #line = ""
   #cursor = 0
   #escape = ""
   #afterCr = false
@@ -32,12 +34,28 @@ export class TerminalInput {
 
   write(data: string): ReadonlyArray<string> {
     const commands: Array<string> = []
-    let echo = ""
+    let text = ""
     const flush = () => {
-      if (echo) this.#io.output(echo)
-      echo = ""
+      if (!text) return
+      const suffix = this.#line.slice(this.#cursor)
+      this.#line = this.#line.slice(0, this.#cursor) + text + suffix
+      this.#cursor += text.length
+      if (suffix) {
+        // Insertions can join a combining mark already on the right.
+        this.#cursor = this.#nextBoundary(this.#cursor - 1)
+        this.#redraw()
+      } else {
+        this.#io.output(text)
+      }
+      text = ""
     }
     for (const char of data) {
+      const skipLineFeed = this.#afterCr && char === "\n"
+      this.#afterCr = char === "\r"
+      if (skipLineFeed) continue
+
+      // An unfinished escape must not swallow Ctrl-C, Enter, or the next escape.
+      if (char < " " || char === TerminalKey.backspace) this.#escape = ""
       if (this.#escape || char === "\x1b") {
         flush()
         this.#escape += char
@@ -49,12 +67,13 @@ export class TerminalInput {
         continue
       }
 
-      const skipLineFeed = this.#afterCr && char === "\n"
-      this.#afterCr = char === "\r"
-      if (skipLineFeed) continue
+      if (char === "\t" || (char >= " " && char !== TerminalKey.backspace)) {
+        text += char
+        continue
+      }
+      flush()
       if (char === "\r" || char === "\n") {
-        flush()
-        const command = this.#line.join("")
+        const command = this.#line
         if (command.trim() && command !== this.#history.at(-1)) {
           this.#history.push(command)
           if (this.#history.length > 100) this.#history.shift()
@@ -63,20 +82,14 @@ export class TerminalInput {
         this.#io.output("\r\n")
         commands.push(command)
       } else if (char === TerminalKey.interrupt) {
-        flush()
+        if (this.#cursor !== this.#line.length) this.#edit(TerminalKey.end)
         this.#resetLine()
         this.#io.output(`^C\r\n${this.#io.prompt}`)
       } else if (char === TerminalKey.backspace || char === "\b") {
         if (this.#cursor > 0) {
-          flush()
-          this.#line.splice(--this.#cursor, 1)
+          this.#erase(this.#previousBoundary(), this.#cursor)
           this.#redraw()
         }
-      } else if (char >= " " || char === "\t") {
-        const append = this.#cursor === this.#line.length
-        this.#line.splice(this.#cursor++, 0, char)
-        if (append) echo += char
-        else this.#redraw()
       }
     }
     flush()
@@ -84,19 +97,34 @@ export class TerminalInput {
   }
 
   #resetLine(): void {
-    this.#line = []
+    this.#line = ""
     this.#cursor = 0
     this.#historyIndex = this.#history.length
     this.#draft = ""
   }
 
+  #previousBoundary(): number {
+    return graphemes.segment(this.#line).containing(this.#cursor - 1)?.index ?? 0
+  }
+
+  #nextBoundary(offset: number): number {
+    const cluster = graphemes.segment(this.#line).containing(offset)
+    return cluster ? cluster.index + cluster.segment.length : this.#line.length
+  }
+
+  #erase(start: number, end: number): void {
+    this.#line = this.#line.slice(0, start) + this.#line.slice(end)
+    // Removing the separator can join two clusters (e.g. regional indicators).
+    this.#cursor = start === 0 ? 0 : this.#nextBoundary(start - 1)
+  }
+
   #edit(key: string): void {
     switch (key) {
       case TerminalKey.left:
-        this.#cursor = Math.max(0, this.#cursor - 1)
+        this.#cursor = this.#previousBoundary()
         break
       case TerminalKey.right:
-        this.#cursor = Math.min(this.#line.length, this.#cursor + 1)
+        this.#cursor = this.#nextBoundary(this.#cursor)
         break
       case TerminalKey.home:
         this.#cursor = 0
@@ -105,16 +133,16 @@ export class TerminalInput {
         this.#cursor = this.#line.length
         break
       case TerminalKey.delete:
-        this.#line.splice(this.#cursor, 1)
+        this.#erase(this.#cursor, this.#nextBoundary(this.#cursor))
         break
       case TerminalKey.up:
       case TerminalKey.down: {
         const limit = this.#history.length
         const next = Math.min(limit, Math.max(0, this.#historyIndex + (key === TerminalKey.up ? -1 : 1)))
         if (next === this.#historyIndex) return
-        if (this.#historyIndex === limit) this.#draft = this.#line.join("")
+        if (this.#historyIndex === limit) this.#draft = this.#line
         this.#historyIndex = next
-        this.#line = Array.from(this.#history[next] ?? this.#draft)
+        this.#line = this.#history[next] ?? this.#draft
         this.#cursor = this.#line.length
         break
       }
@@ -125,7 +153,14 @@ export class TerminalInput {
   }
 
   #redraw(): void {
-    const tail = this.#line.length - this.#cursor
-    this.#io.output(`\r\x1b[2K${this.#io.prompt}${this.#line.join("")}${tail > 0 ? `\x1b[${tail}D` : ""}`)
+    const line = `\r\x1b[2K${this.#io.prompt}`
+    const after = this.#line.slice(this.#cursor)
+    if (!after) this.#io.output(line + this.#line)
+    else if (/^[ -~]+$/.test(after)) this.#io.output(`${line}${this.#line}\x1b[${after.length}D`)
+    else {
+      // Let the renderer measure tabs, combining marks and wide glyphs in cells.
+      const before = this.#line.slice(0, this.#cursor)
+      this.#io.output(`${line}${before}\x1b[s${after}\x1b[u`)
+    }
   }
 }
