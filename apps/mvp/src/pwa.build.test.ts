@@ -1,5 +1,5 @@
 // The production build (`vite build`, which `pnpm run deploy` runs): it succeeds, and its service worker precaches
-// the app's bundle and the engine worker, so an offline reload has both, and leaves the docs site's paths alone. Workbox skips a file over its size limit and
+// the app's bundle, fonts and engine worker, so an offline reload has all three, and leaves the docs site's paths alone. Workbox skips a file over its size limit and
 // fails the build; on 2026-10-20 both files outgrew its 2 MiB default and the first production deploy failed here.
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -13,7 +13,7 @@ const root = join(import.meta.dirname, "..")
 const outDir = mkdtempSync(join(tmpdir(), "smithers-mvp-build-"))
 afterAll(() => rmSync(outDir, { recursive: true, force: true }))
 
-test("the production build succeeds and precaches the app's bundle and the engine worker", async () => {
+test("the production build succeeds and precaches the app's bundle, fonts and engine worker", async () => {
   await promisify(execFile)(join(root, "node_modules/.bin/vite"), ["build", "--outDir", outDir, "--emptyOutDir", "--logLevel", "silent"], {
     cwd: root, env: { ...process.env, NODE_ENV: "production" },
   })
@@ -26,6 +26,12 @@ test("the production build succeeds and precaches the app's bundle and the engin
   const serviceWorker = readFileSync(join(outDir, "sw.js"), "utf8")
   expect(serviceWorker).toContain(`assets/${bundle}`)
   expect(serviceWorker).toContain(`assets/${engine}`)
+  // The first page may have no code, so runtime caching alone can miss the monospace face.
+  for (const family of ["Geist", "GeistMono"]) {
+    const font = assets.find((name) => name.startsWith(`${family}-`) && name.endsWith(".woff2"))
+    expect(font, `Missing ${family} font in the production build`).toBeDefined()
+    expect(serviceWorker).toContain(`assets/${font}`)
+  }
   // A newly installed worker must take control of already-open tabs. The registration module in the app bundle
   // observes activation and reloads them; a bare registerSW.js leaves the old bundle active after a normal reload.
   expect(serviceWorker).toContain("self.skipWaiting()")

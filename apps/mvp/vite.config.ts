@@ -24,7 +24,8 @@ const SHELL = [
   "assets/vendor-tanstack-*.js",
   "assets/vendor-radix-*.js",
   "assets/app-shared-*.js",
-  "assets/inter-latin-*-normal-*.woff2",
+  "assets/Geist-*.woff2",
+  "assets/GeistMono-*.woff2",
 ]
 
 // Never the service worker's: ChatApi, the Electric shape proxy, the telemetry relay and the model endpoint.
