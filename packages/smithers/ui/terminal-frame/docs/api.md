@@ -62,6 +62,12 @@ once, and transfers a `MessagePort`; everything after uses the port.
 | `terminal/key` | frame to page | a `TerminalFrameKey`, for ⌘K and Ctrl+K only |
 | `terminal/link` | frame to page | `{ url }`, an `http:` or `https:` URL of at most 2048 characters |
 
+`onResize` reports the initial grid once, using xterm's default size if the
+screen opens with zero width or height. While the screen is collapsed the
+terminal keeps its grid. When both dimensions are positive again, the frame
+fits the terminal and reports any change. Browsers without `ResizeObserver`
+use the iframe window's `resize` event.
+
 `stream` runs each time the frame connects; its teardown runs when the frame
 unmounts, leaves the screen, changes `runtime` or loads a replacement window.
 `output` transfers a `Uint8Array` that spans

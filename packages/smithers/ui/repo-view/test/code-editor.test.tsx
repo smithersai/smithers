@@ -6,7 +6,7 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import type { Collaborator, FieldSelection } from "@smthrs/ui";
 import { personLane } from "@smthrs/ui";
-import { act, type ReactElement } from "react";
+import { act, type ReactElement, startTransition, Suspense } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { CodeEditor, LiveMarkdownEditor } from "../src/index";
 
@@ -66,6 +66,58 @@ describe("CodeEditor", () => {
     await act(async () => { undo(view()); });
     expect(view().state.doc.toString()).toBe("!// note\nbeta");
     expect(edits.slice(1)).toEqual([["b", "!// note\nbeta", "// note\nbeta"]]);
+  });
+
+  test("a pending file switch keeps edits and selections with the visible file", async () => {
+    const edits: Array<[string, string, string]> = [];
+    const selections: Array<[string, number]> = [];
+    let unblock!: () => void;
+    const pending = new Promise<void>((resolve) => { unblock = resolve; });
+    let ready = false;
+    let suspended = false;
+    // Suspend after the editor renders with the next file's callbacks, before React commits them.
+    function Gate() {
+      if (ready) return null;
+      suspended = true;
+      throw pending;
+    }
+    const scene = (id: string) => (
+      <Suspense fallback={null}>
+        <CodeEditor
+          fileId={id}
+          aria-label={id}
+          value={id === "a" ? "one" : "two"}
+          onChange={(next, edit) => edits.push([id, edit.base, next])}
+          onSelectionChange={({ head }) => selections.push([id, head])}
+        />
+        {id === "b" && <Gate />}
+      </Suspense>
+    );
+    await render(scene("a"));
+    const visible = view();
+    await act(async () => { startTransition(() => root!.render(scene("b"))); });
+    expect(suspended).toBe(true);
+    expect(view()).toBe(visible);
+    expect(visible.contentDOM.getAttribute("aria-label")).toBe("a");
+    await act(async () => {
+      visible.dispatch({ selection: { anchor: 2 } });
+      visible.dispatch({ changes: { from: 3, insert: "!" } });
+    });
+    expect(selections).toEqual([["a", 2]]);
+    expect(edits).toEqual([["a", "one", "one!"]]);
+
+    await act(async () => {
+      ready = true;
+      unblock();
+      await pending;
+    });
+    expect(view().contentDOM.getAttribute("aria-label")).toBe("b");
+    await act(async () => {
+      view().dispatch({ selection: { anchor: 1 } });
+      view().dispatch({ changes: { from: 3, insert: "?" } });
+    });
+    expect(selections).toEqual([["a", 2], ["b", 1]]);
+    expect(edits).toEqual([["a", "one", "one!"], ["b", "two", "two?"]]);
   });
 
   test("renaming the same file and receiving a peer edit keeps local Undo and the new accessible name", async () => {

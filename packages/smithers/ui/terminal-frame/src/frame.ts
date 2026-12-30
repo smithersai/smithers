@@ -246,10 +246,15 @@ export const startTerminalFrame = (frame: FrameWindow, modules: TerminalFrameMod
 
     term.open(screen);
     apply(options);
-    fit.fit();
+    const fitScreen = () => {
+      // A collapsed pane would force xterm to its minimum grid and reflow the shell.
+      if (screen.clientWidth > 0 && screen.clientHeight > 0) fit.fit();
+    };
+    fitScreen();
     post("terminal/resize", { cols: term.cols, rows: term.rows });
     term.onResize(({ cols, rows }) => post("terminal/resize", { cols, rows }));
-    if (typeof frame.ResizeObserver === "function") new frame.ResizeObserver(() => fit.fit()).observe(screen);
+    if (typeof frame.ResizeObserver === "function") new frame.ResizeObserver(fitScreen).observe(screen);
+    else frame.addEventListener("resize", fitScreen);
 
     port.onmessage = (event: MessageEvent) => {
       const message: unknown = event.data;

@@ -55,8 +55,19 @@ describe("terminal-frame browser probes", () => {
     readonly violations: Array<string>;
   }
 
-  const open = async (probe: { readonly readOnly: boolean; readonly screenReaderMode?: boolean; readonly width?: number; readonly output?: string }): Promise<Opened> => {
+  const open = async (probe: {
+    readonly readOnly: boolean;
+    readonly screenReaderMode?: boolean;
+    readonly width?: number;
+    readonly output?: string;
+    readonly withoutResizeObserver?: boolean;
+  }): Promise<Opened> => {
     const page = await browser.newPage();
+    if (probe.withoutResizeObserver) {
+      await page.addInitScript(() => {
+        if (window !== window.parent) Object.defineProperty(window, "ResizeObserver", { value: undefined });
+      });
+    }
     const leaks: Array<string> = [];
     const violations: Array<string> = [];
     page.on("console", (message) => {
@@ -139,6 +150,54 @@ describe("terminal-frame browser probes", () => {
       expect(violations).toEqual([]);
       expect(leaks).toEqual([]);
       await page.close();
+    }, 60_000);
+
+    test.each(["ResizeObserver", "window"])("keeps focus and the shell grid through collapse and %s resize", async (source) => {
+      const { page, frame } = await open({ readOnly: false, withoutResizeObserver: source === "window" });
+      try {
+        expect(await frame.evaluate(() => typeof window.ResizeObserver === "function")).toBe(source === "ResizeObserver");
+        await focusTerminal(page, frame);
+        const { sizes } = await log(page);
+        expect(sizes).toHaveLength(1);
+        const [cols, rows] = sizes[0]!;
+        expect(cols).toBeGreaterThan(80);
+        const resize = (width: number, height: number) =>
+          page.locator("iframe").evaluate((node, size) => {
+            const host = node.parentElement!;
+            host.style.width = size.width + "px";
+            host.style.height = size.height + "px";
+          }, { width, height });
+
+        // The frame insets the screen by 8 px on each side. Let a full
+        // rendering cycle deliver the resize before checking the port.
+        await resize(16, 16);
+        await until(() => frame.evaluate(() => {
+          const screen = document.querySelector("[data-smithers-terminal]")!;
+          return screen.clientWidth === 0 && screen.clientHeight === 0;
+        }));
+        await frame.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }));
+        await page.keyboard.type("a");
+        await logged(page, "window.log.inputs.join('') === 'a'");
+        expect((await log(page)).sizes).toEqual(sizes);
+
+        await resize(520, 220);
+        await until(async () => (await log(page)).sizes.length > sizes.length);
+        await page.keyboard.type("b");
+        await logged(page, "window.log.inputs.join('') === 'ab'");
+        const after = await log(page);
+        expect(after.connections).toBe(1);
+        expect(after.teardowns).toBe(0);
+        expect(after.sizes).toHaveLength(sizes.length + 1);
+        const [nextCols, nextRows] = after.sizes.at(-1)!;
+        expect(nextCols).toBeGreaterThan(2);
+        expect(nextRows).toBeGreaterThan(1);
+        expect(nextCols).toBeLessThan(cols);
+        expect(nextRows).toBeLessThan(rows);
+      } finally {
+        await page.close();
+      }
     }, 60_000);
 
     test("sends typing, Esc and focus to the page, and ⌘K and Ctrl+K to the page's shortcuts only", async () => {

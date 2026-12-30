@@ -33,7 +33,7 @@ class Recorded extends Terminal {
 type ResizeCallback = () => void;
 
 /** A frame of its own: a fresh window whose parent is itself, as happy-dom makes one. */
-const frame = (options: { readonly resize?: "none" | Array<ResizeCallback> } = {}) => {
+const frame = (options: { readonly resize?: "none" | Array<ResizeCallback>; readonly fitAddon?: typeof FitAddon } = {}) => {
   const window = new Window();
   const asked: Array<unknown> = [];
   window.document.documentElement.setAttribute(nonceAttribute, nonce);
@@ -49,7 +49,7 @@ const frame = (options: { readonly resize?: "none" | Array<ResizeCallback> } = {
       observe() {}
     };
   }
-  startTerminalFrame(window as unknown as FrameWindow, { Terminal: Recorded, FitAddon });
+  startTerminalFrame(window as unknown as FrameWindow, { Terminal: Recorded, FitAddon: options.fitAddon ?? FitAddon });
   return { window, document: window.document, asked };
 };
 
@@ -269,23 +269,45 @@ describe("the terminal frame runtime", () => {
     expect(of(received, "terminal/input")).toEqual([{ data: "\x1b\x0b" }, { data: "\x1b" }]);
   });
 
-  test("reports its size first, after each fit that changes it, and fits when its screen resizes", async () => {
+  test.each(["ResizeObserver", "window"])("keeps its grid while collapsed and refits on %s resize", async (source) => {
     const callbacks: Array<ResizeCallback> = [];
-    const opened = frame({ resize: callbacks });
+    // happy-dom has no layout. Give each cell an 8 × 16 pixel box and
+    // reproduce the fit addon's minimum grid if it runs while collapsed.
+    let cols = 0;
+    let rows = 24;
+    class MeasuredFit extends FitAddon {
+      override fit() {
+        Recorded.last!.resize(Math.max(2, cols), Math.max(1, rows));
+      }
+    }
+    const opened = frame({ resize: source === "window" ? "none" : callbacks, fitAddon: MeasuredFit });
+    Object.defineProperties(opened.document.querySelector("[data-smithers-terminal]")!, {
+      clientWidth: { get: () => cols * 8 },
+      clientHeight: { get: () => rows * 16 },
+    });
     const { received, term } = await connect(opened);
-    expect(of(received, "terminal/resize")).toEqual([{ cols: term.cols, rows: term.rows }]);
-    term.resize(100, 30);
-    expect(callbacks).toHaveLength(1);
-    callbacks[0]!();
-    term.resize(100, 30);
-    await waitFor(() => of(received, "terminal/resize").length >= 2);
-    expect(of(received, "terminal/resize")).toEqual([{ cols: 80, rows: 24 }, { cols: 100, rows: 30 }]);
-  });
-
-  test("runs without a ResizeObserver", async () => {
-    const opened = frame({ resize: "none" });
-    const { received } = await connect(opened);
     expect(of(received, "terminal/resize")).toEqual([{ cols: 80, rows: 24 }]);
+    expect(callbacks).toHaveLength(source === "window" ? 0 : 1);
+    const resize = (width: number, height: number) => {
+      cols = width;
+      rows = height;
+      if (source === "window") opened.window.dispatchEvent(new opened.window.Event("resize"));
+      else callbacks[0]!();
+    };
+    resize(100, 30);
+    resize(100, 30);
+    resize(0, 30);
+    resize(100, 0);
+    expect([term.cols, term.rows]).toEqual([100, 30]);
+    resize(60, 12);
+    // Input on the same port follows every preceding resize.
+    term.input("x");
+    await waitFor(() => of(received, "terminal/input").length > 0);
+    expect(of(received, "terminal/resize")).toEqual([
+      { cols: 80, rows: 24 },
+      { cols: 100, rows: 30 },
+      { cols: 60, rows: 12 },
+    ]);
   });
 
   test("posts a web link a person clicked, and never one a script clicked or one that is not http(s)", async () => {
