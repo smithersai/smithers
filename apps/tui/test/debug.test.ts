@@ -1,8 +1,9 @@
 import { expect, it } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import * as Debug from "../src/debug.ts"
 
 const tracker = () => {
@@ -173,7 +174,19 @@ it("never records a printable key's text", () => {
   expect(Debug.keyName({ name: "return", meta: true })).toBe("alt+return")
 })
 
-it("with SMITHERS_DEBUG=true writes JSON lines to the log file and stderr, and a summary on exit", () => {
+// Keep the Bun worker responsive. execFile drains both pipes and rejects
+// on a failed exit or timeout before we inspect or remove the log.
+const execute = promisify(execFile)
+const childTimeout = 10_000
+const probe = (script: string, folder: string, env: Record<string, string>) =>
+  execute(process.execPath, ["-e", script], {
+    encoding: "utf8",
+    timeout: childTimeout,
+    killSignal: "SIGKILL",
+    env: { ...process.env, SMTHRS_DEBUG_STDERR: undefined, SMITHERS_TUI_SESSION_DIR: folder, ...env }
+  })
+
+it("with SMITHERS_DEBUG=true writes JSON lines to the log file and stderr, and a summary on exit", async () => {
   const folder = mkdtempSync(join(tmpdir(), "tui-debug-"))
   try {
     const script = `
@@ -188,18 +201,12 @@ it("with SMITHERS_DEBUG=true writes JSON lines to the log file and stderr, and a
       Debug.endSync("sleep", began)
       setTimeout(() => process.exit(0), 60)
     `
-    const run = (env: Record<string, string>) =>
-      spawnSync(process.execPath, ["-e", script], {
-        encoding: "utf8",
-        env: { ...process.env, SMITHERS_TUI_SESSION_DIR: folder, ...env }
-      })
-    const off = run({ SMITHERS_DEBUG: "1" })
-    expect(off.status).toBe(0)
+    const run = (env: Record<string, string>) => probe(script, folder, env)
+    const off = await run({ SMITHERS_DEBUG: "1" })
     expect(off.stderr).toBe("")
     expect(() => readFileSync(join(folder, "debug.log"))).toThrow()
 
-    const on = run({ SMITHERS_DEBUG: "true" })
-    expect(on.status).toBe(0)
+    const on = await run({ SMITHERS_DEBUG: "true" })
     const text = readFileSync(join(folder, "debug.log"), "utf8")
     expect(on.stderr).toBe(text)
     const types = text.trim().split("\n").map((line) => (JSON.parse(line) as { type: string }).type)
@@ -209,15 +216,15 @@ it("with SMITHERS_DEBUG=true writes JSON lines to the log file and stderr, and a
     expect(types.at(-1)).toBe("summary")
 
     rmSync(join(folder, "debug.log"))
-    const quiet = run({ SMITHERS_DEBUG: "true", SMTHRS_DEBUG_STDERR: "false" })
+    const quiet = await run({ SMITHERS_DEBUG: "true", SMTHRS_DEBUG_STDERR: "false" })
     expect(quiet.stderr).toBe("")
     expect(readFileSync(join(folder, "debug.log"), "utf8")).toContain("\"type\":\"summary\"")
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
-})
+}, 3 * childTimeout + 5_000)
 
-it("the trace is owner-only beside the TUI log, and a pre-planted symlink there gets nothing", () => {
+it("the trace is owner-only beside the TUI log, and a pre-planted symlink there gets nothing", async () => {
   const folder = mkdtempSync(join(tmpdir(), "tui-debug-private-"))
   try {
     const script = `
@@ -226,14 +233,9 @@ it("the trace is owner-only beside the TUI log, and a pre-planted symlink there 
       Debug.keypress("char")
       Debug.finish()
     `
-    const run = (home: string) =>
-      spawnSync(process.execPath, ["-e", script], {
-        encoding: "utf8",
-        env: { ...process.env, SMITHERS_TUI_SESSION_DIR: home, SMITHERS_DEBUG: "true", SMTHRS_DEBUG_STDERR: "false" }
-      })
+    const run = (home: string) => probe(script, home, { SMITHERS_DEBUG: "true", SMTHRS_DEBUG_STDERR: "false" })
     const home = join(folder, "tui")
-    const fresh = run(home)
-    expect(fresh.status).toBe(0)
+    const fresh = await run(home)
     expect(fresh.stdout.trim()).toBe(join(home, "debug.log"))
     expect(statSync(home).mode & 0o777).toBe(0o700)
     expect(statSync(join(home, "debug.log")).mode & 0o777).toBe(0o600)
@@ -244,9 +246,9 @@ it("the trace is owner-only beside the TUI log, and a pre-planted symlink there 
     const victim = join(folder, "victim.txt")
     writeFileSync(victim, "")
     symlinkSync(victim, join(planted, "debug.log"))
-    expect(run(planted).status).toBe(0)
+    await run(planted)
     expect(readFileSync(victim, "utf8")).toBe("")
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }
-})
+}, 2 * childTimeout + 5_000)
