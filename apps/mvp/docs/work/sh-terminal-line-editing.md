@@ -26,3 +26,14 @@ row requires the row origin and terminal dimensions.
 From `apps/sh`, run `pnpm exec vitest run test/TerminalInput.test.ts test/TerminalSurface.test.ts test/TerminalSessionJourneys.test.ts test/TerminalReconnectUi.test.ts test/TerminalReconnectBrowser.test.ts`.
 The last test needs Chromium. It drives a real shell, checks the caret during
 insertion, releases control and reconnects to the same session.
+
+The broader shell suite also checks input split across reads. A combining mark
+already on the right could move the insertion point early and change the final
+command. Continuous text now keeps its logical insertion position. Painting,
+movement and deletion use the visible grapheme boundary. A large insertion
+still redraws once per read. The screen test compares every completed row,
+the active row, cursor and submitted commands across chunkings. The exact
+control sequences for tabbed tails are checked separately.
+
+Run `pnpm exec vitest run test/ShellCore.test.ts test/ShellCore.fuzz.test.ts test/TerminalInput.test.ts`
+to exercise these cases, then `pnpm test` for the full shell suite.

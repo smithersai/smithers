@@ -89,6 +89,22 @@ describe("editing across input boundaries", () => {
     }
   })
 
+  it("keeps inserting before an existing combining mark across reads", () => {
+    const { home, backspace, left } = TerminalKey
+    for (const chunks of [["ab"], ["a", "b"]]) {
+      const { terminal, output } = editor()
+      terminal.write("\u0301x" + home)
+      for (const chunk of chunks) terminal.write(chunk)
+      expect(output.at(-1)).toBe("\r\x1b[2K$ ab\u0301x\x1b[1D")
+      expect(terminal.write("\r")).toEqual(["ab\u0301x"])
+    }
+    for (const [key, command] of [[backspace, "x"], [left + "b", "ba\u0301x"]] as const) {
+      const { terminal } = editor()
+      terminal.write("\u0301x" + home + "a")
+      expect(terminal.write(key + "\r")).toEqual([command])
+    }
+  })
+
   it("moves to the end before echoing an interrupt", () => {
     const { terminal, output } = editor()
     terminal.write("abcd" + TerminalKey.home + TerminalKey.interrupt)

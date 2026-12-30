@@ -74,8 +74,8 @@ describe("terminal line editor", () => {
     // Backspace at the first column is silent. Delete at the end repaints an unchanged line.
     term.write(TerminalKey.home + TerminalKey.backspace + TerminalKey.delete + TerminalKey.end + TerminalKey.delete)
     expect(out.splice(0)).toEqual([
-      "\r\x1b[2K$ helloa\tb\x1b[8D",
-      "\r\x1b[2K$ elloa\tb\x1b[7D",
+      "\r\x1b[2K$ \x1b[shelloa\tb\x1b[u",
+      "\r\x1b[2K$ \x1b[selloa\tb\x1b[u",
       "\r\x1b[2K$ elloa\tb",
       "\r\x1b[2K$ elloa\tb",
     ])

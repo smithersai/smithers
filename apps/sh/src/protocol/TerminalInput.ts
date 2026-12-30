@@ -41,8 +41,6 @@ export class TerminalInput {
       this.#line = this.#line.slice(0, this.#cursor) + text + suffix
       this.#cursor += text.length
       if (suffix) {
-        // Insertions can join a combining mark already on the right.
-        this.#cursor = this.#nextBoundary(this.#cursor - 1)
         this.#redraw()
       } else {
         this.#io.output(text)
@@ -86,6 +84,7 @@ export class TerminalInput {
         this.#resetLine()
         this.#io.output(`^C\r\n${this.#io.prompt}`)
       } else if (char === TerminalKey.backspace || char === "\b") {
+        this.#cursor = this.#caret()
         if (this.#cursor > 0) {
           this.#erase(this.#previousBoundary(), this.#cursor)
           this.#redraw()
@@ -101,6 +100,15 @@ export class TerminalInput {
     this.#cursor = 0
     this.#historyIndex = this.#history.length
     this.#draft = ""
+  }
+
+  // A read can stop between a base character and a combining suffix already
+  // on the line. Keep inserting at the same logical position until
+  // an edit, but always paint and move at a complete grapheme boundary.
+  #caret(): number {
+    return this.#cursor > 0 && this.#cursor < this.#line.length
+      ? this.#nextBoundary(this.#cursor - 1)
+      : this.#cursor
   }
 
   #previousBoundary(): number {
@@ -119,6 +127,7 @@ export class TerminalInput {
   }
 
   #edit(key: string): void {
+    this.#cursor = this.#caret()
     switch (key) {
       case TerminalKey.left:
         this.#cursor = this.#previousBoundary()
@@ -154,12 +163,13 @@ export class TerminalInput {
 
   #redraw(): void {
     const line = `\r\x1b[2K${this.#io.prompt}`
-    const after = this.#line.slice(this.#cursor)
+    const caret = this.#caret()
+    const after = this.#line.slice(caret)
     if (!after) this.#io.output(line + this.#line)
     else if (/^[ -~]+$/.test(after)) this.#io.output(`${line}${this.#line}\x1b[${after.length}D`)
     else {
       // Let the renderer measure tabs, combining marks and wide glyphs in cells.
-      const before = this.#line.slice(0, this.#cursor)
+      const before = this.#line.slice(0, caret)
       this.#io.output(`${line}${before}\x1b[s${after}\x1b[u`)
     }
   }

@@ -63,27 +63,11 @@ const zero = "0".repeat(64)
 // --- Line editor ---
 
 const keys = Object.values(TerminalKey)
-property("line editor commands and screen output do not depend on where reads split the input", draw => {
-  const glyphs = ["a", "b", " ", "é", "😀", "\t", "x", "1"]
-  const breaks = ["\r", "\n", "\r\n", "\x1b", "\x1b[", "\x1bO", "\x1b[1;5C", "\x07"]
-  const stream = list(20 + draw(80), () => {
-    const kind = draw(10)
-    return kind < 5 ? pick(draw, glyphs) : kind < 8 ? pick(draw, keys) : pick(draw, breaks)
-  }).join("")
-  const session = (chunks: ReadonlyArray<string>) => {
-    const out: string[] = []
-    const term = new TerminalInput({ prompt: "$ ", output: data => { out.push(data) } })
-    return { commands: chunks.flatMap(chunk => term.write(chunk)), screen: out.join("") }
-  }
-  const points = Array.from(stream)
-  const whole = session([stream])
-  assert.deepEqual(session(reads(draw, points)), whole)
-  assert.deepEqual(session(points), whole)
-})
-
-property("the line a terminal displays at Enter is exactly the command that runs", draw => {
-  // A one-row VT: carriage return, line feed, erase-line and cursor-left are all the editor emits.
-  const prompt = "» "
+function lineScreen() {
+  // Model the editor's one-row VT in code points. Movement by a count
+  // is only used for ASCII tails. Other tails save and restore the caret.
+  const lines: string[] = []
+  let saved: number | undefined
   let row: string[] = []
   let col = 0
   let prompted = false
@@ -93,8 +77,22 @@ property("the line a terminal displays at Enter is exactly the command that runs
     for (let i = 0; i < points.length; i++) {
       const point = points[i]!
       if (point === "\r") col = 0
-      else if (point === "\n") row = []
-      else if (point === "\x1b") {
+      else if (point === "\n") {
+        lines.push(row.join(""))
+        row = []
+      } else if (point === "\x1b") {
+        if (points[i + 1] === "[" && (points[i + 2] === "s" || points[i + 2] === "u")) {
+          if (points[i + 2] === "s") {
+            assert.equal(saved, undefined)
+            saved = col
+          } else {
+            assert(saved !== undefined, "restore without save")
+            col = saved
+            saved = undefined
+          }
+          i += 2
+          continue
+        }
         const sequence = /^\x1b\[(\d+)([KD])/.exec(points.slice(i).join(""))
         assert(sequence, "unexpected control sequence")
         if (sequence[2] === "K") {
@@ -108,25 +106,60 @@ property("the line a terminal displays at Enter is exactly the command that runs
         row[col++] = point
       }
     }
+    assert.equal(saved, undefined, "unfinished cursor save")
   }
-  const term = new TerminalInput({ prompt, output: paint })
+  return {
+    paint,
+    lines,
+    get row() { return row },
+    get col() { return col },
+    get prompted() { return prompted },
+    resetPrompt() { prompted = false },
+  }
+}
+
+property("line editor commands and screen output do not depend on where reads split the input", draw => {
+  const glyphs = ["a", "b", " ", "é", "😀", "\t", "x", "1"]
+  const breaks = ["\r", "\n", "\r\n", "\x1b", "\x1b[", "\x1bO", "\x1b[1;5C", "\x07"]
+  const stream = list(20 + draw(80), () => {
+    const kind = draw(10)
+    return kind < 5 ? pick(draw, glyphs) : kind < 8 ? pick(draw, keys) : pick(draw, breaks)
+  }).join("")
+  const session = (chunks: ReadonlyArray<string>) => {
+    // Splitting a paste can repaint the same row more often. Compare every
+    // completed row and the live row and caret, including cancelled drafts.
+    const screen = lineScreen()
+    const term = new TerminalInput({ prompt: "$ ", output: screen.paint })
+    const commands = chunks.flatMap(chunk => term.write(chunk))
+    return { commands, lines: screen.lines, row: screen.row, col: screen.col }
+  }
+  const points = Array.from(stream)
+  const whole = session([stream])
+  assert.deepEqual(session(reads(draw, points)), whole)
+  assert.deepEqual(session(points), whole)
+})
+
+property("the line a terminal displays at Enter is exactly the command that runs", draw => {
+  const prompt = "» "
+  const screen = lineScreen()
+  const term = new TerminalInput({ prompt, output: screen.paint })
   const cells = ["a", "b", "c", " ", "é", "😀", "7", "-"]
   for (let stroke = 40 + draw(120); stroke > 0; stroke--) {
     const kind = draw(20)
     if (kind < 2) {
-      const shown = row.join("")
+      const shown = screen.row.join("")
       const commands = term.write("\r")
       assert.equal(commands.length, 1)
-      assert.equal(shown, (prompted ? prompt : "") + commands[0])
-      prompted = false
-      assert.deepEqual([row, col], [[], 0])
+      assert.equal(shown, (screen.prompted ? prompt : "") + commands[0])
+      screen.resetPrompt()
+      assert.deepEqual([screen.row, screen.col], [[], 0])
     } else if (kind === 2) {
       assert.deepEqual(term.write(TerminalKey.interrupt), [])
-      assert.deepEqual([row.join(""), col], [prompt, 2])
+      assert.deepEqual([screen.row.join(""), screen.col], [prompt, 2])
     } else {
       assert.deepEqual(term.write(kind < 9 ? pick(draw, keys.filter(key => key !== TerminalKey.interrupt)) : pick(draw, cells)), [])
     }
-    assert(col <= row.length)
+    assert(screen.col <= screen.row.length)
   }
 })
 
