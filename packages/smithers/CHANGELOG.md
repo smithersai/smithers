@@ -115,7 +115,7 @@
 
 ### Fixed
 
-- When continuing a stopped turn, the terminal keeps one cell in bare Code Mode or two with the workspace plugin. The full journal stays on disk.
+- When continuing a stopped turn, the terminal keeps one cell in bare Code Mode or two with the workspace plugin. `--continue` stops replaying those cells after a later turn answers. The full journal stays on disk.
 
 - Local `runs list` and `runs show` flag an exited worker while preserving the
   recorded status. When an irreversible write has no receipt, `runs resume`

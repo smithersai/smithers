@@ -76,6 +76,7 @@ const told = (
   // Places count from the end: `/compact` drops the oldest entries, and a stopped turn older than what
   // it dropped goes with them. Latest first, so an insertion never moves the place of an earlier one.
   const answered = history.length
+  const lastAnswer = records.findLastIndex((record) => record.type === "outcome" && record.outcome._tag === "done")
   for (const { start, asked, steps, message } of stopped.reverse()) {
     const later = Session.restore(records.slice(start).filter((record) => record.type !== "compact")).entries.length
     if (later > answered) continue
@@ -90,13 +91,16 @@ const told = (
         Log.write("print.history", error)
       }
     }
+    // Keep steering and errors, but don't replay old code or output after a later answer.
+    const stale = start < lastAnswer && (plugin === "code" || plugin === "workspace")
+    const transcript = Session.restore(own).transcript
     history.splice(
       answered - later,
       0,
       unfinished(
         asked.text,
-        Session.restore(own).transcript,
-        "This run stopped before it finished. Its steps so far:",
+        stale ? { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") } : transcript,
+        stale ? "This run stopped before it finished." : "This run stopped before it finished. Its steps so far:",
         message,
         plugin
       )

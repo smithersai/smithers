@@ -314,6 +314,27 @@ for (const [plugin, kept] of [["code", 1], ["workspace", 2], ["supervised", 4]] 
     expect(files.filter((name) => text.includes("receipt " + name))).toEqual(files.slice(-kept))
     expect(files.filter((name) => text.includes("read " + name))).toEqual(files.slice(-kept))
     expect(text.includes("Prior transcript truncated.")).toBe(kept < files.length)
+
+    const resumed = fake({ cwd: host.cwd })
+    const finishing = Print.run({
+      host: resumed.host,
+      prompt: "Finish the edit",
+      workerSeat: "worker:test",
+      delegable: [],
+      conversation: next
+    })
+    await tick()
+    resumed.controls.get(next.root)!({ _tag: "done", answer: "Updated both files" })
+    await finishing
+    const later = Print.conversation(host.cwd, true, undefined, plugin)
+    if ("error" in later) throw new Error(later.error)
+    expect(later.history).toMatchObject([
+      { user: "Update both files" },
+      { user: "Finish the edit", answer: "Updated both files" }
+    ])
+    const history = JSON.stringify(later.history)
+    expect(history.includes("receipt fourth")).toBe(plugin === "supervised")
+    expect(history.includes("read fourth")).toBe(plugin === "supervised")
     const saved = Session.restore(Session.load(opened.writer.file))
     const worker = saved.workspace.tabs.find((tab) => tab.id === Print.rootId)!
     expect(JSON.stringify(Session.load(worker.file))).toContain("receipt first")

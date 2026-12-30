@@ -437,8 +437,10 @@ not need; the coordinator sees every file whole.
 The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation restores completed exchanges. It does not reissue an interrupted command.
 
 When `--continue` restores an unfinished turn, Code Mode sends the last cell
-and its output. With `--plugin workspace` it sends the last two. The journal
-keeps the earlier steps. The supervised plugin retains its longer recap.
+and its output. With `--plugin workspace` it sends the last two. After a later
+turn answers, both modes stop resending those cells. The conversation keeps
+the request and the journal keeps every step. The supervised plugin retains
+its longer recap.
 
 Sessions are owner-only JSONL under `~/.smithers/tui/sessions/<cwd>--<hash>/`
 (`SMITHERS_TUI_SESSION_DIR` overrides). A torn last line is dropped; a file
