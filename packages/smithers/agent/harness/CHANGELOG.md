@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- For an unclosed object in a function call, suggest a closing brace at the
+  parser location only when inserting it makes the entire cell parse.
+
 - Keep the last line of a failed edit separate from its hint. The printed
   failure omits the default reminder to read the message already shown.
 

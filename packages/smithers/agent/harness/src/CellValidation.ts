@@ -116,12 +116,15 @@ const located = (cell: Cell.Source, cause: unknown): string => {
   const at = error.loc
   if (at === undefined) return message
   const position = `line ${at.line}, column ${at.column + 1}`
-  // At end of input the parser can ask for a comma in an unclosed call.
-  // Check the suggestion by parsing only. The original cell stays rejected.
-  if (at.index === text.length) {
+  // A missing delimiter can make the parser ask for a comma. Check one
+  // insertion by parsing only. The original cell stays rejected.
+  const end = at.index === text.length
+  if (at.index !== undefined && (end || text[at.index] === ")")) {
+    const candidate = end ? text + ")" : text.slice(0, at.index) + "}" + text.slice(at.index)
     try {
-      if (parseCell(text + ")", cell.language === "typescript").errors?.length === 0) {
-        return `${position}: Add one closing parenthesis ')' at the end and resubmit the cell.`
+      if (parseCell(candidate, cell.language === "typescript").errors?.length === 0) {
+        const change = end ? "Add one closing parenthesis ')' at the end" : "Insert '}' before ')'"
+        return `${position}: ${change} and resubmit the cell.`
       }
     } catch {
       // Keep the original error if the suggestion also fails to parse.

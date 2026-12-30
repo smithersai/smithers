@@ -134,6 +134,27 @@ describe("portable cell compiler", () => {
     expect(result.compiled).toBeUndefined()
   })
 
+  it.each([
+    Cell.source("await ctx.call('bash', {command: 'ls')"),
+    Cell.source("console.log(await ctx.call('read', {path: 'a)b'))"),
+    Cell.source("const result: number = fn({label: '📝') + 2", "typescript")
+  ])("locates a missing object brace before a parenthesis without accepting the cell", (source) => {
+    const result = CellValidation.validate(source)
+    expect(result.rejected?.code).toBe("compile_failed")
+    expect(result.rejected?.message).toContain("Insert '}' before ')'")
+    expect(result.compiled).toBeUndefined()
+  })
+
+  it.each(["fn({x: )", "fn({x: 1))", "fn([1, 2)", "fn({x: 1) +"])(
+    "avoids an invalid brace suggestion for %s",
+    (text) => {
+      const result = CellValidation.validate(Cell.source(text))
+      expect(result.rejected?.code).toBe("compile_failed")
+      expect(result.rejected?.message).not.toContain("Insert '}'")
+      expect(result.compiled).toBeUndefined()
+    }
+  )
+
   it.each(["fn((", "const x =", "fn(1 // missing on a commented line", "const = 1", "let a; let a = fn(1"])(
     "keeps the compiler error when adding one parenthesis cannot fix %s",
     (text) => {
