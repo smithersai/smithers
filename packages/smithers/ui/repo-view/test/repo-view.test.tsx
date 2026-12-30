@@ -336,6 +336,55 @@ describe("RepoView", () => {
     expect(modes).toEqual(["source", "source"]);
   });
 
+  test("a Markdown line link opens Code but leaves unanchored files in Preview", async () => {
+    const location = { kind: "blob", path: "docs/guide.md" } as const;
+    const { element } = view({ location, file: text("# Guide\nOne\nTwo\n") });
+    await render(element({ location: { ...location, line: 2, lineEnd: 3 } }));
+    expect(q('.sui-repo-segment[aria-pressed="true"]')!.textContent).toBe("Code");
+    expect(q('[data-slot="code-view"]')!.getAttribute("data-language")).toBe("markdown");
+    await render(element());
+    expect(q("textarea")).not.toBeNull();
+    await render(element({ location: { ...location, line: 2 } }));
+    expect(q('[data-slot="code-view"]')).not.toBeNull();
+  });
+
+  test("Preview survives a refresh of the same Markdown range until the next line link", async () => {
+    const modes: Array<string> = [];
+    const location = { kind: "blob", path: "docs/guide.md", line: 2, lineEnd: 3 } as const;
+    const { element } = view({
+      location,
+      file: text("# Guide\nOne\nTwo\nThree\n"),
+      markdownPreview: <div data-testid="live-editor" />,
+      onMarkdownModeChange: (mode) => modes.push(mode),
+    });
+    const preview = () => click(all(".sui-repo-segment")[0]!);
+    await render(element());
+    expect(q('[data-slot="code-view"]')).not.toBeNull();
+    await preview();
+    await render(element({ location: { ...location }, file: text("# Edited\nOne\nTwo\nThree\n") }));
+    expect(q('[data-testid="live-editor"]')).not.toBeNull();
+    const wider = { ...location, lineEnd: 4 };
+    const shifted = { ...wider, line: 3 };
+    for (const next of [wider, shifted, { ...shifted, path: "README.md" }]) {
+      await render(element({ location: next }));
+      expect(q('[data-slot="code-view"]')).not.toBeNull();
+      await preview();
+    }
+    expect(modes).toEqual(["preview", "preview", "preview", "preview"]);
+    await render(element({ location: { kind: "tree", path: "" } }));
+    await render(element({ location: { ...shifted, path: "README.md" } }));
+    expect(q('[data-slot="code-view"]')).not.toBeNull();
+  });
+
+  test("a host can keep Markdown in Preview across line links", async () => {
+    const location = { kind: "blob", path: "docs/guide.md", line: 1 } as const;
+    const { element } = view({ location, file: text("# Guide\nOne\n"), markdownMode: "preview" });
+    await render(element());
+    expect(q("textarea")).not.toBeNull();
+    await render(element({ location: { ...location, line: 2 } }));
+    expect(q("textarea")).not.toBeNull();
+  });
+
   test("a host's Markdown preview takes the read-only document's place in preview mode only, an empty file's too", async () => {
     const editor = <div data-testid="live-editor" contentEditable suppressContentEditableWarning>live</div>;
     const { element } = view({ location: { kind: "blob", path: "docs/guide.md" }, file: text("# Guide\n"), markdownPreview: editor });

@@ -161,6 +161,33 @@ describe("codeMarksCss", () => {
 });
 
 describe("CodeFileView with a language server", () => {
+  test("reveals the same cursor in a new file, once per file", async () => {
+    const original = HTMLElement.prototype.scrollIntoView;
+    const scrolled: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      if (this.hasAttribute("data-char")) scrolled.push(this.textContent ?? "");
+    };
+    try {
+      const view = (name: string) => (
+        <CodeFileView name={name} contents={CONTENTS} mode="dark" cursor={{ line: 2, column: 7 }} onCursorMove={() => {}} />
+      );
+      await mount(view("src/a.ts"));
+      await tokens();
+      await rerender(view("src/a.ts"));
+      expect(scrolled).toEqual(["total"]);
+      await rerender(view("src/b.ts"));
+      await tokens();
+      expect(scrolled).toEqual(["total", "total"]);
+      // Clearing and restoring the cursor should reveal it again.
+      await rerender(<CodeFileView name="src/b.ts" contents={CONTENTS} mode="dark" onCursorMove={() => {}} />);
+      await rerender(view("src/b.ts"));
+      await tokens();
+      expect(scrolled).toEqual(["total", "total", "total"]);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  }, 90_000);
+
   test("editing an annotation leaves its arrow and Enter keys with the field", async () => {
     const moves: CodeTokenPosition[] = [];
     const keys: string[] = [];

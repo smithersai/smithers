@@ -99,7 +99,7 @@ export type RepoViewProps = Omit<ComponentProps<"section">, "children" | "onTogg
   expanded?: ReadonlySet<string> | undefined;
   /** A tree directory was opened or closed. */
   onToggle?: ((path: string, expanded: boolean) => void) | undefined;
-  /** Controlled Markdown mode. Absent, the view keeps its own, starting at `preview`. */
+  /** Controlled Markdown mode. Otherwise the view starts in Preview and opens line links in Code. */
   markdownMode?: RepoViewMarkdownMode | undefined;
   onMarkdownModeChange?: ((mode: RepoViewMarkdownMode) => void) | undefined;
   /** Controlled HTML mode. Absent, the view keeps its own, starting at `code`. */
@@ -354,9 +354,16 @@ export function RepoView({
     setOwnTree({ location, expanded: expandTo(location, ownTree.expanded) });
   }
   const [ownMarkdownMode, setOwnMarkdownMode] = useState<RepoViewMarkdownMode>("preview");
+  // A line link opens Code without changing the person's usual mode. They can still preview this exact range.
+  const markdownAnchor = location.kind === "blob" && location.line !== undefined && isMarkdown(location.path)
+    ? `${location.path}:${location.line}:${location.lineEnd ?? ""}`
+    : undefined;
+  const [previewAnchor, setPreviewAnchor] = useState<string>();
+  if (previewAnchor !== undefined && previewAnchor !== markdownAnchor) setPreviewAnchor(undefined);
   const [ownHtmlMode, setOwnHtmlMode] = useState<RepoViewHtmlMode>("code");
   const expanded = controlledExpanded ?? ownTree.expanded;
-  const markdownMode = controlledMarkdownMode ?? ownMarkdownMode;
+  const revealSource = markdownAnchor !== undefined && markdownAnchor !== previewAnchor;
+  const markdownMode = controlledMarkdownMode ?? (revealSource ? "source" : ownMarkdownMode);
   const htmlMode = controlledHtmlMode ?? ownHtmlMode;
   const paths = tree.state === "ready" ? tree.paths : undefined;
   const folders = tree.state === "ready" ? tree.directories : undefined;
@@ -395,6 +402,7 @@ export function RepoView({
   };
   const setMarkdownMode = (mode: RepoViewMarkdownMode) => {
     setOwnMarkdownMode(mode);
+    setPreviewAnchor(mode === "preview" ? markdownAnchor : undefined);
     onMarkdownModeChange?.(mode);
   };
   const setHtmlMode = (mode: RepoViewHtmlMode) => {

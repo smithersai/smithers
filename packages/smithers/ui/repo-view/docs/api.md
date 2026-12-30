@@ -81,9 +81,11 @@ Markdown document.
   the view opens the location's directories when its kind or path changes,
   including navigation from outside the view. Line changes and file updates
   preserve manual collapse. A host that controls `expanded` decides what opens.
-- **Markdown:** a file renders as a read-only WYSIWYG document by default.
-  Preview and Code switch it to its source and back, through `markdownMode`
-  and `onMarkdownModeChange`, controlled or not. `markdownPreview` takes the
+- **Markdown:** a file opens in Preview by default. A link with `location.line`
+  opens Code and highlights the source through `location.lineEnd`, if supplied.
+  Choosing Preview keeps that document open until you follow another line link.
+  A host can override this behavior with `markdownMode`. Only a button click
+  calls `onMarkdownModeChange`. `markdownPreview` takes the
   read-only document's place in preview mode once the file's text has loaded,
   an empty file included: pass a `LiveMarkdownEditor` there for a person who
   may change the file, and leave it out for anyone else. A directory's README

@@ -431,6 +431,15 @@ describe("CodeFileView token model (happy-dom, main thread)", () => {
       );
       await highlighted();
       expect(scroller.scrollTop).toBe(90);
+      // Switching directly to another file at the same line must reveal it there too.
+      scroller.scrollTop = 0;
+      await rerender(
+        <div className="proto-scroller" style={{ overflowY: "auto" }}>
+          <CodeFileView name="src/other.ts" contents={contents} line={12} mode="dark" palette="paper" />
+        </div>,
+      );
+      await highlighted();
+      expect(scroller.scrollTop).toBe(130);
       // The document itself is never the scroller a card reaches for.
       expect(document.documentElement.scrollTop).toBe(0);
     } finally {
@@ -451,6 +460,14 @@ describe("CodeFileView token model (happy-dom, main thread)", () => {
     expect(contents.length).toBeGreaterThanOrEqual(16 * 1024);
     const manager = currentCodeViewPool().manager;
     if (manager === undefined) throw new Error(`the code view has no worker pool (state ${currentCodeViewPool().state})`);
+    // Unmounting a file removes its task, but the worker can still be
+    // finishing it. Let that response through before the gate can mistake
+    // it for the first large file and leave the real result held.
+    await until(() => {
+      const { activeTasks, queuedTasks, busyWorkers } = manager.getStats();
+      return activeTasks === 0 && queuedTasks === 0 && busyWorkers === 0;
+    }, "previous highlighting work did not drain");
+
     // Pierre's message listener calls this private method dynamically. Gate
     // only file results; initialization, theme changes and errors still flow.
     const boundary = manager as unknown as {
