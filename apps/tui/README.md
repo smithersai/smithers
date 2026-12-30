@@ -36,10 +36,15 @@ Press Ctrl+O to inspect the program, output, calls and timing.
 | `smthrs code --plugin workspace`  | Read project instructions, inspect files and request edits and shell commands  |
 | `smthrs code --plugin supervised` | Use the coordinator and workers, including delegation, memory and verification |
 
-With `--plugin workspace`, Qwen3.5-9B can compare recent results during a
-turn. Up to three earlier cells and their printed output or errors can accompany
-the latest cell, sharing a budget of 4,096 estimated tokens. This lets it use
-a file read and a test failure together when choosing an edit.
+With `--plugin workspace`, Qwen3.5-9B can compare recent cells and results
+within a turn. They share a budget of 4,096 estimated tokens. When a new
+result would exceed it, the model sees just the latest cell and result
+alongside the task and any corrections.
+
+For `openai:Qwen3.5-9B-Q4_K_M.gguf` on a local OpenAI-compatible server,
+the workspace plugin requests at most 1,536 tokens per reply by default.
+If the server reports that limit, the REPL skips the entire reply and
+requests a shorter cell. An explicit reasoning effort takes precedence.
 
 The sandbox home screen names these limits and the workspace launch command
 when the terminal has room.

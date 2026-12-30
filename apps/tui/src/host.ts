@@ -746,6 +746,14 @@ export const make = (options: {
           )
         ? Context.files(options.cwd)
         : undefined
+      const local = onThisMachine(chosen, env)
+      // A runaway cell on a local CPU can occupy the entire turn. The REPL
+      // reports a length stop without running any part of that reply.
+      const generation = turn.reasoningEffort !== undefined
+        ? { reasoningEffort: turn.reasoningEffort }
+        : local && plugin === "workspace" && chosen.toLowerCase() === "openai:qwen3.5-9b-q4_k_m.gguf"
+        ? { maxTokens: 1536 }
+        : undefined
       const body = agent.run({
         session,
         seat,
@@ -770,10 +778,8 @@ export const make = (options: {
           ? Context.instructions(options.cwd)
           : yield* Box.instructions(services, box),
         pinnedSources: turn.pinnedSources,
-        ...(turn.reasoningEffort === undefined
-          ? {}
-          : { modelParams: ModelRequest.GenerationParams.make({ reasoningEffort: turn.reasoningEffort }) }),
-        ...(onThisMachine(chosen, env) ? { modelCallMs: localModelCallMs } : {}),
+        ...(generation === undefined ? {} : { modelParams: ModelRequest.GenerationParams.make(generation) }),
+        ...(local ? { modelCallMs: localModelCallMs } : {}),
         ...(opened === undefined ? {} : { memory: opened.memory }),
         plugins: supervised ? Runtime.plugins(input.runtime, callMs) : undefined,
         flows: turn.flows.map((source) => boundedCalls(source, callMs)),

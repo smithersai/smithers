@@ -970,6 +970,49 @@ describe("Host.run frame budget", () => {
 })
 
 describe("Host.run bounds one model call", () => {
+  const local = "openai:Qwen3.5-9B-Q4_K_M.gguf"
+  test.each(
+    [
+      [local, "workspace", undefined, 1536],
+      [local, "workspace", "high", undefined],
+      [local, undefined, undefined, undefined],
+      ["openai:Qwen3.5-90B-Q4_K_M.gguf", "workspace", undefined, undefined]
+    ] as const
+  )("bounds replies from %s with plugin %s and effort %s", async (seat, plugin, thinking, expected) => {
+    const limits: Array<number | undefined> = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        const body = await request.json() as { max_tokens?: number }
+        limits.push(body.max_tokens)
+        const clipped = expected !== undefined && limits.length === 1
+        const content = clipped ? "```cell\nctx.done('partial')\n```" : "```cell\nctx.done('ok')\n```"
+        const chunk = {
+          choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: clipped ? "length" : "stop" }]
+        }
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" }
+        })
+      }
+    })
+    const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-reply-"))
+    roots.push(cwd)
+    const host = Host.make({
+      cwd,
+      ...(plugin === undefined ? {} : { plugin }),
+      environment: { OPENAI_API_KEY: "k", SMITHERS_OPENAI_COMPATIBLE_BASE_URL: `http://127.0.0.1:${server.port}` }
+    })
+    try {
+      const turn = host.run({ prompt: "answer", role: "worker", seat, thinking, history: [], onEvent: () => {} })
+      expect(await turn.done).toMatchObject({ _tag: "done", answer: "ok" })
+      expect(limits).toEqual(expected === undefined ? [undefined] : [expected, expected])
+    } finally {
+      await host.dispose()
+      server.stop(true)
+    }
+  }, 60_000)
+
   test.each([
     ["on this machine", "http://127.0.0.1:9", 1_800_000],
     ["on this machine by name", "http://localhost:9", 1_800_000],
