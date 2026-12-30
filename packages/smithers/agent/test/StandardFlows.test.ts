@@ -622,10 +622,11 @@ describe("the standard capability catalog", () => {
       "code"
     )
     const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
-    expect(text).toContain("read {path, offset?, limit?}")
+    expect(text).toContain("read {path, offset?, limit?} or {path, startLine, endLine}")
     expect(text).toContain("edit {path, oldString, newString")
     expect(text).toContain("apply_patch {input}")
-    expect(text).toContain("bash {command}")
+    expect(text).toContain("{path, startLine, endLine, newString, expect?}")
+    expect(text).toContain("bash {command, timeoutMs?} or {script, interpreter, timeoutMs?}")
     expect(text).toContain("console.log(await ctx.call(\"bash\", {command: \"ls\"}))")
     expect(text).toContain("No imports")
     expect(text).toContain("exitCode")

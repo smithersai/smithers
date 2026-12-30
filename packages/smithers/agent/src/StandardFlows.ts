@@ -237,7 +237,8 @@ export const filesystem = (
               "Use offset and limit or an inclusive startLine and endLine pair in ascending order."
             )
           ),
-          description: "{path, offset?, limit?} returns {content, startLine, endLine, truncated}. Lines start at 1."
+          description:
+            "{path, offset?, limit?} or {path, startLine, endLine} returns {content, startLine, endLine, truncated}. Lines are 1-based and inclusive."
         },
         handler: (input, call) => {
           const { path, startLine, endLine } = input
@@ -270,7 +271,7 @@ export const filesystem = (
         flow: {
           ...declared(Edit.flow),
           description:
-            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString}. Returns the edited hunk."
+            "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString, expect?}. Set expect to the current lines to guard the edit. Returns the edited hunk."
         },
         handler: (input, call) => Edit.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
         publicError: publicRefusal,
@@ -410,7 +411,7 @@ export const shell = (
       FlowBinding.make({
         flow: {
           ...Bash.flow,
-          description: "{command} or {script, interpreter} returns {exitCode, stdout, stderr}."
+          description: "{command, timeoutMs?} or {script, interpreter, timeoutMs?} returns {exitCode, stdout, stderr}."
         },
         // Never route the coding terminal binding through Exec or Container.
         handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(

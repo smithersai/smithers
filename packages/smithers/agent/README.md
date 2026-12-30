@@ -55,6 +55,11 @@ are inclusive and start at one. The equivalent page uses `{ path, offset: 10,
 limit: 3 }`. Choose one form per call. A partial, reversed or mixed range
 fails before the file is read.
 
+For a guarded range edit, pass the same bounds and the exact text you read
+as `expect`. If those lines have changed, the edit fails before writing.
+Use `timeoutMs` on a shell call to bound a focused check, for example
+`await ctx.call("bash", { command: "npm test", timeoutMs: 30000 })`.
+
 If your host measures a live tree but cannot restore a snapshot, use
 `StandardFlows.filesystem(services, search, { mutations: "irreversible" })`.
 This keeps reads sealed while marking writes, edits and patches irreversible.

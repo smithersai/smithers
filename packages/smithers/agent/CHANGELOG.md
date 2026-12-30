@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Show inclusive read ranges, the optional `expect` guard on line edits and
+  `timeoutMs` for shell calls in the workspace tool descriptions.
+
 - Workspace reads honor an inclusive `startLine` and `endLine` pair. Previously
   these bounds were ignored and the first page was returned.
 
