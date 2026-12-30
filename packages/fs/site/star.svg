@@ -1,6 +1,0 @@
-<svg viewBox="0 0 32 32" class="star" aria-hidden="true" fill="#ffe497">
-  <path d="M16 1C19 5 20 8 18.5 13Q24 9 31 12Q29 17 21 19Q25 23 25 30Q19 29 16 23Q13 29 7 30Q7 23 11 19Q4 17 1 12Q8 9 13.5 13C12 8 13 5 16 1Z"/>
-  <path d="M16 4V17L4 13M16 17L28 13M16 17L23 27M16 17L9 27" stroke="#95712c" stroke-width="1.1" fill="none"/>
-  <path d="M16 1L20 11L31 12L22.5 19L25 30L16 24L7 30L9.5 19L1 12L12 11Z" fill="#ffdf7e" opacity=".62"/>
-  <circle cx="16" cy="17" r="2" fill="#fff8cf"/>
-</svg>

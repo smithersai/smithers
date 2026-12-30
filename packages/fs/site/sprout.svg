@@ -1,4 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="currentColor" class="product-symbol" aria-hidden="true">
-  <path d="M20 1C12 8 15 15 20 19C25 15 28 8 20 1ZM3 9C3 18 8 23 18 23C17 14 11 10 3 9ZM37 9C37 18 32 23 22 23C23 14 29 10 37 9ZM3 23C6 31 12 33 19 30C16 25 11 23 3 23ZM37 23C34 31 28 33 21 30C24 25 29 23 37 23Z"/>
-  <path d="M20 12V36M10 16L20 26L30 16M10 28Q15 28 20 32Q25 28 30 28M14 37Q20 34 26 37" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/>
-</svg>

@@ -1,4 +1,0 @@
-Add the Grove MCP server to this project in CLIENT.
-Use Streamable HTTP at https://grovefs.org/mcp and let me sign in through the browser.
-Call connect_grove with invite INVITE. Show me the code to approve in Grove, then verify with get_grove_state.
-Setup guide: https://grovefs.org/docs/mcp/

@@ -6,11 +6,9 @@
  * break without anyone noticing. A new test file needs a target whose inputs hold it and a step that selects it.
  */
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import { readdirSync, readFileSync } from "node:fs"
 import { join, posix } from "node:path"
 import { describe, it } from "node:test"
-import { fileURLToPath } from "node:url"
 import ts from "typescript"
 import * as Yaml from "yaml"
 import { releaseGates } from "../../../.smithers/flows/release/release-gates.mjs"
@@ -41,48 +39,12 @@ const fixture = /(?:^|\/)(?:__)?fixtures?(?:__)?\//
 
 const directTest = /^(?:node (?:--import[= ]\S+ )*--test|bun test|(?:pnpm (?:--dir \S+ )?exec )?vitest run) /
 
-const grove = "packages/fs/site"
-
-// Ask Playwright to resolve its own testDir, testMatch and exclusions. A
-// glob inferred from the filenames could count a spec it never collects.
-function groveSpecs() {
-  const cli = fileURLToPath(new URL("./cli.js", import.meta.resolve("playwright/package.json")))
-  const output = execFileSync(process.execPath, [
-    cli, "test", "--config", grove + "/playwright.config.mjs", "--list", "--reporter=json"
-  ], { cwd: repoRoot, encoding: "utf8", env: { ...process.env, GROVE_LIVE: "0" } })
-  const { errors, suites } = JSON.parse(output)
-  assert.deepEqual(errors, [])
-  assert.ok(suites.length > 0, "Playwright collected no Grove tests")
-  return suites.map(({ file }) => posix.join(grove, file.replaceAll("\\", "/")))
-}
-
-// Only recognize the straight-line, fail-fast wrapper. Stop on any control
-// flow, changed coverage flag or additional filter until it is reviewed.
-function groveFiles(script, collect) {
-  const lines = script.replaceAll(/\\\r?\n/g, " ").split(/\r?\n/).map((line) =>
-    line.trim().replace(/\s+/g, " ")
-  ).filter((line) => line && !line.startsWith("#"))
-  assert.deepEqual(lines, [
-    "set -euo pipefail",
-    'cd "$(dirname "$0")/../../.."',
-    "site=" + grove,
-    'node "$site/build.mjs"',
-    'node --test --experimental-test-coverage --test-coverage-include="$site/agent.mjs" ' +
-      '--test-coverage-include="$site/oauth.mjs" --test-coverage-include="$site/storage.mjs" ' +
-      '--test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 "$site"/*.test.mjs',
-    'python3 -I "$site/compare.test.py"',
-    'node --test --test-concurrency=1 "$site"/*.browser.mjs',
-    'GROVE_LIVE=0 node_modules/.bin/playwright test --config "$site/playwright.config.mjs"'
-  ], "review the Grove check script before counting the suites it launches")
-  return [grove + "/*.test.mjs", ...collect()]
-}
-
 /**
  * What the steps of a workflow run, less the jobs whose failure it ignores.
  *
  * @returns {Runs}
  */
-export const runsOf = (workflow, collect = groveSpecs) => {
+export const runsOf = (workflow) => {
   const labels = []
   const files = []
   for (const job of Object.values(workflow.jobs)) {
@@ -91,9 +53,6 @@ export const runsOf = (workflow, collect = groveSpecs) => {
       labels.push(...testLabels(command))
       if (folder === "." && command === 'node apps/mvp/scripts/factory/setup.mjs "$RUNNER_TEMP/factory-host"') {
         installed = true
-      }
-      if (folder === "." && command === "bash packages/fs/site/check.sh") {
-        files.push(...groveFiles(readFileSync(join(repoRoot, grove, "check.sh"), "utf8"), collect))
       }
       if (!directTest.test(command)) continue
       for (const word of command.split(/[\s"']+/)) {
@@ -294,29 +253,6 @@ describe("test reach", () => {
     assert.deepEqual(missing('import type { T } from "./ci.test.ts"'), [suite])
     row.inputs[1].exclude = [suite]
     assert.deepEqual(missing(run), [suite])
-  })
-
-  it("counts only the Grove suites the required wrapper runs and Playwright collects", () => {
-    const script = readFileSync(join(repoRoot, grove, "check.sh"), "utf8")
-    const run = "bash packages/fs/site/check.sh"
-    const workflow = (step) => ({ jobs: { design: { steps: [step] } } })
-    const spec = grove + "/one.spec.mjs"
-    const other = grove + "/ignored.spec.mjs"
-    const collect = () => [spec]
-    const files = [grove + "/agent.test.mjs", spec, other]
-    const selected = runsOf(workflow({ run }), collect)
-    assert.deepEqual(unreachedTests(files, [], selected), [other])
-    for (const step of [{ run, if: false }, { run, "continue-on-error": true }, { run: run + " || true" }]) {
-      assert.deepEqual(runsOf(workflow(step), collect).files, [])
-    }
-    for (const changed of [
-      script.replace("set -e", "set +e"),
-      script.replace("*.test.mjs", "agent.test.mjs"),
-      script.replace('--test-coverage-include="$site/storage.mjs"', ""),
-      script.replace("branches=100", "branches=99"),
-      script.replace("playwright test", "playwright test --list"),
-      script.replace("node --test", "exit 0\nnode --test")
-    ]) assert.throws(() => groveFiles(changed, collect), /review the Grove check script/)
   })
 
   it("counts only the Factory scripts installed before the test on the same runner", () => {
