@@ -334,6 +334,14 @@ const validatePrinted = (
       if (!quoted && /[.,;:)]$/.test(raw)) break
     }
     const where = `${file}:${line}: smthrs ${words.slice(0, 4).join(" ")}`
+    // Entry routes the printed --print shortcut to code before parsing globals.
+    // Keep the prompt bound to its option even when its text looks like a flag.
+    if (
+      words[0] === "--print" &&
+      (words.length === 2 || (words.length === 3 && words[2]!.startsWith("--plugin=")))
+    ) {
+      words.splice(0, 2, "code", "--print=" + words[1])
+    }
     // Incur extracts globals before command resolution, including flags between
     // group names. Keep their values from being mistaken for child commands.
     const tokens: Array<string> = []
@@ -382,7 +390,8 @@ const validatePrinted = (
 
 describe("complete printed command validation", () => {
   const commands = ["runs show", "runs list", "runs logs", "environment run", "environment remote run", "target"]
-  const canonical = new Map(commands.map((name) => [name, { name }]))
+  const canonical = new Map<string, Manifest["commands"][number]>(commands.map((name) => [name, { name }]))
+  canonical.set("code", { name: "code", schema: { options: { properties: { print: {}, plugin: {} } } } })
   const paths = new Set(
     commands.flatMap((name) => name.split(" ").map((_, i, words) => words.slice(0, i + 1).join(" ")))
   )
@@ -397,12 +406,16 @@ describe("complete printed command validation", () => {
       1,
       canonical,
       paths,
-      new Set(["runs", "environment", "target"]),
+      new Set(["runs", "environment", "target", "code"]),
       new Set(["status"]),
       shared.flags,
       shared.values
     )
   it.each([
+    "smthrs --pritn <prompt>",
+    "smthrs --print",
+    "smthrs --print too many words",
+    "smthrs --print <prompt> --pluggin=workspace",
     "smthrs runz list",
     "smthrs --json runz list",
     "smthrs --token-limit 100 runz list",
@@ -422,6 +435,9 @@ describe("complete printed command validation", () => {
     }
   )
   it.each([
+    "smthrs --print \"Explain this file\"",
+    "smthrs --print \"--a-prompt\"",
+    "smthrs --print \"<prompt>\" --plugin=workspace",
     "smthrs runs show run-1",
     "  smthrs         Open the terminal",
     "smthrs .",
