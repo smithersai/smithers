@@ -115,6 +115,10 @@
 
 ### Fixed
 
+- `smthrs runs export` returns `runs_changed` and removes the incomplete copy
+  if either run store changes during the transfer. Wait for work to settle
+  before exporting again.
+
 - Keep conversation history out of system instructions in Code Mode and
   the workspace plugin. Shell output and undo records stay in order.
 

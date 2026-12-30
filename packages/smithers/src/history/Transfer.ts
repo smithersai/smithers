@@ -27,7 +27,7 @@ import * as NodeDatabase from "@smthrs/database/node/NodeDatabase"
 import * as DisasterRecovery from "@smthrs/engine-store/DisasterRecovery"
 import { HostLiveness } from "@smthrs/platform-node"
 import { Ownership } from "@smthrs/run-store"
-import { Duration, Effect, Layer, Option, Schema } from "effect"
+import { Context, Duration, Effect, Layer, Option, Schema } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { createHash } from "node:crypto"
 import {
@@ -152,6 +152,17 @@ const host = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer)
 /** A project's stores are as large as its history, and every byte is hashed in chunks. */
 const maxFileSizeBytes = Number.MAX_SAFE_INTEGER
 
+// A driver can commit a step after VACUUM takes its snapshot and die before
+// the liveness probe. Compare data_version on the same read-only connection
+// across the entire copy, so that step cannot disappear from a successful export.
+const watchStore = (filename: string) =>
+  Effect.gen(function*() {
+    const sql = Context.get(yield* Layer.build(NodeDatabase.layer({ filename, readOnly: true })), SqlClient)
+    const version = sql<{ data_version: number }>`PRAGMA data_version`.pipe(Effect.map((rows) => rows[0]!.data_version))
+    const start = yield* version
+    return Effect.map(version, (current) => current === start)
+  })
+
 const snapshot = (database: string, directory: string, objectsDirectory?: string) =>
   DisasterRecovery.backup({
     directory,
@@ -188,6 +199,8 @@ export const exportRuns = (root: string, directory: string): Effect.Effect<Repor
     const hasEngine = existsSync(paths.engine)
     return yield* Effect.gen(function*() {
       mkdirSync(directory, { recursive: true, mode: 0o700 })
+      const controlStable = yield* watchStore(paths.control)
+      const engineStable = hasEngine ? yield* watchStore(paths.engine) : Effect.sync(() => !existsSync(paths.engine))
       const control = join(directory, "control")
       const engine = join(directory, "engine")
       yield* snapshot(paths.control, control)
@@ -212,6 +225,12 @@ export const exportRuns = (root: string, directory: string): Effect.Effect<Repor
         copyFileSync(join(source, file), target)
         return { file, sha256: digestOf(target) }
       })
+      if (!(yield* controlStable) || !(yield* engineStable)) {
+        return yield* Effect.fail(refused(
+          "runs_changed",
+          "The run stores changed during export. Wait for the workers to settle, then export again."
+        ))
+      }
       const unfinished = listed.map(({ runId, status }) => ({ runId, status }))
       writeFileSync(
         join(directory, manifestName),
@@ -240,6 +259,7 @@ export const exportRuns = (root: string, directory: string): Effect.Effect<Repor
             "Cancel it here with `smthrs runs cancel <run>` so this machine cannot finish it too."
       }
     }).pipe(
+      Effect.scoped,
       Effect.onError(() => Effect.sync(() => rmSync(directory, { recursive: true, force: true }))),
       Effect.mapError(failure("export_failed", "The runs could not be exported"))
     )

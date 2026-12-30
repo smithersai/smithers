@@ -4,6 +4,7 @@
  */
 import * as ScriptedJudge from "@smthrs/agent/ScriptedJudge"
 import { Control, ControlRuntime } from "@smthrs/control"
+import * as DisasterRecovery from "@smthrs/engine-store/DisasterRecovery"
 import { Effect, Layer } from "effect"
 import { Cli } from "incur"
 import { execFile } from "node:child_process"
@@ -21,7 +22,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
-import { afterEach, expect, it } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 import { appendHistoryCommands } from "../src/cli/HistoryCommands.ts"
 import * as NodeControl from "../src/NodeControl.ts"
 import { childEnvironment } from "./support/node-child.ts"
@@ -165,13 +166,13 @@ const parkedBy = (root: string) =>
   )
 
 /** Makes the stores say what they would after the run was driven on a machine this one cannot see. */
-const drivenElsewhere = (root: string) =>
+const drivenElsewhere = (root: string, name: "control" | "engine" = "control", pid = 4242) =>
   database(
     root,
-    "control",
+    name,
     (db) =>
       db.prepare("UPDATE flows_runs SET state_json = json_set(state_json, '$.parkedBy', ?)")
-        .run(JSON.stringify({ hostId: "machine-a", pid: 4242, nonce: "gone" }))
+        .run(JSON.stringify({ hostId: "machine-a", pid, nonce: "gone" }))
   )
 
 const invoke = async (root: string, ...args: ReadonlyArray<string>) => {
@@ -274,6 +275,36 @@ it("is what a plain copy lacks: the copied park waits for a process on the other
   )
   expect(receipt).toMatchObject({ handedTo: { hostId: "machine-a", pid: 4242 } })
 }, 120_000)
+
+it.each(["control", "engine"] as const)(
+  "rejects a commit to the %s store after its snapshot and permits a quiet retry",
+  async (name) => {
+    const root = checkout("changing")
+    await park(root)
+    drivenElsewhere(root)
+    const bundle = join(temporary("bundle"), "runs")
+    // Commit after the engine snapshot, before the export checks the recorded owners.
+    const backup = DisasterRecovery.backup
+    const copy = vi.spyOn(DisasterRecovery, "backup").mockImplementation((options) =>
+      backup(options).pipe(Effect.tap(() =>
+        Effect.sync(() => {
+          if (options.directory !== join(bundle, "engine")) return
+          expect(Number(drivenElsewhere(root, name, 4343).changes)).toBeGreaterThan(0)
+        })
+      ))
+    )
+    try {
+      const refused = await invoke(root, "export", bundle)
+      expect(refused.codes, refused.stdout).toEqual([1])
+      expect(refused.stdout).toContain("runs_changed")
+      expect(existsSync(bundle)).toBe(false)
+    } finally {
+      copy.mockRestore()
+    }
+    expect((await invoke(root, "export", bundle)).codes).toEqual([])
+  },
+  120_000
+)
 
 it("refuses to export a run whose process is alive, and leaves nothing behind", async () => {
   const root = checkout("live")

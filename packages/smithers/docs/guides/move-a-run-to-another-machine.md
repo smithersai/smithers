@@ -45,6 +45,7 @@ not change either rule.
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `run_active`   | A process still drives or hosts the named run. Two machines would finish it. Wait for it to settle or stop the process first. |
 | `runs_missing` | The project has no recorded runs.                                                                                             |
+| `runs_changed` | A worker committed changes during the copy. Wait for work to settle and export again.                                         |
 | `not_empty`    | The export directory already holds files.                                                                                     |
 | `runs_exist`   | The importing checkout already has runs. An import never merges two histories.                                                |
 | `not_an_export` | The directory is not a complete export.                                                                                      |
