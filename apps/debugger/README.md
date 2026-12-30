@@ -54,6 +54,12 @@ node apps/debugger/bin/smithers-debugger.mjs serve --ui
 flips it while serving. The switch is saved. With the UI off, `/` answers 404
 and every command behaves the same.
 
+When you start with the UI enabled or turn it on, the debugger checks the
+Vite build in `apps/debugger/dist/ui`. It rebuilds after changes to the UI
+sources, shared styles and components, schemas, HTML, build configuration or
+workspace lockfile. Missing or damaged assets also trigger a rebuild. If you
+edit a running UI, switch it off and back on to pick up the change.
+
 ## Connect an agent
 
 Claude Code, to the serving process:

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node bin/smithers-debugger.mjs serve --ui",
-    "check": "tsc --noEmit -p tsconfig.json",
+    "check": "vibelang -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
