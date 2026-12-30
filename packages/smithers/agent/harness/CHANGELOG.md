@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- Limit a syntax error excerpt to 80 UTF-8 bytes on each side of the parser position.
+
 - Keep source lines and command output readable when printing workspace results.
 
 - Distinguish a runtime `SyntaxError` in zembed from a compilation failure.

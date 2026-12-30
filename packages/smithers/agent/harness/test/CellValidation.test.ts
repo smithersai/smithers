@@ -158,6 +158,24 @@ describe("portable cell compiler", () => {
     )
   })
 
+  it("shows the fault on a long line without repeating the entire cell", () => {
+    const start = "  /*" + "🌿".repeat(800) + "*/ const broken = "
+    const text = start + ") /*" + "🌿".repeat(800) + "*/"
+    const result = CellValidation.validate(Cell.source(text))
+    const [reason, excerpt] = result.rejected!.message.split("\n")
+    expect(reason).toBe(`The cell did not compile — line 1, column ${start.length + 1}: Unexpected token`)
+    expect(excerpt).toMatch(/^  …🌿+\*\/ const broken = \) \/\*🌿+…$/u)
+    expect(new TextEncoder().encode(excerpt).length).toBeLessThanOrEqual(168)
+    expect(result.compiled).toBeUndefined()
+  })
+
+  it("retains the failing token and indicates which end of the source line was omitted", () => {
+    const left = CellValidation.validate(Cell.source("const value = '" + "x".repeat(4000)))
+    expect(left.rejected?.message.split("\n")[1]).toBe("  const value = '" + "x".repeat(79) + "…")
+    const right = CellValidation.validate(Cell.source("/*" + "x".repeat(4000) + "*/ )"))
+    expect(right.rejected?.message.split("\n")[1]).toBe("  …" + "x".repeat(77) + "*/ )")
+  })
+
   it("bundles and compiles in a host without Node APIs or document hooks", async () => {
     const entry = fileURLToPath(new URL("../src/CellValidation.ts", import.meta.url))
     const result = await build({

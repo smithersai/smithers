@@ -29,6 +29,7 @@ import { parse as babelParse } from "@babel/parser"
 import * as Syntax from "@babel/types"
 import { transform } from "sucrase"
 import * as Cell from "./Cell.ts"
+import * as bytes from "./internal/bytes.ts"
 
 /**
  * What the boundary learned by parsing one cell.
@@ -129,7 +130,13 @@ const located = (cell: Cell.Source, cause: unknown): string => {
   // A compiler points past the last token when the thing that is missing is a
   // closing one, so the named line is regularly blank. Quoting a blank line
   // says nothing and reads like a truncation, so it is left out.
-  const line = (text.split(/\r\n?|\n|\u2028|\u2029/)[at.line - 1] ?? "").trim()
+  const raw = text.split(/\r\n?|\n|\u2028|\u2029/)[at.line - 1] ?? ""
+  // The column counts UTF-16 units from the untrimmed start of the line.
+  const before = raw.slice(0, at.column).trimStart()
+  const after = raw.slice(at.column).trimEnd()
+  const left = bytes.tailSlice(before, 80)
+  const right = bytes.headSlice(after, 80)
+  const line = ((left === before ? "" : "…") + left + right + (right === after ? "" : "…")).trim()
   return `${position}: ${message}${line === "" ? "" : `\n  ${line}`}`
 }
 
