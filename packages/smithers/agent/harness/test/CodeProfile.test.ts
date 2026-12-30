@@ -179,6 +179,15 @@ describe("code profile", () => {
     expect(JSON.stringify(w.segments)).toContain("Keep this correction.")
   })
 
+  it("starts a new page with the result that would overflow it", () => {
+    const read = CodeMode.next(start, "read()", "a".repeat(10_000), [], true)
+    const test = CodeMode.next(read, "test()", "ReferenceError" + "x".repeat(8000), [], true)
+    expect(test.tokens.tail.value).toBeLessThanOrEqual(4096)
+    const next = CodeMode.next(test, "inspect()", "changed lines", [], true)
+    expect(JSON.stringify(next.segments)).toContain("ReferenceError")
+    expect(JSON.stringify(next.segments)).not.toContain("read()")
+  })
+
   it("bounds a rejection by bytes and keeps the print that preceded it", () => {
     const failure = new Cell.Rejected({ code: "limit_exceeded", message: "π".repeat(1025), reason: "stack" })
     expect(CodeMode.observation("before", failure)).toBe(

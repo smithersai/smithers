@@ -73,24 +73,19 @@ export const next = (
   steering: ReadonlyArray<Message>,
   recent = false
 ): ContextWindow.ContextWindow => {
-  const exchanges = recent
-    ? window.segments.filter((segment) => segment.zone === "tail" && segment.kind === "transcript")
-    : []
-  // Append until the page fills. The next cell starts a fresh page.
-  const prior = exchanges.reduce((n, segment) => n + segment.tokens.value, 0) <= 4096
-    ? exchanges
-    : []
+  const latest = ContextWindow.makeSegment({
+    kind: "transcript",
+    zone: "tail",
+    content: [Message.assistant(cell, { stopReason: "stop" }), Message.user(output)]
+  })
+  const keep = recent && window.tokens.tail.value + latest.tokens.value <= 4096
   return ContextWindow.make({
     modelId: window.modelId,
     segments: [
       ...window.segments.filter((segment) =>
-        segment.zone === "prefix" || segment.kind === "steering" || prior.includes(segment)
+        segment.zone === "prefix" || segment.kind === "steering" || (keep && segment.kind === "transcript")
       ),
-      {
-        kind: "transcript",
-        zone: "tail",
-        content: [Message.assistant(cell, { stopReason: "stop" }), Message.user(output)]
-      },
+      latest,
       ...(steering.length === 0 ? [] : [{ kind: "steering" as const, zone: "tail" as const, content: steering }])
     ]
   })

@@ -17,6 +17,14 @@ summaries stay out of the prompt. The optional workspace profile adds
 accounting and supervision. The low-level `CellTurn.teach` API retains its
 workspace default for existing hosts.
 
+When a host provides `read`, `edit` and `bash` to Qwen3.5-9B in Code Mode,
+the prompt can retain several recent cells. Before keeping older cells, the
+SDK counts the newest cell and its result against a 4,096 estimated token
+budget. If they no longer fit together, the new cell starts a fresh page.
+The latest result and user corrections always stay visible, even if they
+alone exceed that budget. Starting a page leaves bindings and durable flow
+results intact.
+
 A run of the built-in agent is a sequence of frames. One frame is:
 
 ```text
