@@ -614,9 +614,9 @@ describe("real repository CI graph tool derivation", () => {
       .sort()
     expect(playwrightJobs).toEqual([
       "factory",
-      "packages-platform-2",
+      "packages-platform-3",
       "packages-platform-4",
-      "packages-platform-6",
+      "packages-platform-5",
       "packages-platform-7",
       "packages-platform-8",
       "repository",
@@ -625,7 +625,7 @@ describe("real repository CI graph tool derivation", () => {
     ])
     expect(stepRun(jobs["factory"]!, "Install Playwright browsers")).toContain("'chromium'")
     // ui-styleguide:unitTests launches Chromium to verify the CSS cascade.
-    expect(stepRun(jobs["packages-platform-2"]!, "Install Playwright browsers")).toContain("'chromium'")
+    expect(stepRun(jobs["packages-platform-3"]!, "Install Playwright browsers")).toContain("'chromium'")
     const webkitJobs = playwrightJobs.filter((id) =>
       stepRun(jobs[id]!, "Install Playwright browsers").includes("'webkit'")
     )
@@ -675,6 +675,7 @@ describe("real repository CI graph tool derivation", () => {
       .sort()
     expect(postgresJobs).toEqual([
       "packages-platform-3",
+      "packages-platform-4",
       "packages-platform-5",
       "packages-platform-6",
       "packages-platform-8",
@@ -689,6 +690,7 @@ describe("real repository CI graph tool derivation", () => {
       .sort()
     expect(dockerJobs).toEqual([
       "packages-platform",
+      "packages-platform-3",
       "packages-platform-4",
       "packages-platform-5",
       "packages-platform-6",
@@ -733,8 +735,8 @@ describe("real repository CI graph tool derivation", () => {
     expect(stepRun(jobs["packages-platform"]!, "Install system packages")).toContain(
       "'bubblewrap' 'dbus' 'ffmpeg' 'gnome-keyring' 'libsecret-tools' 'openssh-server' 'strace'"
     )
-    expect(stepRun(jobs["packages-platform-5"]!, "Install system packages")).toContain("'bubblewrap' 'ffmpeg' 'strace'")
-    expect(stepRun(jobs["packages-platform-5"]!, "Install system packages")).not.toContain("'openssh-server'")
+    expect(stepRun(jobs["packages-platform-3"]!, "Install system packages")).toContain("'bubblewrap' 'ffmpeg' 'strace'")
+    expect(stepRun(jobs["packages-platform-3"]!, "Install system packages")).not.toContain("'openssh-server'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).toContain("'bubblewrap' 'strace'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).not.toContain("'ffmpeg'")
     expect(stepRun(jobs["packages-platform-2"]!, "Install system packages")).not.toContain("'openssh-server'")
