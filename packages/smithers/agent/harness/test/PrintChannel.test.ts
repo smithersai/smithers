@@ -396,6 +396,11 @@ describe("printChannel.render", () => {
     }
     expect(printChannel.render(command)).toBe("exitCode 1\nfirst\nsecond")
     expect(printChannel.render({ ...command, stdout: "" })).toBe("exitCode 1")
+    const stderr = "error\n  at a.js:42"
+    expect(printChannel.render({ ...command, stderr })).toBe("exitCode 1\nstdout:\nfirst\nsecond\nstderr:\n" + stderr)
+    expect(printChannel.render({ ...command, stderr, stdout: "" })).toBe("exitCode 1\nstderr:\n" + stderr)
+    expect(printChannel.render({ ...command, stderr, stderrTruncated: true })).toContain("\"stderrTruncated\":true")
+    expect(printChannel.render({ ...command, stderr, stderrDroppedBytes: 4 })).toContain("\"stderrDroppedBytes\":4")
     expect(printChannel.render({ ...command, extra: "retain" })).toContain("retain")
     expect(printChannel.render({ ...command, stdoutDroppedBytes: 4 })).toContain("\"stdoutDroppedBytes\":4")
   })

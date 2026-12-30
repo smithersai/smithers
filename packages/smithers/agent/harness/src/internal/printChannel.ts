@@ -289,10 +289,14 @@ export const render = (value: Schema.Json): string => {
   }
   // Plain command output. Keep unexpected fields, errors and truncation visible below.
   if (
-    Number.isInteger(value.exitCode) && typeof value.stdout === "string" && value.stderr === "" &&
+    Number.isInteger(value.exitCode) && typeof value.stdout === "string" && typeof value.stderr === "string" &&
     value.stderrDroppedBytes === 0 && value.stdoutDroppedBytes === 0 &&
     value.stderrTruncated === false && value.stdoutTruncated === false && Object.keys(value).length === 7
-  ) return ("exitCode " + value.exitCode + (value.stdout === "" ? "" : "\n" + value.stdout))
+  ) {
+    const output = value.stdout === "" ? "" : (value.stderr === "" ? "\n" : "\nstdout:\n") + value.stdout
+    const diagnostic = value.stderr === "" ? "" : "\nstderr:\n" + value.stderr
+    return "exitCode " + value.exitCode + output + diagnostic
+  }
   // Keep source text literal when a cell prints a page, a patch or command output.
   // All other fields, including truncation and failure details, stay visible.
   const fields = Number.isInteger(value.startLine) && Number.isInteger(value.endLine)

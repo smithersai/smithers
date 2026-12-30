@@ -35,6 +35,9 @@
 
 ### Fixed
 
+- Complete commands that write to stderr now show the exit code and labeled streams
+  without empty truncation fields. Partial output still includes its limits.
+
 - Count the newest cell and result before retaining earlier Qwen3.5-9B workspace exchanges. A full page now resets on the result that would overflow it.
 
 - Count identical cell rejections by their diagnostic and code. Distinct syntax errors can now be corrected within the existing frame budget.
