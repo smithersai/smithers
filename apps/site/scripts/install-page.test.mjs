@@ -26,7 +26,9 @@ const shellWords = (command) => [...command.matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|
 
 // A person can run `smthrs` with one lone session flag to continue or resume a conversation.
 // The checked help of `smthrs code` supplies the short names. UnifiedEntry.test.ts runs `smthrs -c`.
-const sessionFlags = [...read("apps/site/src/data/help/code.txt").matchAll(/^ +(--(?:continue|resume)), (-\w) /gm)]
+const codeOptions = [...read("apps/site/src/data/help/code.txt").matchAll(/^ +(--[\w-]+), (-\w) /gm)]
+const codeAliases = new Map(codeOptions.map(([, long, short]) => [short, long]))
+const sessionFlags = codeOptions.filter(([, long]) => long === "--continue" || long === "--resume")
   .flatMap(([, long, short]) => [long, short])
 
 function validateCommands(text, commands, loneFlags = []) {
@@ -39,7 +41,12 @@ function validateCommands(text, commands, loneFlags = []) {
     const rest = words.slice(shipped.name.split(" ").length)
     const positional = []
     for (let i = 0; i < rest.length; i++) {
-      const word = rest[i]
+      // A short session flag after code belongs to its schema, not the optional directory.
+      let word = rest[i]
+      if (shipped.name === "code" && /^-[^-]/.test(word)) {
+        assert.ok(codeAliases.has(word), "code has no " + word)
+        word = codeAliases.get(word)
+      }
       if (!word.startsWith("--")) { positional.push(word); continue }
       const option = word.slice(2).split("=")[0]
       const schema = shipped.schema?.options?.properties?.[option]
@@ -67,28 +74,28 @@ test("all documented CLI commands and arguments exist in the source CLI", async 
   installEffectResolution()
   const { makeCli } = await import(join(root, "packages/smithers/src/Cli.ts"))
   const cli = makeCli({ environment: { ...process.env, NO_COLOR: "1" } })
-  let output = ""
-  let status = 0
-  await cli.serve(["--llms-full", "--format", "json"], {
-    stdout: (text) => { output += text },
-    exit: (code) => { status = code }
-  })
-  assert.equal(status, 0, output)
-  const { commands } = JSON.parse(output)
+  const capture = async (args) => {
+    let output = ""
+    let status = 0
+    await cli.serve(args, {
+      stdout: (text) => { output += text },
+      exit: (code) => { status = code }
+    })
+    assert.equal(status, 0, output)
+    return output
+  }
+  const { commands } = JSON.parse(await capture(["--llms-full", "--format", "json"]))
   assert.ok(Array.isArray(commands) && commands.length > 0, "source CLI must return a command manifest")
-  // Root flags are not subcommands in the manifest; execute the documented one.
-  output = ""
-  await cli.serve(["--version"], {
-    stdout: (text) => { output += text },
-    exit: (code) => { status = code }
-  })
-  assert.equal(status, 0, output)
-  assert.ok(output.includes(JSON.parse(read("packages/smithers/package.json")).version), output)
+  // The person-facing practice command is absent from the agent manifest. Ask the source CLI for its schema.
+  const practice = { name: "try", schema: JSON.parse(await capture(["try", "--schema", "--format", "json"])) }
+  const version = await capture(["--version"])
+  assert.ok(version.includes(JSON.parse(read("packages/smithers/package.json")).version), version)
   // `tui` stays out of the agent manifest. gen-cli-data.mjs captures its schema and checks it for drift.
   const tui = JSON.parse(read("apps/site/src/data/cli-reference-extra.json")).find(({ name }) => name === "tui")
   assert.ok(tui, "the CLI reference must capture the terminal agent")
   // --version ran above, so pages may document it like any shipped command.
-  const shipped = [...commands, tui, { name: "--version" }]
+  const shipped = [...commands, tui, practice, { name: "--version" }]
+  assert.throws(() => validateCommands("`smthrs try --invented`", shipped), /has no --invented/)
   validateCommands(installation, shipped, sessionFlags)
   assert.ok(appPages.length > 0, "the app docs must have pages")
   for (const name of appPages) {
@@ -127,6 +134,15 @@ test("command guard rejects invented commands, flags and invalid positional argu
   const start = [{ name: "flow start", schema: { args: { properties: { flow: {} }, required: ["flow"] }, options: { properties: { data: { type: "string" } } } } }]
   validateCommands(`\`smthrs flow start coding --data '{"args":"run node --test. Do not commit."}'\``, start)
   assert.throws(() => validateCommands("`smthrs flow start coding --test`", start), /has no --test/)
+})
+
+test("a session flag after code leaves the directory argument available", () => {
+  const { commands } = JSON.parse(read("apps/site/src/data/cli-commands.json"))
+  validateCommands("`smthrs code project --plugin workspace -c`", commands)
+  validateCommands("`smthrs code project --plugin workspace -r`", commands)
+  validateCommands("`smthrs code -p 'Explain the failure'`", commands)
+  assert.throws(() => validateCommands("`smthrs code --plugin workspace -x`", commands), /code has no -x/)
+  assert.throws(() => validateCommands("`smthrs code -p`", commands), /needs a value/)
 })
 
 test("only one lone session flag can stand in for a command", () => {
