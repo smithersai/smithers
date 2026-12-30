@@ -216,6 +216,9 @@ export const filesystem = (
   options?: { readonly remote?: boolean | undefined; readonly mutations?: boolean | "irreversible" | undefined }
 ): FlowBinding.Source => {
   const searchServices = Context.add(services, Search.Search, search)
+  // Accept the same inclusive bounds returned by read and used by edit.
+  // Otherwise schema decoding drops them and silently reads the first page.
+  const line = Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))
   const mutating = new Set<string>([Write.flow.name, Edit.flow.name, ApplyPatch.flow.name])
   const declared = <F extends { readonly name: string; readonly effects: object }>(flow: F): F =>
     options?.remote === true || (options?.mutations === "irreversible" && mutating.has(flow.name))
@@ -226,9 +229,23 @@ export const filesystem = (
       FlowBinding.make({
         flow: {
           ...declared(Read.flow),
+          input: Schema.Struct({ ...Read.Input.fields, startLine: line, endLine: line }).check(
+            Schema.makeFilter(({ offset, limit, startLine, endLine }) =>
+              (startLine === undefined && endLine === undefined) ||
+              (offset === undefined && limit === undefined && startLine !== undefined && endLine !== undefined &&
+                startLine <= endLine) ||
+              "Use offset and limit or an inclusive startLine and endLine pair in ascending order."
+            )
+          ),
           description: "{path, offset?, limit?} returns {content, startLine, endLine, truncated}. Lines start at 1."
         },
-        handler: (input, call) => Read.run(input).pipe(Effect.provideService(Read.ReadSession, call.identity.session)),
+        handler: (input, call) => {
+          const { path, startLine, endLine } = input
+          const page = startLine !== undefined && endLine !== undefined
+            ? { path, offset: startLine, limit: endLine - startLine + 1 }
+            : input
+          return Read.run(page).pipe(Effect.provideService(Read.ReadSession, call.identity.session))
+        },
         publicError: publicRefusal,
         activity: Read.activity,
         presentation: Read.presentation

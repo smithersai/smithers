@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Workspace reads honor an inclusive `startLine` and `endLine` pair. Previously
+  these bounds were ignored and the first page was returned.
+
 - Show the return fields of list and search calls. The shell example is now a complete JavaScript cell.
 
 - Code Mode keeps the request in a user message across cells. A host that provides the shell flow also supplies an example call.

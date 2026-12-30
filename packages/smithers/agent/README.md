@@ -49,6 +49,12 @@ tokens. After four exchanges, the next request keeps the latest two if they
 fit. This gives subsequent requests a shared prefix until the window fills. Each exchange contains the cell and its explicit output or error.
 The host still controls each call.
 
+With `StandardFlows.filesystem`, a cell can read lines 10 through 12 with
+`await ctx.call("read", { path, startLine: 10, endLine: 12 })`. Both bounds
+are inclusive and start at one. The equivalent page uses `{ path, offset: 10,
+limit: 3 }`. Choose one form per call. A partial, reversed or mixed range
+fails before the file is read.
+
 If your host measures a live tree but cannot restore a snapshot, use
 `StandardFlows.filesystem(services, search, { mutations: "irreversible" })`.
 This keeps reads sealed while marking writes, edits and patches irreversible.

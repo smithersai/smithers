@@ -519,6 +519,41 @@ ctx.done(ran.ok === false ? ran.error.message : String(ran.exitCode))`]
     expect(commands).toEqual(["bun run typecheck"])
   })
 
+  it("reads inclusive line ranges without replaying a different page of the same file", async () => {
+    const filesystem = files({ "/repo/f.txt": "one\ntwo\nthree\nfour\n" })
+    const outcome = await drive(collect({
+      flows: [StandardFlows.filesystem(filesystem.services)],
+      cells: [`const path = "/repo/f.txt"
+await ctx.call("read", { path, startLine: 2, endLine: 3 })
+await ctx.call("read", { path, startLine: 4, endLine: 4 })
+await ctx.call("read", { path, offset: 1, limit: 1 })
+ctx.done("read")`]
+    }))
+    expect(outcome._tag).toBe("completed")
+    expect(firstFrameSettledCalls(eventsOf(outcome)).map((event) => event.result.value)).toMatchObject([
+      { content: "two\nthree", startLine: 2, endLine: 3 },
+      { content: "four", startLine: 4, endLine: 4 },
+      { content: "one", startLine: 1, endLine: 1 }
+    ])
+  })
+
+  it("rejects partial, reversed and mixed line ranges before returning file contents", async () => {
+    const filesystem = files({ "/repo/f.txt": "one\ntwo" })
+    const outcome = await drive(collect({
+      flows: [StandardFlows.filesystem(filesystem.services)],
+      cells: [
+        `for (const page of [{startLine: 1}, {endLine: 1}, {startLine: 2, endLine: 1}, {offset: 1, startLine: 1, endLine: 1}, {limit: 1, startLine: 1, endLine: 2}]) {
+  try { await ctx.call("read", { path: "/repo/f.txt", ...page }) } catch {}
+}
+ctx.done("checked")`
+      ]
+    }))
+    expect(outcome._tag).toBe("completed")
+    const settled = settledCalls(eventsOf(outcome))
+    expect(settled).toHaveLength(5)
+    expect(settled.every((event) => event.result.outcome === "failure")).toBe(true)
+  })
+
   it("re-reads a file a write changed inside one cell instead of replaying the sealed read", async () => {
     // A sealed call is content-addressed, and `read` is sealed: the same path
     // asked twice is one boundary. But "the same path against the tree as it
