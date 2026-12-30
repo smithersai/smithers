@@ -11109,7 +11109,7 @@
         "internal/Ignore.d.ts": "bdab56e5bd3544254aede1ec76f4d8e0ee5d895a54557c5e550e1e578227df35",
         "internal/IpAddress.d.ts": "1c86d31db745324267821713accc954993305c4de3c9e66d66abae38a77e4566",
         "internal/LinearRegex.d.ts": "310990adadcc28579279a45e0345c0b9de7f1e90c784262b7f3e7c6b0085ee34",
-        "internal/Match.d.ts": "363e0f18a57948c33581463d315487044ce92b98c6e816aa5387f615145a54a4",
+        "internal/Match.d.ts": "1f77c51ed54f7ef137572d1991649b8228afc8171ae6f23048a6f8200b54ff28",
         "internal/Paths.d.ts": "178eea4ecbe6800f675c073a624fc605b4a84bebefa46e745b1a1603568082f4",
         "internal/Preserve.d.ts": "d0e267ae07f7098f5c418d97c716ce0cae9bd9ba914fd505fbdcd6cd6a35a57e",
         "internal/Prune.d.ts": "94cfe4dea0205fdfd105702f7d0e9b3da2f9de9eeeb9cc50a4db3cfed4cfa419",
