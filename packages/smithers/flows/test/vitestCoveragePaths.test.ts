@@ -65,7 +65,8 @@ const measure = (root: string, complete: boolean) => {
 it.each(["smithers", "smithers/agent", "smithers/build", "smithers/flows"])(
   "%s measures source and fails an uncovered fixture beneath package-named checkout directories",
   (name) => {
-    const checkout = realpathSync(mkdtempSync(join(tmpdir(), "coverage-anchor-")))
+    // Vitest reports long paths even when TEMP uses an 8.3 alias on Windows.
+    const checkout = realpathSync.native(mkdtempSync(join(tmpdir(), "coverage-anchor-")))
     const root = join(checkout, "review-harness/sec-gateway/sandbox/build-cli/package")
     try {
       mkdirSync(root, { recursive: true })

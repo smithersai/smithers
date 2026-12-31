@@ -13,14 +13,16 @@ import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as HostPath from "node:path"
 import * as Path from "node:path/posix"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import * as ObservedReads from "../src/internal/ObservedReads.ts"
 import * as RecordedCalls from "../src/internal/RecordedCalls.ts"
 import * as RecordStore from "../src/internal/RecordStore.ts"
 
 const temporary: Array<string> = []
 afterEach(async () => {
-  await Promise.all(temporary.splice(0).map((root) => Fs.rm(root, { recursive: true, force: true })))
+  vi.unstubAllEnvs()
+  // Remove nested fixtures before their parents.
+  for (const root of temporary.splice(0).reverse()) await Fs.rm(root, { recursive: true, force: true })
 })
 
 const directory = async (parent = Os.tmpdir()): Promise<string> => {
@@ -1821,18 +1823,49 @@ describe("measuring", () => {
 // strace prints absolute POSIX names. A drive letter looks relative in a trace and
 // a backslash starts a byte escape. Keep the host spelling for cleanup. A rooted
 // path without a drive accesses the same file on Windows only on the current drive.
-const traceDirectory = async (): Promise<string> => {
-  const parent = await Fs.realpath(Os.tmpdir())
+const traceDirectory = async (within = Os.tmpdir()): Promise<string> => {
+  const parent = await Fs.realpath(within)
   const cwd = process.cwd()
-  if (process.platform === "win32") {
-    const drive = HostPath.parse(cwd).root
-    const root = await directory(HostPath.parse(parent).root === drive ? parent : cwd)
-    const name = "/" + root.slice(drive.length).replaceAll("\\", "/")
-    expect(await Fs.realpath(name)).toBe(root)
-    return name
-  }
-  return directory(parent.includes("\\") ? cwd : parent)
+  const windows = process.platform === "win32"
+  const drive = HostPath.parse(cwd).root
+  const usable = windows ? HostPath.parse(parent).root === drive : !parent.includes("\\")
+  const root = await directory(usable ? parent : cwd)
+  // A fixture on the checkout drive must see only the Git index and ignore
+  // rules it creates itself, even when its parent belongs to a repository.
+  vi.stubEnv("GIT_CEILING_DIRECTORIES", HostPath.dirname(root))
+  if (!windows) return root
+  const name = "/" + root.slice(drive.length).replaceAll("\\", "/")
+  expect(await Fs.realpath(name)).toBe(root)
+  return name
 }
+
+it("isolates trace fixtures from the parent repository while allowing their own index", async () => {
+  const outer = await directory(process.cwd())
+  await Fs.writeFile(HostPath.join(outer, ".gitignore"), "node_modules\n")
+  expect(spawnSync("git", ["-C", outer, "init", "--quiet"]).status).toBe(0)
+  expect(ObservedReads.heldByGit(outer)(["src"])).toEqual(new Set())
+  const root = await traceDirectory(outer)
+  expect(ObservedReads.heldByGit(root)(["src"])).toBeUndefined()
+  expect(ObservedReads.ignoredByGit(root)([Path.join(root, "node_modules")])).toEqual(new Set())
+  expect(spawnSync("git", ["-C", root, "init", "--quiet"]).status).toBe(0)
+  expect(ObservedReads.heldByGit(root)(["src"])).toEqual(new Set())
+})
+
+// Linux newfstatat traces below come from a filesystem where st_nlink
+// includes each immediate subdirectory. NTFS reports 1 even after mkdir.
+// Preserve native counts where available and derive missing counts from the
+// actual tree on every read, so stale or constant counts fail the same tests.
+const traceLinks = (directory: string): ObservedReads.Io => ({
+  ...ObservedReads.defaultIo,
+  lstat: (path) => {
+    const stats = NodeFs.lstatSync(path)
+    if (path === directory && stats.isDirectory() && stats.nlink < 2) {
+      const children = NodeFs.readdirSync(path, { withFileTypes: true })
+      stats.nlink = 2 + children.filter((entry) => entry.isDirectory()).length
+    }
+    return stats
+  }
+})
 
 describe("recording what a run read", () => {
   const setup = async (held?: ReturnType<typeof ObservedReads.heldByGit>) => {
@@ -1849,7 +1882,8 @@ describe("recording what a run read", () => {
       lines: ReadonlyArray<string>,
       ignore: ReadonlyArray<string> = [],
       startedMs = Date.now() + 60_000,
-      producers: ReadonlyArray<ObservedReads.Producer> = []
+      producers: ReadonlyArray<ObservedReads.Producer> = [],
+      io?: ObservedReads.Io
     ) => {
       // The Windows fixture can live inside the checkout when TEMP is on
       // another drive. These synthetic traces have no source index of their own.
@@ -1858,6 +1892,7 @@ describe("recording what a run read", () => {
         ignore,
         startedMs,
         producers,
+        io,
         held
       })
       if ("refusal" in value) return value
@@ -1998,15 +2033,18 @@ describe("recording what a run read", () => {
   it("holds a non-listed directory's link count and misses when a subdirectory is added or removed (u3)", async () => {
     const { record, root, rows } = await setup()
     await Fs.mkdir(Path.join(root, "nl", "s1"), { recursive: true })
-    const stored = rows(record([`100 newfstatat(AT_FDCWD<${root}>, "nl", {st_mode=S_IFDIR|0755, st_nlink=3}, 0) = 0`]))
+    const io = traceLinks(Path.join(root, "nl"))
+    const stat = `100 newfstatat(AT_FDCWD<${root}>, "nl", {st_mode=S_IFDIR|0755, st_nlink=3}, 0) = 0`
+    const stored = rows(record([stat], [], undefined, [], io))
+    const changed = () => ObservedReads.changed(stored, root, undefined, io)
     expect(stored.links).toEqual([["nl", 3, []]])
-    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+    expect(changed()).toBeUndefined()
     await Fs.mkdir(Path.join(root, "nl", "s2"))
-    expect(ObservedReads.changed(stored, root)).toBe("nl gained or lost a subdirectory")
+    expect(changed()).toBe("nl gained or lost a subdirectory")
     await Fs.rm(Path.join(root, "nl", "s2"), { recursive: true })
-    expect(ObservedReads.changed(stored, root)).toBeUndefined()
+    expect(changed()).toBeUndefined()
     await Fs.rm(Path.join(root, "nl", "s1"), { recursive: true })
-    expect(ObservedReads.changed(stored, root)).toBe("nl gained or lost a subdirectory")
+    expect(changed()).toBe("nl gained or lost a subdirectory")
   })
 
   it("takes a file the run moved into place for the run's own however the run spelled its directory", async () => {
@@ -5229,9 +5267,11 @@ describe("a tool's own notes", () => {
     const git = start(100, "/usr/bin/git", "git", "config", "core.hooksPath")
     const stat = (pid: number, path = objects) =>
       `${pid} newfstatat(AT_FDCWD, "${path}", {st_mode=S_IFDIR|0755, st_nlink=3}, 0) = 0`
+    const io = traceLinks(objects)
     const recorded = (...lines: ReadonlyArray<string>) => {
       const record = ObservedReads.record(ObservedReads.read(() => lines, root), {
         root,
+        io,
         ignore: [],
         startedMs: Date.now() + 60_000
       })
@@ -5250,7 +5290,7 @@ describe("a tool's own notes", () => {
     const opened = recorded(git, stat(100), open(100, objects, "O_RDONLY|O_DIRECTORY"))
     const listing = recorded(git, stat(100), `100 getdents64(3<${objects}>, 0x55d0 /* 3 entries */, 32768) = 80`)
     const content = recorded(git, stat(100), open(100, loose))
-    const changed = (record: ObservedReads.Record) => ObservedReads.changed(record, root)
+    const changed = (record: ObservedReads.Record) => ObservedReads.changed(record, root, undefined, io)
     await Fs.mkdir(Path.join(objects, "cd"))
     expect(changed(setup)).toBeUndefined()
     for (const record of [before, after, opened]) {

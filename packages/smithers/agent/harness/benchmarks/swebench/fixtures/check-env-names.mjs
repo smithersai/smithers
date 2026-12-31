@@ -39,7 +39,7 @@ const scripts = [
   ...readdirSync(rig).filter((name) => name.endsWith(".sh")).map((name) => join(rig, name)),
   ...readdirSync(join(rig, "lib")).filter((name) => name.endsWith(".sh")).map((name) => join(rig, "lib", name))
 ]
-assert.ok(scripts.some((path) => path.endsWith("/run-instance.sh")), "run-instance.sh is among the scripts checked")
+assert.ok(scripts.includes(join(rig, "run-instance.sh")), "run-instance.sh is among the scripts checked")
 
 const unread = []
 const exported = new Set()

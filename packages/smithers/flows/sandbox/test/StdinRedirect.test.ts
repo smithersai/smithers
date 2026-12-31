@@ -14,9 +14,9 @@ import * as CommandLine from "@smthrs/kernel/CommandLine"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative } from "node:path"
+import { join, posix } from "node:path"
 import { stdinRedirect } from "../src/internal/stdinRedirect.ts"
 import { ProviderError } from "../src/RemoteChildProcessSpawner/ProviderError.ts"
 
@@ -47,6 +47,33 @@ const recorded = (options: { readonly failWrite?: boolean; readonly workdir?: st
     }
   }
 }
+
+// Git for Windows mounts /tmp in the shell's filesystem. Use that same
+// filesystem for the checkout name, upload, command and cleanup.
+const checkout = Effect.gen(function*() {
+  const cwd = yield* Effect.acquireRelease(
+    Effect.sync(() => mkdtempSync(join(tmpdir(), "smthrs-stdin redirect-"))),
+    (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
+  )
+  const shell = (script: string, input?: Uint8Array) => {
+    const result = spawnSync("sh", ["-c", script], { cwd, input, encoding: "utf8", timeout: 5000 })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toBe("")
+    return result.stdout
+  }
+  const workdir = shell("pwd -P").trim()
+  expect(workdir).toMatch(/^\//)
+  const writeFile = (path: string, content: Uint8Array) =>
+    Effect.sync(() => {
+      shell(`mkdir -p ${CommandLine.quote(posix.dirname(path))} && cat > ${CommandLine.quote(path)}`, content)
+    })
+  const remove = (path: string) =>
+    Effect.sync(() => {
+      shell(`rm -f ${CommandLine.quote(path)} && rmdir ${CommandLine.quote(posix.dirname(path))}`)
+    })
+  return { shell, target: { workdir, writeFile, remove } }
+})
 
 describe("stdinRedirect", () => {
   it.effect.each([
@@ -82,63 +109,33 @@ describe("stdinRedirect", () => {
       { name: "a final heredoc terminator", command: "cat <<EOF\nhello\nEOF", stdout: "hello\n" }
     ]
   ) {
-    it.effect.skipIf(!existsSync("/bin/sh"))(
-      `executes a command ending with ${name}`,
-      () =>
-        Effect.scoped(Effect.gen(function*() {
-          const workdir = yield* Effect.acquireRelease(
-            Effect.sync(() => mkdtempSync(join(tmpdir(), "smthrs-stdin redirect-"))),
-            (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
-          )
-          const line = yield* stdinRedirect({
-            workdir,
-            writeFile: (path, content) =>
-              Effect.sync(() => {
-                mkdirSync(dirname(path), { recursive: true })
-                writeFileSync(path, content)
-              }),
-            remove: (path) => Effect.sync(() => rmSync(path))
-          })(command, new TextEncoder().encode("staged input\n"))
-          const result = spawnSync("/bin/sh", ["-c", line], { encoding: "utf8", timeout: 5000 })
-
-          expect(result.error).toBeUndefined()
-          expect(result.status, result.stderr).toBe(0)
-          expect(result.stderr).toBe("")
-          expect(result.stdout).toBe(stdout)
-        }))
-    )
+    it.effect(`executes a command ending with ${name}`, () =>
+      Effect.scoped(Effect.gen(function*() {
+        const { shell, target } = yield* checkout
+        const line = yield* stdinRedirect(target)(command, new TextEncoder().encode("staged input\n"))
+        expect(shell(line)).toBe(stdout)
+      })))
   }
 
   it.effect("keeps staged input outside the checkout even when removal fails", () =>
     Effect.scoped(Effect.gen(function*() {
-      const workdir = yield* Effect.acquireRelease(
-        Effect.sync(() => mkdtempSync(join(tmpdir(), "smthrs-stdin-checkout-"))),
-        (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true }))
-      )
+      const { shell, target } = yield* checkout
       const files: Array<string> = []
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          for (const file of files) rmSync(file, { force: true })
-        })
-      )
+      yield* Effect.addFinalizer(() => Effect.forEach(files, target.remove, { discard: true }))
       yield* Effect.scoped(Effect.gen(function*() {
-        const target = {
-          workdir,
-          writeFile: (path: string, content: Uint8Array) =>
-            Effect.sync(() => {
-              files.push(path)
-              mkdirSync(dirname(path), { recursive: true })
-              writeFileSync(path, content)
-            }),
+        const line = yield* stdinRedirect({
+          ...target,
+          writeFile: (path, content) => {
+            files.push(path)
+            return target.writeFile(path, content)
+          },
           remove: () => Effect.fail(new ProviderError({ code: "unknown", message: "removal failed" }))
-        }
-        const line = yield* stdinRedirect(target)("cat", new TextEncoder().encode("private input"))
-        const result = spawnSync("/bin/sh", ["-c", line], { cwd: workdir, encoding: "utf8" })
-        expect(result.status, result.stderr).toBe(0)
-        expect(result.stdout).toBe("private input")
-        expect(relative(workdir, files[0]!)).toMatch(/^\.\.\//)
+        })("cat", new TextEncoder().encode("private input"))
+        expect(shell(line)).toBe("private input")
+        expect(files).toHaveLength(1)
+        expect(posix.relative(target.workdir, files[0]!)).toMatch(/^\.\.\//)
       }))
-      expect(existsSync(files[0]!)).toBe(true)
+      expect(shell(`cat ${CommandLine.quote(files[0]!)}`)).toBe("private input")
     })))
 
   it.effect("leaves a command with no input alone", () =>

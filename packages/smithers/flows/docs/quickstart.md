@@ -67,7 +67,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 
 const workspaceRoot = resolve("workspace")
 
@@ -98,7 +98,7 @@ const implementation = ReadNote.toLayer(
   ({ path }) =>
     Effect.gen(function*() {
       const files = yield* FileSystem.FileSystem
-      return yield* Effect.orDie(files.readFileString(`${workspaceRoot}/${path}`))
+      return yield* Effect.orDie(files.readFileString(join(workspaceRoot, path)))
     }),
   { implementationVersion: "v1" }
 )
@@ -121,7 +121,7 @@ const allowWorkspaceReads = new Capability.Permission.Rule({
   effect: "allow",
   pattern: new Capability.Capability.CapabilityPattern({
     action: "fs:read",
-    resource: `${workspaceRoot}/**`
+    resource: join(workspaceRoot, "**")
   })
 })
 ```
@@ -149,7 +149,7 @@ import { NodeRuntime } from "@smthrs/platform-node"
 
 const host = NodeRuntime.layerHost(
   {
-    filename: `${workspaceRoot}/.flows/engine.db`,
+    filename: join(workspaceRoot, ".flows", "engine.db"),
     workspaceRoot,
     owner: { hostId: "quickstart" },
     rules: [allowWorkspaceReads]
@@ -256,32 +256,33 @@ export const ReadNoteFlow = Flow.make("quickstart/ReadNoteFlow", {
 })
 
 /** The registration phase: the implementation, then the flow's interpreter. */
-const flows = (workspaceRoot: string) =>
+const flows = (workspaceRoot: string, paths: Path.Path) =>
   Interpreter.layer(ReadNoteFlow)
     |> Layer.provideMerge(%, ReadNote.toLayer(effect ({ path }) => {
       // Under `layerHost`, FileSystem is the kernel's guarded host surface, not raw Node.
       const files = try FileSystem.FileSystem
-      return try orDie(files.readFileString(`${workspaceRoot}/${path}`))
+      return try orDie(files.readFileString(paths.join(workspaceRoot, path)))
     }, { implementationVersion: "v1" }))
     |> Layer.provideMerge(%, Action.layerImplementations)
 
 /** The one capability the body needs: `fs:read` under the workspace, and nothing else. */
-const allowWorkspaceReads = (workspaceRoot: string) =>
+const allowWorkspaceReads = (resource: string) =>
   new Capability.Permission.Rule({
     effect: "allow",
-    pattern: new Capability.Capability.CapabilityPattern({ action: "fs:read", resource: `${workspaceRoot}/**` })
+    pattern: new Capability.Capability.CapabilityPattern({ action: "fs:read", resource })
   })
 
 /** Stands the durable host up over `<workspaceRoot>/.flows/engine.db` and runs one execution. */
 export effect function main(workspaceRoot: string, executionId: string) {
+  const paths = try Path.Path
   const host = NodeRuntime.layerHost(
     {
-      filename: `${workspaceRoot}/.flows/engine.db`,
+      filename: paths.join(workspaceRoot, ".flows", "engine.db"),
       workspaceRoot,
       owner: { hostId: "quickstart" },
-      rules: [allowWorkspaceReads(workspaceRoot)]
+      rules: [allowWorkspaceReads(paths.join(workspaceRoot, "**"))]
     },
-    flows(workspaceRoot)
+    flows(workspaceRoot, paths)
   )
   return try scoped(Effect.provide(ReadNoteFlow.execute({ path: "note.txt" }, { executionId }), host))
 }

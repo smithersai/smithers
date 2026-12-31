@@ -79,6 +79,7 @@ const step = (name) => Action.make(name, {
 const First = step("move/first"), Second = step("move/second")
 const implement = (action) => action.toLayer(() => Effect.gen(function*() {
   if (action === Second && !existsSync(beside("may-finish"))) {
+    appendFileSync(beside("interrupted.txt"), action.name + "\\n")
     process.kill(process.pid, "SIGKILL")
     return yield* Effect.never
   }
@@ -88,7 +89,7 @@ const implement = (action) => action.toLayer(() => Effect.gen(function*() {
 export const layer = Layer.mergeAll(implement(First), implement(Second))
 export default Flow.make("steps", {
   description: "Steps", capabilities: ["fs:write:**"],
-  effects: { reads: [], writes: ["ran.txt"], mode: "expected", onConflict: "serialize", tier: "sealed" },
+  effects: { reads: [], writes: ["ran.txt", "interrupted.txt"], mode: "expected", onConflict: "serialize", tier: "sealed" },
   payload: {}, success: Schema.String,
   body: Node.capture({ v: 1 }, () => First.call({}).pipe(Node.andThen(Second.call({}))))
 })
@@ -242,18 +243,23 @@ it("finishes a run whose process died inside a step, and runs only that step", a
   const first = checkout("a", crashing)
   const { runId } = await cli(first, "up", "steps", "-d", "--data", "{}")
   const bundle = join(temporary("bundle"), "runs")
-  // Refused until the detached process has died inside the second step.
+  // A snapshot can succeed before the detached worker claims the run.
+  // Seeing ran.txt after export says nothing about what that snapshot holds.
+  // Begin the export only after the worker enters the second action.
+  const interrupted = join(first, "interrupted.txt")
+  let attempt = 0
+  while (!existsSync(interrupted) && attempt++ < 200) {
+    await new Promise((done) => setTimeout(done, 100))
+  }
+  expect(existsSync(interrupted)).toBe(true)
   let exported = await invoke(first, "export", bundle)
-  for (
-    let attempt = 0;
-    attempt < 200 && !(exported.codes.length === 0 && existsSync(join(first, "ran.txt")));
-    attempt++
-  ) {
-    rmSync(bundle, { recursive: true, force: true })
+  while (exported.codes.length > 0 && exported.stdout.includes("run_active") && attempt++ < 200) {
+    expect(existsSync(bundle)).toBe(false)
     await new Promise((done) => setTimeout(done, 100))
     exported = await invoke(first, "export", bundle)
   }
   expect(exported.codes, exported.stdout).toEqual([])
+  expect(readFileSync(interrupted, "utf8")).toBe("move/second\n")
   expect(exported.json()).toMatchObject({ unfinished: [{ runId, status: "running" }] })
 
   const second = checkout("b", crashing)

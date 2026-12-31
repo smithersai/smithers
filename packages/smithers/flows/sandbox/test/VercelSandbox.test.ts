@@ -1,9 +1,10 @@
-import { NodeChildProcessSpawner, NodeFileSystem } from "@effect/platform-node"
+import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node"
 import { afterAll, describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Logger, Path, Stream } from "effect"
+import { Effect, Layer, Logger, Stream } from "effect"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { TestClock } from "effect/testing"
+import { execFileSync } from "node:child_process"
 import {
   createReadStream,
   existsSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { isAbsolute, join } from "node:path"
+import { basename, join } from "node:path"
 import { ProviderError } from "../src/RemoteChildProcessSpawner/ProviderError.ts"
 import type { Session } from "../src/Sandbox/Session.ts"
 import * as SandboxConformance from "../src/SandboxConformance/index.ts"
@@ -44,19 +45,31 @@ type CommandFinished = Awaited<ReturnType<VendorSandbox["runCommand"]>>
 // what the provider proves here is agreement with a machine, not with a
 // script table.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "smthrs-vercel-sandbox-")))
-// The image's own working directory, which `/vercel/sandbox` is on the real
-// machine: the default `cwd` of every command and the base of relative paths.
-const home = join(root, "vercel-home")
-mkdirSync(home)
 afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-const dir = (label: string): string => mkdtempSync(join(root, `${label}-`))
+// The provider and the commands it runs use POSIX paths. Ask Git for Windows
+// for its actual mounts (including /tmp) at the boundary with Node's file APIs.
+const guestRoot = process.platform === "win32"
+  ? execFileSync("sh", ["-c", "pwd -P"], { cwd: root, encoding: "utf8" }).trimEnd()
+  : root
+const hostPath = (path: string): string => {
+  if (process.platform !== "win32") return path
+  if (path === guestRoot || path.startsWith(`${guestRoot}/`)) return join(root, path.slice(guestRoot.length))
+  return execFileSync("cygpath", ["-w", path], { encoding: "utf8" }).trimEnd()
+}
+
+// The image's own working directory, which `/vercel/sandbox` is on the real
+// machine: the default `cwd` of every command and the base of relative paths.
+const home = `${guestRoot}/vercel-home`
+mkdirSync(hostPath(home))
+
+const dir = (label: string): string => `${guestRoot}/${basename(mkdtempSync(join(root, `${label}-`)))}`
 
 const platform = Layer.provideMerge(
   NodeChildProcessSpawner.layer,
-  Layer.merge(NodeFileSystem.layer, Path.layer)
+  Layer.merge(NodeFileSystem.layer, NodePath.layer)
 )
 const local = Effect.runSync(
   Effect.gen(function*() {
@@ -82,7 +95,9 @@ const finishedRun = (
         // The sandbox image gives commands its own base environment plus the
         // caller's variables, which on this host is the process environment
         // plus the request's.
-        const child = yield* local.spawn(ChildProcess.make(file, [...args], { cwd, env: { ...env }, extendEnv: true }))
+        const child = yield* local.spawn(
+          ChildProcess.make(file, [...args], { cwd: hostPath(cwd), env: { ...env }, extendEnv: true })
+        )
         const [stdout, stderr, exitCode] = yield* Effect.all(
           [
             Stream.mkString(Stream.decodeText(child.stdout)),
@@ -165,7 +180,7 @@ const fakeSdk = (faults: Faults = {}): { readonly sdk: Sdk; readonly recorded: R
   })
   // Relative paths resolve the way the vendor documents them: "Defaults to
   // writing to /vercel/sandbox unless an absolute path is specified."
-  const resolve = (path: string): string => isAbsolute(path) ? path : join(home, path)
+  const resolve = (path: string): string => hostPath(path.startsWith("/") ? path : `${home}/${path}`)
   const instance = (machine: Machine): VendorSandbox => ({
     name: machine.name,
     vcpus: faults.hideVcpus === true ? undefined : machine.vcpus,
@@ -589,7 +604,9 @@ describe("VercelSandbox", () => {
       yield* acquired(provider, (session) =>
         Effect.gen(function*() {
           yield* output(session, "true", { stdin: encoder.encode("private input") })
-          expect(existsSync(fake.recorded.writes.at(-1)!.path)).toBe(true)
+          const staged = hostPath(fake.recorded.writes.at(-1)!.path)
+          expect(existsSync(staged)).toBe(true)
+          rmSync(staged)
           expect(warnings).toHaveLength(1)
         })).pipe(Effect.provide(Logger.layer([Logger.make((entry) => {
           if (entry.logLevel === "Warn") warnings.push(entry)
@@ -810,7 +827,7 @@ describe("VercelSandbox", () => {
           expect(yield* session.readFile(`${work}/stdin-copy.bin`)).toEqual(bytes)
           const staged = recorded.writes.find(({ path }) => path.includes("/.smthrs-stdin/"))!.path
           expect(staged.startsWith(work + "/")).toBe(false)
-          expect(existsSync(staged)).toBe(false)
+          expect(existsSync(hostPath(staged))).toBe(false)
 
           expect((yield* output(session, "mkdir -p nested/leaf")).code).toBe(0)
           expect((yield* output(session, "pwd", { cwd: "nested/leaf" })).stdout).toBe(`${work}/nested/leaf\n`)
@@ -822,7 +839,7 @@ describe("VercelSandbox", () => {
           // A path with no parent to create takes the bare write, and the
           // vendor roots it at the sandbox's own working directory.
           yield* session.writeFile("rooted.bin", new Uint8Array([42]))
-          expect(Array.from(yield* session.readFile(join(home, "rooted.bin")))).toEqual([42])
+          expect(Array.from(yield* session.readFile(`${home}/rooted.bin`))).toEqual([42])
 
           // A vendor stream may hand contents back as text chunks.
           faults.textReads = true
@@ -902,8 +919,8 @@ describe("VercelSandbox", () => {
 
       // A workspace that really cannot be created refuses the session.
       const blocked = fakeSdk()
-      const blocker = join(dir("prepare"), "blocker")
-      writeFileSync(blocker, "a file, not a directory")
+      const blocker = `${dir("prepare")}/blocker`
+      writeFileSync(hostPath(blocker), "a file, not a directory")
       const prepareFailure = yield* Effect.flip(
         acquired(VercelSandbox.make({ sdk: blocked.sdk, workdir: `${blocker}/work` }), Effect.succeed)
       )
@@ -921,7 +938,7 @@ describe("VercelSandbox", () => {
           faults.runFailure = undefined
 
           // A parent that is really a file cannot become a directory.
-          writeFileSync(join(work, "occupied"), "a file, not a directory")
+          writeFileSync(hostPath(`${work}/occupied`), "a file, not a directory")
           const directoryFailure = yield* Effect.flip(
             session.writeFile(`${work}/occupied/child`, new Uint8Array([1]))
           )
@@ -935,8 +952,8 @@ describe("VercelSandbox", () => {
             message: `vercel-sandbox: could not write ${writePath}`,
             cause: faults.writeFailure
           })
-          expect(existsSync(join(work, "upload"))).toBe(true)
-          expect(existsSync(writePath)).toBe(false)
+          expect(existsSync(hostPath(`${work}/upload`))).toBe(true)
+          expect(existsSync(hostPath(writePath))).toBe(false)
           faults.writeFailure = undefined
 
           faults.readFailure = new Error("read refused")
@@ -945,8 +962,8 @@ describe("VercelSandbox", () => {
           faults.readFailure = undefined
 
           // Partial bytes must not turn a stream failure into a successful read.
-          const readPath = join(work, "stream.bin")
-          writeFileSync(readPath, "content")
+          const readPath = `${work}/stream.bin`
+          writeFileSync(hostPath(readPath), "content")
           faults.readStreamFailure = new Error("stream interrupted")
           const streamFailure = yield* Effect.flip(session.readFile(readPath))
           expect(streamFailure).toMatchObject({
