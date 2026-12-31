@@ -2370,6 +2370,10 @@
       },
       {
         "kind": "file",
+        "path": ".smithers/flows/release-support/model-transport.ts"
+      },
+      {
+        "kind": "file",
         "path": ".smithers/flows/release-support/runtime.ts"
       }
     ],
@@ -2714,6 +2718,10 @@
       {
         "kind": "file",
         "path": ".smithers/flows/coding/wiki-output.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/release-support/model-transport.ts"
       },
       {
         "kind": "file",
@@ -3121,6 +3129,10 @@
       {
         "kind": "file",
         "path": ".smithers/flows/coding/wiki-output.ts"
+      },
+      {
+        "kind": "file",
+        "path": ".smithers/flows/release-support/model-transport.ts"
       },
       {
         "kind": "file",
