@@ -1,5 +1,5 @@
 /**
- * Statistical selection for Bun. A skip is a prediction, never a cache entry.
+ * Statistical selection for Bun and Jest. A skip is a prediction, never a cache entry.
  *
  * @since 1.0.0
  */
@@ -25,6 +25,8 @@ export interface BunSelectionOptions {
   readonly at: number
   readonly cache?: BunGraphCache | undefined
   readonly syntax?: Parameters<typeof bunGraph>[2]
+  /** Passing the list from Jest uses exact suite paths and a root-level runner. */
+  readonly jestSuites?: ReadonlyArray<string> | undefined
   readonly sourceOnly?: ReadonlySet<string> | undefined
   readonly projects?: ReadonlyArray<string> | undefined
   readonly threshold?: number | undefined
@@ -43,21 +45,24 @@ const packageOf = (files: ReadonlyMap<string, string>, path: string): string => 
 }
 
 /**
- * Build one candidate per Bun test file, with its own reverse-import distance.
+ * Build one candidate per test file, with its own reverse-import distance.
  * Target identities are repository-relative paths, also used by training data.
  *
  * @category modeling
  * @since 1.0.0
  */
-export const bunChange = (
+export const fileChange = (
   options: BunSelectionOptions
 ): PendingChange & { syntaxHits: number; syntaxMisses: number } => {
-  const graph = bunGraph(options.files, options.cache, options.syntax)
+  if (options.jestSuites?.some((file) => !options.files.has(file))) {
+    throw new Error("The Jest list contains a file outside the source snapshot.")
+  }
+  const graph = bunGraph(options.files, options.cache, options.syntax, options.jestSuites)
   const affected = graph.affected(options.changed)
   const projects = options.projects && new Set(options.projects)
   const candidates: Array<CandidateTarget> = []
   for (const target of graph.tests) {
-    const project = packageOf(options.files, target)
+    const project = options.jestSuites ? "." : packageOf(options.files, target)
     if (projects && !projects.has(project)) continue
     if (options.sourceOnly?.has(project) && !target.startsWith((project === "." ? "" : project + "/") + "src/")) {
       continue
@@ -67,7 +72,7 @@ export const bunChange = (
     candidates.push({
       target,
       project,
-      rule: "bun:test",
+      rule: options.jestSuites ? "jest" : "bun:test",
       graphDistance: distance,
       impact: {
         directInputMatch: distance === 0,
@@ -104,12 +109,12 @@ export const bunChange = (
  * @category inference
  * @since 1.0.0
  */
-export const selectBunTests = (options: BunSelectionOptions) => {
+export const selectFileTests = (options: BunSelectionOptions) => {
   const threshold = options.threshold ?? 0.95
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
-    throw new RangeError("Bun selection threshold must be between 0 and 1.")
+    throw new RangeError("Test selection threshold must be between 0 and 1.")
   }
-  const change = bunChange(options)
+  const change = fileChange(options)
   const model = options.model
   const history = options.history ?? (model ? HistoryIndex.fromSummary(model.history) : new HistoryIndex())
   const decisions = change.candidates.map((candidate) => {
@@ -141,3 +146,6 @@ export const selectBunTests = (options: BunSelectionOptions) => {
     decisions
   }
 }
+
+// Preserve the original Bun API.
+export { fileChange as bunChange, selectFileTests as selectBunTests }

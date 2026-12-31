@@ -70,6 +70,37 @@ repository-relative source map and reuse a `Predictive.BunGraphCache` map.
 Record only observed file outcomes, using the candidate's path, project,
 rule, impact and graph distance. Exclude unfinished jobs at each cutoff.
 
+## Select individual Jest suites
+
+For a trusted checkout with Jest installed in the root package, let Jest
+discover the suites. Smithers uses the resulting list, including custom
+`testMatch` and ignore patterns, and scores the import graph at file level.
+
+```sh
+smithers-ci predict jest --base origin/main --run --json
+smithers-ci predict jest --base origin/main --threshold 0.95 --run --audit
+```
+
+For a preview, supply an existing list. Generating the list runs project
+configuration. The preview itself reads files without starting Jest.
+
+```sh
+node node_modules/jest/bin/jest.js --listTests --runInBand --json > .git/suites.json
+smithers-ci predict jest --base origin/main --test-list .git/suites.json --json
+```
+
+Use a fresh list from the current checkout. Paths may be absolute or
+repository-relative. The CLI accepts JavaScript and TypeScript suites and
+starts the local Jest CLI with `--runTestsByPath`, `--ci`, `--runInBand`,
+`--forceExit` and `--coverage=false`. Retain the full coverage job separately.
+A partial suite cannot establish repository-wide coverage. A test that reads a
+fixture or documentation dynamically can fail without a static import path.
+
+The same audit, model, threshold and kill switch options described for Bun
+apply. For in-process analysis use `Predictive.selectFileTests` with
+`jestSuites` set to the list of repository-relative suite paths. This keeps
+Playwright specs outside the candidate set when Jest excludes them.
+
 ## What changes in a live check
 
 In trusted Smithers workspaces, Predictive CI changes the order of ready jobs. Dependencies still run first, and normal cache rules

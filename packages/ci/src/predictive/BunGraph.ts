@@ -136,7 +136,7 @@ const resolver = (files: ReadonlyMap<string, string>) => {
 }
 
 /**
- * Index only modules reachable from Bun test files. Each query walks the
+ * Index modules reachable from Bun files or an explicit Jest suite list. Each query walks the
  * reverse edges breadth first from all changed paths, so self is at distance
  * zero and each reachable test is reported at its shortest distance. Computed
  * imports and external packages add no edges. Never use this for cache keys.
@@ -155,16 +155,19 @@ export const bunGraph = (
   persisted?: {
     readonly syntaxByFingerprint: Map<string, ModuleDependencySyntax>
     readonly contentFingerprint: (source: string) => string
-  }
+  },
+  suites?: ReadonlyArray<string>
 ): {
   readonly syntaxHits: number
   readonly syntaxMisses: number
   readonly tests: ReadonlyArray<string>
   readonly affected: (changed: ReadonlyArray<string>) => ReadonlyMap<string, number>
 } => {
-  const tests = [...files.keys()].filter((file) =>
-    /[._](?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file) && !/(?:^|\/)node_modules\//.test(file)
-  ).sort()
+  const tests = suites ?
+    [...new Set(suites)].sort() :
+    [...files.keys()].filter((file) =>
+      /[._](?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file) && !/(?:^|\/)node_modules\//.test(file)
+    ).sort()
   const { resolve, setup } = resolver(files)
   const reverse = new Map<string, Set<string>>()
   const queue = new Set(tests)
@@ -176,6 +179,7 @@ export const bunGraph = (
     if (isAnalyzableCodeFile(target)) queue.add(target)
   }
   for (const test of tests) {
+    if (suites) continue
     const config = nearest(setup, test, "bunfig.toml")
     if (!config) continue
     link(test, config.file)

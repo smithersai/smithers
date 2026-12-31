@@ -516,10 +516,11 @@ export class HistoryIndex {
     const { changeTokens, changeDirs, changeExts, changeProjects, allDocs, hasConfig, stems } = paths
     const { sameProject, maxDirPrefix, hasTest } = paths.forProject(project)
     const label = candidate.target.toLowerCase()
-    // A changed sibling test is a direct match for a suite, not for a Bun file.
-    const directTestMatch = candidate.rule === "bun:test" && candidate.impact?.unitGranularity
-      ? candidate.impact.importDistance === 0
-      : hasTest || stems.some((stem) => label.includes(stem))
+    // A changed sibling test is a direct match for a suite, not for one test file.
+    const directTestMatch =
+      (candidate.rule === "bun:test" || candidate.rule === "jest") && candidate.impact?.unitGranularity
+        ? candidate.impact.importDistance === 0
+        : hasTest || stems.some((stem) => label.includes(stem))
 
     const targetTokens = tokenizePath(`${project} ${candidate.target}`)
     const distance = candidate.graphDistance

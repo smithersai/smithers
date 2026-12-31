@@ -26,6 +26,7 @@ export interface PredictCliOptions {
   readonly criticalTargets?: ReadonlyArray<string> | undefined
   readonly maxFastRepos?: number | undefined
   readonly maxFastRuns?: number | undefined
+  readonly testList?: string | undefined
   readonly model?: string | undefined
   readonly threshold?: number | undefined
   readonly run?: boolean | undefined
@@ -86,6 +87,7 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
       "critical-targets": { type: "string" },
       "max-fast-repos": { type: "string" },
       "max-fast-runs": { type: "string" },
+      "test-list": { type: "string" },
       model: { type: "string" },
       threshold: { type: "string" },
       run: { type: "boolean" },
@@ -141,10 +143,19 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
     throw new Error("Expected --threshold to be a number between 0 and 1.")
   }
   if (
-    subcommand !== "bun" &&
+    subcommand !== "bun" && subcommand !== "jest" &&
     (values.model !== undefined || threshold !== undefined || values.run || values.audit || values["package-scripts"])
   ) {
-    throw new Error("Use --model, --run, --audit, --threshold and --package-scripts with predict bun.")
+    throw new Error("File selection flags require predict bun or predict jest.")
+  }
+  if (values["test-list"] !== undefined && subcommand !== "jest") throw new Error("Use --test-list with predict jest.")
+  if (subcommand === "jest") {
+    if (values["package-scripts"] || values.targets !== undefined) {
+      throw new Error("Jest uses its own test list. Omit --package-scripts and --targets.")
+    }
+    if (!values["test-list"] && !values.run) {
+      throw new Error("Preview with --test-list FILE from jest --listTests --json or use --run for local discovery.")
+    }
   }
   if (values.model !== undefined && (!values.model.trim() || threshold === undefined)) {
     throw new Error("Supply --model FILE with its --threshold.")
@@ -181,8 +192,9 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
     criticalTargets: splitCsv(values["critical-targets"]),
     maxFastRepos,
     maxFastRuns,
-    ...(subcommand === "bun" ?
+    ...(subcommand === "bun" || subcommand === "jest" ?
       {
+        testList: values["test-list"],
         model: values.model,
         threshold,
         run: values.run,

@@ -1,14 +1,14 @@
 /**
- * Local Bun file selection and optional independent verification.
+ * Local Bun and Jest file selection and optional independent verification.
  *
  * @since 1.0.0
  */
 
 import { execFileSync, spawn } from "node:child_process"
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
-import { join, resolve, sep } from "node:path"
+import { join, relative, resolve, sep } from "node:path"
 import { gitArguments } from "../replay/GitArguments.ts"
-import { selectBunTests } from "./BunSelection.ts"
+import { selectFileTests } from "./BunSelection.ts"
 import type { PredictCliOptions } from "./CliArgs.ts"
 import type { PredictiveConfig } from "./Contract.ts"
 import {
@@ -20,7 +20,7 @@ import {
 } from "./DependencyCache.ts"
 import { sealVerifiedModel } from "./Validate.ts"
 
-type Decision = ReturnType<typeof selectBunTests>["decisions"][number]
+type Decision = ReturnType<typeof selectFileTests>["decisions"][number]
 
 const list = (text: string) => text.split("\0").filter(Boolean)
 
@@ -33,7 +33,7 @@ const checkout = (root: string, ref: string, env: Record<string, string>) => {
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"]
     })
-  if (git("rev-parse", "--show-prefix").trim()) throw new Error("Run predict bun from the repository root.")
+  if (git("rev-parse", "--show-prefix").trim()) throw new Error("Run predictive selection from the repository root.")
   const revision = (name: string) => git("rev-parse", "--verify", "--end-of-options", name + "^{commit}").trim()
   const base = revision(ref)
   const commit = revision("HEAD")
@@ -75,7 +75,29 @@ const scripts = (files: ReadonlyMap<string, string>) => {
   return { commands, sourceOnly }
 }
 
+// Preview never evaluates project configuration. With explicit execution
+// permission Jest can discover its own suites, including custom testMatch.
+const jestBin = "node_modules/jest/bin/jest.js"
+const jestList = (root: string, env: Record<string, string>, listFile?: string) => {
+  const raw = listFile
+    ? readFileSync(resolve(root, listFile), "utf8")
+    : execFileSync(process.execPath, [jestBin, "--listTests", "--runInBand", "--json"], {
+      cwd: root,
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 60_000
+    })
+  const paths: unknown = JSON.parse(raw)
+  if (!Array.isArray(paths)) throw new Error("Expected Jest --listTests --json output.")
+  return paths.map((path: unknown) => {
+    if (typeof path !== "string") throw new Error("Expected a Jest suite path.")
+    return relative(root, resolve(root, path)).split(sep).join("/")
+  })
+}
+
 const runBatches = async (
+  jest: boolean,
   root: string,
   env: Record<string, string>,
   commands: ReadonlyMap<string, ReadonlyArray<string>> | undefined,
@@ -88,11 +110,18 @@ const runBatches = async (
   const worker = async () => {
     for (const [project, group] of projects) {
       const cwd = resolve(root, project)
-      const args = commands?.get(project) ?? ["test"]
+      const args = jest
+        ? [jestBin, "--ci", "--runInBand", "--forceExit", "--coverage=false", "--runTestsByPath"]
+        : commands?.get(project) ?? ["test"]
       const execute = async (files: Array<string>) => {
         const before = performance.now()
         const exitCode = await new Promise<number>((done, reject) => {
-          const child = spawn("bun", [...args, ...files], { cwd, env, stdio: ["ignore", 2, 2], signal })
+          const child = spawn(jest ? process.execPath : "bun", [...args, ...files], {
+            cwd,
+            env,
+            stdio: ["ignore", 2, 2],
+            signal
+          })
           child.on("error", reject)
           child.on("close", (code) => done(code ?? 1))
         })
@@ -127,7 +156,7 @@ const runBatches = async (
  * @category commands
  * @since 1.0.0
  */
-export const bunCommand = async (
+export const fileTestCommand = async (
   options: PredictCliOptions,
   directory: string,
   env: Record<string, string>,
@@ -143,6 +172,9 @@ export const bunCommand = async (
     : undefined
   if (!disabled && options.model && !model) throw new Error("Invalid predictive model.")
   const snapshot = checkout(root, options.base ?? "HEAD^", env)
+  const jest = options.subcommand === "jest"
+  const runner = jest ? "Jest" : "Bun"
+  const jestSuites = jest ? jestList(root, env, options.testList) : undefined
   const { commands, sourceOnly } = options.packageScripts
     ? scripts(snapshot.files)
     : { commands: undefined, sourceOnly: undefined }
@@ -150,12 +182,13 @@ export const bunCommand = async (
   if (commands && projects?.some((project) => !commands.has(project))) {
     throw new Error("A requested package has no supported Bun test script.")
   }
-  const cachePath = join(storeDir, "bun-imports.json")
+  const cachePath = join(storeDir, runner.toLowerCase() + "-imports.json")
   const cache = loadLiveDependencyCache(cachePath)
   const syntaxByFingerprint = cache.status === "hit" ? cache.data.syntaxByFingerprint : new Map()
   const previousSize = syntaxByFingerprint.size
-  const plan = selectBunTests({
+  const plan = selectFileTests({
     ...snapshot,
+    jestSuites,
     at: Date.now(),
     model,
     mandatory: config.mandatory,
@@ -164,7 +197,7 @@ export const bunCommand = async (
     threshold: disabled ? 0 : options.threshold,
     syntax: { syntaxByFingerprint, contentFingerprint }
   })
-  if (plan.total === 0) throw new Error("No Bun test files found in the requested packages.")
+  if (plan.total === 0) throw new Error("No " + runner + " test files found in the requested packages.")
   if (projects) {
     const found = new Set(plan.decisions.map((decision) => decision.project))
     for (const project of options.targets ?? []) {
@@ -175,7 +208,7 @@ export const bunCommand = async (
     saveLiveDependencyCache(cachePath, {
       schemaVersion: LIVE_DEPENDENCY_CACHE_SCHEMA_VERSION,
       analyzerVersion: LIVE_DEPENDENCY_ANALYZER_VERSION,
-      resolutionFingerprint: "bun",
+      resolutionFingerprint: runner.toLowerCase(),
       syntaxByFingerprint,
       edgesByPath: new Map(),
       manifestsByKey: new Map()
@@ -183,13 +216,14 @@ export const bunCommand = async (
   }
   const planningMs = performance.now() - start
   const result = options.run
-    ? await runBatches(root, env, commands, plan.decisions.filter((d) => d.run), signal)
+    ? await runBatches(jest, root, env, commands, plan.decisions.filter((d) => d.run), signal)
     : undefined
   const audit = options.audit
-    ? await runBatches(root, env, commands, plan.decisions.filter((d) => !d.run), signal)
+    ? await runBatches(jest, root, env, commands, plan.decisions.filter((d) => !d.run), signal)
     : undefined
   return {
     ...plan,
+    runner,
     base: snapshot.base,
     changed: snapshot.changed,
     disabled,

@@ -910,6 +910,7 @@ Use `smithers-ci predict --help` to see which commands your build supports.
 | `score`           | Preview the risk and suggested check order for the current change.          |
 | `impact`          | Find files, tests and targets affected by a commit.                         |
 | `bun`             | Select Bun test files and optionally run or audit the selection.            |
+| `jest`            | Run predicted Jest suites by exact path and audit the skipped suites.       |
 | `enrich`          | Add Git history and target information to past observations.                |
 | `compare`         | Compare two sets of observations in chronological order.                    |
 | `convert-gh`      | Convert archived GitHub Actions runs to observations and report exclusions. |

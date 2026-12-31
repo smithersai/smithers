@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { bunCommand } from "../../src/predictive/BunCommand.ts"
 import { selectBunTests } from "../../src/predictive/BunSelection.ts"
 import { trainPredictiveModel } from "../../src/predictive/Calibrate.ts"
 import { predict } from "../../src/predictive/Cli.vibe"
 import { parsePredictArgs } from "../../src/predictive/CliArgs.ts"
+import { fileTestCommand } from "../../src/predictive/FileTestCommand.ts"
 import { defaultPredictiveConfig } from "../../src/predictive/Rules.ts"
 import { commit, repository } from "../native/repo.ts"
 
@@ -15,7 +15,7 @@ const pass = "import {test} from \"bun:test\"; test(\"passes\", () => {})"
 const fail = "import {test} from \"bun:test\"; test(\"fails\", () => { throw new Error(\"expected\") })"
 const script = (test: string) => JSON.stringify({ scripts: { test } })
 const run = (root: string, ...args: Array<string>) =>
-  bunCommand(
+  fileTestCommand(
     parsePredictArgs(["bun", "--base", "HEAD", ...args]),
     root,
     env,
@@ -126,7 +126,7 @@ describe("predict bun", () => {
       mkdirSync(bin)
       symlinkSync(execFileSync("which", ["git"], { encoding: "utf8" }).trim(), join(bin, "git"))
       await expect(
-        bunCommand(
+        fileTestCommand(
           parsePredictArgs(["bun", "--run", "--base", "HEAD"]),
           root,
           { PATH: bin },
@@ -147,7 +147,7 @@ describe("predict bun", () => {
         Array.from({ length: 130 }, (_, i) => ["test-" + i + "x".repeat(180) + ".test.ts", pass])
       )
       commit(root, "many files", files)
-      const plan = await bunCommand(
+      const plan = await fileTestCommand(
         parsePredictArgs(["bun", "--run"]),
         root,
         env,

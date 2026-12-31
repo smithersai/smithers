@@ -10,10 +10,11 @@ FlowExecution DO                                   SandboxObject DO + container 
  settles { outcome, steps }                          egress: the package registries; nothing else
 ```
 
-## Predictive Bun tests
+## Predictive Bun and Jest tests
 
 In a trusted checkout, [predict bun](../../../../packages/ci/docs/predictive-ci.md#select-individual-bun-test-files)
-scores individual test files. The optional audit runs skipped files and reports
+and [predict jest](../../../../packages/ci/docs/predictive-ci.md#select-individual-jest-suites)
+score individual test files. The optional audit runs skipped files and reports
 a missed failure. Required checks and cache entries keep their existing meaning.
 
 ## Target dependencies
