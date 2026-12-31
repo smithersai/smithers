@@ -8,11 +8,12 @@ import type { Dir } from "node:fs"
 import type * as FsPromises from "node:fs/promises"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 /** One selected host answer to corrupt; everything else reaches the real filesystem. */
 const { fault, initialFault } = vi.hoisted(() => {
   const initialFault = () => ({
+    opened: [] as Array<FsPromises.FileHandle>,
     /** Corrupts the `failOn`th bigint `lstat` of `target`: a different inode, or not a file. */
     lstat: { target: undefined as string | undefined, failOn: 0, calls: 0, kind: "ino" as "ino" | "kind" },
     /** Answers the `failOn`th `realpath` of `target` with `result`, or rejects it with `rejection`. */
@@ -56,6 +57,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     })
   const failing = (message: string, code?: string) => async () => {
     throw code === undefined ? new Error(message) : Object.assign(new Error(message), { code })
+  }
+  // Model an error reported by close after the OS released the descriptor.
+  const failingClose = (handle: FsPromises.FileHandle, message: string) => async () => {
+    await handle.close()
+    throw new Error(message)
   }
   return {
     ...original,
@@ -114,10 +120,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         throw Object.assign(new Error(`${fault.write.refused}: temporary file refused`), { code: fault.write.refused })
       }
       const handle = await original.open(path, flags, mode)
+      fault.opened.push(handle)
       if (flags === "wx" && fault.write.kind !== undefined) {
         return fault.write.kind === "write"
           ? overridden(handle, { writeFile: failing("temporary write failed") })
-          : overridden(handle, { close: failing("temporary close failed") })
+          : overridden(handle, { close: failingClose(handle, "temporary close failed") })
       }
       if (flags === "r" && String(path) === fault.directorySync.target) {
         const overrides: Record<PropertyKey, unknown> = {}
@@ -125,14 +132,14 @@ vi.mock("node:fs/promises", async (importOriginal) => {
           overrides["sync"] = failing("directory sync unavailable", fault.directorySync.code)
         }
         if (fault.directorySync.withoutCode) overrides["sync"] = failing("directory sync failed")
-        if (fault.directorySync.closeFails) overrides["close"] = failing("directory close failed")
+        if (fault.directorySync.closeFails) overrides["close"] = failingClose(handle, "directory close failed")
         return overridden(handle, overrides)
       }
       if (String(path) === fault.read.target && fault.read.kind !== undefined) {
         if (fault.read.kind === "length") {
           return overridden(handle, { read: async () => ({ bytesRead: -1, buffer: Buffer.alloc(0) }) })
         }
-        if (fault.read.kind === "close") return overridden(handle, { close: failing("read close failed") })
+        if (fault.read.kind === "close") return overridden(handle, { close: failingClose(handle, "read close failed") })
         let stats = 0
         return overridden(handle, {
           stat: async () => {
@@ -182,6 +189,15 @@ const temporaryFilesIn = async (root: string): Promise<ReadonlyArray<string>> =>
 
 beforeEach(() => {
   Object.assign(fault, initialFault())
+})
+
+// Report leaks in the case that opened the handle, before Node's finalizer
+// can fail a later test. Clean up even when the descriptor assertion fails.
+afterEach(async () => {
+  const leaked = fault.opened.filter((handle) => handle.fd !== -1)
+  const descriptors = leaked.map((handle) => handle.fd)
+  await Promise.all(leaked.map((handle) => handle.close()))
+  expect(descriptors).toEqual([])
 })
 
 describe("Alchemy state file identity", () => {
