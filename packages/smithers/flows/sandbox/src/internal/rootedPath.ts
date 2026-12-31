@@ -4,6 +4,11 @@
  * @since 0.1.0
  */
 
+/** Drive and UNC roots identify a Windows guest independently of the caller.
+ * @internal
+ */
+export const isWindowsWorkdir = (workdir: string): boolean => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(workdir)
+
 /**
  * The one rule for a relative path a session sees: `Sandbox.fileSystem` roots
  * every file path with it and every bundled provider roots a spawn `cwd` with
@@ -23,7 +28,7 @@
 export const rootedAt = (workdir: string): (path: string) => string => {
   // Interpret separators using the guest path dialect, independently of the
   // machine driving it. A POSIX guest may legally have backslashes in a name.
-  const windows = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(workdir)
+  const windows = isWindowsWorkdir(workdir)
   const normalize = (path: string): string => windows ? path.replace(/\\/g, "/") : path
   const trimmed = normalize(workdir).replace(/\/+$/, "")
   const root = trimmed === "" ? "/" : windows && /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}/` : trimmed

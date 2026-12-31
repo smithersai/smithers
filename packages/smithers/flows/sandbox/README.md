@@ -79,6 +79,11 @@ a process handle delivered after cancellation is also stopped. The library
 catalog entry used here is `@smthrs/sandbox`.
 
 `DirectorySandbox` requires `sh` on `PATH`, including on Windows.
+Provide the native `Path` service with the host filesystem and spawner
+when building `Sandbox.layerHost` for a Windows directory. This keeps
+a new file's parent, basename and lock path consistent with the native
+path returned after creation. A POSIX guest keeps its own path rules
+even when the client runs on Windows.
 
 Opening a provider is scoped, so interruption closes the layer scope and runs
 the provider's cancellation finalizer. No `AbortSignal` crosses this seam.

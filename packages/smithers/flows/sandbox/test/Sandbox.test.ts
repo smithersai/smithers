@@ -1,3 +1,4 @@
+import { NodePath } from "@effect/platform-node"
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, FileSystem, Path, PlatformError, Stream } from "effect"
 import { ChildProcess } from "effect/process"
@@ -843,6 +844,38 @@ describe("Sandbox.layerHost", () => {
         between: "../note.txt",
         sep: "/"
       })
+    }))
+
+  it.effect("keeps Windows creation paths and existing native files at the same address", () =>
+    Effect.gen(function*() {
+      const windows = Sandbox.TestSession.make({ workdir: "C:\\agent home\\job" })
+      const path = yield* Path.Path.pipe(
+        Effect.provide(Sandbox.layerHost(windows, { session: "native-tools" })),
+        Effect.provide(NodePath.layerWin32)
+      )
+      // Write re-joins the canonical parent and the new file's basename
+      // before acquiring the same lock that Edit uses after creation.
+      const file = "C:\\agent home\\files\\note.txt"
+      expect(path.dirname(file)).toBe("C:\\agent home\\files")
+      expect(path.basename(file)).toBe("note.txt")
+      expect(path.join(path.dirname(file), path.basename(file))).toBe(file)
+      expect(path.resolve("..", "files", "note.txt")).toBe(file)
+      expect(path.relative(".", file)).toBe("..\\files\\note.txt")
+      expect(path.resolve("D:\\other", "report")).toBe("D:\\other\\report")
+      expect((yield* path.toFileUrl("note.txt")).href).toBe("file:///C:/agent%20home/job/note.txt")
+      expect(path.resolveWithin("C:\\agent home\\job", "..\\escape")._tag).toBe("None")
+    }))
+
+  it.effect("keeps a POSIX guest's literal backslashes under a Windows host", () =>
+    Effect.gen(function*() {
+      const linux = Sandbox.TestSession.make({ workdir: "/guest" })
+      const path = yield* Path.Path.pipe(
+        Effect.provide(Sandbox.layerHost(linux, { session: "linux-tools" })),
+        Effect.provide(NodePath.layerWin32)
+      )
+      expect(path.sep).toBe("/")
+      expect(path.basename("sub/a\\b")).toBe("a\\b")
+      expect(path.resolve("sub/a\\b")).toBe("/guest/sub/a\\b")
     }))
 
   it.effect("resolves relative paths under a Windows guest workdir, and names its file URLs there", () =>

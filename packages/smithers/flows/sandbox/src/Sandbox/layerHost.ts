@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import type * as Scope from "effect/Scope"
-import { rootedAt } from "../internal/rootedPath.ts"
+import { isWindowsWorkdir, rootedAt } from "../internal/rootedPath.ts"
 import { make } from "../RemoteChildProcessSpawner/layer.ts"
 import type { Provider as RemoteProvider } from "../RemoteChildProcessSpawner/Provider.ts"
 import type { ProviderError } from "../RemoteChildProcessSpawner/ProviderError.ts"
@@ -35,7 +35,7 @@ const spawnerView = (session: Session): RemoteProvider => ({
 })
 
 /**
- * POSIX paths resolved against the guest workdir rather than this process's
+ * Paths resolved against the guest workdir rather than this process's
  * directory, so a relative path means the same file to `Path` that it means
  * to the session's filesystem and processes.
  */
@@ -47,12 +47,12 @@ const guestPath = (base: Path.Path, workdir: string): Path.Path => {
     const normal = base.normalize(joined)
     return normal.length > 1 && normal.endsWith("/") && !/^[A-Za-z]:\/$/.test(normal) ? normal.slice(0, -1) : normal
   }
-  return {
+  return Path.make({
     ...base,
     resolve,
     relative: (from, to) => base.relative(resolve(from), resolve(to)),
     toFileUrl: (path) => base.toFileUrl(resolve(path))
-  }
+  })
 }
 
 /**
@@ -130,7 +130,14 @@ export const hostContext = (
   Effect.gen(function*() {
     const view = spawnerView(session)
     const spawner = yield* make(view)
-    const path = yield* Path.Path
+    // Directory-backed Windows sessions return native paths from realPath.
+    // Keep dirname, basename and join in that dialect too, so creating a file
+    // and editing it afterwards acquire the same sibling lock. A POSIX guest
+    // must still treat backslashes as literal names on a Windows host.
+    const host = yield* Effect.serviceOption(Path.Path)
+    const path = host._tag === "Some" && host.value.sep === "\\" && isWindowsWorkdir(session.workdir)
+      ? host.value
+      : yield* Effect.provide(Path.Path, Path.layer)
     return Context.make(ChildProcessSpawner, spawner).pipe(
       Context.add(FileSystem.FileSystem, fileSystem(session)),
       Context.add(Path.Path, guestPath(path, session.workdir)),
@@ -142,5 +149,4 @@ export const hostContext = (
         SandboxHealth.make(view, options.health)
       )
     )
-    // Guest paths, not host paths: sessions speak POSIX and `rootedAt` normalizes to "/".
-  }).pipe(Effect.provide(Path.layer))
+  })
