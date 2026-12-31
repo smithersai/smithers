@@ -488,7 +488,7 @@
         "internal/WaitingAnnotation.d.ts": "83b828499023445c9b66dc15ebd50e5b1092b7dedc3848ec023aaf99d890150e",
         "internal/memory/commits.d.ts": "2b2f413c2fd9565410428be86c738d3d9fce820aa411a6574b8061ded6e8acbf",
         "internal/memory/pack.d.ts": "ceb150741c16a8249d7e2d5cb28a5a418ea12a203b4536b7d4f5d964965a6ad6",
-        "internal/memory/repo.d.ts": "86d493d6dad31b7947d3b565536174a9994711bb201e0c3fade45bb0fef3d5e6",
+        "internal/memory/repo.d.ts": "5f6c1c8dd87f12ff84f7789b3d5e16be94e6d4e4128fbd073fb533a938870c44",
         "internal/memory/wiki.d.ts": "5825518d9217285f4c2b11a337c0627556b2c35f8985018cecb1e6f1b0d94519"
       }
     },
@@ -10530,7 +10530,7 @@
         "internal/microsandboxRemove.d.ts": "1afd27c2b3148978ec06c373f9aad0e9fe9b2179522c43e5605ab287d55ba0ed",
         "internal/pidDirectory.d.ts": "1ecbaa61c9f1e10736ed0b529bc727419df01636526683c5b7d235a0c2b570df",
         "internal/platformReason.d.ts": "4a4c34b1a5b62c322e536d367987c70634d95638470f7b5c219a55c8ea653530",
-        "internal/rootedPath.d.ts": "a053fb00e2ac3833ab39e69d36bc0e8142a695179b7c3b00697bda026a80a703",
+        "internal/rootedPath.d.ts": "95cb7725a9876348dbcf916bad62b900a198143e5a3dceb97fd80b083c80805c",
         "internal/sessionSlug.d.ts": "97eef2aa9d82947ddd6c3e791e30ffda14df42c1716b0f2de363d631bf64c109",
         "internal/stdinRedirect.d.ts": "128cc567175239a7d641bf34d61cfc8498f228eea0d7a9bf8935ce7a22b0fe8c",
         "internal/teardownWarning.d.ts": "fd6eed1e2cd6314c5cdc229af8795c42e147417f65a09e596f573a8a46b0d8a3",

@@ -223,6 +223,8 @@ describe("normalizePath", () => {
         "a\\b.ts",
         "a\u0000b.ts",
         "/etc/passwd",
+        "C:/outside.ts",
+        "d:drive-relative.ts",
         "../outside.ts",
         "a/../b.ts",
         "./a.ts",
@@ -237,6 +239,27 @@ describe("normalizePath", () => {
         "app/.env.local"
       ]
     ) expect(Memory.normalizePath(refused)).toBeNull()
+  })
+})
+
+describe("jj file listings", () => {
+  it("converts only native jj separators before filtering private and escaping paths", () => {
+    const listed = [
+      "src\\auth\\login.ts",
+      "docs\\guide.md",
+      "src\\.env.local",
+      ".git\\config",
+      "..\\outside.ts",
+      "D:\\outside.ts",
+      "\\\\server\\share\\file.ts",
+      ""
+    ].join("\0")
+    expect(Repo.jjPaths(listed, "\\")).toEqual(["src/auth/login.ts", "docs/guide.md"])
+    expect(Repo.jjPaths(listed, "/")).toEqual([])
+  })
+
+  it("keeps a newline in a POSIX filename inside one record", () => {
+    expect(Repo.jjPaths("src/a\nb.ts\0src/c.ts\0", "/")).toEqual(["src/a\nb.ts", "src/c.ts"])
   })
 })
 

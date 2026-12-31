@@ -124,7 +124,7 @@ const collect = <E>(stream: Stream.Stream<Uint8Array, E>) =>
  * @private
  */
 export const normalizePath = (value: string): string | null => {
-  if (value.length === 0 || value.length > 4096 || /[\\\0]/.test(value) || value.startsWith("/")) return null
+  if (value.length === 0 || value.length > 4096 || /[\\\0]/.test(value) || /^(?:\/|[a-z]:)/i.test(value)) return null
   if (!value.split("/").every((part) => part !== "" && part !== "." && part !== ".." && !/^\.(git|jj)$/i.test(part))) {
     return null
   }
@@ -197,6 +197,17 @@ export const unreadable = <A>(value: A) => (error: PlatformError.PlatformError) 
   error.reason._tag === "PermissionDenied" ? Effect.succeed(value) : absent(value)(error)
 
 /**
+ * jj displays paths relative to its working directory with native separators.
+ * Convert only these records. A backslash in user input or a POSIX filename
+ * must never turn into a directory boundary.
+ *
+ * @since 1.0.0
+ * @private
+ */
+export const jjPaths = (listed: string, separator: string): Array<string> =>
+  listed.replaceAll(separator, "/").split("\0").filter((name) => normalizePath(name) !== null)
+
+/**
  * The tracked files of `root`: jj's view of `@` under `root` when it is in a
  * jj workspace, else git's index under `root` when it is in a git repository,
  * otherwise, only outside a repository, a bounded filesystem walk that skips hidden and build directories,
@@ -214,13 +225,13 @@ export const tree = (root: string, limit: number = maxWalkFiles) =>
   Effect.gen(function*() {
     // `.` scopes the listing to `root`, and jj prints paths relative to the
     // directory it runs in, so a root below the workspace root lists no `../`.
-    const listed = yield* run("jj", ["--ignore-working-copy", "file", "list", "."], root)
-    if (listed !== undefined) return fromPaths(listed.split("\n").filter((line) => normalizePath(line) !== null))
+    const path = yield* Path.Path
+    const listed = yield* run("jj", ["--ignore-working-copy", "file", "list", "-T", 'path.display() ++ "\\0"', "."], root)
+    if (listed !== undefined) return fromPaths(jjPaths(listed, path.sep))
     // git, like jj, prints paths relative to `root` and only those below it.
     const indexed = yield* run("git", ["ls-files", "--cached", "-z"], root)
     if (indexed !== undefined) return fromPaths(indexed.split("\0").filter((line) => normalizePath(line) !== null))
     const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
     // A failed command is not proof of absence. Never replace a repository's
     // tracked listing with a walk that could expose ignored or untracked files.
     let directory = yield* fs.realPath(root).pipe(Effect.catch(unreadable(undefined)))
