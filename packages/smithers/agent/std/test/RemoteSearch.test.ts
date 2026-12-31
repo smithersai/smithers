@@ -15,10 +15,11 @@ import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platf
 import * as ChildProcessSpawner from "@smthrs/kernel/ChildProcessSpawner"
 import * as Rooted from "@smthrs/kernel/Rooted"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
+import * as ChildProcess from "effect/process/ChildProcess"
 import { execFileSync } from "node:child_process"
 import { chmodSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { delimiter, dirname, join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as PortableSearch from "../src/PortableSearch.ts"
 import * as RemoteSearch from "../src/RemoteSearch.ts"
@@ -202,6 +203,19 @@ describe("RemoteSearch when the machine cannot answer", () => {
   /** A `base64` that decodes the program as usual and answers its output with `encoded`. */
   const encodes = (encoded: string) => `if [ "$1" = -d ]; then exec ${realBase64} -d; fi\n${encoded}`
   const hostPath = process.env.PATH
+  // Resolve the launcher before isolating the peer's tools. On Windows the
+  // host needs Git's native executable path, while its scripts use /bin/sh.
+  const shell = process.platform === "win32"
+    ? execFileSync("sh", ["-c", "cygpath -aw /usr/bin/sh.exe"], { encoding: "utf8" }).trimEnd()
+    : "/bin/sh"
+  const withPath = (host: ChildProcessSpawner.ChildProcessSpawner["Service"], path: string) =>
+    ChildProcessSpawner.make((command) => {
+      if (command._tag !== "StandardCommand" || command.command !== "sh") {
+        return Effect.die("RemoteSearch must launch its bootstrap with sh")
+      }
+      const child = ChildProcess.make(shell, command.args, command.options)
+      return host.spawn(ChildProcess.setEnv(child, { PATH: path }))
+    })
 
   /** One search under `PATH`, or with the subject's spawner replaced. */
   const searched = async (
@@ -212,43 +226,48 @@ describe("RemoteSearch when the machine cannot answer", () => {
       readonly maxBytes?: number
     } = {}
   ) => {
-    process.env.PATH = options.path ?? hostPath
-    try {
-      return await Effect.runPromise(
-        Effect.gen(function*() {
-          const path = yield* Path.Path
-          const spawner = options.spawner ?? (yield* ChildProcessSpawner.ChildProcessSpawner)
-          const search = RemoteSearch.make(
-            Context.make(ChildProcessSpawner.ChildProcessSpawner, spawner).pipe(
-              Context.add(Path.Path, Rooted.path(path, spare))
-            ),
-            { maxBytes: options.maxBytes }
-          )
-          return yield* Effect.match(call(search), {
-            onSuccess: (value) => ({ value }),
-            onFailure: (error) => ({ code: error.code, message: error.message })
-          })
-        }).pipe(Effect.provide(platform))
-      )
-    } finally {
-      process.env.PATH = hostPath
-    }
+    return Effect.runPromise(
+      Effect.gen(function*() {
+        const path = yield* Path.Path
+        const host = options.spawner ?? (yield* ChildProcessSpawner.ChildProcessSpawner)
+        const spawner = options.path === undefined ? host : withPath(host, options.path)
+        const search = RemoteSearch.make(
+          Context.make(ChildProcessSpawner.ChildProcessSpawner, spawner).pipe(
+            Context.add(Path.Path, Rooted.path(path, spare))
+          ),
+          { maxBytes: options.maxBytes }
+        )
+        return yield* Effect.match(call(search), {
+          onSuccess: (value) => ({ value }),
+          onFailure: (error) => ({ code: error.code, message: error.message })
+        })
+      }).pipe(Effect.provide(platform))
+    )
   }
 
   beforeAll(() => {
     mkdirSync(join(spare, "empty"), { recursive: true })
     writeFileSync(join(spare, "big.txt"), "needle and more than eight bytes\n")
-    symlinkSync("/bin/sh", join(tools("bare", {}), "sh"))
-    symlinkSync("/bin/sh", join(tools("encoding", { base64: `exec ${realBase64} "$@"` }), "sh"))
+    tools("bare", {})
+    tools("encoding", { base64: `exec "${realBase64}" "$@"`, sh: `exec /bin/sh "$@"` })
   })
 
   it("names the tool the machine lacks", async () => {
     const glob_ = (search: Search.Search) => search.glob(glob({ pattern: "*" }))
-    expect(await searched(glob_, { path: join(root, "bin-bare") })).toEqual({
+    const originalPath = process.env.PATH
+    const bare = searched(glob_, { path: join(root, "bin-bare") })
+    const during = process.env.PATH
+    const [missingEncoding, missingFind] = await Promise.all([
+      bare,
+      searched(glob_, { path: join(root, "bin-encoding") })
+    ])
+    expect(during).toBe(originalPath)
+    expect(process.env.PATH).toBe(originalPath)
+    expect(missingEncoding).toEqual({
       code: "command_failed",
       message: "Could not search . on this machine: searching this machine needs base64, which it does not have"
     })
-    expect(await searched(glob_, { path: join(root, "bin-encoding") })).toEqual({
+    expect(missingFind).toEqual({
       code: "command_failed",
       message: "Could not search . on this machine: searching this machine needs find, which it does not have"
     })
@@ -263,17 +282,19 @@ describe("RemoteSearch when the machine cannot answer", () => {
     const mute = tools("mute", { tar: `if [ "$1" = -chf ]; then exit 2; else exec ${realTar} "$@"; fi` })
     const silent = tools("silent", { base64: encodes("exit 1") })
     const glob_ = (search: Search.Search) => search.glob(glob({ pattern: "*" }))
-    expect(await searched(glob_, { path: `${garbage}:${hostPath}` })).toMatchObject({
+    expect(await searched(glob_, { path: `${garbage}${delimiter}${hostPath}` })).toMatchObject({
       message: "Could not search . on this machine: the machine answered with invalid base64"
     })
-    expect(await searched(glob_, { path: `${shapeless}:${hostPath}` })).toMatchObject({
+    expect(await searched(glob_, { path: `${shapeless}${delimiter}${hostPath}` })).toMatchObject({
       message: "Could not search . on this machine: the listing came back malformed"
     })
     for (const bin of [corrupt, mute]) {
-      expect(await searched((search) => search.grep(grep({ pattern: "needle" })), { path: `${bin}:${hostPath}` }))
+      expect(
+        await searched((search) => search.grep(grep({ pattern: "needle" })), { path: `${bin}${delimiter}${hostPath}` })
+      )
         .toMatchObject({ message: "Could not search . on this machine: the files came back malformed" })
     }
-    expect(await searched(glob_, { path: `${silent}:${hostPath}` })).toMatchObject({
+    expect(await searched(glob_, { path: `${silent}${delimiter}${hostPath}` })).toMatchObject({
       message: "Could not search . on this machine: exit 1"
     })
   })
