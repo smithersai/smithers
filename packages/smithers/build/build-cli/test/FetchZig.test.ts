@@ -150,6 +150,24 @@ describe("findZig", () => {
     expect(NodeFs.readdirSync(cache)).toEqual([])
   })
 
+  it("removes its own staging directory when a verified archive fails to unpack", async () => {
+    const bytes = Buffer.from("not an xz archive")
+    const server = await serve(bytes)
+    const cache = temporary()
+    const sibling = NodeFs.mkdtempSync(Path.join(cache, name + ".fetching-"))
+    const found = findZig({
+      named: undefined,
+      onPath: missing(),
+      host: "linux-x64",
+      cache,
+      downloads: server.url,
+      archives: { "linux-x64": [name, sha256(bytes)] as const }
+    })
+    expect(found).toEqual({ problem: expect.stringContaining("tar could not unpack") })
+    expect(server.requests()).toBe(1)
+    expect(NodeFs.readdirSync(cache)).toEqual([Path.basename(sibling)])
+  })
+
   it.each([[503, 3], [404, 1]] as const)("reports HTTP %i after %i requests", async (status, attempts) => {
     const server = await serve(Buffer.alloc(0), status)
     const found = findZig({

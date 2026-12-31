@@ -31,15 +31,23 @@ describe("a repository whose CI is npm ci, then npm run lint and npm test", () =
       // The newest commit fails on purpose, and its verdict is what is compared: nothing is left out.
       const outcome = await spawn(bin, ["--commits", "5", "--no-apply-check", "--json", "--no-trial"], root)
       expect(outcome.stderr).not.toContain("reads are not observed")
+      expect(outcome.stdout.trim(), outcome.stderr).not.toBe("")
       const report = JSON.parse(outcome.stdout) as ReplayReport
       const subjects = git(root, "log", "--reverse", "--format=%H %s", "-5").trim().split("\n")
-      const normal = (subject: string) => {
+      const replay = (subject: string) => {
         const hash = subjects.find((line) => line.endsWith(` ${subject}`))?.split(" ")[0]
-        const replayed = report.commits.find((entry) => entry.commit === hash)
+        return report.commits.find((entry) => entry.commit === hash)
+      }
+      const hits = (subject: string) => {
+        const run = replay(subject)?.normal
+        const reasons = run?.notReused?.map(({ step, reason, kept }) => ({ step, reason, kept }))
+        return expect(run?.counts.hit, `${subject}: ${JSON.stringify(reasons ?? [])}`)
+      }
+      const normal = (subject: string) => {
+        const replayed = replay(subject)
         const counts = replayed?.normal?.counts
         return {
           baseline: replayed?.baseline.ok,
-          hit: counts?.hit,
           failed: counts?.failed,
           // Every step ran, was answered from the cache or failed.
           steps: counts === undefined ? undefined : counts.hit + counts.ran + counts.failed + counts.skipped,
@@ -50,10 +58,7 @@ describe("a repository whose CI is npm ci, then npm run lint and npm test", () =
       const steps = normal("lockfile").steps
       expect(steps).toBe(5)
       // The verdict, the failures and the mismatches of every commit, with the steps that ran or failed.
-      const told = (subject: string) => {
-        const { hit, ...rest } = normal(subject)
-        return { subject, ...rest }
-      }
+      const told = (subject: string) => ({ subject, ...normal(subject) })
       const subjectsOf = [
         "lockfile",
         "docs only",
@@ -71,15 +76,15 @@ describe("a repository whose CI is npm ci, then npm run lint and npm test", () =
         { subject: "a new test file that fails", baseline: false, failed: 1, steps, mismatches: [] }
       ])
       // The first commit has nothing to reuse.
-      expect(normal("lockfile").hit).toBe(0)
+      hits("lockfile").toBe(0)
       // No step read the docs: the lint and the tests are answered from the cache at every commit that leaves
       // their files alone, and the lint when a test file changes. An install is answered too, unless the state
       // its job's runner keeps under `/tmp` was left by an earlier commit's run or by another job: its first
       // step reads that state, and it then runs again (`.../steps gained or lost an entry`).
-      expect(normal("docs only").hit).toBeGreaterThanOrEqual(2)
-      expect(normal("break what a test imports").hit).toBeGreaterThanOrEqual(1)
-      expect(normal("repair it").hit).toBeGreaterThanOrEqual(2)
-      expect(normal("a new test file that fails").hit).toBeGreaterThanOrEqual(1)
+      hits("docs only").toBeGreaterThanOrEqual(2)
+      hits("break what a test imports").toBeGreaterThanOrEqual(1)
+      hits("repair it").toBeGreaterThanOrEqual(2)
+      hits("a new test file that fails").toBeGreaterThanOrEqual(1)
       expect(report.mismatches).toBe(0)
       expect(outcome.code).toBe(0)
     },

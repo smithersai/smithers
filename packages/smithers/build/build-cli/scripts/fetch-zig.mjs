@@ -57,13 +57,18 @@ try {
   const archive = join(staging, "archive.tar.xz")
   writeFileSync(archive, bytes)
   const unpacked = spawnSync("tar", ["-xJf", archive, "-C", staging], { encoding: "utf8" })
-  if (unpacked.status !== 0) fail(`tar could not unpack ${url}: ${(unpacked.stderr ?? unpacked.error?.message ?? "").trim()}`)
-  // zig's archive holds one directory, named as the archive is.
-  try {
-    renameSync(join(staging, basename(directory)), directory)
-  } catch (error) {
-    // Another build unpacked the same release first; its copy is the same bytes.
-    if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error
+  if (unpacked.status !== 0) {
+    // process.exit would skip the staging cleanup, including on a full disk.
+    console.error(`tar could not unpack ${url}: ${(unpacked.stderr ?? unpacked.error?.message ?? "").trim()}`)
+    process.exitCode = 1
+  } else {
+    // zig's archive holds one directory, named as the archive is.
+    try {
+      renameSync(join(staging, basename(directory)), directory)
+    } catch (error) {
+      // Another build unpacked the same release first; its copy is the same bytes.
+      if (error.code !== "ENOTEMPTY" && error.code !== "EEXIST") throw error
+    }
   }
 } finally {
   rmSync(staging, { recursive: true, force: true })
