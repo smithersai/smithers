@@ -2,7 +2,8 @@
 import { ScriptedJudge } from "@smthrs/agent"
 import { Control, ControlRuntime } from "@smthrs/control"
 import { Journal } from "@smthrs/journal"
-import { Cause, Context, Deferred, Effect, Exit, Layer } from "effect"
+import { RunStore } from "@smthrs/run-store"
+import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -97,3 +98,61 @@ it("materializes an engine outside an existing layer graph", async () => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+it("checks committed ownership at activation while a cancellation holds the control writer", async () => {
+  const root = await project()
+  try {
+    let activate: Parameters<typeof platform.runtime>[0]["canActivate"]
+    const host = NativeControl.make({
+      ...platform,
+      runtime: (options, boundary, sandbox, registrations, ...registry) => {
+        activate = options.canActivate
+        return platform.runtime(options, boundary, sandbox, registrations, ...registry)
+      }
+    })
+    const registry = host.layerRegistry(root)
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        // The embedded engine selected a different control database from the caller's default.
+        const stateRoot = join(root, "control-state")
+        const engine = yield* host.materializeEngine(host.engineDurable(root, registry, { stateRoot }))
+        const control = host.layerControl({ root, evaluator: ScriptedJudge.layer, startsRuns: false }, registry, engine)
+        yield* Effect.gen(function*() {
+          const sql = yield* SqlClient
+          const runs = yield* RunStore.RunStore
+          const owner = { hostId: "peer", pid: process.pid + 1, nonce: "active" }
+          const claim = (row: RunStore.RunRow) =>
+            Effect.gen(function*() {
+              const now = yield* Clock.currentTimeMillis
+              expect((yield* runs.claimAndOwn(row.runId, row, owner, now))._tag).toBe("Activated")
+            })
+          yield* runs.create("committed", "{}")
+          yield* runs.create("pending", "{}")
+          const committed = yield* runs.get("committed")
+          const pending = yield* runs.get("pending")
+          yield* claim(committed)
+
+          // A cancellation holding this connection can itself be waiting for
+          // the engine writer. The activation fence must read committed state
+          // without waiting for this transaction or seeing its pending claim.
+          const entered = yield* Deferred.make<void>()
+          const release = yield* Deferred.make<void>()
+          const writer = yield* Effect.forkChild(sql.withTransaction(Effect.gen(function*() {
+            yield* claim(pending)
+            yield* Deferred.succeed(entered, undefined)
+            yield* Deferred.await(release)
+          })))
+          const decisions = yield* Effect.gen(function*() {
+            yield* Deferred.await(entered)
+            return [yield* activate!(committed), yield* activate!(pending)]
+          }).pipe(Effect.timeout("5 seconds"), Effect.ensuring(Deferred.succeed(release, undefined)))
+          yield* Fiber.join(writer)
+          expect(decisions).toEqual([false, true])
+          expect(yield* activate!(pending)).toBe(false)
+        }).pipe(Effect.provide(Layer.merge(control, engine.stores)))
+      }).pipe(Effect.scoped)
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}, 30_000)

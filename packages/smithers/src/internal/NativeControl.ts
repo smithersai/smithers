@@ -295,6 +295,11 @@ export interface HostState {
     | undefined
 }
 
+// Materializing an embedded engine replaces its layers but retains its host.
+// Bind the reader to the file the engine opened, even when the caller later
+// supplies a different root. The binding lives only as long as the host.
+const controlFiles = new WeakMap<HostState, string>()
+
 /** A composition's host state before its executor registers anything. */
 const emptyHost = (): HostState => ({ catalog: undefined, revision: undefined, executor: undefined })
 
@@ -853,6 +858,10 @@ export const make = (
    */
   const databasePath = ControlDatabasePath.databasePath
 
+  const observeControl = (file: string) =>
+    Layer.mergeAll(SqlJournal.layer({ capacity: 1024, overflow: "reject" }), Layer.fresh(RunStore.layer))
+      .pipe(Layer.provideMerge(native.observe(file)), Layer.orDie)
+
   /**
    * Where the durable flow engine keeps executions, attempts, cache entries,
    * and wake state. The control plane has a separate connection and schema in
@@ -1171,6 +1180,7 @@ export const make = (
     // plane's own writes are not edits to the code a run is reading.
     const file = authority.databases?.control ?? databasePath(authority.stateRoot ?? root)
     const host = emptyHost()
+    controlFiles.set(host, file)
     const authorization = {
       authorizeLaunch: authorizeTriggerLaunch,
       principal: authority.principal ?? { id: "local", kind: "operator" },
@@ -2035,25 +2045,36 @@ export const make = (
           registry: yield* Registry.Registry,
           catalog
         })
-        const releasedChildResume = ReleasedChildResume.make({
-          engineSql,
-          engineJournal: yield* Journal.Journal,
-          controlJournal,
-          engineRuns: yield* RunStore.RunStore,
-          engineState: yield* DurableEngineState.DurableEngineState
-        })
-        const controlAffinity = ControlAffinity.make({
-          runs: yield* RunStore.RunStore.pipe(Effect.provide(engine.stores)),
-          engineRuns: yield* RunStore.RunStore,
-          canRetryReleased: releasedChildResume.canRetryReleased,
-          joining: authority?.joining,
-          claimant: { hostId: hostname(), pid: process.pid, nonce: "control-admission" }
-        })
-        // Reuse the same ownership/consent policy at the native writer fence.
-        // Catalog/module loading remains in the preflight admission below.
-        // This binding uses only captured local SQL and sameHostPidProbe:
-        // Effect.sync/process.kill(pid, 0), with no external liveness I/O.
-        activationAdmission = controlAffinity
+        const engineJournal = yield* Journal.Journal
+        const engineState = yield* DurableEngineState.DurableEngineState
+        const releasePolicy = (journal: Journal.Service) =>
+          ReleasedChildResume.make({ engineSql, engineJournal, controlJournal: journal, engineRuns, engineState })
+        const affinity = (runs: RunStore.Service, policy: ReturnType<typeof releasePolicy>) =>
+          ControlAffinity.make({
+            runs,
+            engineRuns,
+            canRetryReleased: policy.canRetryReleased,
+            joining: authority?.joining,
+            claimant: { hostId: hostname(), pid: process.pid, nonce: "control-admission" }
+          })
+        const releasedChildResume = releasePolicy(controlJournal)
+        const controlAffinity = affinity(
+          yield* RunStore.RunStore.pipe(Effect.provide(engine.stores)),
+          releasedChildResume
+        )
+
+        // Cancellation can hold the control writer while it reads the engine.
+        // Activation holds the engine writer, so neither its ownership lookup
+        // nor its release-grant lookup may queue on the control writer. Use a
+        // scoped reader of the same committed control state for both. Keep the
+        // native reads inside the activation transaction and the policy intact.
+        const reader = yield* Layer.build(observeControl(
+          controlFiles.get(engine.host) ?? options.databases?.control ?? databasePath(stateRoot)
+        ))
+        activationAdmission = affinity(
+          Context.get(reader, RunStore.RunStore),
+          releasePolicy(Context.get(reader, Journal.Journal))
+        )
         admission = (runId) =>
           routing.canExecute(workspaceRoot, runId).pipe(
             Effect.flatMap((allowed) => allowed ? controlAffinity(runId) : Effect.succeed(false)),
@@ -2642,8 +2663,7 @@ export const make = (
    */
   const layerObserve = (config: Application.Config, registry: Layer.Layer<Registry.Registry>) => {
     const stateRoot = config.stateRoot ?? config.root ?? process.cwd()
-    const stores = Layer.mergeAll(SqlJournal.layer({ capacity: 1024, overflow: "reject" }), Layer.fresh(RunStore.layer))
-      .pipe(Layer.provideMerge(native.observe(config.databases?.control ?? databasePath(stateRoot))), Layer.orDie)
+    const stores = observeControl(config.databases?.control ?? databasePath(stateRoot))
     const root = config.root ?? process.cwd()
     // The drift a reader reports is read against the flows on disk, as the
     // writer's own check reads them. With no flows here every live run of an
