@@ -71,6 +71,14 @@ process group; timeout/report refusal kills ordinary descendants in that group.
 Explicitly detached descendants need a separate lifetime owner. The Windows
 fallback kills the root only and is not qualified as descendant cleanup.
 
+The signal fixtures launch real children through both the Node and Bun
+APIs. On POSIX a child handles `SIGTERM` and exits with code 23. On Windows
+the same kill terminates the process before the handler can flush coverage.
+The parent must observe the signal and the collector must refuse the missing
+coverage without publishing a report. Two independent controls run on every
+host. A stop request over stdin must record code 23 with measured statements.
+An unhandled `SIGTERM` must leave no report.
+
 ## Counter semantics and limits
 
 Counters are Istanbul's standard counters after the declared lowering pipeline,

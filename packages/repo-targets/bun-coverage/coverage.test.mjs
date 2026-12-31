@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -302,14 +302,30 @@ describe("real Bun process collection", () => {
   })
 
   for (const mode of ["node", "bun"]) {
-    it(`preserves ${mode} child signal handling and independently records its exit`, { timeout: 20_000 }, async (t) => {
-      const root = fixture(t)
-      const result = await runCoverage({ root, sources: roster, run: join(root, "signal-run"),
-        args: [join(root, "signal-parent.ts"), mode], timeout: 15_000 })
-      assert.equal(result.status.code, 0)
-      assert.equal(result.exits.length, 2)
-      assert.ok(result.exits.some((exit) => exit.code === 23 && exit.signal == null))
-    })
+    for (const request of ["signal", "stdin", "unhandled"]) {
+      it(`preserves ${mode} child signal handling and independently records its exit (${request})`, { timeout: 20_000 }, async (t) => {
+        const root = fixture(t), run = join(root, "signal-run")
+        const execute = () => runCoverage({ root, sources: roster, run,
+          args: [join(root, "signal-parent.ts"), mode, request], timeout: 15_000 })
+        if (request === "unhandled" || (request === "signal" && process.platform === "win32")) {
+          // A real SIGTERM without a chance to flush must never produce a report.
+          // Require a successful parent, too: its own exit assertions must pass.
+          await assert.rejects(execute(), /Missing completed owning-source coverage/)
+          assert.equal(existsSync(join(run, "report")), false)
+          const exits = readdirSync(join(run, "exits")).map((file) =>
+            JSON.parse(readFileSync(join(run, "exits", file), "utf8")))
+          assert.equal(exits.length, 2)
+          assert.ok(exits.some((exit) => exit.code === 0 && exit.signal === null))
+          assert.ok(exits.some((exit) => exit.signal === "SIGTERM" && (exit.code === null || exit.code === 143)))
+        } else {
+          const result = await execute()
+          assert.equal(result.status.code, 0)
+          assert.equal(result.exits.length, 2)
+          assert.ok(result.exits.some((exit) => exit.code === 23 && exit.signal == null))
+          assert.ok(result.summary.statements.covered > 0)
+        }
+      })
+    }
   }
   it("refuses a timed-out command instead of publishing a success report", { timeout: 10_000 }, async (t) => {
     const root = fixture(t), run = join(root, "timeout-run")
@@ -317,7 +333,7 @@ describe("real Bun process collection", () => {
     await assert.rejects(runCoverage({ root, sources: roster, run,
       args: [join(root, "hold.ts")], timeout: 1_000 }), /timed out/)
     assert.equal(existsSync(join(run, "report")), false)
-    const exits = (await import("node:fs")).readdirSync(join(run, "exits"))
+    const exits = readdirSync(join(run, "exits"))
     assert.equal(exits.length, 1)
     const exit = JSON.parse(readFileSync(join(run, "exits", exits[0]), "utf8"))
     assert.equal(exit.code, null)
