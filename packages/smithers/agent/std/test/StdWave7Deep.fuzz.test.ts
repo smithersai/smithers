@@ -1,5 +1,6 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import { Fuzz } from "@smthrs/fuzz"
 import * as ChildProcessSpawner from "@smthrs/kernel/ChildProcessSpawner"
 import * as Evaluator from "@smthrs/model/Evaluator"
@@ -37,8 +38,8 @@ const assertPassed = <A, E>(report: Fuzz.Report<A, E>): void => {
 
 const realHost = Layer.mergeAll(
   NodeFileSystem.layer,
-  Path.layer,
-  Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, Path.layer))
+  NodePath.layer,
+  Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, NodePath.layer))
 )
 
 const makeTempDir = (prefix: string): string => fs.mkdtempSync(nodePath.join(os.tmpdir(), prefix))
@@ -786,7 +787,7 @@ describe("StdWave7Deep fuzz", () => {
       Effect.flip(
         Bash.run({
           mode: "unhermetic",
-          command: "printf partial-bash; sleep 5",
+          command: "printf partial-bash && sleep 5",
           timeoutMs: 150
         }).pipe(Effect.provide(realHost))
       )

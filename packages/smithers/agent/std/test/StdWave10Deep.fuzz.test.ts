@@ -37,6 +37,7 @@ import * as StdError from "../src/StdError.ts"
 import * as TestRun from "../src/TestRun.ts"
 import * as TestRunner from "../src/TestRunner.ts"
 import * as WebSearch from "../src/WebSearch.ts"
+import { nodeCommand } from "./NodeCommand.ts"
 
 const executions = Number(process.env.EFFECT_FUZZ_EXECUTIONS ?? "80")
 const fastExec = Math.max(40, Math.min(executions, 120))
@@ -549,7 +550,7 @@ describe("@smthrs/std Wave10 Deep Fuzz", () => {
                   expect(lsOut.entries.length).toBeGreaterThan(0)
                 } else if (fsMode === "test-run-base-missing-root") {
                   const runnerLayer = TestRunner.layer({
-                    command: `${process.execPath} -e "console.log('1 pass')"`
+                    command: `${nodeCommand} -e "console.log('1 pass')"`
                   })
                   const r = yield* Effect.result(
                     TestRun.run({ against: "base" }).pipe(
@@ -570,7 +571,7 @@ describe("@smthrs/std Wave10 Deep Fuzz", () => {
                   const runnerLayer = TestRunner.layer({
                     root: dir,
                     cwd: dir,
-                    command: `${process.execPath} check.mjs`
+                    command: `${nodeCommand} check.mjs`
                   })
                   const res = yield* TestRun.run({ against: "base" }).pipe(
                     Effect.provide(Layer.mergeAll(runnerLayer, Evaluator.layerUnavailable()))

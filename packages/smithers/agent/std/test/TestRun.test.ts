@@ -1,9 +1,9 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import * as ChildProcessSpawner from "@smthrs/kernel/ChildProcessSpawner"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import { Cause, Effect, Exit, Layer, Option, Sink, Stream } from "effect"
-import * as Path from "effect/Path"
 import type * as ChildProcess from "effect/process/ChildProcess"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import * as Redacted from "effect/Redacted"
@@ -17,6 +17,7 @@ import { MAX_SHELL_OUTPUT_BYTES } from "../src/internal/Text.ts"
 import * as TestRun from "../src/TestRun.ts"
 import * as TestRunner from "../src/TestRunner.ts"
 import * as TreeFingerprint from "../src/TreeFingerprint.ts"
+import { nodeCommand } from "./NodeCommand.ts"
 
 const execute = <A, E>(effect: Effect.Effect<A, E, never>) => Effect.runPromise(effect)
 
@@ -204,7 +205,7 @@ describe("TestRun", () => {
     })
   })
 
-  it.skipIf(process.platform === "win32")("names both failures of two real files that share a test name", async () => {
+  it("names both failures of two real files that share a test name", async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "test-run-names-")))
     try {
       for (const file of ["first", "second"]) {
@@ -214,8 +215,8 @@ describe("TestRun", () => {
             "test('result count', () => {\n  assert.strictEqual(3, 4)\n})\n"
         )
       }
-      const spawning = Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, Path.layer))
-      const command = `${process.execPath} --test --test-reporter=tap`
+      const spawning = Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, NodePath.layer))
+      const command = `${nodeCommand} --test --test-reporter=tap`
       const result = await execute(Effect.provide(
         TestRun.run({ selection: ["first.test.mjs", "second.test.mjs"] }),
         Layer.mergeAll(spawning, TestRunner.layer({ command, cwd }), tree)
@@ -366,7 +367,7 @@ describe("TestRun", () => {
    * the one it hung on. These run real processes on this host.
    */
   describe.skipIf(process.platform === "win32")("past its time limit", () => {
-    const spawning = Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, Path.layer))
+    const spawning = Layer.provide(NodeChildProcessSpawner.layer, Layer.merge(NodeFileSystem.layer, NodePath.layer))
     const stopped = async (command: string) => {
       const exit = await execute(
         Effect.exit(TestRun.run({})).pipe(

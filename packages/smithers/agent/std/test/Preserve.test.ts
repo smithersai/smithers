@@ -363,14 +363,18 @@ describe("bytes outside the edit", () => {
         const fs = yield* FileSystem.FileSystem
         const dir = yield* fs.makeTempDirectoryScoped()
         yield* fs.writeFileString(`${dir}/build.sh`, "a\n")
-        yield* fs.chmod(`${dir}/build.sh`, 0o755)
+        // Windows exposes the read-only attribute, not the Unix execute bits.
+        // A fresh writable file must fail this check if the move drops metadata.
+        const mode = process.platform === "win32" ? 0o444 : 0o755
+        yield* fs.chmod(`${dir}/build.sh`, mode)
+        expect((yield* fs.stat(`${dir}/build.sh`)).mode & 0o7777).toBe(mode)
         yield* ApplyPatch.run({
           input:
             `*** Begin Patch\n*** Update File: ${dir}/build.sh\n*** Move to: ${dir}/run.sh\n@@\n-a\n+b\n*** End Patch`
         })
         expect(yield* fs.readDirectory(dir)).toEqual(["run.sh"])
         expect(yield* fs.readFileString(`${dir}/run.sh`)).toBe("b\n")
-        expect((yield* fs.stat(`${dir}/run.sh`)).mode & 0o7777).toBe(0o755)
+        expect((yield* fs.stat(`${dir}/run.sh`)).mode & 0o7777).toBe(mode)
       })).pipe(Effect.provide(NodeFileSystem.layer), Effect.provide(Path.layer))
     )
   })
@@ -383,8 +387,11 @@ describe("bytes outside the edit", () => {
         const source = `${dir}/source.sh`
         const destination = `${dir}/destination.sh`
         yield* fs.writeFileString(source, original)
-        yield* fs.chmod(source, 0o750)
-        const mine = (yield* fs.stat(source)).uid
+        const mode = process.platform === "win32" ? 0o444 : 0o750
+        yield* fs.chmod(source, mode)
+        const before = yield* fs.stat(source)
+        expect(before.mode & 0o7777).toBe(mode)
+        const mine = before.uid
         // The source belongs to another user; only root could hand the new file to them.
         const faulty = {
           ...fs,
@@ -405,7 +412,7 @@ describe("bytes outside the edit", () => {
         })
         const after = yield* fs.stat(destination)
         expect(yield* fs.readFileString(destination)).toBe(replacement)
-        expect(after.mode & 0o7777).toBe(0o750)
+        expect(after.mode & 0o7777).toBe(mode)
         expect(after.uid).toEqual(mine)
         expect((yield* fs.readDirectory(dir)).sort()).toEqual(["destination.sh", "source.sh"])
       })).pipe(Effect.provide(NodeFileSystem.layer))
