@@ -91,6 +91,14 @@ const contained = (path: string): string | undefined => {
   return parts.join("/")
 }
 
+// A container can use a different path dialect from its host. Git for
+// Windows prints drive paths with slashes, Node usually uses backslashes.
+const windowsRoot = /^(?:[a-z]:[\\/]|\\\\|\/\/)/i
+
+// Keep string offsets stable so a refusal can quote the original spelling.
+const windowsKey = (value: string): string =>
+  value.replaceAll("\\", "/").replace(/[A-Z]/g, (letter) => letter.toLowerCase())
+
 type Prepared =
   | Exclude<Relocation, { readonly _tag: "Relocated" }>
   | {
@@ -101,7 +109,7 @@ type Prepared =
   }
 
 /** Validates the input and keeps the reader's normalized relative path. */
-const prepare = (flow: string, input: Schema.Json): Prepared => {
+const prepare = (flow: string, input: Schema.Json, windows = false): Prepared => {
   const rule = located[flow]
   if (rule === undefined) return { _tag: "UnsupportedFlow" }
   const record = input !== null && typeof input === "object" && !Array.isArray(input)
@@ -110,8 +118,10 @@ const prepare = (flow: string, input: Schema.Json): Prepared => {
   const declared = record[rule.field]
   if (rule.kind === "cwd" || declared === undefined) return { _tag: "Ready", rule, record, path: "" }
   if (typeof declared !== "string") return { _tag: "UnsupportedFlow" }
-  if (declared.startsWith("/")) return { _tag: "AbsolutePath", path: declared }
-  const path = contained(declared)
+  const native = windows ? declared.replaceAll("\\", "/") : declared
+  if (native.startsWith("/") || (windows && windowsRoot.test(native))) return { _tag: "AbsolutePath", path: declared }
+  if (windows && /^[a-z]:/i.test(native)) return { _tag: "OutsideTree", path: declared }
+  const path = contained(native)
   return path === undefined
     ? { _tag: "OutsideTree", path: declared }
     : { _tag: "Ready", rule, record, path }
@@ -143,9 +153,13 @@ export const precheck = (
  * store can strip without guessing.
  */
 const within = (root: string, declared: string): string | undefined => {
-  if (!declared.startsWith("/")) return contained(declared)
-  if (withoutTrailingSlash(declared) === root) return ""
-  return declared.startsWith(`${root}/`) ? contained(declared.slice(root.length + 1)) : undefined
+  const windows = windowsRoot.test(root)
+  const path = windows ? declared.replaceAll("\\", "/") : declared
+  if (!path.startsWith("/") && !(windows && /^[a-z]:/i.test(path))) return contained(path)
+  const base = withoutTrailingSlash(windows ? windowsKey(root) : root)
+  const absolute = windows ? windowsKey(path) : path
+  if (withoutTrailingSlash(absolute) === base) return ""
+  return absolute.startsWith(`${base}/`) ? contained(path.slice(base.length + 1)) : undefined
 }
 
 /** A character that continues a path, so a root inside a longer path is not that root. */
@@ -160,7 +174,11 @@ const pathCharacter = /[\w.~+@%/-]/
  * and tests the live tree. Nothing would tell the reading apart from a pinned
  * one, so such a command is refused rather than run.
  */
-const namesLiveTree = (text: string, root: string, checkout: string): string | undefined => {
+const namesLiveTree = (source: string, live: string, checkout: string): string | undefined => {
+  const windows = windowsRoot.test(live)
+  const text = windows ? windowsKey(source) : source
+  // Removing the trailing slash of a filesystem root leaves an empty prefix.
+  const root = windows ? windowsKey(live) : live || "/"
   for (let at = text.indexOf(root); at !== -1; at = text.indexOf(root, at + 1)) {
     const before = text[at - 1]
     const after = text[at + root.length]
@@ -168,7 +186,7 @@ const namesLiveTree = (text: string, root: string, checkout: string): string | u
     if (!root.endsWith("/") && after !== undefined && after !== "/" && pathCharacter.test(after)) continue
     let end = at + root.length
     while (end < text.length && pathCharacter.test(text[end]!)) end++
-    const path = text.slice(at, end)
+    const path = source.slice(at, end)
     if (within(checkout, path) === undefined) return path
   }
   return undefined
@@ -224,7 +242,7 @@ export const relocate = (
   input: Schema.Json,
   materialized: Materialized
 ): Relocation => {
-  const prepared = prepare(flow, input)
+  const prepared = prepare(flow, input, windowsRoot.test(materialized.root))
   if (prepared._tag !== "Ready") return prepared
   const { rule, record, path } = prepared
   const declared = record[rule.field]

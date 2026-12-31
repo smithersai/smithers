@@ -96,6 +96,67 @@ describe("relocate", () => {
     })
   })
 
+  it("keeps only the subdirectory of a drive-qualified Git worktree", () => {
+    const app = "D:/Apps/Work Tree"
+    const guest = `${app}/${scratch}`
+    const tree = { ...materialized, guestRoot: app, guest }
+    const relocate = (cwd: string) => Relocate.relocate("bash", { container: "task", command: "pwd", cwd }, tree)
+    for (const cwd of [app, "D:\\Apps\\Work Tree", "D:/Apps/Work Tree/"]) {
+      expect(relocate(cwd)).toMatchObject({ input: { cwd: guest } })
+    }
+    for (const cwd of [`${app}/.git`, "d:\\Apps\\Work Tree\\.git", ".\\.git"]) {
+      expect(relocate(cwd)).toMatchObject({ input: { cwd: `${guest}/.git` } })
+    }
+    for (const cwd of ["../other", "..\\other", "D:other", "C:/Apps/Work Tree/tests", `${app}-copy/tests`]) {
+      expect(relocate(cwd)).toMatchObject({ input: { cwd: guest } })
+    }
+  })
+
+  it("compares UNC working directories on the host separately from a POSIX guest", () => {
+    const root = "\\\\files\\share\\app"
+    const host = `${root}/${scratch}`
+    const tree = { ...materialized, root, host }
+    expect(Relocate.relocate("bash", { cwd: "//files/share/app/test" }, tree))
+      .toMatchObject({ input: { cwd: `${host}/test` } })
+    expect(Relocate.relocate("bash", { cwd: "\\\\other\\share\\app" }, tree))
+      .toMatchObject({ input: { cwd: host } })
+    expect(Relocate.relocate("bash", { container: "task", cwd: "tests\\literal" }, tree))
+      .toMatchObject({ input: { cwd: `${materialized.guest}/tests\\literal` } })
+  })
+
+  it("refuses a live Windows tree in commands while permitting the pinned checkout", () => {
+    const root = "D:/repo"
+    const host = `${root}/${scratch}`
+    const tree = { ...materialized, root, host }
+    for (const path of ["D:/repo/lib", "d:\\repo\\lib", `${host}/..\\lib`]) {
+      expect(Relocate.relocate("bash", { command: `cat ${path}` }, tree)).toEqual({ _tag: "OutsideTree", path })
+    }
+    expect(Relocate.relocate("bash", { command: `cat ${host}/lib` }, tree)).toMatchObject({ _tag: "Relocated" })
+  })
+
+  it("rebases Windows reader paths only when their native segments stay in the checkpoint", () => {
+    const root = "C:\\repo"
+    const tree = { ...materialized, root, host: `${root}/${scratch}` }
+    expect(Relocate.relocate("read", { path: "src\\test\\..\\file" }, tree))
+      .toEqual({ _tag: "Relocated", input: { path: `${scratch}/src/file` } })
+    for (const path of ["C:\\repo\\src", "D:/src", "\\\\server\\share", "\\src"]) {
+      expect(Relocate.relocate("read", { path }, tree)).toEqual({ _tag: "AbsolutePath", path })
+    }
+    for (const path of ["src\\..\\..\\other", "D:src"]) {
+      expect(Relocate.relocate("read", { path }, tree)).toEqual({ _tag: "OutsideTree", path })
+    }
+    expect(Relocate.relocate("read", { path: "src\\file" }, materialized))
+      .toEqual({ _tag: "Relocated", input: { path: `${scratch}/src\\file` } })
+  })
+
+  it("still refuses live paths when a mount at / lost its trailing slash", () => {
+    const tree = { ...materialized, guestRoot: "", guest: `/${scratch}` }
+    expect(Relocate.relocate("bash", { command: "cat /mod.py" }, tree))
+      .toEqual({ _tag: "OutsideTree", path: "/mod.py" })
+    expect(Relocate.relocate("bash", { command: `cat /${scratch}/mod.py` }, tree))
+      .toMatchObject({ _tag: "Relocated" })
+  })
+
   it("overrides a cwd the caller supplied, because at is where the call runs", () => {
     expect(Relocate.relocate("bash", { command: "x", cwd: "/elsewhere" }, materialized)).toEqual({
       _tag: "Relocated",

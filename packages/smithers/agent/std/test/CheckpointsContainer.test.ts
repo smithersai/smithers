@@ -25,19 +25,21 @@ import * as Container from "../src/Container.ts"
 const git = (root: string, args: ReadonlyArray<string>): string =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8" })
 
-const scratch = (prefix: string): string => realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+const scratch = (prefix: string): string => realpathSync.native(mkdtempSync(join(tmpdir(), prefix)))
 
 /** The task's repository, at one commit, as only the container sees it. */
 const repository = (): string => {
   const root = scratch("flows-container-app-")
   writeFileSync(join(root, "mod.py"), "value = 'pristine'\n")
   writeFileSync(join(root, "probe.sh"), "#!/bin/bash\ncat mod.py\n", { mode: 0o755 })
+  writeFileSync(join(root, ".gitattributes"), "*.py text eol=lf\n*.sh text eol=lf\n")
   git(root, ["init", "-q"])
   git(root, ["config", "user.email", "rig@localhost"])
   git(root, ["config", "user.name", "rig"])
   git(root, ["add", "-A"])
   git(root, ["commit", "-qm", "base"])
-  return root
+  // Use the spelling the guest's Git returns to the checkout script.
+  return git(root, ["rev-parse", "--show-toplevel"]).trimEnd()
 }
 
 const inDirectory = [
@@ -49,7 +51,8 @@ const inDirectory = [
 ].join("\n")
 
 /** Where a request to `sh` carries its script: after the deadline wrapper's seconds, or straight after `-c`. */
-const scriptIndex = (request: Container.Request): number => request.args[1]?.startsWith("d=$1") === true ? 4 : 1
+const scriptIndex = (request: Container.Request): number =>
+  request.args[2] === "sh" && /^\d+$/.test(request.args[3] ?? "") ? 4 : 1
 
 /** A container named `task` whose working directory is `workdir`. */
 const task = (workdir: string, shellPreamble = ""): Container.Container =>
@@ -153,7 +156,12 @@ describe("Checkpoints in a container with a filesystem of its own", () => {
     git(app, ["update-ref", "refs/flows/capture-base", "HEAD"])
     writeFileSync(join(app, "mod.py"), "value = 'committed later'\n")
     git(app, ["commit", "-qam", "later"])
-    const call = { mode: "unhermetic", container: "task", cwd: app, command: "pwd; cat ../mod.py" } as const
+    const call = {
+      mode: "unhermetic",
+      container: "task",
+      cwd: app,
+      command: process.platform === "win32" ? "pwd -W; cat ../mod.py" : "pwd; cat ../mod.py"
+    } as const
 
     const before = await Effect.runPromise(
       Effect.flatMap(
@@ -166,7 +174,9 @@ describe("Checkpoints in a container with a filesystem of its own", () => {
     )
 
     const [cwd, content] = before.stdout.split("\n")
-    expect(cwd).toMatch(new RegExp(`^${app}/${Checkpoints.scratchDirectory}/base-[0-9a-f-]+/\\.git$`))
+    const prefix = `${app}/${Checkpoints.scratchDirectory}/`
+    expect(cwd?.startsWith(prefix)).toBe(true)
+    expect(cwd?.slice(prefix.length)).toMatch(/^base-[0-9a-f-]+\/\.git$/)
     expect(`${content}\n`).toBe("value = 'pristine'\n")
   }, 60_000)
 
