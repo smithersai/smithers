@@ -52,7 +52,17 @@ export const publishFreshDatabaseLayer = <A, E>(
           filename === ":memory:" || filename.startsWith("file:")
         ) return open(filename)
         const fs = yield* FileSystem.FileSystem
-        if (yield* fs.exists(filename)) return open(filename)
+        // An existence probe can see a dangling directory entry. Follow it
+        // with stat before giving a create-capable adapter the final name,
+        // both here and after another publisher wins the hard-link race.
+        const published = Effect.gen(function*() {
+          if (!(yield* fs.exists(filename))) return false
+          return yield* fs.stat(filename).pipe(
+            Effect.map((info) => info.type === "File"),
+            Effect.catch((error) => error.reason._tag === "NotFound" ? Effect.succeed(false) : Effect.fail(error))
+          )
+        })
+        if (yield* published) return open(filename)
         yield* fs.makeDirectory(dirname(filename), { recursive: true, mode: 0o700 })
         yield* Effect.scoped(Effect.gen(function*() {
           const directory = yield* fs.makeTempDirectoryScoped({
@@ -68,7 +78,7 @@ export const publishFreshDatabaseLayer = <A, E>(
               ? Effect.gen(function*() {
                 // A dangling symlink is not a competing, complete store. Never
                 // fall through to an adapter that would create its target in place.
-                if (!(yield* fs.exists(filename))) return yield* Effect.fail(error)
+                if (!(yield* published)) return yield* Effect.fail(error)
               })
               : Effect.fail(error)
           ))

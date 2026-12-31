@@ -135,6 +135,63 @@ it("reopens an existing initialized store without replacing the winning contents
     expect((yield* fs.readDirectory(directory)).some((name) => name.includes("initializing-"))).toBe(false)
   })))
 
+it.each(["initial probe", "publication race"] as const)(
+  "refuses a visible dangling link at the %s without opening its target",
+  (stage) =>
+    run(Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "publication-link-" })
+      const filename = join(directory, "state.sqlite")
+      const target = join(directory, "elsewhere.sqlite")
+      yield* fs.symlink(target, filename)
+      // Some hosts report the directory entry itself as present. A losing
+      // publisher can get the same answer only on its second probe.
+      let probes = 0
+      const visible: FileSystem.FileSystem = {
+        ...fs,
+        exists: (path) =>
+          path === filename
+            ? Effect.sync(() => ++probes > 1 || stage === "initial probe")
+            : fs.exists(path)
+      }
+      const opened: Array<string> = []
+      const outcome = yield* Effect.exit(publish(filename, initialized("never"), visible, "win32", (file) => {
+        opened.push(file)
+        return database(file)
+      }))
+      expect(Exit.isFailure(outcome)).toBe(true)
+      if (Exit.isFailure(outcome)) {
+        expect(Cause.squash(outcome.cause)).toMatchObject({ reason: { _tag: "AlreadyExists" } })
+      }
+      expect(opened).not.toContain(filename)
+      expect(yield* fs.exists(target)).toBe(false)
+      expect(yield* fs.readDirectory(directory)).toEqual(["state.sqlite"])
+    }))
+)
+
+it("retains a stat refusal without staging a replacement or opening the adapter", () =>
+  run(Effect.gen(function*() {
+    const fs = yield* FileSystem.FileSystem
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "publication-stat-" })
+    const filename = join(directory, "state.sqlite")
+    yield* fs.writeFileString(filename, "keep me")
+    const failure = PlatformError.systemError({ _tag: "PermissionDenied", module: "FileSystem", method: "stat" })
+    const denied: FileSystem.FileSystem = {
+      ...fs,
+      stat: (path) => path === filename ? Effect.fail(failure) : fs.stat(path)
+    }
+    const opened: Array<string> = []
+    const outcome = yield* Effect.exit(publish(filename, initialized("never"), denied, process.platform, (file) => {
+      opened.push(file)
+      return database(file)
+    }))
+    expect(Exit.isFailure(outcome)).toBe(true)
+    if (Exit.isFailure(outcome)) expect(Cause.squash(outcome.cause)).toBe(failure)
+    expect(opened).toEqual([])
+    expect(yield* fs.readFileString(filename)).toBe("keep me")
+    expect(yield* fs.readDirectory(directory)).toEqual(["state.sqlite"])
+  })))
+
 it("two completed initializers converge on the same exclusive publication without losing its data", () =>
   run(Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
