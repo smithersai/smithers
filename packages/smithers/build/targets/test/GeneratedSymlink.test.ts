@@ -2,8 +2,15 @@ import * as Effect from "effect/Effect"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { checkGeneratedSymlink, writeGeneratedSymlink } from "../src/GeneratedFile.ts"
+
+// Leave parent checks, lstat and the actual links on disk. Only the final
+// read can fail after lstat has proved that the leaf is a link.
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof Fs>()
+  return { ...fs, readlink: vi.fn(fs.readlink) }
+})
 
 let sandbox: string
 let root: string
@@ -77,6 +84,40 @@ describe("generated symlink checks", () => {
 
     await expect(check("CLAUDE.md", "AGENTS.md")).resolves.toBeUndefined()
     expect(await Fs.readlink(destination)).toBe("AGENTS.md")
+  })
+
+  it("distinguishes absolute and relative destinations that name the same file", async () => {
+    const target = Path.join(root, "AGENTS.md")
+    await Fs.writeFile(target, "instructions")
+    await write("CLAUDE.md", target)
+
+    await expect(check("CLAUDE.md", target)).resolves.toBeUndefined()
+    expect(await checkFailure("CLAUDE.md", "AGENTS.md")).toMatchObject({
+      _tag: "Failure",
+      failure: { path: "CLAUDE.md", reason: "drifted" }
+    })
+    await expect(check("CLAUDE.md", target)).resolves.toBeUndefined()
+    expect(await Fs.readFile(target, "utf8")).toBe("instructions")
+  })
+
+  it.each(
+    [
+      ["ENOENT", "missing", "the generated link is missing"],
+      ["EIO", "unreadable", "link read failed"]
+    ] as const
+  )("classifies %s from readlink after a successful lookup", async (code, reason, message) => {
+    const path = "CLAUDE.md"
+    const destination = Path.join(root, path)
+    await Fs.symlink("AGENTS.md", destination, "file")
+    vi.mocked(Fs.readlink).mockRejectedValueOnce(Object.assign(new Error("link read failed"), { code }))
+
+    expect(await checkFailure(path, "AGENTS.md")).toMatchObject({
+      _tag: "Failure",
+      failure: { _tag: "smithers-build/DriftError", path, reason, message }
+    })
+    expect(Fs.readlink).toHaveBeenLastCalledWith(destination)
+    expect(await Fs.readlink(destination)).toBe("AGENTS.md")
+    await expect(check(path, "AGENTS.md")).resolves.toBeUndefined()
   })
 
   it.each(["missing", "wrong link", "regular file"])("reports %s as drift", async (state) => {
