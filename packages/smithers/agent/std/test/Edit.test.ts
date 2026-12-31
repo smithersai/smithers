@@ -289,13 +289,13 @@ describe("Edit anchoring", () => {
     expect(content).toBe("old\n")
   })
 
-  it("rejects replaceAll when a line span is the anchor", async () => {
+  it.each([true, false])("explains how to remove replaceAll=%s from a line edit", async (replaceAll) => {
     const { content, failure } = await refusal(
       { "/ignored.py": "one\ntwo\n" },
-      { path: "/ignored.py", startLine: 1, endLine: 1, replaceAll: true, newString: "ONE" }
+      { path: "/ignored.py", startLine: 1, endLine: 1, replaceAll, newString: "ONE" }
     )
     expect(failure).toMatchObject({ code: "invalid_input", path: "/ignored.py" })
-    expect(failure?.message).toContain("replaceAll")
+    expect(failure?.message).toContain("omit replaceAll even when false")
     expect(content).toBe("one\ntwo\n")
   })
 

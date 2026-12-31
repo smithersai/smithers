@@ -282,7 +282,9 @@ export const run = Effect.fn("Edit.run")(function*(
     return yield* Effect.fail(invalid(input.path, "expect cannot be used with oldString"))
   }
   if (byLines && input.replaceAll !== undefined) {
-    return yield* Effect.fail(invalid(input.path, "replaceAll cannot be used with startLine/endLine"))
+    return yield* Effect.fail(
+      invalid(input.path, "For startLine/endLine, omit replaceAll even when false. Check the range with expect.")
+    )
   }
   const edited = yield* Effect.scoped(Effect.gen(function*() {
     const mutation = yield* FileMutation.acquire(fileSystem, [input.path])

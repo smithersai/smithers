@@ -63,6 +63,8 @@ const program = Read.run({ path: "/workspace/notes.md" }).pipe(
 // Provide the kernel FileSystem and Path layers in the host.
 ```
 
+For a line edit, pass `startLine`, `endLine` and `newString`. Set `expect` to the current lines to guard against stale text. Omit `replaceAll` even when false. It applies only to `oldString` edits.
+
 `Read.content` preserves source-line bytes, including trailing `\r` in CRLF files, and omits the page's final `\n`. Copy it unchanged into an edit anchor and retain the `\r` bytes in replacement text to keep CRLF endings.
 
 `Manifest.flows` is the declaration registry, `Manifest.handlers` contains directly executable handlers, `Manifest.effectsFor` narrows a declaration for one decoded input, and `Manifest.readOnly` is the canonical read-only projection. `@smthrs/std/package.json` is also exported; `internal/*` and nested `*/index` subpaths are blocked.
