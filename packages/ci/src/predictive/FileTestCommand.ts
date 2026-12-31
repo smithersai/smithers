@@ -4,9 +4,10 @@
  * @since 1.0.0
  */
 
-import { execFileSync, spawn } from "node:child_process"
+import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
+import { fileTestHost } from "../live/Progress.vibe"
 import { gitArguments } from "../replay/GitArguments.ts"
 import { selectFileTests } from "./BunSelection.ts"
 import type { PredictCliOptions } from "./CliArgs.ts"
@@ -24,23 +25,21 @@ type Decision = ReturnType<typeof selectFileTests>["decisions"][number]
 
 const list = (text: string) => text.split("\0").filter(Boolean)
 
-const checkout = (root: string, ref: string, env: Record<string, string>) => {
-  const git = (...args: Array<string>) =>
-    execFileSync("git", gitArguments(["--no-optional-locks", ...args]), {
-      cwd: root,
-      env,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"]
-    })
-  if (git("rev-parse", "--show-prefix").trim()) throw new Error("Run predictive selection from the repository root.")
-  const revision = (name: string) => git("rev-parse", "--verify", "--end-of-options", name + "^{commit}").trim()
-  const base = revision(ref)
-  const commit = revision("HEAD")
-  const untracked = list(git("ls-files", "--others", "--exclude-standard", "-z"))
-  const changed = new Set([...list(git("diff", "--no-renames", "--name-only", "-z", base, "--")), ...untracked])
+type Host = ReturnType<typeof fileTestHost>
+
+const checkout = async (root: string, ref: string, host: Host) => {
+  const git = (...args: Array<string>) => host.read("git", gitArguments(["--no-optional-locks", ...args]), root, 5000)
+  if ((await git("rev-parse", "--show-prefix")).trim()) {
+    throw new Error("Run predictive selection from the repository root.")
+  }
+  const revision = async (name: string) =>
+    (await git("rev-parse", "--verify", "--end-of-options", name + "^{commit}")).trim()
+  const base = await revision(ref)
+  const commit = await revision("HEAD")
+  const untracked = list(await git("ls-files", "--others", "--exclude-standard", "-z"))
+  const changed = new Set([...list(await git("diff", "--no-renames", "--name-only", "-z", base, "--")), ...untracked])
   const files = new Map<string, string>()
-  for (const path of [...list(git("ls-files", "--cached", "-z")), ...untracked]) {
+  for (const path of [...list(await git("ls-files", "--cached", "-z")), ...untracked]) {
     if (/(^|\/)node_modules\//.test(path)) continue
     if (!/\.[cm]?[jt]sx?$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|bunfig\.toml)$/.test(path)) continue
     const full = resolve(root, path)
@@ -78,16 +77,10 @@ const scripts = (files: ReadonlyMap<string, string>) => {
 // Preview never evaluates project configuration. With explicit execution
 // permission Jest can discover its own suites, including custom testMatch.
 const jestBin = "node_modules/jest/bin/jest.js"
-const jestList = (root: string, env: Record<string, string>, listFile?: string) => {
+const jestList = async (root: string, host: Host, listFile?: string) => {
   const raw = listFile
     ? readFileSync(resolve(root, listFile), "utf8")
-    : execFileSync(process.execPath, [jestBin, "--listTests", "--runInBand", "--json"], {
-      cwd: root,
-      env,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-      timeout: 60_000
-    })
+    : await host.read(process.execPath, [jestBin, "--listTests", "--runInBand", "--json"], root, 60_000)
   const paths: unknown = JSON.parse(raw)
   if (!Array.isArray(paths)) throw new Error("Expected Jest --listTests --json output.")
   return paths.map((path: unknown) => {
@@ -99,10 +92,9 @@ const jestList = (root: string, env: Record<string, string>, listFile?: string) 
 const runBatches = async (
   jest: boolean,
   root: string,
-  env: Record<string, string>,
+  host: Host,
   commands: ReadonlyMap<string, ReadonlyArray<string>> | undefined,
-  decisions: ReadonlyArray<Decision>,
-  signal?: AbortSignal
+  decisions: ReadonlyArray<Decision>
 ) => {
   const start = performance.now()
   const batches: Array<{ project: string; files: Array<string>; exitCode: number; elapsedMs: number }> = []
@@ -115,16 +107,7 @@ const runBatches = async (
         : commands?.get(project) ?? ["test"]
       const execute = async (files: Array<string>) => {
         const before = performance.now()
-        const exitCode = await new Promise<number>((done, reject) => {
-          const child = spawn(jest ? process.execPath : "bun", [...args, ...files], {
-            cwd,
-            env,
-            stdio: ["ignore", 2, 2],
-            signal
-          })
-          child.on("error", reject)
-          child.on("close", (code) => done(code ?? 1))
-        })
+        const exitCode = await host.execute(jest ? process.execPath : "bun", [...args, ...files], cwd)
         batches.push({ project, files, exitCode, elapsedMs: performance.now() - before })
       }
       let files: Array<string> = []
@@ -163,7 +146,8 @@ export const fileTestCommand = async (
   storeDir: string,
   config: PredictiveConfig,
   disabled: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  spawner?: ChildProcessSpawner["Service"]
 ) => {
   const start = performance.now()
   const root = realpathSync(directory)
@@ -171,10 +155,11 @@ export const fileTestCommand = async (
     ? sealVerifiedModel(JSON.parse(readFileSync(resolve(root, options.model), "utf8")))
     : undefined
   if (!disabled && options.model && !model) throw new Error("Invalid predictive model.")
-  const snapshot = checkout(root, options.base ?? "HEAD^", env)
+  const host = fileTestHost(env, signal, spawner)
+  const snapshot = await checkout(root, options.base ?? "HEAD^", host)
   const jest = options.subcommand === "jest"
   const runner = jest ? "Jest" : "Bun"
-  const jestSuites = jest ? jestList(root, env, options.testList) : undefined
+  const jestSuites = jest ? await jestList(root, host, options.testList) : undefined
   const { commands, sourceOnly } = options.packageScripts
     ? scripts(snapshot.files)
     : { commands: undefined, sourceOnly: undefined }
@@ -216,10 +201,10 @@ export const fileTestCommand = async (
   }
   const planningMs = performance.now() - start
   const result = options.run
-    ? await runBatches(jest, root, env, commands, plan.decisions.filter((d) => d.run), signal)
+    ? await runBatches(jest, root, host, commands, plan.decisions.filter((d) => d.run))
     : undefined
   const audit = options.audit
-    ? await runBatches(jest, root, env, commands, plan.decisions.filter((d) => !d.run), signal)
+    ? await runBatches(jest, root, host, commands, plan.decisions.filter((d) => !d.run))
     : undefined
   return {
     ...plan,

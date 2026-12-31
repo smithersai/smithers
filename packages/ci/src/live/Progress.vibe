@@ -3,6 +3,7 @@
  * @since 1.0.0
  */
 
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { diagnostic } from "./Feedback.vibe"
@@ -122,4 +123,41 @@ export effect function capture(exe: string, args: ReadonlyArray<string>, cwd: st
     if (Number(try child.exitCode) !== 0) throw new CheckStopped({ message: "Could not resolve the checkout or check plan." })
     return text
   })
+}
+
+/**
+ * Keep Git, discovery and test children scoped to the caller's spawner.
+ * Forward test output on stderr so that stdout stays machine-readable.
+ * @category execution
+ * @since 1.0.0
+ */
+export const fileTestHost = (
+  env: Record<string, string>,
+  signal?: AbortSignal,
+  host?: ChildProcessSpawner["Service"]
+) => {
+  const launch = <A, E>(program: A!E!ChildProcessSpawner) =>
+    runPromise(
+      host ? Effect.provideService(program, ChildProcessSpawner, host) : Effect.provide(program, NodeServices.layer),
+      { signal }
+    )
+  return {
+    read: (exe: string, args: ReadonlyArray<string>, cwd: string, deadlineMs: number) =>
+      launch(timeout(capture(exe, args, cwd, env), deadlineMs)),
+    execute: (exe: string, args: ReadonlyArray<string>, cwd: string) =>
+      launch(scoped(effect {
+        const spawner = try ChildProcessSpawner
+        const child = try spawner.spawn(ChildProcess.make(exe, [...args], {
+          cwd, env, extendEnv: false, stdin: "ignore", stderr: "inherit", forceKillAfter: 2000
+        }))
+        effect function drain() {
+          for try (const chunk of Stream.decodeText(child.stdout)) {
+            try Console.error(chunk.trimEnd())
+          }
+        }
+        try drain()
+        const code = child.exitCode catch () => 1
+        return Number(code)
+      }))
+  }
 }

@@ -6,6 +6,7 @@
  */
 
 import * as NodeServices from "@effect/platform-node/NodeServices"
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { checkoutOf, nodeProgram, smthrsCommand } from "../cli/Install.ts"
 import { type Environment, split } from "../cli/Restart.ts"
 import { platform } from "../live/Platform.ts"
@@ -235,8 +236,9 @@ effect function dispatch(opts: PredictCliOptions, directory: string, environment
       case "bun": {
         const config = try mapCliError(store.readConfig())
         const disabled = killSwitchActive(environment, config)
+        const spawner = try ChildProcessSpawner
         const report = try tryPromise({
-          try: (signal) => fileTestCommand(opts, repoRoot, env, storeDir, config, disabled, signal),
+          try: (signal) => fileTestCommand(opts, repoRoot, env, storeDir, config, disabled, signal, spawner),
           catch: (cause) => new PredictCliError({ message: (cause as Error).message })
         })
         if (opts.json) try Console.log(JSON.stringify(report))

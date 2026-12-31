@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { selectFileTests } from "../../src/predictive/BunSelection.ts"
@@ -92,6 +92,55 @@ describe("Jest test file selection", () => {
       rmSync(root, { force: true, recursive: true })
     }
   })
+
+  it("closes an active suite on interruption and leaves the audit unstarted", async () => {
+    const root = repository({
+      "a.test.js": "",
+      "b.test.js": "",
+      "node_modules/jest/bin/jest.js": `
+        const fs = require("node:fs")
+        if (process.argv.includes("./b.test.js")) fs.writeFileSync(".git/audited", "")
+        console.log("suite progress")
+        fs.writeFileSync(".git/started", String(process.pid))
+        setInterval(() => {}, 1000)
+      `
+    })
+    const controller = new AbortController()
+    const pidFile = join(root, ".git/started")
+    try {
+      const list = join(root, ".git/list.json")
+      writeFileSync(list, JSON.stringify(["a.test.js", "b.test.js"]))
+      writeFileSync(join(root, "a.test.js"), "// edit")
+      const args = ["jest", "--base", "HEAD", "--test-list", list, "--threshold", "1", "--run", "--audit"]
+      const running = fileTestCommand(
+        parsePredictArgs(args),
+        root,
+        { PATH: process.env.PATH! },
+        join(root, ".git", "predictive"),
+        defaultPredictiveConfig,
+        false,
+        controller.signal
+      )
+      const stopped = expect(running).rejects.toThrow()
+      await expect.poll(() => existsSync(pidFile), { timeout: 5000 }).toBe(true)
+      const pid = Number(readFileSync(pidFile, "utf8"))
+      expect(pid).toBeGreaterThan(0)
+      controller.abort()
+      await stopped
+      await expect.poll(() => {
+        try {
+          process.kill(pid, 0)
+          return false
+        } catch {
+          return true
+        }
+      }).toBe(true)
+      expect(existsSync(join(root, ".git/audited"))).toBe(false)
+    } finally {
+      controller.abort()
+      rmSync(root, { force: true, recursive: true })
+    }
+  }, 15000)
 
   it("does not start Jest implicitly to discover tests during a preview", () => {
     for (
