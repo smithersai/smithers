@@ -33,14 +33,14 @@ If setup fails or the results disagree, start with [Troubleshooting](troubleshoo
 
 Every capability on the homepage maps directly to a guide below:
 
-| Homepage feature                 | Documentation                                                                     | What you get                                                      |
-| -------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| **Reuse passing checks**         | [Run affected checks](getting-started/affected.md) · [Caching](concepts/cache.md) | Skip unchanged checks; reuse passes only when exact inputs match. |
-| **Find likely failures sooner**  | [Predictive CI](predictive-ci.md) · [Benchmarks](about/benchmarks.md)             | Run high-risk checks first using past PRs.                        |
-| **Start drafting while CI runs** | [Read the early signal](predictive-ci.md#read-the-early-signal)                   | Move agents to the next task once CI is likely green.             |
-| **Bring your own agent**         | [Connect your coding agent](getting-started/agents.md)                            | MCP server, `$smithers-ci` skill, and hosted onboarding prompt.   |
+| Homepage feature                 | Documentation                                                                       | What you get                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Reuse passing checks**         | [Run affected checks](getting-started/affected.md) · [Caching](concepts/cache.md)   | Skip unchanged checks; reuse passes only when exact inputs match. |
+| **Find likely failures sooner**  | [Predictive CI](predictive-ci.md) · [Benchmarks](about/benchmarks.md)               | Run high-risk checks first using past PRs.                        |
+| **Start drafting while CI runs** | [Read the early signal](predictive-ci.md#read-the-early-signal)                     | Move agents to the next task once CI is likely green.             |
+| **Bring your own agent**         | [Connect your coding agent](getting-started/agents.md)                              | MCP server, `$smithers-ci` skill, and hosted onboarding prompt.   |
 | **Configure your CI as code**    | [CI as code](ci-as-code.md) · [Build and test tools](reference/typescript-tools.md) | Type-safe `PACKAGE.ts` & `WORKSPACE.ts` targets—no YAML.          |
-| **Smithers Cloud**               | [Smithers Cloud](cloud.md)                                                        | Private alpha access, cloud cache, hosted runners, and setup.     |
+| **Smithers Cloud**               | [Smithers Cloud](cloud.md)                                                          | Private alpha access, cloud cache, hosted runners, and setup.     |
 
 ## Core concepts & reference
 
