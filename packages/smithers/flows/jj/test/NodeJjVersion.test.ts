@@ -1,5 +1,6 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
@@ -7,7 +8,6 @@ import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
-import * as Path from "effect/Path"
 import * as References from "effect/References"
 import * as TestClock from "effect/testing/TestClock"
 import { chmod, copyFile, link, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
@@ -254,7 +254,7 @@ describe("NodeJj version requirement", () => {
             if (!remove) yield* Effect.promise(() => disable(root, remove))
             const spawner = Layer.provide(
               NodeChildProcessSpawner.layer,
-              Layer.mergeAll(NodeFileSystem.layer, Path.layer)
+              Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)
             )
             const layer = mode === "layer" ?
               NodeJj.layer
