@@ -101525,6 +101525,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/std:fileAccess",
       "//packages/smithers/agent/std:lib",
       "//packages/smithers/agent/std:sources-packages-fuzz",
       "//packages/smithers/agent/std:sources-packages-smithers-agent-model",
@@ -101658,6 +101659,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/agent/std/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/agent/std/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/agent/std:fileAccess",
+    "package": "packages/smithers/agent/std",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -101825,6 +101849,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/std:fileAccess",
       "//packages/smithers/agent/std:sources-packages-fuzz",
       "//packages/smithers/agent/std:sources-packages-smithers-agent-model",
       "//packages/smithers/agent/std:sources-packages-smithers-agent-registry",
@@ -103098,6 +103123,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/agent/std:fileAccess",
       "//packages/smithers/agent/std:lib",
       "//packages/smithers/agent/std:sources-packages-fuzz",
       "//packages/smithers/agent/std:sources-packages-smithers-agent-model",

@@ -30,6 +30,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -38,6 +39,7 @@ import {
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { denyDirectoryRight } from "../../../../repo-targets/test-utils/windows-access.mjs"
 import * as Bash from "../src/Bash.ts"
 import * as Checkpoints from "../src/Checkpoints.ts"
 import * as Container from "../src/Container.ts"
@@ -401,8 +403,8 @@ describe("Checkpoints over a real repository", () => {
               alternates: readFileSync(join(found.host, ".git", "objects", "info", "alternates"), "utf8").trim(),
               head: inside(["rev-parse", "HEAD"]).trim(),
               status: inside(["status", "--porcelain"]),
-              topLevel: realpathSync(inside(["rev-parse", "--show-toplevel"]).trim()),
-              host: realpathSync(found.host)
+              topLevel: realpathSync.native(inside(["rev-parse", "--show-toplevel"]).trim()),
+              host: realpathSync.native(found.host)
             }
           }))
       }))
@@ -578,7 +580,7 @@ describe("Checkpoints over a real repository", () => {
       mkdirSync(root)
       const initial = repository()
       rmSync(root, { recursive: true, force: true })
-      execFileSync("mv", [initial, root])
+      renameSync(initial, root)
       const cache = realpathSync(mkdtempSync(join(tmpdir(), "flows-checkpoint-cache-")))
       // A real second filesystem where the host has one (tmpfs /dev/shm on
       // Linux). Elsewhere the measurement is told the shadow lives on devfs,
@@ -591,8 +593,6 @@ describe("Checkpoints over a real repository", () => {
         }
       })
       const saved = { TMPDIR: process.env.TMPDIR, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME }
-      if (shm !== undefined) process.env.TMPDIR = shm
-      process.env.XDG_CACHE_HOME = cache
       let seen = ""
       const elsewhere = Effect.gen(function*() {
         const real = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -612,8 +612,14 @@ describe("Checkpoints over a real repository", () => {
             })
         })
       })
-      chmodSync(outer, 0o555)
+      const restore = process.platform === "win32"
+        ? denyDirectoryRight(outer, "AD")
+        : () => chmodSync(outer, 0o755)
       try {
+        if (shm !== undefined) process.env.TMPDIR = shm
+        process.env.XDG_CACHE_HOME = cache
+        if (process.platform !== "win32") chmodSync(outer, 0o555)
+        expect(() => mkdirSync(join(outer, "sibling"))).toThrow(/EACCES|EPERM/)
         const exit = await Effect.runPromise(Effect.exit(
           Effect.gen(function*() {
             const spawner = yield* elsewhere
@@ -629,11 +635,11 @@ describe("Checkpoints over a real repository", () => {
         ))
         expect(exit._tag, JSON.stringify(exit)).toBe("Success")
       } finally {
-        chmodSync(outer, 0o755)
         process.env.TMPDIR = saved.TMPDIR
         if (saved.TMPDIR === undefined) delete process.env.TMPDIR
         process.env.XDG_CACHE_HOME = saved.XDG_CACHE_HOME
         if (saved.XDG_CACHE_HOME === undefined) delete process.env.XDG_CACHE_HOME
+        restore()
       }
 
       expect(seen).toBe("value = 'pristine'\n")

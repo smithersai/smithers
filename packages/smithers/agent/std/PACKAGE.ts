@@ -23,8 +23,17 @@ const spawnSpecifiers = Smithers.Filegroup({
   srcs: [Smithers.file("//packages/smithers/flows/test/SpawnSpecifiers.ts")]
 })
 
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
+
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
-  checkDeps: [spawnSpecifiers],
+  checkDeps: [spawnSpecifiers, fileAccess],
+  testDeps: [fileAccess],
   testData: [
     "README.md",
     "CHANGELOG.md",
@@ -262,9 +271,10 @@ export const Package = Smithers.Package({
     circular,
     docs,
     docsFiles,
+    fileAccess,
     fmt,
     lib,
-    lint,
+    lint: lint.provide(fileAccess),
     reviewDocsAgainstCode,
     reviewJsdocAgainstCode,
     reviewTagsMigrationsAndKeys,

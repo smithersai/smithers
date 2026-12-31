@@ -886,6 +886,32 @@ describe("Checkpoints.makeGit host edges", () => {
   })
 
   it.each([
+    ["C:\\users\\me\\repo", "C:\\cache dir\\", "D:\\Profiles", "C:/users/me", "C:/cache dir/smithers"],
+    ["D:\\repo", "C:relative", "D:\\Profiles\\", "D:/", "D:/Profiles/.cache/smithers"],
+    ["C:/work/repo", "\\\\host\\share\\cache", "relative", "C:/work", "//host/share/cache/smithers"],
+    ["/repo", "/cache/", "home", "/", "/cache/smithers"],
+    ["/work/repo", "C:\\relative-here", "home", "/work", ""]
+  ])("measures the parent and eligible cache for %s and %s", async (root, xdg, home, beside, cache) => {
+    vi.stubEnv("XDG_CACHE_HOME", xdg)
+    vi.stubEnv("HOME", home)
+    const spawns: Array<ReadonlyArray<string>> = []
+    const top = root.replaceAll("\\", "/")
+    const exit = await Effect.runPromise(Effect.exit(Effect.gen(function*() {
+      const checkpoints = yield* store(spawns, [
+        ["--show-toplevel", { stdout: `${top}\n${top}/.git\n${top}/.git/index\nsha1\n` }],
+        ["--get flows-checkpoint", { stdout: `${stored}\n` }],
+        ["stat -c %d", { stdout: "1\n2\n3\n\n" }]
+      ], { root })
+      return yield* checkpoints.materialize("cp-0-1", () => Effect.void)
+    })))
+
+    expect(script(spawns, "stat -c %d").slice(-2)).toEqual([beside, cache])
+    expect(failureOf(exit)?.message).toContain(
+      ` nor ${beside} nor ${cache || "a cache directory"} is on the filesystem of `
+    )
+  })
+
+  it.each([
     ["an absolute HOME when XDG_CACHE_HOME is relative", "cache", "/home/me/", "/home/me/.cache/smithers"],
     ["no cache directory when neither is absolute", "", "home/me", ""]
   ])("stages under %s", async (_, xdg, home, cache) => {

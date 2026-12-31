@@ -424,12 +424,21 @@ const measure = [
  * The host user's cache directory for checkout stages: `$XDG_CACHE_HOME`, or
  * `~/.cache`, under `smithers`. Empty when neither is an absolute path.
  */
-const cacheRoot = (): string => {
+const cacheRoot = (windows: boolean): string => {
   const env = ambientEnvironment()
-  const xdg = env.XDG_CACHE_HOME?.replace(/\/+$/, "")
-  if (xdg !== undefined && xdg.startsWith("/")) return `${xdg}/smithers`
-  const home = env.HOME?.replace(/\/+$/, "")
-  return home !== undefined && home.startsWith("/") ? `${home}/.cache/smithers` : ""
+  const absolute = (value: string | undefined) => {
+    if (value === undefined) return undefined
+    // A drive-relative path would depend on the process's current directory.
+    // A Windows drive prefix is an ordinary relative name on POSIX hosts.
+    if (windows && /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(value)) {
+      return value.replaceAll("\\", "/").replace(/\/+$/, "")
+    }
+    return value.startsWith("/") ? value.replace(/\/+$/, "") : undefined
+  }
+  const xdg = absolute(env.XDG_CACHE_HOME)
+  if (xdg) return `${xdg}/smithers`
+  const home = absolute(env.HOME)
+  return home ? `${home}/.cache/smithers` : ""
 }
 
 /**
@@ -476,8 +485,13 @@ const checkout = (shadow: Shadow, host: string, commit: string) =>
     const repository = shadow.repository
     const parent = host.slice(0, host.lastIndexOf("/"))
     const name = host.slice(host.lastIndexOf("/") + 1)
-    const beside = repository.root.slice(0, repository.root.lastIndexOf("/")) || "/"
-    const cache = cacheRoot()
+    // Git prints absolute drive paths with forward slashes. The caller may
+    // have opened the very same workspace with native Windows separators.
+    const windows = /^(?:[a-z]:[\\/]|\\\\|\/\/)/i.test(repository.toplevel)
+    const root = windows ? repository.root.replaceAll("\\", "/") : repository.root
+    const directory = root.slice(0, root.lastIndexOf("/")) || "/"
+    const beside = windows && /^[a-z]:$/i.test(directory) ? `${directory}/` : directory
+    const cache = cacheRoot(windows)
     const stage = `checkout-${globalThis.crypto.randomUUID()}`
     const besideStage = `${beside.replace(/\/+$/, "")}/.smithers-${stage}`
     const cacheStage = `${cache}/${stage}`

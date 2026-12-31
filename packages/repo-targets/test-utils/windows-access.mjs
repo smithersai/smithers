@@ -99,8 +99,9 @@ function denyEntryRight(path, kind, right) {
 
 /** Restrict just a fresh fixture directory, never its children. Return the matching undo. */
 export function denyDirectoryRight(path, right) {
-  assert.ok(right === "RD" || right === "WD")
-  return denyEntryRight(path, "directory", right === "RD" ? "ListDirectory" : "CreateFiles")
+  const rights = { RD: "ListDirectory", WD: "CreateFiles", AD: "CreateDirectories" }
+  assert.ok(Object.hasOwn(rights, right))
+  return denyEntryRight(path, "directory", rights[right])
 }
 
 /** Deny reading data from a fresh file while keeping the right to restore its ACL. */
