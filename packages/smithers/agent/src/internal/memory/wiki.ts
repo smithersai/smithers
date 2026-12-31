@@ -136,7 +136,8 @@ const decisions = (root: string, listed: ReadonlySet<string>) =>
     )
     const found: Array<Page> = []
     for (const name of names.filter((file) => file.endsWith(".md")).sort()) {
-      const relative = path.join(decisionsDirectory, name)
+      // Catalog documents are repository identifiers, even on Windows.
+      const relative = `${decisionsDirectory}/${name}`
       if (listed.has(relative)) continue
       const body = yield* text(root, path.join(root, relative))
       if (body === undefined) continue

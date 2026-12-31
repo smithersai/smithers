@@ -106353,6 +106353,14 @@
       },
       {
         "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
+      },
+      {
+        "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {

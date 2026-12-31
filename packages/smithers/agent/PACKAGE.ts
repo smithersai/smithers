@@ -61,6 +61,8 @@ const test = Smithers.Vitest({
     Smithers.file("//packages/repo-targets/test-utils/coverage-teardown.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/test-process-environment.mjs"),
     Smithers.file("//packages/repo-targets/test-utils/vitest-root-temp.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts"),
     Smithers.file("//packages/repo-targets/test-utils/effect-property.d.mts")
   ],
   config: Smithers.file("vitest.config.ts"),

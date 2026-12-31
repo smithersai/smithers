@@ -29,15 +29,19 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest"
+import { denyDirectoryRight, denyFileRead } from "../../../repo-targets/test-utils/windows-access.mjs"
 import * as CellPlugin from "../src/CellPlugin.ts"
 import * as Repo from "../src/internal/memory/repo.ts"
 import * as Memory from "../src/Memory.ts"
@@ -51,7 +55,27 @@ const decisions = ".smithers/wiki/decisions"
 // ---------------------------------------------------------------------------
 
 const scratchDirs: Array<string> = []
-const locked: Array<string> = []
+
+/** Deny a real read, prove it failed and prove the original access returns. */
+const denyRead = (path: string, child?: string): void => {
+  const info = statSync(path)
+  const read = () => info.isDirectory() ? readdirSync(path) : readFileSync(path)
+  const before = read()
+  let restore: () => void
+  if (process.platform === "win32") {
+    // Denying enumeration does not block opening an already known child.
+    if (child !== undefined) denyRead(join(path, child))
+    restore = info.isDirectory() ? denyDirectoryRight(path, "RD") : denyFileRead(path)
+  } else {
+    chmodSync(path, 0o000)
+    restore = () => chmodSync(path, info.mode & 0o7777)
+  }
+  onTestFinished(() => {
+    restore()
+    expect(read()).toEqual(before)
+  })
+  expect(read).toThrow(/EACCES|EPERM/)
+}
 
 beforeAll(() => {
   // The product spawns `jj` and `git` from PATH, as a user's host does. Agent
@@ -67,7 +91,6 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  for (const path of locked) chmodSync(path, 0o755)
   for (const dir of scratchDirs) rmSync(dir, { recursive: true, force: true })
 })
 
@@ -817,9 +840,9 @@ describe("the wiki source", () => {
       }),
       "pages/fine.md": "A fine page."
     })
-    symlinkSync(outside, join(root, "docs"))
+    symlinkSync(outside, join(root, "docs"), "dir")
     mkdirSync(join(root, ".agents/skills"), { recursive: true })
-    symlinkSync(outside, join(root, ".agents/skills/linked"))
+    symlinkSync(outside, join(root, ".agents/skills/linked"), "dir")
     const jev = scripted(() => 0.9)
     await select({ task: "Anything", sources: ["wiki"] }, { root }, jev.layer)
     expect(jev.asked("needed").map((item) => item.id)).toEqual(["fine"])
@@ -836,10 +859,9 @@ describe("the wiki source", () => {
       ".agents/skills/locked/SKILL.md": "locked skill",
       [`${decisions}/item-1.md`]: "# item-1"
     })
-    for (const path of ["pages/denied.md", ".agents/skills/locked", decisions]) {
-      chmodSync(join(root, path), 0o000)
-      locked.push(join(root, path))
-    }
+    denyRead(join(root, "pages/denied.md"))
+    denyRead(join(root, ".agents/skills/locked"), "SKILL.md")
+    denyRead(join(root, decisions))
     const jev = scripted(() => 0.9)
     const selection = await select({ task: "Anything", sources: ["wiki"] }, { root }, jev.layer)
     expect(ids(selection.output.kept)).toEqual(["fine"])
@@ -895,8 +917,7 @@ describe("candidates", () => {
 
   it("skips a tracked file or walked directory it may not read, and fails with read_failed on a denied seed", async () => {
     const file = repository({ "code.ts": "export const top = 1", "secret.ts": "secret" })
-    chmodSync(join(file, "secret.ts"), 0o000)
-    locked.push(join(file, "secret.ts"))
+    denyRead(join(file, "secret.ts"))
     const jev = scripted(() => 0.99)
     const skipped = await select({ task: "Anything", sources: ["repo"] }, { root: file }, jev.layer)
     expect(ids(skipped.output.kept)).toEqual(["code.ts"])
@@ -905,16 +926,14 @@ describe("candidates", () => {
     expect(named.code).toBe("read_failed")
 
     const walked = plain({ "top.ts": "top", "locked/inside.ts": "inside" })
-    chmodSync(join(walked, "locked"), 0o000)
-    locked.push(join(walked, "locked"))
+    denyRead(join(walked, "locked"))
     const walkJev = scripted(() => 0.99)
     const skippedWalk = await select({ task: "Anything", sources: ["repo"] }, { root: walked }, walkJev.layer)
     expect(ids(skippedWalk.output.kept)).toEqual(["top.ts"])
     expect(walkJev.asked("descend")).toEqual([])
 
     const seeded = plain({ "dir/inside.ts": "inside" })
-    chmodSync(join(seeded, "dir"), 0o000)
-    locked.push(join(seeded, "dir"))
+    denyRead(join(seeded, "dir"), "inside.ts")
     const refusedSeed = await selectFailure(
       { task: "Fix dir/inside.ts", sources: ["repo"] },
       { root: seeded },
@@ -945,7 +964,7 @@ describe("candidates", () => {
     symlinkSync(join(outside, "secret.txt"), join(root, "src", "linked.ts"))
     jj(root, "git", "init", "--colocate")
     jj(root, "status")
-    expect(jj(root, "file", "list")).toContain("src/linked.ts")
+    expect(jj(root, "file", "list").trimEnd().split(/\r?\n/)).toContain(join("src", "linked.ts"))
     const jev = scripted(() => 0.99)
     const selection = await select(
       { task: "Anything", paths: ["src/linked.ts"], sources: ["repo"] },
@@ -961,7 +980,7 @@ describe("candidates", () => {
   it("refuses a seed that resolves outside the root through a linked parent directory", async () => {
     const outside = plain({ "config.json": "{\"token\":\"TOPSECRET\"}" })
     const root = plain({ "src/a.ts": "export const a = 1" })
-    symlinkSync(outside, join(root, "docs"))
+    symlinkSync(outside, join(root, "docs"), "dir")
     jj(root, "git", "init", "--colocate")
     jj(root, "status")
     expect(jj(root, "file", "list")).toContain("docs")
@@ -984,9 +1003,9 @@ describe("candidates", () => {
       "Smithers-Ops/runbook.md": "SECRET ops",
       ".flows/state.json": "SECRET flows"
     })
-    const tracked = jj(root, "file", "list")
+    const tracked = jj(root, "file", "list").trimEnd().split(/\r?\n/)
     for (const path of [".env", "app/.env.local", "Smithers-Ops/runbook.md", ".flows/state.json"]) {
-      expect(tracked).toContain(path)
+      expect(tracked).toContain(join(path))
     }
     const jev = scripted(() => 0.99)
     const selection = await select({ task: "Anything", sources: ["repo"] }, { root }, jev.layer)

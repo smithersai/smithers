@@ -49,10 +49,11 @@ export function assertPrivateWindowsPaths(paths) {
 
 // Use the same token for the principal and the ACL update. A zero exit
 // from icacls did not prove that the runner lost the requested right.
-// Restrict the directory alone. Never replace its other grants on undo.
+// Restrict the fixture entry alone. Never replace its other grants on undo.
 const changeRight = `
 $ErrorActionPreference = 'Stop'
-$path = $env:SMITHERS_TEST_DIRECTORY
+$path = $env:SMITHERS_TEST_ENTRY
+$type = if ($env:SMITHERS_TEST_KIND -eq 'file') { [IO.File] } else { [IO.Directory] }
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 $right = [System.Security.AccessControl.FileSystemRights]$env:SMITHERS_TEST_RIGHT
 $deny = [System.Security.AccessControl.AccessControlType]::Deny
@@ -62,7 +63,7 @@ function Read-Denials($acl) {
     if ($entry.IdentityReference -eq $user -and $entry.AccessControlType -eq $deny) { $entry }
   }
 }
-$acl = [IO.Directory]::GetAccessControl($path)
+$acl = $type::GetAccessControl($path)
 $apply = $env:SMITHERS_TEST_OPERATION -eq 'deny'
 if ($apply) {
   if (Read-Denials $acl) { throw 'Fixture already has an explicit deny rule' }
@@ -70,29 +71,39 @@ if ($apply) {
 } else {
   $acl.RemoveAccessRuleSpecific($rule)
 }
-[IO.Directory]::SetAccessControl($path, $acl)
-$actual = @(Read-Denials ([IO.Directory]::GetAccessControl($path)))
+$type::SetAccessControl($path, $acl)
+$actual = @(Read-Denials ($type::GetAccessControl($path)))
 if ($apply) {
   if ($actual.Count -ne 1 -or $actual[0].FileSystemRights -ne $right -or $actual[0].InheritanceFlags -ne 0) {
     $acl.RemoveAccessRuleSpecific($rule)
-    [IO.Directory]::SetAccessControl($path, $acl)
-    throw "Did not deny $right on the fixture directory alone"
+    $type::SetAccessControl($path, $acl)
+    throw "Did not deny $right on the fixture entry alone"
   }
 } elseif ($actual.Count -ne 0) { throw "Failed to remove the denial of $right" }`
 
-/** Restrict just a fresh fixture directory, never its children. Return the matching undo. */
-export function denyDirectoryRight(path, right) {
+function denyEntryRight(path, kind, right) {
   assert.equal(process.platform, "win32")
-  assert.ok(right === "RD" || right === "WD")
   const change = operation => execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", changeRight], {
     timeout: 10_000, windowsHide: true,
     env: {
       ...process.env,
-      SMITHERS_TEST_DIRECTORY: path,
-      SMITHERS_TEST_RIGHT: right === "RD" ? "ListDirectory" : "CreateFiles",
+      SMITHERS_TEST_ENTRY: path,
+      SMITHERS_TEST_KIND: kind,
+      SMITHERS_TEST_RIGHT: right,
       SMITHERS_TEST_OPERATION: operation
     }
   })
   change("deny")
   return () => { change("restore") }
+}
+
+/** Restrict just a fresh fixture directory, never its children. Return the matching undo. */
+export function denyDirectoryRight(path, right) {
+  assert.ok(right === "RD" || right === "WD")
+  return denyEntryRight(path, "directory", right === "RD" ? "ListDirectory" : "CreateFiles")
+}
+
+/** Deny reading data from a fresh file while keeping the right to restore its ACL. */
+export function denyFileRead(path) {
+  return denyEntryRight(path, "file", "ReadData")
 }
