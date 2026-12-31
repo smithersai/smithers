@@ -1,6 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir, userInfo } from "node:os"
 import { join } from "node:path"
 import { denyDirectoryRight } from "../../../repo-targets/test-utils/windows-access.mjs"
@@ -387,6 +396,7 @@ describe("Detect.scan over jsx-single", () => {
         const undo = process.platform === "win32" ? denyDirectoryRight(locked, "RD") : undefined
         if (!undo) chmodSync(locked, 0o000)
         try {
+          expect(() => readdirSync(locked)).toThrow(/EACCES|EPERM/)
           const detection = yield* detect(root)
           const skipped = detection.warnings.filter((warning) => warning.code === "incomplete-scan")
           expect(skipped.map((warning) => warning.file)).toEqual(["locked"])
@@ -395,6 +405,7 @@ describe("Detect.scan over jsx-single", () => {
           if (undo) undo()
           else chmodSync(locked, 0o755)
         }
+        expect(readdirSync(locked)).toEqual(["hidden.jsx"])
       })
   )
 

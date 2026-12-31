@@ -5,8 +5,17 @@ import * as Input from "@smthrs/targets/Input"
 
 const cwd = "packages/smithers/flows/merge-queue"
 const workspaceSources = WorkspaceSources({ cwd })
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
+  checkDeps: [fileAccess],
+  testDeps: [fileAccess],
   testData: ["test/fixtures/*.{trace,expected,json}"],
   reads: Object.values(workspaceSources),
   sources: Input.glob("src/**/*.ts"),
@@ -69,11 +78,12 @@ export const Package = Smithers.Package({
     circular,
     docs,
     docsFiles,
+    fileAccess,
     fmt,
     importRules,
     jevRules,
     lib,
-    lint,
+    lint: lint.provide(fileAccess),
     test,
     ...securityReview,
     ...workspaceSources

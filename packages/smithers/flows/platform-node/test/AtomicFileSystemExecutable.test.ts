@@ -1,5 +1,4 @@
 import { Redaction } from "@smthrs/journal"
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   access,
@@ -18,8 +17,9 @@ import {
   writeFile
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, sep, win32 } from "node:path"
+import { basename, dirname, join, sep } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { denyDirectoryRight } from "../../../../repo-targets/test-utils/windows-access.mjs"
 import {
   installedPackageRoot,
   outsideWorkspace,
@@ -55,24 +55,14 @@ const helper = async (path: string) => {
  * Leaves `base` writable but unlistable by this user, and returns the undo:
  * POSIX drops the read bit; Windows denies the list-directory right (RD) to
  * this user's SID on the directory alone, so new children inherit nothing.
- * Both Windows tools are named by absolute path: Git for Windows puts a GNU
- * `whoami` on `PATH` that rejects `/user`.
  */
 const refuseListing = async (base: string): Promise<() => Promise<void>> => {
   if (process.platform !== "win32") {
     await chmod(base, 0o300)
     return () => chmod(base, 0o700)
   }
-  const system32 = win32.join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
-  const icacls = win32.join(system32, "icacls.exe")
-  const sid = /S-1-[\d-]+/.exec(
-    execFileSync(win32.join(system32, "whoami.exe"), ["/user"], { encoding: "utf8" })
-  )?.[0]
-  if (sid === undefined) throw new Error("whoami reported no user SID")
-  execFileSync(icacls, [base, "/deny", `*${sid}:(RD)`])
-  return async () => {
-    execFileSync(icacls, [base, "/remove:d", `*${sid}`])
-  }
+  const undo = denyDirectoryRight(base, "RD")
+  return async () => undo()
 }
 
 afterEach(async () => {
@@ -297,7 +287,7 @@ describe("default atomic helper resolution", () => {
       await utimes(stale, old, old)
       const allowListing = await refuseListing(base)
       try {
-        await expect(readdir(base)).rejects.toThrow()
+        await expect(readdir(base)).rejects.toThrow(/EACCES|EPERM/)
         const selected = outsideWorkspace(source, undefined, [base])
         expect(await readFile(selected, "utf8")).toBe("#!/bin/sh\nexit 0\n")
       } finally {

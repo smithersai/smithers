@@ -14,14 +14,21 @@ import { Smithers } from "@smthrs/targets"
 
 const cwd = "packages/smithers/flows/platform-node"
 const workspaceSources = WorkspaceSources({ cwd })
+const fileAccess = Smithers.Filegroup({
+  cwd,
+  srcs: [
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.mjs"),
+    Smithers.file("//packages/repo-targets/test-utils/windows-access.d.mts")
+  ]
+})
 const processProbe = Smithers.Filegroup({
   cwd,
   srcs: [Smithers.file("//packages/testing/src/ProcessTable.ts")]
 })
 
 const { bench, check, circular, docs, docsFiles, fmt, lib, lint, test } = BuildAndCheckTypeScriptPackage({
-  checkDeps: [processProbe],
-  testDeps: [processProbe],
+  checkDeps: [processProbe, fileAccess],
+  testDeps: [processProbe, fileAccess],
   buildExtraDirs: ["vendor"],
   reads: Object.values(workspaceSources),
   sources: Smithers.glob("{src,examples}/**/*.{ts,vibe}"),
@@ -345,10 +352,11 @@ export const Package = Smithers.Package({
     circular,
     docs,
     docsFiles,
+    fileAccess,
     fmt,
     importRules,
     lib,
-    lint,
+    lint: lint.provide(fileAccess),
     reviewDocsAgainstCode,
     reviewJsdocAgainstCode,
     test,

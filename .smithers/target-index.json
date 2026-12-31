@@ -131338,6 +131338,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/merge-queue:fileAccess",
       "//packages/smithers/flows/merge-queue:lib",
       "//packages/smithers/flows/merge-queue:sources-packages-fuzz",
       "//packages/smithers/flows/merge-queue:sources-packages-smithers-agent-model",
@@ -131452,6 +131453,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/merge-queue/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/merge-queue/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/merge-queue:fileAccess",
+    "package": "packages/smithers/flows/merge-queue",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -131772,6 +131796,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/merge-queue:fileAccess",
       "//packages/smithers/flows/merge-queue:sources-packages-fuzz",
       "//packages/smithers/flows/merge-queue:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/merge-queue:sources-packages-smithers-agent-registry",
@@ -132820,6 +132845,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/merge-queue:fileAccess",
       "//packages/smithers/flows/merge-queue:lib",
       "//packages/smithers/flows/merge-queue:sources-packages-fuzz",
       "//packages/smithers/flows/merge-queue:sources-packages-smithers-agent-model",
@@ -141265,6 +141291,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/platform-node:fileAccess",
       "//packages/smithers/flows/platform-node:lib",
       "//packages/smithers/flows/platform-node:processProbe",
       "//packages/smithers/flows/platform-node:sources-packages-fuzz",
@@ -141394,6 +141421,29 @@
       {
         "kind": "file",
         "path": "packages/smithers/flows/platform-node/package.json"
+      }
+    ],
+    "outputs": [],
+    "dependencies": [],
+    "source": {
+      "file": "packages/smithers/flows/platform-node/PACKAGE.ts"
+    }
+  },
+  {
+    "label": "//packages/smithers/flows/platform-node:fileAccess",
+    "package": "packages/smithers/flows/platform-node",
+    "name": "fileAccess",
+    "rule": "Filegroup",
+    "kinds": [],
+    "cacheable": true,
+    "inputs": [
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.mjs"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       }
     ],
     "outputs": [],
@@ -141596,6 +141646,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/platform-node:fileAccess",
       "//packages/smithers/flows/platform-node:sources-packages-fuzz",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-model",
       "//packages/smithers/flows/platform-node:sources-packages-smithers-agent-registry",
@@ -142669,6 +142720,7 @@
     ],
     "outputs": [],
     "dependencies": [
+      "//packages/smithers/flows/platform-node:fileAccess",
       "//packages/smithers/flows/platform-node:lib",
       "//packages/smithers/flows/platform-node:processProbe",
       "//packages/smithers/flows/platform-node:sources-packages-fuzz",

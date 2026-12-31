@@ -14,6 +14,7 @@ import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writ
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, describe, expect, it, vi } from "vitest"
+import { denyDirectoryRight } from "../../../../repo-targets/test-utils/windows-access.mjs"
 import type { Config, Tree } from "../src/index.ts"
 import type { Unavailable } from "../src/index.ts"
 import { Driver, empty, JjRepository, Target } from "../src/index.ts"
@@ -594,14 +595,7 @@ describe.skipIf(!jjInstalled)("the target as a jj bookmark", { timeout: 120_000 
     // revoke that directory right, so deny just FILE_ADD_FILE on the fixture.
     let restore: () => void
     if (process.platform === "win32") {
-      const system = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
-      const sid = /S-1-[\d-]+/.exec(execFileSync(join(system, "whoami.exe"), ["/user"], { encoding: "utf8" }))?.[0]
-      if (sid === undefined) throw new Error("whoami reported no user SID")
-      const icacls = join(system, "icacls.exe")
-      execFileSync(icacls, [readOnlyDir, "/deny", `*${sid}:(WD)`])
-      restore = () => {
-        execFileSync(icacls, [readOnlyDir, "/remove:d", `*${sid}`])
-      }
+      restore = denyDirectoryRight(readOnlyDir, "WD")
     } else {
       chmodSync(readOnlyDir, 0o555)
       restore = () => chmodSync(readOnlyDir, 0o755)
@@ -613,6 +607,7 @@ describe.skipIf(!jjInstalled)("the target as a jj bookmark", { timeout: 120_000 
     } finally {
       restore()
     }
+    writeFileSync(join(readOnlyDir, "probe"), "restored", { flag: "wx" })
     const ledgerIsDirectory = await run(JjRepository.make({ ...repo.options, ledger: repo.path }))
     expect(await detail(ledgerIsDirectory.tip)).not.toBe("")
     // A jj whose `duplicate` prints nothing the queue can read: the real spawner, with that one command replaced.
