@@ -584,11 +584,17 @@ const isDeclared = (
   cwd: string,
   declared: ReadonlyArray<string>,
   source: string
-): boolean =>
-  withinEnvelope(
-    declared.map((entry) => resolvePath(path, cwd, entry)),
-    resolvePath(path, cwd, source)
-  )
+): boolean => {
+  const candidate = resolvePath(path, cwd, source)
+  const entries = declared.map((entry) => resolvePath(path, cwd, entry))
+  if (path.sep !== "\\") return withinEnvelope(entries, candidate)
+
+  // Effects uses slash-delimited globs. Keep native roots distinct before
+  // converting separators, especially UNC shares and drive-rooted paths.
+  const root = path.parse(candidate).root
+  const pattern = (value: string) => value.replaceAll("\\", "/")
+  return withinEnvelope(entries.filter((entry) => path.parse(entry).root === root).map(pattern), pattern(candidate))
+}
 
 /** The /dev paths that hold no file of their own: sinks, sources, and the process's own descriptors. */
 const processPlumbing = /^\/dev\/(?:null|zero|full|random|urandom|tty|stdin|stdout|stderr|fd\/\d+)$/

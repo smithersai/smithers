@@ -6,6 +6,7 @@
  * `Bash.run` proves only that nothing spawned; these cases state what the scan
  * itself classifies, which is the property the bypasses broke.
  */
+import { NodePath } from "@effect/platform-node"
 import { Effect, Path } from "effect"
 import { describe, expect, it } from "vitest"
 import { commandReferences, outsideEnvelope } from "../src/internal/EnvelopePrecheck.ts"
@@ -341,6 +342,28 @@ describe("outsideEnvelope", () => {
       expect(violation).toMatchObject(refusal)
     })
   }
+
+  it("compares native Windows paths with slash-delimited read and write patterns", () => {
+    const windows = Effect.runSync(Effect.provide(Path.Path, NodePath.layerWin32))
+    const declared = { reads: ["src/**"], writes: ["out/**"] }
+    expect(outsideEnvelope(declared, "cat src/a.ts > out/a.txt", windows)).toBeUndefined()
+    expect(outsideEnvelope(declared, "cat src-other/a.ts", windows)).toMatchObject({
+      code: "outside_declared_reads",
+      path: windows.resolve("src-other/a.ts")
+    })
+    expect(outsideEnvelope(declared, "cat src/a.ts > src/a.txt", windows)).toMatchObject({
+      code: "outside_declared_writes",
+      path: windows.resolve("src/a.txt")
+    })
+    const drives = { cwd: "C:\\job", reads: [".", "D:\\job\\src\\**"], writes: [] }
+    expect(outsideEnvelope(drives, "cat D:/job/src/a.ts", windows)).toBeUndefined()
+    expect(outsideEnvelope(drives, "cat E:/job/src/a.ts", windows)).toMatchObject({
+      code: "outside_declared_reads",
+      path: "E:\\job\\src\\a.ts"
+    })
+    expect(outsideEnvelope({ reads: ["src\\**"], writes: [] }, "cat src/a.ts", path))
+      .toMatchObject({ code: "outside_declared_reads" })
+  })
 
   it("refuses a working directory outside the declared reads", () => {
     const violation = outsideEnvelope({ cwd: "/outside", reads: ["/work/**"], writes: [] }, "echo hi", path)
