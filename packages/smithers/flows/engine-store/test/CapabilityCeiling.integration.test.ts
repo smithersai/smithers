@@ -33,11 +33,11 @@ const host = (root: string) =>
         rules: [
           new Permission.Rule({
             effect: "allow",
-            pattern: new Capability.CapabilityPattern({ action: "fs:read", resource: `${root}/**` })
+            pattern: new Capability.CapabilityPattern({ action: "fs:read", resource: join(root, "**") })
           }),
           new Permission.Rule({
             effect: "allow",
-            pattern: new Capability.CapabilityPattern({ action: "fs:write", resource: `${root}/**` })
+            pattern: new Capability.CapabilityPattern({ action: "fs:write", resource: join(root, "**") })
           })
         ]
       }).pipe(Layer.provide(Workspace.layer(root)))

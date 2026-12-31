@@ -226,7 +226,7 @@ describe("remote execution under a carried capability ceiling", () => {
   }, bootBudget)
 
   it("enforces empty, narrowed, wildcard and omitted ceilings on the serving host", async () => {
-    const narrowed = [`fs:write:${root}/allowed/**`]
+    const narrowed = [`fs:write:${join(root, "allowed", "**")}`]
     const cases = [
       ["omitted", undefined, "omitted.txt", "written"],
       ["wildcard", ["*"], "wildcard.txt", "written"],
@@ -297,7 +297,7 @@ describe("remote execution under a carried capability ceiling", () => {
   }, bootBudget)
 
   it("keeps the admitted ceiling across a serving-engine restart while callers retry", async () => {
-    const restricted = parent("restart-restricted", [`fs:write:${root}/allowed/**`])
+    const restricted = parent("restart-restricted", [`fs:write:${join(root, "allowed", "**")}`])
     const wide = parent("restart-wide", ["*"])
     const pending = Promise.all([
       execute(port, restricted, "restart-restricted.txt", "restart-restricted", 2_000),
@@ -323,7 +323,7 @@ describe("remote execution under a carried capability ceiling", () => {
   }, bootBudget * 2)
 
   it("forwards a restricted parent's cancellation to the serving engine", async () => {
-    const Parent = parent("cancel", [`fs:write:${root}/**`])
+    const Parent = parent("cancel", [`fs:write:${join(root, "**")}`])
     const status = await run(Effect.gen(function*() {
       const context = yield* caller(port, Parent)
       const fiber = yield* Effect.forkChild(

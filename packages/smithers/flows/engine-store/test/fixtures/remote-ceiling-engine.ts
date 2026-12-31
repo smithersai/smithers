@@ -45,7 +45,7 @@ const host = KernelFileSystem.layer.pipe(
       rules: [
         new Permission.Rule({
           effect: "allow",
-          pattern: new Capability.CapabilityPattern({ action: "fs:write", resource: `${root}/**` })
+          pattern: new Capability.CapabilityPattern({ action: "fs:write", resource: join(root, "**") })
         })
       ]
     }).pipe(Layer.provide(Workspace.layer(root)))
