@@ -1,6 +1,6 @@
 # Smithers Cloud invitations and consulting inquiries
 
-Anyone can [benchmark a trusted TypeScript project locally](https://ci.smithers.sh/docs/getting-started/quickstart)
+Anyone can [benchmark a trusted project locally](https://ci.smithers.sh/docs/getting-started/quickstart)
 without signing up. [Request an invite](https://ci.smithers.sh/invite) is
 for the separate Smithers Cloud private alpha. Enter an email and a public
 GitHub repository URL such as `https://github.com/owner/repo`. For a private

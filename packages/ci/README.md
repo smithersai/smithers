@@ -18,7 +18,7 @@
   <a href="docs/cloud.md">Cloud</a>
 </p>
 
-Try the **local preview** in a trusted TypeScript repository on Linux with working bubblewrap and Git. Use Node.js 26.15.1 for this walkthrough. Start timing before checkout. Inspect the build graph before replay.
+Try the **local preview** in a trusted repository on Linux with working bubblewrap and Git. Use Node.js 26.15.1 for this walkthrough. Start timing before checkout. Inspect the build graph before replay.
 
 ```sh
 bunx smithers-ci@1.0.0-rc.31 inventory --json
@@ -32,13 +32,13 @@ Leave room for the replay and its temporary copies. Smithers reserves 5 GB or 2%
 
 Smithers CI records which files each check reads so your existing CI can reuse passing results when those inputs match. It learns from past pull requests to run likely failures first, whichever coding agent you use.
 
-Start with a TypeScript project. Run the [inventory](#1-inventory-your-ci) first to see which jobs Smithers can replay.
+Run the [inventory](#1-inventory-your-ci) first to see which jobs Smithers can replay.
 
 - **Reuse passing checks:** Skip unchanged checks and reuse passing results only when exact inputs match.
 - **Find likely failures sooner:** Run high-risk checks first using past PRs. Predictions never skip required checks.
 - **Start drafting while CI runs:** Start the next task while CI finishes. Merge only after every required check passes.
 - **Bring your own agent:** Plugs into Claude Code, Codex, Cursor, OpenCode, Pi, Gemini CLI, Copilot, or Windsurf via MCP server or agent skill (`$smithers-ci`).
-- **Configure CI as code:** Type-safe CI pipelines in TypeScript (`PACKAGE.ts`) that run identically locally and in CI—no YAML.
+- **Configure CI as code:** Define checks in `PACKAGE.ts` and run them locally and in CI.
 
 ---
 

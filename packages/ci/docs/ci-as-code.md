@@ -1,9 +1,9 @@
 ---
 title: "Configure your CI as code"
-description: "Write type-safe CI pipelines in TypeScript with WORKSPACE.ts and PACKAGE.ts that run identically locally and in CI."
+description: "Define checks in WORKSPACE.ts and PACKAGE.ts and run them locally and in CI."
 ---
 
-Define checks in TypeScript instead of YAML. The same typed target graph runs on your laptop, in coding agents, and in CI—with exact input tracking and caching built in.
+Smithers uses TypeScript for its configuration files. Define each check once and run it on your laptop, through a coding agent or in CI. To try your existing workflow first, [inspect the jobs Smithers can replay](about/repositories.md).
 
 {{ci-as-code}}
 
@@ -50,5 +50,5 @@ export const Package = S.Package({
 ## References
 
 - [Full targets API reference](https://smithers.sh/docs/reference/api/targets/)
-- [Supported TypeScript tools](reference/typescript-tools.md)
+- [Build and test tools](reference/typescript-tools.md)
 - [Splitting coarse jobs into finer targets](concepts/splitting.md)

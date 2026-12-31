@@ -6,7 +6,7 @@ Use the exact commands below. See [live status](https://ci.smithers.sh/status) f
 
 ### Try Smithers CI on Linux
 
-Use a trusted TypeScript project with Git, working bubblewrap, Node.js
+Use a trusted project with Git, working bubblewrap, Node.js
 26.15.1 and the project’s build tools. Follow the
 [Linux quickstart](packages/ci/docs/getting-started/quickstart.md) to check
 isolation and history. Inspect the jobs before replaying them.

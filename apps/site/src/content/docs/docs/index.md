@@ -13,7 +13,7 @@ head:
 
 [Smithers CI](https://ci.smithers.sh) replays recent commits to show which checks it can reuse. Local and self-hosted runs are free and require no signup.
 
-[Start the Linux quickstart](/docs/quickstart/) with a TypeScript repository and history you trust. Replay executes repository commands. You need working bubblewrap, Git, Node.js 26.15.1, your project's tools and at least 11 first-parent commits. With Bun installed, run `bunx smithers-ci@1.0.0-rc.31 --commits 10` for one warmup and ten measurements.
+[Start the Linux quickstart](/docs/quickstart/) with a repository and history you trust. Replay executes repository commands. You need working bubblewrap, Git, Node.js 26.15.1, your project's tools and at least 11 first-parent commits. With Bun installed, run `bunx smithers-ci@1.0.0-rc.31 --commits 10` for one warmup and ten measurements.
 
 Smithers Cloud is invite-only. [Join the private waitlist](https://ci.smithers.sh/invite) to request access. A request does not grant access.
 
@@ -90,7 +90,7 @@ For Chat, personal flows, and Settings, use the address of a separate Smithers w
 
 | If you want to... | Run on | Sign-in required | Start with |
 | --- | --- | --- | --- |
-| Benchmark CI on a trusted TypeScript project | Linux machine or self-hosted runner | None | [Quickstart](/docs/quickstart/) |
+| Benchmark CI on a trusted project | Linux machine or self-hosted runner | None | [Quickstart](/docs/quickstart/) |
 | Configure personal model keys, spend alerts, or sandbox limits | Web app (`apps/mvp`) | Member / Admin | [Settings](/docs/settings/) |
 | Have a coding agent edit a local project on your Codex subscription | Your Mac (`smthrs` CLI) | Local Codex login only | [Run agents on your Mac](/docs/local-quickstart/) |
 | Understand why flows plan before running and survive crashes | Concepts | None | [How durable flows work](/docs/durable-flows/) |

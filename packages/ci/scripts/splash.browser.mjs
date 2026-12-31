@@ -34,7 +34,7 @@ test("Effect UI renders the public docs, matching copy and reachable local links
   assert.match(dryRun, /temporary Bash or zsh shell.*without editing shell startup files.*same shell.*without installing the workspace/)
   assert.doesNotMatch(dryRun, /--commits|pnpm install|pnpm smithers|smthrs check/)
   assert.match(prompt, /^Optimize my build graph with Smithers CI before benchmarking\./)
-  assert.match(prompt, /trust this TypeScript repository.*history.*stop before cloning, setup or execution.*Cloudflare Container.*docs\/about\/untrusted.*Inspect history/)
+  assert.match(prompt, /trust this repository.*history.*stop before cloning, setup or execution.*Cloudflare Container.*docs\/about\/untrusted.*Inspect history/)
   assert.match(prompt, /If trust is unclear, stop before cloning, setup or execution\. Ask whether I trust this repository and its history, including the warmup and all 10 measured commits\. Wait for explicit confirmation\./)
   assert.match(prompt, /normal has zero hits.*recorded reasons.*private data.*cause is unknown/)
   assert.match(prompt, /preceding commit for warmup/)
@@ -130,9 +130,21 @@ test("Effect UI renders the public docs, matching copy and reachable local links
   for (const key of ["baselineMs", "warmMs"]) {
     assert.ok(benchmarks.includes(Math.round(total(key) / timings.length).toLocaleString("en-US") + " ms"))
   }
-  for (const doc of [index["llms.txt"], pages.get("docs.html"), pages.get("docs/about/repositories.html"), launch]) {
-    assert.match(doc, /TypeScript/i)
+  const repositories = pages.get("docs/about/repositories.html")
+  assert.ok(repositories.includes("go test ./..."))
+  assert.match(repositories, /zig build test/)
+  assert.match(index["llms.txt"], /Build and test tools.*docs\/reference\/tools/)
+  for (const doc of [index["llms.txt"], pages.get("docs.html"), repositories, launch]) {
     assert.doesNotMatch(doc, /(?:works with|keep using) any CI/i)
+  }
+  // Tool names, configuration examples and benchmark descriptions can still mention TypeScript.
+  const restricted = /TypeScript[- ]only|TypeScript (?:projects?|repos?|repositor(?:y|ies)|checkouts?|build graph|ecosystem)\b/i
+  for (const [name, text] of [...pages, ...Object.entries(index)]) {
+    assert.doesNotMatch(text, restricted, name)
+    assert.doesNotMatch(text, /\/reference\/typescript-tools/, name)
+  }
+  for (const file of ["../README.md", "npm-readme.md"]) {
+    assert.doesNotMatch(await readFile(new URL(file, import.meta.url), "utf8"), restricted, file)
   }
   assert.ok(page.replaceAll(/<\/?span>/g, "").includes("<code>npx --yes " + manual + " inventory</code>"))
   assert.ok(launch.includes('src="/blog/media/schedule.png"'))
@@ -296,7 +308,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.equal(await preview.isVisible(), false)
   assert.ok(await toggle.evaluate(el => el === document.activeElement))
   assert.equal(await page.getByRole("link", { name: "Quickstart", exact: true }).getAttribute("href"), "/docs/getting-started/quickstart")
-  assert.match(await page.locator(".pitch > p").innerText(), /Optimize your TypeScript build graph/)
+  assert.match(await page.locator(".pitch > p").innerText(), /Optimize your build graph/)
   assert.match(await page.locator(".manual-start a").textContent(), /Linux with bubblewrap.*Git.*Node.js.*Inspect CI first/)
   assert.ok(await page.locator(".manual-start code").isVisible())
   const example = page.locator("#demo .circuit")
@@ -361,7 +373,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   assert.match(summary, /Average.*job order simulation/i)
   assert.equal(await result.getByRole("link").getAttribute("href"), "/docs/about/benchmarks#fail-fast")
   assert.equal(await page.locator("#affected h2").innerText(), "Reuse passing checks")
-  const toolHeading = "Optimized across the TypeScript ecosystem"
+  const toolHeading = "Build and test tools"
   const ecosystem = page.getByRole("region", { name: toolHeading, exact: true })
   assert.ok(await ecosystem.getByRole("heading", { level: 2, name: toolHeading, exact: true }).isVisible())
   const tools = await ecosystem.getByRole("link").evaluateAll(links => links.map(link => {
@@ -370,7 +382,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
     const mark = icon ? icon.naturalWidth > 0 && !link.textContent : link.querySelector("strong")?.textContent === name
     return [link.getAttribute("href"), name, mark && link.title === name]
   }))
-  const guide = "/docs/reference/typescript-tools"
+  const guide = "/docs/reference/tools"
   const headings = [...pages.get(guide.slice(1) + ".html").matchAll(/<h3 id="([^"]+)">([^<]+)<\/h3>/g)]
   assert.equal(tools.length, 25)
   assert.equal(await page.locator(".agent-chip").count(), 8)
@@ -380,7 +392,7 @@ test("Smithers CI landing page works with a keyboard, denied clipboard access an
   const sections = page.locator(".mechanism")
   assert.deepEqual(await sections.evaluateAll(rows => rows.map(row => row.id)), ["affected", "classifier", "early", "agents", "ci-as-code", "try-now"])
   const config = page.locator("#ci-as-code")
-  assert.match(await config.locator(".lead").innerText(), /Type-safe CI pipelines in TypeScript/)
+  assert.match(await config.locator(".lead").innerText(), /Define checks once in PACKAGE\.ts/)
   assert.equal(await config.locator("h2").innerText(), "Configure your CI as code")
   assert.equal(await config.locator("figcaption").innerText(), "PACKAGE.ts")
   const sample = config.locator("pre:visible code")
@@ -805,6 +817,7 @@ test("a second build retires removed pages and the old price card but preserves 
   await writeFile(join(out, "notes.html"), "local notes")
   assert.equal(await readFile(join(out, old), "utf8"), pages.get("docs.html"))
   writeSite(out, pages)
+  assert.ok((await readFile(join(out, "_redirects"), "utf8")).includes("/docs/reference/typescript-tools /docs/reference/tools 301"))
   await assert.rejects(readFile(join(out, old)), { code: "ENOENT" })
   await assert.rejects(readFile(card), { code: "ENOENT" })
   assert.equal(await readFile(other, "utf8"), "unrelated image")

@@ -163,7 +163,7 @@ In the five-case experiment in [How Smithers Flows work](./packages/smithers/flo
 
 ## Smithers CI: CI that optimizes itself to your codebase (\`smithers-ci\`)
 
-[Smithers CI](https://ci.smithers.sh) is fast, correct CI that optimizes itself to your codebase, tracing exact file inputs to reuse unchanged checks and learning from past PRs to run likely failures first on your existing CI. Try the local preview in a trusted TypeScript checkout on Linux with working bubblewrap, Git, the Node.js release in [the quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) and your project’s tools.
+[Smithers CI](https://ci.smithers.sh) is fast, correct CI that optimizes itself to your codebase, tracing exact file inputs to reuse unchanged checks and learning from past PRs to run likely failures first on your existing CI. Try the local preview in a trusted checkout on Linux with working bubblewrap, Git, the Node.js release in [the quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) and your project’s tools.
 
 \`\`\`bash
 bunx smithers-ci@${cliVersion} --commits 10

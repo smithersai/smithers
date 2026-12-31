@@ -1,13 +1,13 @@
 ---
 title: "Smithers CI: CI That Optimizes Itself to Your Codebase"
-description: "Compare fresh and reused TypeScript checks on ten commits, then decide which checks to keep running in your existing CI."
+description: "Compare fresh and reused CI checks on ten commits, then decide which checks to keep running in your existing CI."
 ---
 
 A README edit rarely changes a test result. An edit to `tsconfig.json` can change hundreds. Smithers CI records which files a check reads and can reuse a previous pass when its inputs match.
 
 ## Compare checks on your own commits
 
-The free [local benchmark](/docs/getting-started/quickstart) runs supported checks twice in disposable copies of a trusted TypeScript repository. It leaves your workflows alone. Start with inventory, check which jobs ran and keep existing checks required. [Declare dynamic environment inputs](/docs/concepts/github-actions#declare-environment-inputs) before enabling caching.
+The free [local benchmark](/docs/getting-started/quickstart) runs supported checks twice in disposable copies of a trusted repository. It leaves your workflows alone. Start with inventory, check which jobs ran and keep existing checks required. [Declare dynamic environment inputs](/docs/concepts/github-actions#declare-environment-inputs) before enabling caching.
 
 ![Smithers CI demo cycling through edits to cart.ts, profile.ts, and tsconfig.json.](/blog/media/wide.gif)
 
@@ -29,7 +29,7 @@ In the [simulation](/docs/predictive-benchmark), the early signal arrived at a m
 
 ## CI as code
 
-Define checks directly in your repo as TypeScript (`PACKAGE.ts`) so agents can read, edit, and run the exact same targets locally (`smthrs ci //web:test`) or in CI (`smthrs ci //...`).
+Define checks in `PACKAGE.ts` so agents can read, edit, and run the same targets locally (`smthrs ci //web:test`) or in CI (`smthrs ci //...`).
 
 ```ts
 import { Smithers as S } from "@smthrs/targets"
@@ -45,7 +45,7 @@ export const Package = S.Package({
 })
 ```
 
-Optimized across TypeScript, Vitest, Vite, Rspack, tsup, ESLint, Biome, Knip, dprint, Node.js, Bun, pnpm, npm, Yarn, GitHub Actions, and Docker. [Connect your coding agent](/docs/getting-started/agents) via MCP or an agent skill.
+Find your compiler, test runner or package manager in the [build and test tools guide](/docs/reference/tools). [Connect your coding agent](/docs/getting-started/agents) via MCP or an agent skill.
 
 ## Smithers Cloud
 
@@ -59,7 +59,7 @@ Smithers Cloud is an **invite-only private alpha**. We’re testing shared cache
 
 Local and self-hosted CI are free. [Copy the onboarding prompt](/#benchmark) or ask your agent to read `https://ci.smithers.sh/prompt.md`.
 
-For a local benchmark without signup, use a trusted TypeScript repository with at least 11 first-parent commits on Linux with working bubblewrap. The [quickstart](/docs/getting-started/quickstart) explains how to check coverage after one warmup commit. A zero exit code can include matching failures. Check both verdicts. For a partial run or a null `comparison`, use raw times only.
+For a local benchmark without signup, use a trusted repository with at least 11 first-parent commits on Linux with working bubblewrap. The [quickstart](/docs/getting-started/quickstart) explains how to check coverage after one warmup commit. A zero exit code can include matching failures. Check both verdicts. For a partial run or a null `comparison`, use raw times only.
 
 ```sh
 npx --yes smithers-ci@1.0.0-rc.31 --commits 10 --json

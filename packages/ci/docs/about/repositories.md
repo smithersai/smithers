@@ -3,8 +3,12 @@ title: "Will Smithers run my CI?"
 description: "Find out which workflow files Smithers reads and which jobs it can replay."
 ---
 
-Smithers CI replays supported checks in TypeScript projects. Start with `smithers-ci inventory` in your repository. Look for the commands
-you normally run on a pull request. Then [run a replay](../getting-started/quickstart.md)
+Smithers CI can replay shell commands such as `go test ./...` and
+`zig build test`. Which jobs can run depends on the workflow steps, runner
+and tools installed on your machine.
+
+Run `smithers-ci inventory` in your repository. Look for the commands you
+normally run on a pull request. Then [run a replay](../getting-started/quickstart.md)
 and check the report for jobs Smithers left out. A successful replay only
 covers the jobs that ran.
 

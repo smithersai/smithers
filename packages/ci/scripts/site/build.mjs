@@ -1,6 +1,6 @@
 import { previewRelease } from "./preview.ts"
 import { playground } from "./playground.mjs"
-import { bringYourOwnAgent, cloudSection, copyPrompt, ecosystem, editExample, packageExample, promptActions, slugify } from "./components.mjs"
+import { bringYourOwnAgent, cloudSection, copyPrompt, ecosystem, editExample, packageExample, promptActions, slugify, toolGuide } from "./components.mjs"
 import { submit } from "./controls.mjs"
 import { Markdown, MarkdownParser } from "@effect/ui/html"
 import { Products, asset, brandLink, productLogo, renderView, siteHead, siteStyles, illustrations } from "./shell.mjs"
@@ -29,7 +29,7 @@ const prompts = [
   ["rollback", "Undo setup", "Preview a rollback of the Smithers CI change. Preserve unrelated edits and wait for approval."]
 ]
 
-const lead = "Optimize your TypeScript build graph and measure how much work CI can reuse."
+const lead = "Optimize your build graph and measure how much work CI can reuse."
 if (!quickstart.includes(previewCommand)) throw new Error("Expected the pinned inventory command in the quickstart")
 
 function feature(h, id, title, copy, href, action, example) {
@@ -89,7 +89,7 @@ function landing(h, promptText) {
       bringYourOwnAgent(h),
       ecosystem(h),
       feature(h, "ci-as-code", "Configure your CI as code",
-        "Type-safe CI pipelines in TypeScript. Run the exact same checks locally and in CI—no YAML.",
+        "Define checks once in PACKAGE.ts. Run the same checks locally and in CI.",
         "/docs/ci-as-code", "Read CI as code docs", packageExample(h))
     ),
     tryNowSection(h, promptText),
@@ -159,7 +159,8 @@ ${scripts.length ? "<script>\n" + scripts.join("\n") + "\n</script>" : ""}
 `
 }
 
-const route = name => "/" + name.replace(/(?:\/README)?\.md$/, "")
+// The published tools guide covers more than the original TypeScript examples.
+const route = name => name === "docs/reference/typescript-tools.md" ? toolGuide : "/" + name.replace(/(?:\/README)?\.md$/, "")
 function reportIssue(h, page) {
   return h.details.attr("id", "report-issue").children(
     h.summary.children("Report an issue"),
@@ -296,7 +297,7 @@ export function indexes(pages) {
   return {
     "prompt.md": fullOnboardingPrompt(pages),
     "llms.txt": [
-      "# Smithers CI", "", "> Compare fresh and reused checks on supported TypeScript projects. Configure Predictive CI separately to run likely failures first.",
+      "# Smithers CI", "", "> Replay supported CI jobs to compare fresh and cached results. Configure Predictive CI separately to run likely failures first.",
       "", "## Onboarding prompt", "",
       "Read https://ci.smithers.sh/prompt.md for the complete agent onboarding and benchmark prompt.",
       "", "## Report an issue", "",
@@ -327,7 +328,7 @@ export function writeSite(out, pages) {
   // Reused output directories can still serve the retired price card by its old URL.
   rmSync(join(mediaDest, "cloud-cap.png"), { force: true })
   for (const file of readdirSync(mediaSrc)) copyFileSync(join(mediaSrc, file), join(mediaDest, file))
-  writeFileSync(join(out, "_redirects"), "/benchmarks /docs/about/benchmarks 302\n")
+  writeFileSync(join(out, "_redirects"), `/benchmarks /docs/about/benchmarks 302\n/docs/reference/typescript-tools ${toolGuide} 301\n`)
   // A page removed from the sitemap can still be served by a reused asset directory.
   // Only remove HTML owned by this generator. Leave manually supplied assets alone.
   const current = new Set([...pages.keys()].map(path => join(out, path)))

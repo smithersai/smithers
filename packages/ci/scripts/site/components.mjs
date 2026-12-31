@@ -67,7 +67,7 @@ export function editExample(h) {
   )
 }
 
-const toolGuide = "/docs/reference/typescript-tools"
+export const toolGuide = "/docs/reference/tools"
 export const slugify = label => label.toLowerCase().replace(/[^a-z0-9 -]/g, "").replaceAll(" ", "-")
 
 export function bringYourOwnAgent(h) {
@@ -117,7 +117,7 @@ export function ecosystem(h) {
     ["Swift", "swift.svg"]
   ]
   return h.section.class("ecosystem").attr("aria-labelledby", "tool-heading").children(
-    h.h2.attr("id", "tool-heading").children("Optimized across the TypeScript ecosystem"),
+    h.h2.attr("id", "tool-heading").children("Build and test tools"),
     h.div.class("ecosystem-grid").children(
       ...tools.map(([name, file]) => h.a.attr("href", toolGuide + "#" + slugify(name))
         .attr("aria-label", name).attr("title", name)

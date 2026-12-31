@@ -1,9 +1,10 @@
 ---
-title: "TypeScript tools"
+title: "Build and test tools"
 description: "Choose the Smithers target for your compiler, tests, package manager or CI workflow."
 ---
 
-Declare checks in `PACKAGE.ts` and shared tools in `.smithers/WORKSPACE.ts`.
+For existing workflows, [check which jobs Smithers can replay](../about/repositories.md).
+For a native Smithers workspace, declare checks in `PACKAGE.ts` and shared tools in `.smithers/WORKSPACE.ts`.
 The examples use `import { Smithers as S } from "@smthrs/targets"`.
 For a configured project, [run affected checks](../getting-started/affected.md)
 to see what an edit changes.

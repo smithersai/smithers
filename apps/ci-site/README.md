@@ -182,7 +182,8 @@ Verify the plan preserves both KV namespaces, the FunnelStore Durable Object,
 both rate limits and the custom domain before deploying.
 The build generates `/llms.txt` from the public pages and renders
 `/blog/launch` from `docs/blog/smithers-ci-launch.md`. The legacy path
-`/benchmarks` redirects to the benchmark reference.
+`/benchmarks` redirects to the benchmark reference. Existing links to
+`/docs/reference/typescript-tools` redirect to `/docs/reference/tools`.
 
 ```sh
 cd apps/ci-site

@@ -30,7 +30,7 @@ it("covers exactly the linked tools and the guide's code review agents", () => {
     const name = tag.match(/aria-label="([^"]+)"/)?.[1]
     if (name === undefined) throw new Error("Missing tool name in " + tag)
     const anchor = name.toLowerCase().replace(/[^a-z0-9 -]/g, "").replaceAll(" ", "-")
-    expect(tag).toContain("href=\"/docs/reference/typescript-tools#" + anchor + "\"")
+    expect(tag).toContain("href=\"/docs/reference/tools#" + anchor + "\"")
     return name
   })
   const agents = [...page.matchAll(/<span class="agent-chip" title="([^"]+)">/g)]

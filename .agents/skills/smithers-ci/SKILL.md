@@ -1,13 +1,13 @@
 ---
 name: smithers-ci
-description: Set up incremental Smithers CI in a trusted TypeScript workspace using pnpm or Bun, inspect the build plan and run affected tests after an edit. Use when the user wants Smithers CI setup, migration, or a configuration-only comparison.
+description: Set up incremental Smithers CI in a trusted workspace using pnpm or Bun, inspect the build plan and run affected tests after an edit. Use when the user wants Smithers CI setup, migration, or a configuration-only comparison.
 ---
 
 # Set up Smithers CI
 
 Only when a workspace actively runs Turborepo and the user wants to replace it, read the [migration reference](references/turborepo.md).
 
-Smithers CI supports TypeScript projects only. For setup, use the project’s package manager. When the prompt names it,
+For setup, use the project’s package manager. When the prompt names it,
 go straight to its command. Otherwise check the root lockfile. Never run
 setup during a read-only benchmark. Never bypass failed setup by editing generated files
 or switching package managers. Report the blocker and stop.

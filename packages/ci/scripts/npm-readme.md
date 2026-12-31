@@ -1,6 +1,6 @@
 # smithers-ci
 
-Smithers CI supports TypeScript projects only. Replay a trusted repository on Linux with working bubblewrap.
+Inspect your workflow to see which jobs Smithers CI can replay. Use a trusted repository on Linux with working bubblewrap.
 On macOS or Windows, use a Linux VM. Check the [quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) first.
 
 ```sh

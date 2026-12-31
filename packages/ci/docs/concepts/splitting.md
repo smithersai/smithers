@@ -338,8 +338,8 @@ Smithers can narrow eligible dependencies to their declarations.
 
 ### Vitest shards
 
-A Vitest suite is often the longest step of a TypeScript project's CI, and
-one step reruns it whole when any file a test reads changes. By default,
+When a single step runs the entire Vitest suite, a change to any file
+a test reads can trigger a full rerun. By default,
 Smithers splits a suite of at least 16 test files into shards with Vitest's
 own `--shard` option:
 
