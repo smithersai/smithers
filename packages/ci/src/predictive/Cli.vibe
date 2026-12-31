@@ -14,22 +14,24 @@ import { changedFilesFrom, diffArguments, selected } from "../live/Selection.vib
 import { gitArguments } from "../replay/Git.vibe"
 import { auditEvidence, evaluateColdStartCurve } from "./Audit.ts"
 import { compareBenchmarkReportFiles, convertGhRunsFile, runHistoricalCorpusBenchmark } from "./BenchmarkCli.ts"
+import { bunCommand } from "./BunCommand.ts"
 import { trainPredictiveModel } from "./Calibrate.ts"
 import { parsePredictArgs, type PredictCliOptions } from "./CliArgs.ts"
 import type { PredictiveObservation } from "./Contract.ts"
 import { planFromStore, statusFromStore, trainFromStore } from "./Engine.vibe"
 import { compareChronologicalReports, evaluateChronological } from "./Evaluate.ts"
 import { renderChangePlan, renderChronologicalReport, renderPairedComparison } from "./Report.ts"
-import { inferEnvironmentStage, resolveStage } from "./Rules.ts"
+import { inferEnvironmentStage, killSwitchActive, resolveStage } from "./Rules.ts"
 import { enrichObservationsFromGit, extractLiveSnapshot, extractSnapshotFromGit } from "./Snapshot.ts"
 import { layerFile, parseObservationsJsonl, PredictiveStore } from "./Store.vibe"
 
 const usage = [
-  "smithers-ci predict <train|evaluate|score|impact|enrich|compare|convert-gh|benchmark|compare-reports|status|enable|disable> [options]",
+  "smithers-ci predict <train|evaluate|score|impact|bun|enrich|compare|convert-gh|benchmark|compare-reports|status|enable|disable> [options]",
   "  train            Train and calibrate a local predictive model from recorded observations",
   "  evaluate         Run strict chronological unseen-holdout evaluation and evidence audit",
   "  score            Predict risk, priority order and counterfactual plan for the current change",
   "  impact           Extract causal graph, syntax, import and test-file impact for a commit or checkout",
+  "  bun              Select Bun files [--base REF] [--model FILE] [--threshold 0..1] [--package-scripts] [--targets DIR,...] [--run [--audit]] [--json]",
   "  enrich           Causally enrich recorded historical observations from Git and target-index snapshots",
   "  compare          Run a paired chronological comparison of baseline and candidate observation datasets",
   "  convert-gh       Convert raw archived GitHub Actions runs JSONL into observations + exclusion accounting",
@@ -152,8 +154,10 @@ effect function dispatch(opts: PredictCliOptions, directory: string, environment
   const path = try Path.Path
   const cwd = checkoutOf(directory)
   const env = split(environment, try sync(platform)).short
-  const storeDir = opts.dir !== undefined ? path.resolve(directory, opts.dir) : try defaultStoreDir(cwd, env)
   const repoRoot = opts.repoDir !== undefined ? path.resolve(directory, opts.repoDir) : cwd
+  const storeDir = opts.dir !== undefined
+    ? path.resolve(directory, opts.dir)
+    : try defaultStoreDir(opts.subcommand === "bun" ? repoRoot : cwd, env)
 
   provide layerFile(storeDir) {
     const store = try PredictiveStore
@@ -224,6 +228,28 @@ effect function dispatch(opts: PredictCliOptions, directory: string, environment
         if (opts.json) try Console.log(JSON.stringify(plan, null, 2))
         else try Console.log(renderChangePlan(plan))
         return 0
+      }
+
+      case "bun": {
+        const config = try mapCliError(store.readConfig())
+        const disabled = killSwitchActive(environment, config)
+        const report = try tryPromise({
+          try: (signal) => bunCommand(opts, repoRoot, env, storeDir, config, disabled, signal),
+          catch: (cause) => new PredictCliError({ message: (cause as Error).message })
+        })
+        if (opts.json) try Console.log(JSON.stringify(report))
+        else {
+          try Console.log(
+            `Bun · ${report.selected}/${report.total} files selected · ${report.total - report.selected} predicted skips · ${report.planningMs.toFixed(1)}ms planning`
+          )
+          for (const decision of report.decisions) {
+            if (decision.run) try Console.log(decision.file)
+          }
+          if (report.audit) {
+            try Console.log(report.audit.failed ? "Audit found failures in skipped files." : "Audit passed.")
+          }
+        }
+        return report.exitCode
       }
 
       case "impact": {

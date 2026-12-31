@@ -10,6 +10,12 @@ FlowExecution DO                                   SandboxObject DO + container 
  settles { outcome, steps }                          egress: the package registries; nothing else
 ```
 
+## Predictive Bun tests
+
+In a trusted checkout, [predict bun](../../../../packages/ci/docs/predictive-ci.md#select-individual-bun-test-files)
+scores individual test files. The optional audit runs skipped files and reports
+a missed failure. Required checks and cache entries keep their existing meaning.
+
 ## Target dependencies
 
 In `PACKAGE.ts`, provide prerequisites to the check that needs them with

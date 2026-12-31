@@ -909,6 +909,7 @@ Use `smithers-ci predict --help` to see which commands your build supports.
 | `evaluate`        | Test the model on later observations and audit the evidence.                |
 | `score`           | Preview the risk and suggested check order for the current change.          |
 | `impact`          | Find files, tests and targets affected by a commit.                         |
+| `bun`             | Select Bun test files and optionally run or audit the selection.            |
 | `enrich`          | Add Git history and target information to past observations.                |
 | `compare`         | Compare two sets of observations in chronological order.                    |
 | `convert-gh`      | Convert archived GitHub Actions runs to observations and report exclusions. |

@@ -26,6 +26,11 @@ export interface PredictCliOptions {
   readonly criticalTargets?: ReadonlyArray<string> | undefined
   readonly maxFastRepos?: number | undefined
   readonly maxFastRuns?: number | undefined
+  readonly model?: string | undefined
+  readonly threshold?: number | undefined
+  readonly run?: boolean | undefined
+  readonly audit?: boolean | undefined
+  readonly packageScripts?: boolean | undefined
   readonly base?: string | undefined
   readonly commit?: string | undefined
   readonly repoDir?: string | undefined
@@ -81,6 +86,11 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
       "critical-targets": { type: "string" },
       "max-fast-repos": { type: "string" },
       "max-fast-runs": { type: "string" },
+      model: { type: "string" },
+      threshold: { type: "string" },
+      run: { type: "boolean" },
+      audit: { type: "boolean" },
+      "package-scripts": { type: "boolean" },
       base: { type: "string" },
       commit: { type: "string" },
       "repo-dir": { type: "string" },
@@ -123,6 +133,23 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
   if (values.provenance !== undefined && !VALID_PROVENANCES.has(values.provenance)) {
     throw new Error(`Unknown provenance "${values.provenance}".`)
   }
+  const threshold = values.threshold === undefined ? undefined : Number(values.threshold)
+  if (
+    threshold !== undefined &&
+    (!values.threshold?.trim() || !Number.isFinite(threshold) || threshold < 0 || threshold > 1)
+  ) {
+    throw new Error("Expected --threshold to be a number between 0 and 1.")
+  }
+  if (
+    subcommand !== "bun" &&
+    (values.model !== undefined || threshold !== undefined || values.run || values.audit || values["package-scripts"])
+  ) {
+    throw new Error("Use --model, --run, --audit, --threshold and --package-scripts with predict bun.")
+  }
+  if (values.model !== undefined && (!values.model.trim() || threshold === undefined)) {
+    throw new Error("Supply --model FILE with its --threshold.")
+  }
+  if (values.audit && !values.run) throw new Error("Use --audit with --run to check the skipped files.")
   const holdout = values.holdout === undefined ? undefined : Number(values.holdout)
   if (holdout !== undefined && (!Number.isFinite(holdout) || holdout <= 0 || holdout >= 1)) {
     throw new Error("Expected --holdout to be a number between 0 and 1.")
@@ -154,6 +181,15 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
     criticalTargets: splitCsv(values["critical-targets"]),
     maxFastRepos,
     maxFastRuns,
+    ...(subcommand === "bun" ?
+      {
+        model: values.model,
+        threshold,
+        run: values.run,
+        audit: values.audit,
+        packageScripts: values["package-scripts"]
+      } :
+      {}),
     base: values.base,
     commit: values.commit,
     repoDir: values["repo-dir"],

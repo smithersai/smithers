@@ -13,6 +13,63 @@ didn’t change.
 
 {{classifier}}
 
+## Select individual Bun test files
+
+In a trusted Git checkout, preview the test files for a change. Use the last
+verified commit or the merge base of a pull request for `--base`. It defaults
+to `HEAD^`. Include the base in shallow checkouts.
+
+```sh
+smithers-ci predict bun --base origin/main --json
+smithers-ci predict bun --base origin/main --run
+smithers-ci predict bun --base origin/main --run --audit --json
+```
+
+This is an opt-in statistical check. **A passing selection can miss a failing
+test.** It leaves required `smithers-ci check` jobs, evidence gates and result
+caches unchanged. Use a full run periodically and for required verification.
+An audit runs the predicted skips separately and exits with failure if either
+batch fails. A green selection followed by a red audit records `falseGreen:
+true`. For an estimate of the miss rate, audit a random sample of pushes.
+Count false greens among audited pushes and separately among pushes with a
+failure. A failing process may also indicate a setup or runner problem.
+
+Smithers scores each discovered test file using the changed paths and the
+shortest import path to the change. This includes staged, unstaged and
+untracked files. It reuses parsed imports by content, resolves them against
+the current tree, and never starts Bun with an empty list. Computed imports,
+deleted inputs, external data, runtime state and test order can escape this
+analysis. The score measures selection priority. Interpret it as a failure
+probability only after independent calibration on representative data.
+
+- The default structural score cutoff is `0.95`. Raise `--threshold` toward
+  `1` to run fewer files. Edited tests and mandatory file targets always run.
+  Set the threshold to `0` or use `SMITHERS_PREDICTIVE_CI=off` to select all
+  discovered files in scope.
+- For a fitted classifier, pass `--model FILE --threshold NUMBER`. Use a
+  verified `predict train` export trained on file paths. Choose its cutoff on
+  earlier data. The command checks the model digest and keeps the experiment
+  separate from the live job model. It does not require a shadow period.
+- By default, each package runs `bun test` with explicit relative file paths.
+  Up to three packages run concurrently. Use `--targets packages/core,packages/cli`
+  to restrict the plan to specific package directories. This can come from a
+  task runner's affected package list.
+- `--package-scripts` restricts discovery to supported Bun commands. It handles
+  simple `bun test` scripts with timeout, conditions, parallelism, isolation,
+  failure output and a `src` scope, plus `bun run path/to/test.ts` wrappers
+  that accept file paths. Inspect the preview before enabling execution.
+  Unsupported scripts, lifecycle hooks and non-test tasks require separate
+  checks. A wrapper must honor the file arguments it receives.
+- `--json` reports scores, distances, reasons, import reuse, elapsed times
+  and batch results. Test output goes to standard error. A prediction never
+  produces a cache hit or writes a passing result for a skipped test.
+
+For repeated in-process analysis, use `Predictive.selectBunTests` with a
+repository-relative source map and reuse a `Predictive.BunGraphCache` map.
+`Predictive.bunChange` produces the matching file candidates for training.
+Record only observed file outcomes, using the candidate's path, project,
+rule, impact and graph distance. Exclude unfinished jobs at each cutoff.
+
 ## What changes in a live check
 
 In trusted Smithers workspaces, Predictive CI changes the order of ready jobs. Dependencies still run first, and normal cache rules
