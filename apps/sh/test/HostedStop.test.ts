@@ -694,6 +694,114 @@ describe("stop safety under failed host services", () => {
       store.close()
     }
   })
+  it.each(["absent", "live"] as const)("keeps the stop identity and receipt kind across two retries (initial compute %s)", async first => {
+    // All 2 × 6² histories start with settled compute. A lost signal reply leaves
+    // a durable capture but cannot publish it until a later successful stop.
+    const retries = ["absent", "live", "capture-fails", "lost-reply", "other-sandbox", "other-operation"] as const
+    const outcomes = {
+      absent: {
+        absent: "confirm",
+        live: "stop_not_confirmed",
+        "capture-fails": "stop_not_confirmed",
+        "lost-reply": "stop_not_confirmed",
+        "other-sandbox": "stop_identity_conflict",
+        "other-operation": "stop_identity_conflict",
+      },
+      live: {
+        absent: "confirm",
+        live: "refresh",
+        "capture-fails": "checkpoint_required",
+        "lost-reply": "stop_signal_failed",
+        "other-sandbox": "stop_identity_conflict",
+        "other-operation": "stop_identity_conflict",
+      },
+    } as const
+    const attempt = async (journal: StopJournal, event: typeof retries[number], tick: number) => {
+      const request = {
+        sandboxId: event === "other-sandbox" ? "other" : identity.sandboxId,
+        operationId: event === "other-operation" ? "other" : identity.operationId,
+      }
+      let running = event !== "absent"
+      const calls: string[] = []
+      const result = await Effect.runPromise(stopHostedRuntime({
+        ...request,
+        journal,
+        quiesce: Effect.sync(() => { calls.push("quiesce") }),
+        certifyLiveStart: Effect.sync(() => { calls.push("certify-live") }).pipe(
+          Effect.andThen(settleHostedLiveStart(journal, request.sandboxId)),
+        ),
+        certifyAbsentStart: Effect.sync(() => { calls.push("certify-absent") }).pipe(
+          Effect.andThen(requireSettledHostedAbsence(journal, request.sandboxId, true)),
+        ),
+        // Retries must rely on the saved evidence even if this flag is no longer set.
+        missingCheckpoint: Effect.succeed(tick === 0),
+        checkpoint: () => Effect.suspend(() => {
+          calls.push("checkpoint")
+          if (event === "capture-fails") return Effect.fail(failure())
+          return Effect.succeed({ kind: "snapshot" as const, id: `capture-${tick}`, image: "image", size: tick })
+        }),
+        container: {
+          running: Effect.sync(() => running),
+          inspect: () => Effect.sync(() => running ? { image: "image" } : null),
+          signal: signal => Effect.suspend(() => {
+            calls.push(`signal-${signal}`)
+            running = false
+            return event === "lost-reply" ? Effect.fail(new Error("Lost reply")) : Effect.void
+          }),
+          monitor: () => Effect.void,
+        },
+      }).pipe(Effect.match({ onFailure: e => e.code, onSuccess: receipt => receipt })))
+      return { result, calls }
+    }
+
+    for (const second of retries) for (const third of retries) {
+      const store = state()
+      const trace = [first, second, third] as const
+      const captures: number[] = []
+      let published: number | undefined
+      try {
+        await Effect.runPromise(settleHostedLiveStart(store.journal, identity.sandboxId))
+        for (const [tick, event] of trace.entries()) {
+          const context = `${trace.join(" → ")} at ${tick}`
+          const outcome = outcomes[first][event]
+          const success = outcome === "refresh" || outcome === "confirm"
+          const expectedCalls = outcome === "stop_identity_conflict" ? [] : ["quiesce"]
+          if (outcome === "confirm") expectedCalls.push("certify-absent")
+          if (outcome === "refresh" || outcome === "stop_signal_failed" || outcome === "checkpoint_required") {
+            expectedCalls.push("certify-live", "checkpoint")
+            if (outcome !== "checkpoint_required") {
+              captures.push(tick)
+              expectedCalls.push("signal-15")
+            }
+          }
+          if (success) published = captures.at(-1)
+
+          const { result, calls } = await attempt(store.journal, event, tick)
+          const receipt = published === undefined
+            ? { ...identity, outcome: "compute-absent", computeStopped: true, absenceVerified: true, checkpointAvailable: false }
+            : { ...identity, checkpointKind: "snapshot", checkpointId: `capture-${published}`,
+                checkpointImage: "image", checkpointSize: published, computeStopped: true }
+          expect(result, context).toEqual(success ? receipt : outcome)
+          expect(calls, context).toEqual(expectedCalls)
+          const binding = await Effect.runPromise(store.journal.get("terminal-stop/lifecycle-identity"))
+          expect(JSON.parse(binding!), context).toEqual({ version: 1, ...identity })
+          const receipts = await Effect.runPromise(store.journal.list("terminal-stop/receipt/"))
+          expect(receipts.map(row => [row.key, JSON.parse(row.value)]), context).toEqual([
+            [`terminal-stop/receipt/${identity.operationId}`, receipt],
+          ])
+          const key = `terminal-stop/checkpoint/${identity.operationId}`
+          const checkpoints = await Effect.runPromise(store.journal.list("terminal-stop/checkpoint/"))
+          const actual = Object.fromEntries(checkpoints.map(row => [row.key, JSON.parse(row.value)]))
+          expect(actual, context).toEqual(Object.fromEntries(captures.map((n, i) => [
+            i === captures.length - 1 ? key : `${key}/history/${i + 1}`,
+            { ...identity, kind: "snapshot", id: `capture-${n}`, image: "image", size: n, revision: i + 1 },
+          ])))
+        }
+      } finally {
+        store.close()
+      }
+    }
+  })
   it("does not certify absence from contradictory, failed or changing provider observations", async () => {
     for (const scenario of [
       "present",
