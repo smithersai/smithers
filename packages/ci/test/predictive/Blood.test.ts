@@ -12,8 +12,8 @@ import { PendingChange } from "../../src/predictive/Contract.ts"
 import { HistoryIndex } from "../../src/predictive/Features.ts"
 import { planChange } from "../../src/predictive/Policy.ts"
 import { FI } from "../../src/predictive/Signals.ts"
+import fixture from "../fixtures/blood-0.0.30.json" with { type: "json" }
 import { commit, repository } from "../native/repo.ts"
-import fixture from "./blood/fixture.json" with { type: "json" }
 
 // Blood 0.0.30, stripped of unused fields. The test calls bump twice. Both
 // calls reach clamp, with different branches. Its sibling never calls either.
