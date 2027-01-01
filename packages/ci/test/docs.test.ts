@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { describe, expect, it } from "vitest"
-import { Command, Inventory, ReplayReport, RunRecord } from "../src/index.ts"
+import { Command, Inventory, Predictive, ReplayReport, RunRecord } from "../src/index.ts"
 import { packageDir, read } from "./docFiles.ts"
 
 const docsDir = join(packageDir, "docs")
@@ -181,6 +181,30 @@ describe("quickstart report", () => {
       expect(result.stderr.trim()).toBe("No usable report")
     }
   })
+})
+
+it("runs the public predictive check planners with a shared workspace snapshot", () => {
+  const changed = ["packages/a/index.js"]
+  const files = new Map([
+    ["package.json", JSON.stringify({ workspaces: ["packages/*"] })],
+    ["packages/a/package.json", JSON.stringify({ name: "a", scripts: { typecheck: "tsc" } })],
+    ["packages/b/package.json", JSON.stringify({ name: "b", scripts: { typecheck: "tsc" } })],
+    ["packages/a/index.js", "export {}"]
+  ])
+  const select = (changed: Array<string>) => {
+    const options = { changed, files, exclude: ["**/*.json"] }
+    const types: Predictive.WorkspaceCheckSelection = Predictive.selectWorkspaceChecks({
+      ...options,
+      script: "typecheck"
+    })
+    const lint = Predictive.selectCheckFiles({ ...options, include: ["**/*.js"], invalidate: ["**/eslint.config.*"] })
+    return { types, lint }
+  }
+  expect(select(changed)).toEqual({
+    types: { scope: "packages", packages: ["a"] },
+    lint: { scope: "files", files: changed }
+  })
+  expect(select([...changed, "tsconfig.base.json"])).toEqual({ types: { scope: "all" }, lint: { scope: "all" } })
 })
 
 describe("command reference", () => {

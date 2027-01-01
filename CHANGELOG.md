@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- Preview [workspace and per-file checks](packages/ci/docs/predictive-ci.md#narrow-typechecking-and-lint)
+  with `Predictive.selectWorkspaceChecks` and `Predictive.selectCheckFiles`
+  from `smithers-ci`. Shared compiler and package manager inputs keep the
+  full check, even when an exclusion matches. Predictions are advisory.
 - Check `ReplayReport.differentTargetCounts` in `smithers-ci` to find
   revisions where the baseline and normal runs covered different numbers
   of targets. Cache hits count toward the total. A mismatch on any

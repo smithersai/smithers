@@ -141,6 +141,11 @@ repository path with `--` and the returned paths as separate arguments. List
 all shared configuration inputs under `invalidate`. Only exclude files that
 cannot affect the check.
 
+Both planners check shared inputs before applying exclusions. For example,
+a change to `tsconfig.base.json`, `pnpm-workspace.yaml` or `npm-shrinkwrap.json`
+keeps the full command even when an exclusion matches the file. Include
+project-specific lint configuration under `invalidate`.
+
 For either planner, `all` keeps the original command and `skip` omits just
 that check. Never turn an empty selection into an unfiltered invocation.
 Undeclared imports, generated inputs and repository-wide lint rules can

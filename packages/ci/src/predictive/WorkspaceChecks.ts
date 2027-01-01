@@ -32,9 +32,32 @@ const manifest = (text: string) => {
 }
 
 const validName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
-const metadata = /(?:^|\/)(?:package\.json|bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|turbo\.jsonc?)$/
 
-const globalInput = (path: string) => metadata.test(path) || /(^|\/)\.{0,2}(\/|$)|[\\\0]|^[a-z]:/i.test(path)
+// Check shared inputs before applying exclusions. A package manager or
+// compiler can change a consumer's inputs without changing its sources.
+const sharedInputs = new Set([
+  "package.json",
+  "bun.lock",
+  "bun.lockb",
+  "bunfig.toml",
+  ".npmrc",
+  "npm-shrinkwrap.json",
+  "package-lock.json",
+  ".pnpmfile.cjs",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  ".yarnrc",
+  ".yarnrc.yml",
+  "yarn.lock",
+  "turbo.json",
+  "turbo.jsonc"
+])
+
+const globalInput = (path: string) => {
+  if (/(^|\/)\.{0,2}(\/|$)|[\\\0]|^[a-z]:/i.test(path)) return true
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase()
+  return sharedInputs.has(name) || /^(?:ts|js)config(?:\..+)?\.json$/.test(name)
+}
 
 interface CheckInputs {
   readonly changed: ReadonlyArray<string>

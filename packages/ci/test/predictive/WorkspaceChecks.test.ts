@@ -19,6 +19,30 @@ const snapshot = () =>
 const plan = (changed: Array<string>, files = snapshot(), script = "typecheck") =>
   selectWorkspaceChecks({ files, changed, script })
 
+describe("shared configuration overrides exclusions", () => {
+  it.each([
+    "npm-shrinkwrap.json",
+    "pnpm-workspace.yaml",
+    ".pnpmfile.cjs",
+    ".npmrc",
+    ".yarnrc.yml",
+    "bunfig.toml",
+    "tsconfig.base.json",
+    "packages/desktop/tsconfig.json",
+    "packages/app/jsconfig.json",
+    "packages/app/PACKAGE.JSON"
+  ])("keeps the full checks for %s", (path) => {
+    const source = "packages/desktop/src/main.ts"
+    const files = snapshot().set(path, "{}")
+    const options = { files, exclude: [path] }
+    for (const changed of [[path], [source, path]]) {
+      expect(selectWorkspaceChecks({ ...options, changed, script: "typecheck" })).toEqual({ scope: "all" })
+      expect(selectCheckFiles({ ...options, changed, include: ["**/*.ts"], invalidate: [] }))
+        .toEqual({ scope: "all" })
+    }
+  })
+})
+
 describe("workspace checks", () => {
   it("selects the closest owner and consumers, crossing cycles and packages without scripts", () => {
     expect(plan(["packages/sdk/js/removed.ts", "packages/app/src/view.ts"])).toEqual({
