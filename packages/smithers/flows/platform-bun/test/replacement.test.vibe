@@ -110,6 +110,51 @@ it.effect.skipIf(windows)("flushes a raw filesystem replacement and its complete
   |> Effect.provide(%, Layer.merge(BunHost.layer, NodeFileSystem.layer))
   |> Effect.scoped(%))
 
+// A writable handle lets Windows reach the directory barrier. Back the fault
+// with a scoped file handle because Windows cannot open a directory this way.
+// Only the directory sync is synthetic and it can never report success.
+it.effect("records a single rename when directory sync fails on replacement and replay", () => (effect {
+  const fs = try FileSystem.FileSystem
+  const path = try Path.Path
+  const root = try fs.makeTempDirectoryScoped()
+  const name = path.join(root, "file")
+  try fs.writeFileString(name, "before")
+  const failure = PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "sync" })
+  const events: Array<string> = []
+  const faulty: FileSystem.FileSystem = {
+    ...fs,
+    open: (target) => fs.open(target === root ? name : target, { flag: "r+" }) |> Effect.map(%, (file) => ({
+      ...file,
+      sync: effect {
+        if (target === root) {
+          events.push("directory")
+          throw failure
+        }
+        try file.sync
+        events.push(target === name ? "file" : "temporary")
+      },
+    })),
+    rename: effect (from, to) => {
+      try fs.rename(from, to)
+      events.push("rename")
+    },
+  }
+  for (const attempt of [0, 1]) {
+    const result = try exit(BunFileSystem.replaceFileString(faulty, name, "before", "after"))
+    const content = try fs.readFileString(name)
+    const entries = try fs.readDirectory(root)
+    try Effect.try(() => {
+      expect(Exit.isFailure(result), `attempt ${attempt}`).toBe(true)
+      if (Exit.isFailure(result)) expect(Cause.squash(result.cause)).toBe(failure)
+      expect(content).toBe("after")
+      expect(entries).toEqual(["file"])
+    })
+  }
+  try Effect.try(() => expect(events).toEqual(["temporary", "rename", "directory", "file", "directory"]))
+})
+  |> Effect.provide(%, Layer.merge(BunHost.layer, NodeFileSystem.layer))
+  |> Effect.scoped(%))
+
 for (const stage of ["file", "directory"] as const) {
   // A failed file barrier never reaches the directory barrier.
   it.effect.skipIf(windows && stage === "directory")(`refuses success when the raw ${stage} sync fails, including a replay`, () => (effect {
