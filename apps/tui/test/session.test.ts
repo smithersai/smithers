@@ -1241,6 +1241,34 @@ describe("a conversation open in one process", () => {
     }
   })
 
+  it("is marked by a new conversation's first record, and not before", () => {
+    const writer = Session.markedWriter(Session.create("/work/marked-new"), "terminal")
+    expect(Session.list("/work/marked-new")).toEqual([])
+    writer.append({ type: "user", at: 1, text: "First" })
+    expect(beside(writer.file)).toEqual([`${basename(writer.file)}.terminal-${process.pid}`])
+    expect(resumeElsewhere(writer.file)).toEqual({ pid: process.pid })
+    writer.release()
+    expect(beside(writer.file)).toEqual([])
+  }, 30_000)
+
+  it("is neither written nor repaired by a new conversation that could not mark it", () => {
+    const failures: Array<Session.WriteFailed> = []
+    const next = Session.markedWriter(Session.create("/work/marked-taken"), "terminal")
+    const writer = Session.guarded(next, (failure) => failures.push(failure))
+    const gone = other(next.file, "terminal")
+    // The other process is halfway through a record.
+    const torn = `{"type":"user"`
+    writeFileSync(next.file, torn)
+    writer.append({ type: "user", at: 1, text: "First" })
+    writer.append({ type: "user", at: 2, text: "Second" })
+    gone()
+    // The first record is missing, so a free file takes none of the rest.
+    writer.append({ type: "user", at: 3, text: "Third" })
+    expect(readFileSync(next.file, "utf8")).toBe(torn)
+    expect(beside(next.file)).toEqual([])
+    expect(failures).toEqual([expect.objectContaining({ file: next.file, lost: true })])
+  })
+
   it("belongs to one terminal while its turn runs, and that turn settles once", () => {
     const writer = Session.create("/work/held-live")
     const held = Session.hold(writer.file, "terminal")

@@ -626,8 +626,8 @@ const clearMarks = () => {
  * so of two that start together at least one sees the other. A mark whose
  * process is gone means nothing, so a crash needs no takeover.
  *
- * Throws when the disk refuses the mark. Only a new conversation, which nobody
- * else can have open, is safe to write to then.
+ * Throws when the disk refuses the mark. Nothing may be written then: once the
+ * disk recovers, another process would find a live conversation unmarked.
  */
 export const hold = (file: string, mode: Mode): Held => {
   const folder = dirname(file)
@@ -664,33 +664,82 @@ export const hold = (file: string, mode: Mode): Held => {
 export const busy = (pid: number): string =>
   `That conversation is open in another Smithers process (pid ${pid}). Wait for it to finish`
 
+/** A new conversation's first record was refused, so none of the conversation is saved. */
+export class Unsaved extends Data.TaggedError("SessionUnsaved")<{
+  readonly message: string
+  readonly cause: unknown
+}> {}
+
+/** The writer of a conversation this process has open, with its mark. */
+export interface Marked extends Writer {
+  readonly release: () => void
+}
+
+/**
+ * `writer`, which saves nothing without the conversation's mark. `taken` is the
+ * mark of a saved conversation, taken before its file was read. A new one is
+ * marked just before its first record, since until then there is no file to open.
+ *
+ * When that mark or that first record is refused, every later record is too: a
+ * file begun partway would pass for the whole conversation.
+ */
+export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Marked => {
+  let release = taken
+  let lost: Unsaved | undefined
+  return {
+    file: writer.file,
+    append: (record) => {
+      if (lost !== undefined) throw lost
+      if (release !== undefined) return writer.append(record)
+      try {
+        const opened = hold(writer.file, mode)
+        if ("pid" in opened) throw new Error(`${busy(opened.pid)}.`)
+        release = opened.release
+        writer.append(record)
+      } catch (error) {
+        release?.()
+        lost = new Unsaved({ message: error instanceof Error ? error.message : String(error), cause: error })
+        throw lost
+      }
+    },
+    release: () => release?.()
+  }
+}
+
 /** The disk refused a session record: a full disk, a removed folder, lost permission. */
 export interface WriteFailed {
   readonly _tag: "SessionWriteFailed"
   readonly file: string
   readonly message: string
+  /** Set when none of the conversation will be saved, not only this record. */
+  readonly lost?: boolean
 }
 
 /**
  * `writer`, whose appends never throw: a turn, shell or undo settles on screen
  * even when its record cannot be saved. `report` hears the first failure of
- * each run of failures; a write that succeeds again ends the run.
+ * each run of failures; a write that succeeds again ends the run. After
+ * `Unsaved` the file is left alone, because this process does not hold it.
  */
 export const guarded = (writer: Writer, report: (failure: WriteFailed) => void): Writer => {
   let failing = false
+  let lost = false
   return {
     file: writer.file,
     append: (record) => {
+      if (lost) return
       try {
         if (failing && existsSync(writer.file)) repairTail(writer.file)
         writer.append(record)
         failing = false
       } catch (error) {
+        lost = error instanceof Unsaved
         if (!failing) {
           report({
             _tag: "SessionWriteFailed",
             file: writer.file,
-            message: error instanceof Error ? error.message : String(error)
+            message: error instanceof Error ? error.message : String(error),
+            ...(lost ? { lost } : {})
           })
         }
         failing = true

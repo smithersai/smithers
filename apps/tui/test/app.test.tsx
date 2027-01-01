@@ -3,7 +3,7 @@ import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -687,6 +687,85 @@ test("continuing a conversation a print run still has open says so and starts an
   expect(turns[0]?.history).toEqual([])
   expect(readFileSync(saved.file, "utf8")).toBe(before)
 })
+
+/** Puts session storage on a disk that is not there; the returned call attaches it. */
+const detachedStorage = (): () => void => {
+  const disk = join(root, "disk")
+  symlinkSync(disk, join(root, "sessions"))
+  return () => mkdirSync(disk)
+}
+/** Resumes `file` in a second process as a terminal does: `{ pid }` when refused, else `{}`. */
+const resumeElsewhere = (file: string): unknown =>
+  JSON.parse(
+    Bun.spawnSync([
+      process.execPath,
+      "-e",
+      `import * as Session from ${JSON.stringify(join(import.meta.dir, "../src/session.ts"))}
+      const file = ${JSON.stringify(file)}
+      const held = Session.hold(file, "terminal")
+      if ("release" in held) {
+        const { receipt } = Session.recover(Session.load(file))
+        if (receipt !== undefined) Session.reopen(file).append(receipt)
+        held.release()
+      }
+      console.log(JSON.stringify(held))`
+    ]).stdout.toString()
+  )
+
+test.each([
+  ["at startup", ""],
+  ["at /new", "/new"]
+])(
+  "storage missing %s and back before the first prompt saves a conversation no other terminal can open",
+  async (_, command) => {
+    const attach = detachedStorage()
+    await mount()
+    if (command !== "") {
+      await type(command)
+      await enter()
+    }
+    attach()
+    await type("Fix the build")
+    await enter()
+    expect(turns).toHaveLength(1)
+    const { file } = Session.list(cwd)[0]!
+    const live = readFileSync(file, "utf8")
+    expect(resumeElsewhere(file)).toEqual({ pid: process.pid })
+    expect(readFileSync(file, "utf8")).toBe(live)
+    await settle(0, { _tag: "done", answer: "Built" })
+    await type("/new")
+    await enter()
+    // Left behind, it opens elsewhere, and its answered turn is not interrupted.
+    expect(resumeElsewhere(file)).toEqual({})
+    expect(records().flatMap((record) => record.type === "outcome" ? [record.outcome._tag] : [])).toEqual(["done"])
+  },
+  30_000
+)
+
+test(
+  "a conversation whose first record was refused stays unsaved once storage is back, and /new saves the next",
+  async () => {
+    const attach = detachedStorage()
+    await mount()
+    await type("Lost")
+    await enter()
+    await waitFor(() => setup!.captureCharFrame().includes("This conversation will not be saved"))
+    attach()
+    await settle(0, { _tag: "done", answer: "Answered" })
+    await type("Later")
+    await enter()
+    expect(turns.map((turn) => turn.input.prompt)).toEqual(["Lost", "Later"])
+    expect(Session.list(cwd)).toEqual([])
+    await settle(1, { _tag: "done", answer: "Answered again" })
+    await type("/new")
+    await enter()
+    await type("Saved")
+    await enter()
+    expect(records().flatMap((record) => record.type === "user" ? [record.text] : [])).toEqual(["Saved"])
+    expect(resumeElsewhere(Session.list(cwd)[0]!.file)).toEqual({ pid: process.pid })
+  },
+  30_000
+)
 
 test("new conversation is refused while work runs and succeeds after completion", async () => {
   await mount()

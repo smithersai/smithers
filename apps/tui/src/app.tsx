@@ -163,9 +163,7 @@ export function App(props: AppProps) {
       renderer.off("frame", Debug.frame)
     }
   }, [renderer])
-  // One process at a time has a conversation open; this drops the mark of the one shown.
-  const held = useRef<(() => void) | undefined>(undefined)
-  /** Marks a conversation open here, or says why it may not be resumed. */
+  /** Marks a saved conversation open here, or says why it may not be resumed. */
   const hold = (file: string): { readonly release: () => void } | { readonly refused: string } => {
     try {
       const opened = Session.hold(file, "terminal")
@@ -175,17 +173,11 @@ export function App(props: AppProps) {
       return { refused: Failures.line("resume", error) }
     }
   }
-  /**
-   * Keeps the shown conversation's mark and drops the last one's. Only a new conversation may go
-   * unmarked: nobody else can have it open, and it says so when it cannot be saved either.
-   */
-  const keep = (opened: ReturnType<typeof hold>) => {
-    held.current?.()
-    held.current = "release" in opened ? opened.release : undefined
-  }
   const [restored] = useState((): {
     current: ReturnType<typeof Print.reopened> | undefined
     file: string | undefined
+    /** Drops the mark of `file`, which was taken before the file was read. */
+    release?: () => void
     /** The interrupted turn's outcome, appended once the writer exists. */
     receipt?: Session.Record
     damaged?: string
@@ -193,12 +185,13 @@ export function App(props: AppProps) {
     if (props.resume === undefined) return { current: undefined, file: undefined }
     const opened = hold(props.resume)
     if ("refused" in opened) return { current: undefined, file: undefined, damaged: opened.refused }
-    keep(opened)
     try {
       const current = Print.reopened(Session.load(props.resume), props.host.plugin)
-      return { current, file: props.resume, receipt: current.receipt }
+      return { current, file: props.resume, release: opened.release, receipt: current.receipt }
     } catch (error) {
-      return { current: undefined, file: undefined, damaged: Session.quarantine(props.resume, error) }
+      const damaged = Session.quarantine(props.resume, error)
+      opened.release()
+      return { current: undefined, file: undefined, damaged }
     }
   })
   const [transcript, setTranscript] = useState(restored.current?.transcript ?? Transcript.empty)
@@ -234,18 +227,28 @@ export function App(props: AppProps) {
   // A record the disk refused never stops the screen: the row says what went unsaved.
   const unsaved = useCallback((failure: Session.WriteFailed) => {
     const text = Failures.line("session", failure)
+    const at = Date.now()
     setStatus(text, "danger")
-    setTranscript((current) => Transcript.alert(current, text, Date.now()))
+    setTranscript((current) => {
+      const alerted = Transcript.alert(current, text, at)
+      if (failure.lost !== true) return alerted
+      const lost = "This conversation will not be saved. Once storage works again, start another with /new"
+      return Transcript.alert(alerted, lost, at)
+    })
   }, [])
-  const durableWriter = useRef<Session.Writer>(
-    restored.file === undefined ? Session.create(props.host.cwd) : Session.reopen(restored.file)
+  // One process at a time has a conversation open; this writer has the mark of the one shown.
+  const durableWriter = useRef<Session.Marked>(
+    Session.markedWriter(
+      restored.file === undefined ? Session.create(props.host.cwd) : Session.reopen(restored.file),
+      "terminal",
+      restored.release
+    )
   )
   const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
-    if (restored.file === undefined) keep(hold(writer.current.file))
     if (restored.receipt !== undefined) writer.current.append(restored.receipt)
-    return () => held.current?.()
+    return () => durableWriter.current.release()
   }, [])
   /** Status items, keys and plugin panels from every owner; runtime panels stay in the workspace. */
   const [contributions] = useState(() => {
@@ -1568,17 +1571,17 @@ export function App(props: AppProps) {
    * Switches the screen, context, workers and every per-session view state to
    * `next`, whose records are `records`. Prompt history carries over when
    * `records` has none (`/new`). `opened` is the mark of `next`, which a resumed
-   * conversation takes before its file is read.
+   * conversation takes before its file is read; a new one is marked at its first record.
    */
   const adopt = useCallback((
     next: Session.Writer,
     records: ReadonlyArray<Session.Record>,
-    opened: ReturnType<typeof hold> = hold(next.file)
+    opened?: { readonly release: () => void }
   ) => {
     const state = Print.reopened(records, props.host.plugin)
-    durableWriter.current = next
-    writer.current = Session.guarded(next, unsaved)
-    keep(opened)
+    durableWriter.current.release()
+    durableWriter.current = Session.markedWriter(next, "terminal", opened?.release)
+    writer.current = Session.guarded(durableWriter.current, unsaved)
     if (state.receipt !== undefined) writer.current.append(state.receipt)
     entries.current = state.entries
     retold.current = { tell: state.tell, compacted: state.compacted, stopped: state.stopped }

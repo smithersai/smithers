@@ -488,6 +488,11 @@ there first. After a crash it opens again, with the unfinished turn marked
 interrupted. A saved conversation that Smithers cannot mark as open, for example
 in a read-only folder, is not resumed.
 
+A new conversation is marked just before its first record is saved. If the mark
+or that record is refused, the terminal keeps working and warns that the
+conversation will not be saved. It stays unsaved after storage recovers, because
+its file would be missing the start; `/new` starts one that is saved.
+
 Long cwd slugs are bounded to the filesystem's filename limit; the full path
 still determines the hash. Existing session folders remain readable.
 
