@@ -1,12 +1,14 @@
 import * as Effect from "effect/Effect"
 import { spawnSync } from "node:child_process"
-import * as Fs from "node:fs"
+import Fs from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import * as Path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import * as Observation from "../../src/adapters/Observation.ts"
 import { openState } from "../../src/adapters/State.ts"
 import { FactoryError } from "../../src/api/Client.ts"
 import { defaultStateDir, isInside, LOCAL_ISSUER, type LocalClient, open } from "../../src/api/LocalHost.ts"
+import { signingKeyOf } from "../../src/api/LocalSigning.ts"
 import {
   emptyFacts,
   LOCAL_STORE_VERSION,
@@ -57,6 +59,50 @@ const attach = async (client: LocalClient, key = "attach-1", history?: "all" | n
   await client.drain()
   return client.operation({ id: operation.id })
 }
+
+describe("publishing a local signing identity", () => {
+  // Interleave one action after writing the temporary key and before the real atomic link.
+  const atPublish = <A>(before: () => void, run: () => A): A => {
+    const link = Fs.linkSync
+    const publish = vi.spyOn(Fs, "linkSync").mockImplementationOnce((from, to) => {
+      before()
+      link(from, to)
+    })
+    try {
+      syncBuiltinESMExports()
+      return run()
+    } finally {
+      publish.mockRestore()
+      syncBuiltinESMExports()
+    }
+  }
+
+  it("uses the other writer's key when it wins the first link and removes the losing temporary key", () => {
+    const stateDir = temp("racing-signers")
+    const read = () => Effect.runSync(signingKeyOf({ stateDir, issuer: LOCAL_ISSUER })).keyId
+    let winner: string | undefined
+    const loser = atPublish(() => {
+      winner = read()
+    }, read)
+    expect(winner).toBeDefined()
+    expect(loser).toBe(winner)
+    expect(read()).toBe(winner)
+    expect(Fs.readdirSync(Path.join(stateDir, "keys"))).toEqual(["proof-signing.json"])
+  })
+
+  it.each([
+    Object.assign(new Error("link denied"), { code: "EPERM" }),
+    new Error("link refused"),
+    "link unavailable"
+  ])("rejects a failed link and removes the temporary key (%s)", (failure) => {
+    const stateDir = temp("failed-signer")
+    const result = atPublish(() => {
+      throw failure
+    }, () => Effect.runSync(Effect.flip(signingKeyOf({ stateDir, issuer: LOCAL_ISSUER }))))
+    expect(result).toBe("signing_key:" + (failure instanceof Error ? failure.message : failure))
+    expect(Fs.readdirSync(Path.join(stateDir, "keys"))).toEqual([])
+  })
+})
 
 describe("the local factory host", () => {
   it("settles a failed worker start and reuses the recovered worker on the next sync", async () => {
@@ -113,6 +159,17 @@ describe("the local factory host", () => {
     expect(client.stateDir.startsWith(home)).toBe(true)
     expect(client.checkout).toBe(Fs.realpathSync(checkout))
     await client.close()
+  })
+
+  it("refuses an unreadable signing identity before opening a client and leaves the original intact", async () => {
+    const stateDir = temp("invalid-signing")
+    const directory = Path.join(stateDir, "keys")
+    const file = Path.join(directory, "proof-signing.json")
+    Fs.mkdirSync(directory)
+    Fs.writeFileSync(file, "{}")
+    await expect(open({ kind: "local", cwd: repository(), stateDir })).rejects.toThrow(/signing_key:.*unreadable/)
+    expect(Fs.readFileSync(file, "utf8")).toBe("{}")
+    expect(Fs.readdirSync(directory)).toEqual(["proof-signing.json"])
   })
 
   it("attaches the last commits of history, reads every record, and writes nothing into the checkout", async () => {

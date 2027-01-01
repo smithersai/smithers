@@ -5,6 +5,13 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- New [local factory lines](packages/ci/docs/getting-started/agents.md#local-factory-over-stdio)
+  verify signed proofs before moving the safe head. Opening a line checks
+  the signing identity without loading the job runner. Existing state
+  directories stay in place. A newer store version is refused.
+- Build evidence can include the ordered `attempts` for each target.
+  Readers still accept earlier records without the field. When present,
+  the final attempt must agree with the target's reported outcome.
 - Preview [workspace and per-file checks](packages/ci/docs/predictive-ci.md#narrow-typechecking-and-lint)
   with `Predictive.selectWorkspaceChecks` and `Predictive.selectCheckFiles`
   from `smithers-ci`. Shared compiler and package manager inputs keep the

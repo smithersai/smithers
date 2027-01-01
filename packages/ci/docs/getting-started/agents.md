@@ -33,6 +33,13 @@ applies only to the revision it names. A status read uses the local
 journals and starts no checks. See [Two heads](../concepts/heads.md)
 for the difference between local verification and GitHub delivery.
 
+Opening a local factory checks its signing identity, even for a status
+request. On first use, the factory creates the identity in its private
+state directory. If it reports `signing_key`, check that the agent is
+using the intended state directory and account. Keep the existing
+identity intact and out of logs. A replacement cannot verify proofs
+signed by the previous identity.
+
 Choose one command for your client's stdio server. For an agent that
 only reports progress, use the first.
 

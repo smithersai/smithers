@@ -36,7 +36,7 @@ import {
 import { Journal } from "../ports/index.ts"
 import { connect, type FactoryClient, type Reply } from "./Client.ts"
 import { noteIncident, noteSignals, noteSilences, silenceMetas } from "./LocalRecords.ts"
-import { signingKeyOf } from "./LocalRuntime.ts"
+import { signingKeyOf } from "./LocalSigning.ts"
 import { type LineRecord, type LocalStore, openLocalStore } from "./LocalStore.ts"
 import { type DecisionRecord, viewOf } from "./LocalView.ts"
 import type { JobContext, Progress } from "./LocalWork.ts"
