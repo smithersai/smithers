@@ -118,7 +118,8 @@ it.effect("records a single rename when directory sync fails on replacement and 
   const path = try Path.Path
   const root = try fs.makeTempDirectoryScoped()
   const name = path.join(root, "file")
-  try fs.writeFileString(name, "before")
+  try fs.writeFileString(name, "before", { mode: 0o640 })
+  const initialMode = (try fs.stat(name)).mode & 0o777
   const failure = PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "sync" })
   const events: Array<string> = []
   const faulty: FileSystem.FileSystem = {
@@ -140,13 +141,19 @@ it.effect("records a single rename when directory sync fails on replacement and 
     },
   }
   for (const attempt of [0, 1]) {
+    const start = events.length
     const result = try exit(BunFileSystem.replaceFileString(faulty, name, "before", "after"))
     const content = try fs.readFileString(name)
+    const mode = (try fs.stat(name)).mode & 0o777
     const entries = try fs.readDirectory(root)
     try Effect.try(() => {
       expect(Exit.isFailure(result), `attempt ${attempt}`).toBe(true)
       if (Exit.isFailure(result)) expect(Cause.squash(result.cause)).toBe(failure)
+      expect(events.slice(start), `attempt ${attempt}`).toEqual(
+        attempt === 0 ? ["temporary", "rename", "directory"] : ["file", "directory"]
+      )
       expect(content).toBe("after")
+      expect(mode).toBe(initialMode)
       expect(entries).toEqual(["file"])
     })
   }
