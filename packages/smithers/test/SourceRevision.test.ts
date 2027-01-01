@@ -30,7 +30,7 @@ const scripted = (answers: Readonly<Record<string, string | undefined>>) => {
 }
 
 const JJ = "jj log -r @ --no-graph --color=never -T commit_id"
-const STATUS = "git --no-optional-locks status --porcelain"
+const STATUS = "git --no-optional-locks status --porcelain --untracked-files=normal"
 const TREE = "git rev-parse --verify HEAD:./"
 const HEAD = "git rev-parse HEAD"
 
@@ -176,6 +176,29 @@ describe("against a real repository", async () => {
 
       await writeFile(join(root, "flow.ts"), "export const flow = 2\n")
       expect(await Effect.runPromise(SourceRevision.read(nested))).toBeUndefined()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("names no revision for an untracked flow the checkout's own config hides from status", async () => {
+    const { root, git } = await gitRepository()
+    try {
+      const flows = join(root, "flows")
+      await mkdir(flows)
+      await writeFile(join(flows, "tracked.ts"), "export const tracked = 1\n")
+      git("add", "-A")
+      git("commit", "--quiet", "-m", "two")
+      git("config", "--local", "status.showUntrackedFiles", "no")
+      expect(await Effect.runPromise(SourceRevision.read(flows))).toBe(git("rev-parse", "HEAD").trim())
+
+      await writeFile(join(flows, "flow.ts"), "export const flow = 1\n")
+      // The config really hides the new file: only an explicit flag lists it.
+      expect(git("status", "--porcelain")).toBe("")
+      expect(git("status", "--porcelain", "--untracked-files=normal")).toBe("?? flows/flow.ts\n")
+
+      expect(await Effect.runPromise(SourceRevision.read(flows))).toBeUndefined()
+      expect(await Effect.runPromise(SourceRevision.read(root))).toBeUndefined()
     } finally {
       await rm(root, { recursive: true, force: true })
     }

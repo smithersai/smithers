@@ -137,14 +137,19 @@ export const read = (root: string, reader: Reader = spawnReader): Effect.Effect<
     if (tree === undefined) return undefined
     /*
      * git has no name for work that is not committed. `--porcelain` lists
-     * every change including untracked files, so a single line means `HEAD`
+     * every change, and `--untracked-files=normal` lists new files whatever
+     * `status.showUntrackedFiles` says, so a single line means `HEAD`
      * does not describe what this host loaded and there is no honest revision
      * to record. An unreadable status is the same answer: not knowing whether
      * the tree moved is not knowing the revision. `--no-optional-locks`: a
      * read never takes `.git/index.lock` to write the refreshed index back,
      * which would fail every git and jj command in the checkout meanwhile.
      */
-    const status = yield* reader("git", ["--no-optional-locks", "status", "--porcelain"], root)
+    const status = yield* reader(
+      "git",
+      ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"],
+      root
+    )
     if (status === undefined || status.trim() !== "") return undefined
     return objectId(yield* reader("git", ["rev-parse", "HEAD"], root))
   })
