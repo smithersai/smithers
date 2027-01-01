@@ -421,3 +421,28 @@ test("eleven restored batches fold, keyboard activation expands, and immediate f
   expect(turns[0]!.input.prompt).toBe("chat after expansion")
   await finish(0)
 })
+
+test("Ctrl+S on a resumed conversation leads with its saved !cmd exit, running nothing, and a default host adds no workspace hint", async () => {
+  const checked = Session.create(cwd)
+  checked.append({ type: "name", name: "Checked target" })
+  seed(checked, "Checked question", "All tests passed.")
+  // A harmless exit saved earlier: restoring shows it and runs nothing.
+  checked.append({
+    type: "shell",
+    at: 103,
+    excluded: false,
+    result: { command: "true", exitCode: 0, output: "", cancelled: false }
+  })
+  const before = readFileSync(checked.file, "utf8")
+  await palette("resume")
+  await type("Checked target")
+  await key("RETURN")
+  await waitFor(() => frame().includes("Resumed"))
+  await key("s", { ctrl: true })
+  await waitFor(() => frame().includes("Ran true (exit 0)"))
+  expect(frame()).toContain("exit 0 · historical · inputs unverified")
+  // Only the explicit workspace plugin's Chat Summary says how to check again; app.test.tsx covers that host.
+  expect(frame()).not.toContain("To check again")
+  expect(turns).toHaveLength(0)
+  expect(readFileSync(checked.file, "utf8")).toBe(before)
+})

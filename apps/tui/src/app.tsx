@@ -860,7 +860,8 @@ export function App(props: AppProps) {
     }
   }
   const { base: basePanel, panel } = Surfaces.panelFor(surface, {
-    summary: () => Summary.panel(transcript),
+    // Only the explicit workspace plugin's Chat Summary says its user can check again with `!cmd`.
+    summary: () => Summary.panel(transcript, "summary", "Summary", { workspace: props.host.plugin === "workspace" }),
     tab: workspace.panel,
     run: runs.panel,
     tree: workspace.tree,

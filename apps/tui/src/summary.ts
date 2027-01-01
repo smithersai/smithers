@@ -5,12 +5,15 @@ import * as Runtime from "./runtime.ts"
 import * as Transcript from "./transcript.ts"
 import * as Undo from "./undo.ts"
 
+/** At most `end` UTF-16 units of `text`, never half a surrogate pair. */
+const head = (text: string, end: number): string =>
+  text.slice(0, /[\uD800-\uDBFF]/.test(text.charAt(end - 1)) ? end - 1 : end)
 export const sentence = (value: string): string => {
   const line =
     value.replace(/```[\s\S]*?```/g, "").replace(/[*#`]/g, "").trim().split(/\n/).find((line) => line.trim() !== "")
       ?.trim() ?? ""
   const first = line.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? line
-  return first.length > 220 ? `${first.slice(0, 217).trimEnd()}…` : first
+  return first.length > 220 ? `${head(first, 217).trimEnd()}…` : first
 }
 const verbs: Record<string, string> = {
   read: "Read",
@@ -80,9 +83,36 @@ const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => 
   if (/ctx\.(done|resolve)\(/.test(cell.source)) return "Returned the answer"
   return cell.printed.trim() === "" ? "Finished the calculation" : "Collected the results"
 }
-export const panel = (transcript: Transcript.Transcript, id = "summary", title = "Summary"): Panels.Panel => {
+/** A turn's edited file count and check headline, as its row leads with them. */
+const recorded = (turn: Change.Turn): string => {
+  const count = turn.files.length === 0 ? "" : `${turn.files.length} ${turn.files.length === 1 ? "file" : "files"} · `
+  return `${count}${Change.headline(turn)}`
+}
+const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
+/**
+ * Static text, never an action or a command: the user checks again with their
+ * own `!cmd`, under their authority. Only the workspace's own Chat Summary says it.
+ */
+const recheck = "To check again, type ! and your command in Chat."
+/** A header leading with a turn's evidence: one line within the panel's 240 characters. */
+const lead = (turn: Change.Turn, workspace: boolean): string => {
+  if (!workspace) return clip(recorded(turn), 240)
+  const line = clip(recorded(turn), 238 - recheck.length)
+  return `${line}${line.endsWith("…") ? " " : ". "}${recheck}`
+}
+export interface Options {
+  /** The workspace's own Chat Summary, whose user can check again with `!cmd`. */
+  readonly workspace?: boolean
+}
+export const panel = (
+  transcript: Transcript.Transcript,
+  id = "summary",
+  title = "Summary",
+  options: Options = {}
+): Panels.Panel => {
   const rows: Array<Panels.Row> = []
-  const turns = new Map(Change.turns(transcript.items).map((turn) => [turn.anchor, turn]))
+  const reviewed = Change.turns(transcript.items)
+  const turns = new Map(reviewed.map((turn) => [turn.anchor, turn]))
   for (const item of transcript.items) {
     if (item.kind === "cell") {
       const diffs = item.calls.flatMap((call): Array<Panels.Block> =>
@@ -128,12 +158,9 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
     } else if (item.kind === "user") {
       const turn = turns.get(item.id)
       const show = turn !== undefined && (turn.files.length > 0 || turn.commands.length > 0)
-      const count = !show || turn.files.length === 0 ?
-        "" :
-        `${turn.files.length} ${turn.files.length === 1 ? "file" : "files"} · `
       rows.push({
         id: item.id,
-        label: show ? `${count}${Change.headline(turn)} · ${sentence(item.text)}` : `Asked: ${sentence(item.text)}`,
+        label: clip(show ? `${recorded(turn)} · ${sentence(item.text)}` : `Asked: ${sentence(item.text)}`, 240),
         details: [
           ...(show ? [{ kind: "text" as const, text: Change.details(turn) }] : []),
           { kind: "text", text: item.text }
@@ -154,9 +181,16 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
         details: [{ kind: "text", text: item.text }]
       })
     } else if (item.kind === "shell") {
+      // A stopped command has no confirmed exit, whatever code it reported, nor has one without a code.
+      const code = item.result?.exitCode
+      const ending = item.result?.cancelled ?
+        " (stopped)" :
+        typeof code === "number" ?
+        ` (exit ${code})` :
+        ""
       rows.push({
         id: item.id,
-        label: `Ran ${sentence(item.command)}${item.result?.exitCode ? ` (exit ${item.result.exitCode})` : ""}`,
+        label: clip(`Ran ${sentence(item.command)}${ending}`, 240),
         status: item.result === undefined
           ? "running"
           : item.result.cancelled
@@ -177,6 +211,12 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
   // answer says: the answer can be a sentence written before the request failed.
   const turn = transcript.items.slice(transcript.items.findLastIndex((item) => item.kind === "user") + 1)
   const refused = refusedRequests(turn.flatMap((item) => item.kind === "cell" ? item.calls : []))
+  // After recorded edits or commands, the latest turn's evidence leads instead of its answer, which can claim
+  // checks nobody ran. Only that turn speaks: a later request starts its own turn, with evidence or without.
+  const latest = reviewed.at(-1)
+  const evidence = latest === undefined || (latest.files.length === 0 && latest.commands.length === 0) ?
+    undefined :
+    lead(latest, options.workspace === true)
   const summary = transcript.items.at(-1)?.kind === "user"
     ? `Requested: ${sentence((transcript.items.at(-1) as Extract<Transcript.Item, { kind: "user" }>).text)}`
     : last?.status === "failed"
@@ -187,6 +227,8 @@ export const panel = (transcript: Transcript.Transcript, id = "summary", title =
     ? last.label
     : refused.length > 0
     ? refused.map((call) => refusedRequest(call)!).join("; ")
+    : evidence !== undefined
+    ? evidence
     : answer?.kind === "answer"
     ? sentence(answer.text)
     : last?.label ?? "No turns yet."

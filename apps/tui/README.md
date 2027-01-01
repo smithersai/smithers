@@ -502,6 +502,13 @@ with **Enter** for that turn’s files, line counts and command history.
 An exit is historical when the command’s inputs are unverified. A stale
 input names a file that changed during or after the command.
 
+When a reply claims the tests passed, compare it with the record at the top
+of Summary. Each manual command shows its exit, including zero. A stopped
+command has no confirmed exit. To run a fresh check in the workspace,
+return to Chat and type your own command, such as `!node --test`. It runs
+in your shell and shares its output with the next turn. Opening Summary
+never runs a command.
+
 `smthrs tui --record [directory]` prints one version 1 JSON object with
 `turns`. Each turn lists `files`, `commands` and `checks`. Commands keep
 their recorded `exitCode` separately from the verdict. An unfinished command

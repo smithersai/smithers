@@ -5,11 +5,12 @@ import * as Transcript from "../src/transcript.ts"
 
 test.each(
   [
-    [0, false, "done", "Ran check"],
+    // A confirmed exit shows on the row and in the header, zero included; a stopped command says stopped.
+    [0, false, "done", "Ran check (exit 0)"],
     [7, false, "failed", "Ran check (exit 7)"],
     [null, false, "failed", "Ran check"],
-    [0, true, "cancelled", "Ran check"],
-    [null, true, "cancelled", "Ran check"]
+    [0, true, "cancelled", "Ran check (stopped)"],
+    [null, true, "cancelled", "Ran check (stopped)"]
   ] as const
 )("shell exit=%s cancelled=%s projects its actual result", (exitCode, cancelled, status, label) => {
   const transcript = Transcript.shell(Transcript.empty, {
@@ -25,7 +26,13 @@ test.each(
     status,
     details: [{ kind: "code", code: "check", language: "bash" }, { kind: "text", text: "diagnostic\n" }]
   }])
-  expect(result.summary).toBe(status === "failed" ? `failed: ${label}` : label)
+  expect(result.summary).toBe(
+    status === "done"
+      ? "exit 0 · historical · inputs unverified"
+      : status === "failed"
+      ? `failed: ${label}`
+      : label
+  )
 })
 
 test("a live shell remains running with its accumulated output", () => {

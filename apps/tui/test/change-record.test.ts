@@ -1,4 +1,6 @@
 import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
+import * as AgentEvent from "@smthrs/harness/AgentEvent"
+import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -400,4 +402,129 @@ test("./a and a are one input path, without joining unrelated paths or claiming 
     expect(turn.commands[0]).not.toHaveProperty("staleInput")
     expect(Change.headline(turn)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
   }
+})
+
+const recheck = "To check again, type ! and your command in Chat."
+const replayed = (entries: ReadonlyArray<Session.Record>) => {
+  const writer = Session.create(mkdtempSync(join(tmpdir(), "summary-header-")), "worker")
+  for (const entry of entries) writer.append(entry)
+  return Session.restore(Session.load(writer.file)).transcript
+}
+const asked = (text: string, at: number): Session.Record => ({ type: "user", at, text })
+const answered = (prompt: string, answer: string, at: number): ReadonlyArray<Session.Record> => [
+  {
+    type: "event",
+    at,
+    event: new AgentEvent.Resolved({
+      eventType: "flows.harness.resolved.v1",
+      message: ModelRequest.Message.assistant(answer)
+    })
+  },
+  { type: "outcome", at, prompt, outcome: { _tag: "done", answer } }
+]
+const shelled = (command: string, at: number, exitCode: number | null, cancelled = false): Session.Record => ({
+  type: "shell",
+  at,
+  excluded: false,
+  result: { command, exitCode, output: "", cancelled }
+})
+// The user asks for a fix, the edit lands, and the answer claims checks that never ran.
+const claimed: ReadonlyArray<Session.Record> = [
+  asked("fix add", 1),
+  { ...cell, at: 2 },
+  { ...edit.started, at: 3 },
+  { type: "patch", receipt: { call: edit.id, patches: [patch] } },
+  { ...edit.settled, at: 4 },
+  ...answered("fix add", "All tests passed.", 5)
+]
+const chat = (transcript: Transcript.Transcript) => Summary.panel(transcript, "summary", "Summary", { workspace: true })
+
+test("after an edit, the summary leads with the turn's evidence instead of an answer claiming checks passed", () => {
+  const transcript = replayed(claimed)
+  expect(Summary.panel(transcript).summary).toBe("1 file · checks not run")
+  const { summary, rows } = chat(transcript)
+  expect(summary).toBe(`1 file · checks not run. ${recheck}`)
+  // The claim and the turn's expandable details stay on record.
+  expect(rows[0]!.label).toBe("1 file · checks not run · fix add")
+  expect(rows[0]!.details).toHaveLength(2)
+  expect(rows.some((row) => row.label === "All tests passed.")).toBe(true)
+})
+
+test("a later prompt-only request keeps its own answer, not an earlier turn's evidence", () => {
+  const transcript = replayed([
+    ...claimed,
+    asked("what does add do?", 6),
+    ...answered("what does add do?", "It sums two numbers.", 7)
+  ])
+  expect(chat(transcript).summary).toBe("It sums two numbers.")
+  expect(chat(transcript).rows[0]!.label).toBe("1 file · checks not run · fix add")
+})
+
+test("a cancelled !cmd reads as stopped with no exit, whatever code it reported", () => {
+  for (const exitCode of [0, 130]) {
+    const panel = chat(replayed([...claimed, shelled("npm test", 6, exitCode, true)]))
+    expect(panel.summary).toBe("Ran npm test (stopped)")
+    expect(panel.rows.at(-1)).toMatchObject({ label: "Ran npm test (stopped)", status: "cancelled" })
+    expect(panel.rows[0]!.label).toBe("1 file · stopped · no confirmed exit · fix add")
+  }
+})
+
+test("a !cmd's confirmed exit 0 leads the summary; a failed one or a plain inspection implies no success", () => {
+  expect(chat(replayed([...claimed, shelled("npm test", 6, 0)])).summary)
+    .toBe(`1 file · exit 0 · historical · inputs unverified. ${recheck}`)
+  expect(chat(replayed([shelled("npm test", 1, 0)])).summary).toBe(
+    `exit 0 · historical · inputs unverified. ${recheck}`
+  )
+  expect(chat(replayed([...claimed, shelled("npm test", 6, 1)])).summary).toBe("failed: Ran npm test (exit 1)")
+  expect(chat(replayed([...claimed, shelled("git status", 6, 0)])).summary).toBe(`1 file · checks not run. ${recheck}`)
+})
+
+test("a !cmd row says exit 0 only when it exited 0, and long rows stay within 240 characters and whole characters", () => {
+  const row = (record: Session.Record) => chat(replayed([...claimed, record])).rows.at(-1)
+  expect(row(shelled("npm test", 6, 0))).toMatchObject({ label: "Ran npm test (exit 0)", status: "done" })
+  // No reported code is no exit, and never a success.
+  expect(row(shelled("npm test", 6, null))).toMatchObject({ label: "Ran npm test", status: "failed" })
+  expect(row(shelled("npm test", 6, null, true))).toMatchObject({
+    label: "Ran npm test (stopped)",
+    status: "cancelled"
+  })
+  const wide = "😀".repeat(150)
+  const shell = row(shelled(`cat ${wide}`, 6, 0))!.label
+  const evidence = chat(replayed([asked(wide, 1), ...claimed.slice(1, 5), ...answered(wide, "All tests passed.", 5)]))
+    .rows[0]!.label
+  expect(shell.endsWith("… (exit 0)")).toBe(true)
+  expect(evidence.startsWith("1 file · checks not run · 😀")).toBe(true)
+  for (const label of [shell, evidence]) {
+    expect(label.length).toBeLessThanOrEqual(240)
+    expect(label).not.toMatch(/\p{Cs}/u)
+  }
+})
+
+test("only the workspace's own Chat Summary says how to check again, in one bounded line", () => {
+  const transcript = replayed([...claimed, shelled("npm test", 6, 0)])
+  for (const panel of [Summary.panel(transcript), Summary.panel(transcript, "tab:fix", "Fix")]) {
+    expect(panel.summary).toBe("1 file · exit 0 · historical · inputs unverified")
+  }
+  expect(JSON.stringify(chat(transcript).rows)).not.toContain(recheck)
+  expect(JSON.stringify(Change.record(transcript.items))).not.toContain(recheck)
+  expect(chat(replayed([asked("hello", 1), ...answered("hello", "Hi there.", 2)])).summary).toBe("Hi there.")
+  const deep = `${"deep/".repeat(60)}math.js`
+  const wide = chat({
+    ...Transcript.empty,
+    items: [{
+      kind: "cell",
+      id: "c",
+      index: 1,
+      source: "",
+      printed: "",
+      prose: "",
+      status: "done",
+      startedAt: 1,
+      calls: [ran("npm test", 1, 0), { ...edited, patches: [Changes.patch(deep, "a\n", "b\n")!] }]
+    }]
+  }).summary
+  expect(wide.length).toBeLessThanOrEqual(240)
+  expect(wide).toMatch(/^[^\r\n]+$/)
+  expect(wide.startsWith("1 file · checks not run · exit 0 · historical · deep/deep/")).toBe(true)
+  expect(wide.endsWith(`… ${recheck}`)).toBe(true)
 })

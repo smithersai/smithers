@@ -468,6 +468,43 @@ test("resuming keeps durable history without replaying a completed prompt", asyn
   expect(Session.list(cwd).map((summary) => summary.file)).toEqual([saved.file])
 })
 
+test("Ctrl+S on a resumed conversation under the workspace plugin leads with its saved !cmd exit and says how to check again, running nothing", async () => {
+  const checked = Session.create(cwd)
+  checked.append({ type: "user", at: 100, text: "Checked question" })
+  checked.append({
+    type: "event",
+    at: 101,
+    event: new AgentEvent.Resolved({
+      eventType: "flows.harness.resolved.v1",
+      message: ModelRequest.Message.assistant("All tests passed.")
+    })
+  })
+  checked.append({
+    type: "outcome",
+    at: 102,
+    prompt: "Checked question",
+    outcome: { _tag: "done", answer: "All tests passed." }
+  })
+  // A harmless exit saved earlier: restoring shows it and runs nothing.
+  checked.append({
+    type: "shell",
+    at: 103,
+    excluded: false,
+    result: { command: "true", exitCode: 0, output: "", cancelled: false }
+  })
+  const before = readFileSync(checked.file, "utf8")
+  await mount({ host: { ...host, plugin: "workspace" }, resume: checked.file })
+  await waitFor(() => setup!.captureCharFrame().includes("All tests passed."))
+  await key("s", { ctrl: true })
+  await waitFor(() => setup!.captureCharFrame().includes("Ran true (exit 0)"))
+  const frame = await draw()
+  expect(frame).toContain("exit 0 · historical · inputs unverified")
+  // The default host adds no hint (app-session-controls.test.tsx); the explicit workspace plugin does.
+  expect(frame).toContain("To check again")
+  expect(turns).toHaveLength(0)
+  expect(readFileSync(checked.file, "utf8")).toBe(before)
+})
+
 test("continuing a conversation a print run still has open says so and starts another", async () => {
   const saved = Session.create(cwd)
   saved.append({ type: "user", at: 100, text: "Still printing" })
