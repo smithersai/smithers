@@ -461,6 +461,8 @@ export const notResumed = "Not resumed: its input held a credential"
 export interface Writer {
   readonly file: string
   readonly append: (record: Record) => void
+  /** Whether this process may change the file now. A writer without a mark omits it and always may. */
+  readonly held?: () => boolean
 }
 
 /**
@@ -721,6 +723,7 @@ export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Ma
   let lost: Unsaved | undefined
   return {
     file: writer.file,
+    held: () => release !== undefined && lost === undefined,
     append: (record) => {
       if (lost !== undefined) throw lost
       if (release !== undefined) return writer.append(record)
@@ -757,7 +760,8 @@ export interface WriteFailed {
  * `writer`, whose appends never throw: a turn, shell or undo settles on screen
  * even when its record cannot be saved. `report` hears the first failure of
  * each run of failures; a write that succeeds again ends the run. After
- * `Unsaved` the file is left alone, because this process does not hold it.
+ * `Unsaved` the file is left alone, because this process does not hold it. A
+ * failed write's torn record is repaired only while the writer may change the file.
  */
 export const guarded = (writer: Writer, report: (failure: WriteFailed) => void): Writer => {
   let failing = false
@@ -767,7 +771,7 @@ export const guarded = (writer: Writer, report: (failure: WriteFailed) => void):
     append: (record) => {
       if (lost) return
       try {
-        if (failing && existsSync(writer.file)) repairTail(writer.file)
+        if (failing && writer.held?.() !== false && existsSync(writer.file)) repairTail(writer.file)
         writer.append(record)
         failing = false
       } catch (thrown) {

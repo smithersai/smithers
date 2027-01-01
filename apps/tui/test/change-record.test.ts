@@ -864,6 +864,26 @@ test("an edit tied with a command's end hides neither a strictly later edit nor 
   expect(claims([["fix", [measured]], ["docs", [editAt(6)]]])).toEqual([during, during])
 })
 
+test("edits tied with both a command's start and its end do not hide a strictly later one", () => {
+  const tied = [editAt(5), editAt(6)]
+  const one = { edited: "docs:math.js", stale: "docs:math.js", evidence: "stale · math.js changed after command" }
+  expect(claims([["fix", [raced]], ["docs", [...tied, editAt(7)]]])).toEqual([one, one])
+  // A third journal's later edit is the one named, so neither tie was.
+  const two = { ...one, stale: "chat:math.js" }
+  expect(claims([["fix", [raced]], ["docs", tied], [undefined, [editAt(7)]]])).toEqual([two, two])
+  // The ties alone still claim no stale input.
+  const none = { ...one, stale: undefined, evidence: "historical · math.js edited after command started" }
+  expect(claims([["fix", [raced]], ["docs", tied]])).toEqual([none, none])
+})
+
+test("an edit during a command is named before one after it, whichever input is declared first", () => {
+  const during = { edited: "docs:math.js", stale: "docs:math.js", evidence: "stale · math.js changed during command" }
+  for (const paths of [["lib.js", "math.js"], ["math.js", "lib.js"]]) {
+    const run: Transcript.Call = { ...raced, endedAt: 8, inputs: paths.map((path) => ({ path, changed: false })) }
+    expect(claims([["fix", [run]], ["docs", [editAt(6), editAt(9, "lib.js")]]])).toEqual([during, during])
+  }
+})
+
 test("a long cell row is clipped to whole characters", () => {
   const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
   expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)

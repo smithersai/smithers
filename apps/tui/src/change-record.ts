@@ -97,6 +97,8 @@ interface Later {
   readonly tied: Map<string | undefined, Hit>
   /** The first edit after that millisecond, which is later for every journal. */
   readonly beyond: Hit | undefined
+  /** The first edit after `beyond`'s millisecond: a command's start and end can tie with the two before it. */
+  readonly further: Hit | undefined
 }
 
 /**
@@ -127,7 +129,7 @@ export const review = (
       path,
       known?.first.at === hit.at
         ? { ...known, first: hit, tied: known.tied.set(worker, hit) }
-        : { first: hit, tied: new Map([[worker, hit]]), beyond: known?.first }
+        : { first: hit, tied: new Map([[worker, hit]]), beyond: known?.first, further: known?.beyond }
     )
   }
   // In a shared millisecond only the command's own journal proves an edit came later, so a foreign one is skipped.
@@ -170,13 +172,15 @@ export const review = (
         const during = call.inputs?.find((input) => input.changed)
         const end = call.endedAt ?? call.startedAt
         // A journaled edit to an input that finished before the command did changed it during the run. One that finished
-        // in the same millisecond is skipped as unordered, without hiding a known later one.
-        const after = call.inputs
-          ?.flatMap((input) => {
-            const path = same(input.path)
-            return [firstAfter(call.startedAt, group.worker, path), later.get(path)?.beyond]
-          })
-          .find((hit) => hit !== undefined && hit.at !== end)
+        // in the same millisecond is skipped as unordered, without hiding a known later one. An edit during the run to
+        // any input is named before one after it.
+        const hits = call.inputs?.flatMap((input) => {
+          const path = same(input.path)
+          const known = later.get(path)
+          return [firstAfter(call.startedAt, group.worker, path), known?.beyond, known?.further]
+        })
+        const after = hits?.find((hit) => hit !== undefined && hit.at < end) ??
+          hits?.find((hit) => hit !== undefined && hit.at > end)
         const editedAfter = firstAfter(call.startedAt, group.worker)?.edit
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }

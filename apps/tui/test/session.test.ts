@@ -1391,6 +1391,44 @@ describe("a conversation open in one process", () => {
     expect(failures).toEqual([expect.objectContaining({ file: next.file, lost: true })])
   })
 
+  it("repairs its own torn record while it holds the mark, and never another process's after its release", () => {
+    const { append, file } = Session.create("/work/released-failing")
+    const disk = "ENOSPC: no space left on device"
+    let full = false
+    const next = Session.markedWriter({
+      file,
+      append: (record) => {
+        if (!full) return append(record)
+        appendFileSync(file, `{"type":"user","text":"partial`)
+        throw new Error(disk)
+      }
+    }, "terminal")
+    const failures: Array<Session.WriteFailed> = []
+    const writer = Session.guarded(next, (failure) => failures.push(failure))
+    const user = (at: number, text: string): Session.Record => ({ type: "user", at, text })
+    writer.append(user(1, "Saved"))
+    full = true
+    writer.append(user(2, "Refused"))
+    full = false
+    writer.append(user(3, "Retried"))
+    full = true
+    writer.append(user(4, "Refused again"))
+    full = false
+    next.release()
+    // Another process continues the conversation and is halfway through a record.
+    Session.reopen(file).append(user(5, "Theirs"))
+    appendFileSync(file, `{"type":"user"`)
+    const torn = readFileSync(file)
+    writer.append(user(6, "Late"))
+    writer.append(user(7, "Later"))
+    expect(readFileSync(file).equals(torn)).toBe(true)
+    expect(Session.load(file).flatMap((record) => record.type === "user" ? [record.text] : []))
+      .toEqual(["Saved", "Retried", "Theirs"])
+    // One report for each run of failures, and no mark taken back.
+    expect(failures.map((failure) => failure.message)).toEqual([disk, disk])
+    expect(beside(file)).toEqual([])
+  })
+
   it("belongs to one terminal while its turn runs, and that turn settles once", () => {
     const writer = Session.create("/work/held-live")
     const held = Session.hold(writer.file, "terminal")
