@@ -6,6 +6,7 @@
 
 import { type SyntaxToken, tokenizeSource } from "./Lexer.ts"
 import { compareText, normalizePosix } from "./Paths.ts"
+import { moduleReaders } from "./ReaderBindings.ts"
 
 /**
  * One extracted module reference from syntax analysis.
@@ -188,6 +189,7 @@ export const analyzeModuleSyntax = (source: string): ModuleSyntax => {
   const imports: Array<MutableImport> = []
   const bindingToImport = new Map<string, MutableImport>()
   const readers = new Set(fileReaders)
+  const bindings = source.includes("readFile") ? moduleReaders(tokens, modulePath) : undefined
   const exportsMap = new Map<string, SyntaxExport>()
   const runtimeParts: Array<string> = []
   let hasOpenImport = false
@@ -226,6 +228,8 @@ export const analyzeModuleSyntax = (source: string): ModuleSyntax => {
 
   while (i < tokens.length) {
     const tok = tokens[i]!
+
+    if (tok.text === "const" && braceDepth === 0 && parenDepth === 0) bindings?.bind(i)
 
     // Top-level import declarations
     if (braceDepth === 0 && parenDepth === 0 && tok.text === "import" && tokens[i + 1]?.text !== "(") {
@@ -503,6 +507,11 @@ export const analyzeModuleSyntax = (source: string): ModuleSyntax => {
   // namespace/default member reads.
   for (let j = 0; j < tokens.length; j++) {
     const tok = tokens[j]!
+    if (bindings && tokens[j + 1]?.text === "(" && tokens[j - 1]?.text !== "." && tokens[j - 1]?.text !== "?.") {
+      const root = bindings.helpers.get(tok.text)
+      const path = root === undefined ? undefined : literalPath(tokens, j + 2)
+      if (path && !path.startsWith("/")) references.add(root + "/" + path)
+    }
     const resolves = tok.text === "resolve" && tokens[j - 1]?.text === "." &&
       (tokens[j - 2]?.text === "require" || (j >= 4 && sliceText(tokens, j - 4, j) === "import . meta ."))
     if ((tok.text === "import" || tok.text === "require" || resolves) && tokens[j + 1]?.text === "(") {

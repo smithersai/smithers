@@ -220,6 +220,14 @@ function describePaths(input: ReadonlyArray<string>) {
  * @since 1.0.0
  */
 export class HistoryIndex {
+  // Only lexical facts are reusable across revisions. Neither a score nor an
+  // observation belongs here. A moved package or a changed rule invalidates the facts.
+  private readonly labels = new Map<string, {
+    project: string
+    rule: string | undefined
+    kind: number
+    tokens: ReadonlyArray<string>
+  }>()
   // The bounded observation prefix and the full change have independent lifetimes.
   private paths: {
     observed?: ReturnType<typeof groupPaths>
@@ -523,7 +531,18 @@ export class HistoryIndex {
         ? candidate.impact.importDistance === 0
         : hasTest || stems.some((stem) => label.includes(stem))
 
-    const targetTokens = tokenizePath(`${project} ${candidate.target}`)
+    let facts = this.labels.get(candidate.target)
+    if (!facts || facts.project !== project || facts.rule !== candidate.rule) {
+      facts = {
+        project,
+        rule: candidate.rule,
+        kind: targetKindPrior(candidate.target, candidate.rule),
+        tokens: tokenizePath(`${project} ${candidate.target}`)
+      }
+      if (this.labels.size >= 4096) this.labels.clear()
+      this.labels.set(candidate.target, facts)
+    }
+    const targetTokens = facts.tokens
     const distance = candidate.graphDistance
     const durationMs = candidate.expectedDurationMs ?? this.expectedDurationMs(candidate.target, 1000)
 
@@ -533,7 +552,7 @@ export class HistoryIndex {
     out[FI.maxDirPrefixRatio] = maxDirPrefix
     out[FI.tokenOverlapDice] = diceSimilarity(changeTokens, targetTokens)
     out[FI.directTestFileMatch] = directTestMatch ? 1 : 0
-    out[FI.targetKindPrior] = targetKindPrior(candidate.target, candidate.rule)
+    out[FI.targetKindPrior] = facts.kind
     out[FI.docsOnlyChange] = allDocs ? 1 : 0
     out[FI.docsTargetMatch] = allDocs && isDocsTarget(candidate.target, candidate.rule) ? 1 : 0
     out[FI.configBuildChange] = hasConfig ? 1 : 0
@@ -565,6 +584,17 @@ export class HistoryIndex {
     } else {
       out[FI.importDistanceNorm] = 1
       out[FI.directSourceToTestHit] = directTestMatch && sameProject ? 1 : 0
+    }
+
+    out[FI.surfaceAffinity] = surfaceAffinityOf(files, candidate.target)
+    // An empty history has no pair, churn or timing features to look up.
+    if (
+      this.targets.size === 0 && this.fileTargets.size === 0 && this.dirTargets.size === 0 &&
+      this.extTargets.size === 0 && this.projectPairs.size === 0 && this.fileCommits.size === 0
+    ) {
+      out[FI.targetNovelty] = 1
+      out[FI.targetTransitionRate] = baseRate
+      return out
     }
 
     let maxFileRate = 0
@@ -637,7 +667,6 @@ export class HistoryIndex {
     out[FI.projectPairRate] = maxProjectRate
     out[FI.fileChurn14dLog] = Math.log1p(maxChurn14)
     out[FI.fileChurn56dLog] = Math.log1p(maxChurn56)
-    out[FI.surfaceAffinity] = surfaceAffinityOf(files, candidate.target)
 
     const stats = this.targets.get(candidate.target)
     if (stats === undefined) {

@@ -66,6 +66,13 @@ probability only after independent calibration on representative data.
 
 For repeated in-process analysis, use `Predictive.selectBunTests` with a
 repository-relative source map and reuse a `Predictive.BunGraphCache` map.
+Use one cache per repository. Each call checks the snapshot for new or removed
+paths and changes to package, TypeScript and Bun configuration. Smithers reuses
+unchanged import edges and scores the current diff again. It also follows
+literal file reads and simple helpers such as
+`const read = name => fs.readFileSync(path.join(__dirname, name))`.
+Computed paths can still escape detection. A predicted skip never counts as a
+passing test.
 `Predictive.bunChange` produces the matching file candidates for training.
 Record only observed file outcomes, using the candidate's path, project,
 rule, impact and graph distance. Exclude unfinished jobs at each cutoff.

@@ -61,6 +61,19 @@ describe("Predictive CI signals and causal history index", () => {
     expect(index.extract(change, billing)[FI.sameProject]).toBe(0)
   })
 
+  it("recomputes label features after package, rule and cache changes", () => {
+    const index = new HistoryIndex()
+    const change = { commit: "one", at: 123, files: ["ui/run.ts"], candidates: [] }
+    const target = { target: "unit.ts", project: "ui", graphDistance: -1 }
+    for (
+      const candidate of [target, { ...target, project: "server" }, { ...target, project: "server", rule: "docs" }]
+    ) {
+      expect(index.extract(change, candidate)).toEqual(new HistoryIndex().extract(change, candidate))
+    }
+    for (let i = 0; i < 4100; i++) index.extract(change, { ...target, target: String(i) })
+    expect(index.extract(change, target)).toEqual(new HistoryIndex().extract(change, target))
+  })
+
   it("preserves the order and uniqueness of directory features after slash normalization", () => {
     expect(directoriesOfPath("///")).toEqual(["."])
     expect(directoriesOfPath("a//b/c.ts/")).toEqual(["a/b", "a"])

@@ -102,6 +102,22 @@ export const fileChange = (
   }
 }
 
+// Only the structural prior owns an empty history. Reuse its path analysis
+// with the caller's graph cache, keeping trained and observed histories separate.
+const emptyHistories = new WeakMap<BunGraphCache, HistoryIndex>()
+
+const historyFor = ({ cache, history, model }: BunSelectionOptions): HistoryIndex => {
+  if (history) return history
+  if (model) return HistoryIndex.fromSummary(model.history)
+  if (!cache) return new HistoryIndex()
+  let index = emptyHistories.get(cache)
+  if (!index) {
+    index = new HistoryIndex()
+    emptyHistories.set(cache, index)
+  }
+  return index
+}
+
 /**
  * Score each file with the Smithers classifier. With no trained model, use its
  * structural prior. The cutoff applies independently, without a minimum batch.
@@ -116,7 +132,7 @@ export const selectFileTests = (options: BunSelectionOptions) => {
   }
   const change = fileChange(options)
   const model = options.model
-  const history = options.history ?? (model ? HistoryIndex.fromSummary(model.history) : new HistoryIndex())
+  const history = historyFor(options)
   const decisions = change.candidates.map((candidate) => {
     const vector = history.extract(change, candidate)
     const distance = candidate.graphDistance

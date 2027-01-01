@@ -41,7 +41,7 @@ export const LIVE_DEPENDENCY_CACHE_SCHEMA_VERSION = 1
  * @category constants
  * @since 1.0.0
  */
-export const LIVE_DEPENDENCY_ANALYZER_VERSION = "impact-v2"
+export const LIVE_DEPENDENCY_ANALYZER_VERSION = "impact-v3"
 
 /**
  * Default filename inside `<gitDir>/smithers-ci/predictive/` for the live

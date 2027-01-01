@@ -171,4 +171,122 @@ describe("Bun test import distances", () => {
     expect([...last.affected(["unused.ts"])]).toEqual([["a.test.ts", 1]])
     expect(first.affected(["foo/index.ts"]).get("a.test.ts")).toBe(1)
   })
+
+  it("resolves reads against the runner and keeps bare imports and directories distinct", () => {
+    const files = new Map([
+      ["pkg/package.json", "{}"],
+      ["index.ts", ""],
+      ["data.json", "{}"],
+      [
+        "pkg/a.test.ts",
+        `
+        fs.readFileSync("data.json")
+        path.join(__dirname, "../absent.json")
+        path.resolve(__dirname, "..")
+      `
+      ],
+      ["root.test.ts", "import 'data.json'; path.join(__dirname, '../escape.json')"]
+    ])
+    const bun = bunGraph(files)
+    expect(bun.affected(["data.json", "index.ts", "escape.json"]).size).toBe(0)
+    expect(bun.affected(["pkg/data.json"]).get("pkg/a.test.ts")).toBe(1)
+    expect(bun.affected(["absent.json"]).get("pkg/a.test.ts")).toBe(1)
+    const jest = bunGraph(files, undefined, undefined, ["pkg/a.test.ts"])
+    expect(jest.affected(["data.json"]).get("pkg/a.test.ts")).toBe(1)
+    expect(jest.affected(["pkg/data.json"]).size).toBe(0)
+  })
+
+  it("reuses warm resolution across mutable snapshots while strictly invalidating edits, probes, configs and suites", () => {
+    const cache: BunGraphCache = new Map()
+    const files = new Map<string, string>([
+      ["bunfig.toml", "preload = './setup'"],
+      ["setup/index.ts", ""],
+      ["pkg/package.json", "{\"name\":\"dup\"}"],
+      ["alt/package.json", "{\"name\":\"dup\"}"],
+      ["pkg/index.ts", ""],
+      ["alt/index.ts", ""],
+      ["a.test.ts", "import 'dup'; import './dep'"],
+      ["dep.ts", "export const v = 1"],
+      ["unused.ts", "export const u = 1"]
+    ])
+    const first = bunGraph(files, cache)
+    expect(first.affected(["alt/index.ts"]).get("a.test.ts")).toBe(1)
+    files.set("unused.ts", "export const u = 2")
+    files.set("note.txt", "hi")
+    expect(bunGraph(files, cache)).toMatchObject({ syntaxMisses: 0 })
+    files.set("dep.ts", "export const v = 2")
+    expect(bunGraph(files, cache)).toMatchObject({ syntaxMisses: 1 })
+    files.set("pkg/package.json", "{\"name\":\"dup\",\"version\":\"1.0.1\"}")
+    expect(bunGraph(files, cache)).toMatchObject({ syntaxMisses: 0 })
+    files.set("a.test.ts", "import 'dup'; import './unused'")
+    expect(bunGraph(files, cache).affected(["unused.ts"]).get("a.test.ts")).toBe(1)
+    files.set("setup.ts", "")
+    const withPreload = bunGraph(files, cache)
+    expect([withPreload.affected(["setup.ts"]).get("a.test.ts"), withPreload.affected(["setup/index.ts"]).size])
+      .toEqual([1, 0])
+    const pkgJson = files.get("pkg/package.json")!
+    files.delete("pkg/package.json")
+    files.set("pkg/package.json", pkgJson)
+    expect(bunGraph(files, cache).affected(["pkg/index.ts"]).get("a.test.ts")).toBe(1)
+    files.set("sub/package.json", "{}")
+    expect(bunGraph(files, cache).affected(["pkg/index.ts"]).get("a.test.ts")).toBe(1)
+    files.delete("alt/package.json")
+    files.set("extra.test.ts", "import './dep'")
+    expect(bunGraph(files, cache).tests).toEqual(["a.test.ts", "extra.test.ts"])
+    files.delete("extra.test.ts")
+    expect(bunGraph(files, cache).tests).toEqual(["a.test.ts"])
+    const jest1 = bunGraph(files, cache, undefined, ["a.test.ts"])
+    expect(bunGraph(files, cache, undefined, ["a.test.ts"]).tests).toEqual(["a.test.ts"])
+    expect(bunGraph(files, cache, undefined, ["a.test.ts", "dep.ts"]).tests).toEqual(["a.test.ts", "dep.ts"])
+    cache.clear()
+    expect(bunGraph(files, cache).affected(["pkg/index.ts"]).get("a.test.ts")).toBe(1)
+    expect([
+      jest1.affected(["pkg/index.ts"]).get("a.test.ts"),
+      first.affected(["alt/index.ts"]).get("a.test.ts"),
+      first.affected(["setup/index.ts"]).get("a.test.ts")
+    ]).toEqual([1, 1, 1])
+  })
+
+  it("accepts prefilled syntax and rechecks imports after reading a persisted cache", () => {
+    const prefilled: BunGraphCache = new Map([["a.test.ts", { source: "import './b'", imports: ["./b"] }]])
+    const small = new Map([["a.test.ts", "import './b'"], ["b.ts", ""]])
+    expect(bunGraph(small, prefilled)).toMatchObject({ syntaxHits: 1, syntaxMisses: 1 })
+    const persisted = { syntaxByFingerprint: new Map(), contentFingerprint }
+    expect(bunGraph(small, prefilled, persisted)).toMatchObject({ syntaxHits: 0, syntaxMisses: 2 })
+    expect(bunGraph(small, prefilled).affected(["b.ts"]).get("a.test.ts")).toBe(1)
+  })
+
+  it("preserves exact file reads across branch switches, including data outside the source snapshot", () => {
+    const cache: BunGraphCache = new Map()
+    const unit = "pkg/t.test.ts"
+    const original = `
+      const base = __dirname
+      const get = rel => fs.readFileSync(path.join(base, rel))
+      get("expected.json")
+      fs.readFileSync("fixtures/input.txt")
+      import "unrelated"
+    `
+    const files = new Map([[unit, original], ["pkg/package.json", "{}"], ["unrelated", ""]])
+    const first = bunGraph(files, cache)
+    expect(first.affected(["pkg/expected.json"]).get(unit)).toBe(1)
+    expect(first.affected(["pkg/fixtures/input.txt"]).get(unit)).toBe(1)
+    expect(first.affected(["unrelated", "fixtures/input.txt"]).size).toBe(0)
+    files.set(unit, "import './new'")
+    expect(bunGraph(files, cache).affected(["pkg/expected.json"]).size).toBe(0)
+    files.set(unit, original)
+    expect(bunGraph(files, cache).syntaxMisses).toBe(0)
+    const jest = bunGraph(files, cache, undefined, [unit])
+    expect(jest.affected(["fixtures/input.txt"]).get(unit)).toBe(1)
+    expect(jest.affected(["pkg/fixtures/input.txt"]).size).toBe(0)
+    expect(first.affected(["pkg/expected.json"]).get(unit)).toBe(1)
+  })
+
+  it("can evict replaced syntax without changing the reachable tests", () => {
+    const cache: BunGraphCache = new Map()
+    for (let i = 0; i < 131; i++) {
+      const result = graph({ "t.test.ts": "import './x' // " + i, "x.ts": "" }, cache)
+      expect(result.affected(["x.ts"]).get("t.test.ts")).toBe(1)
+    }
+    expect(graph({ "t.test.ts": "import './x' // 0", "x.ts": "" }, cache).syntaxMisses).toBe(1)
+  })
 })

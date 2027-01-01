@@ -6,6 +6,7 @@ import { selectBunTests } from "../../src/predictive/BunSelection.ts"
 import { trainPredictiveModel } from "../../src/predictive/Calibrate.ts"
 import { predict } from "../../src/predictive/Cli.vibe"
 import { parsePredictArgs } from "../../src/predictive/CliArgs.ts"
+import { HistoryIndex } from "../../src/predictive/Features.ts"
 import { fileTestCommand } from "../../src/predictive/FileTestCommand.ts"
 import { defaultPredictiveConfig } from "../../src/predictive/Rules.ts"
 import { commit, repository } from "../native/repo.ts"
@@ -25,6 +26,32 @@ const run = (root: string, ...args: Array<string>) =>
   )
 
 describe("predict bun", () => {
+  it("reuses path analysis across calls without retaining a score or an observed history", () => {
+    const cache = new Map()
+    const files = new Map([["src/report.test.ts", "import './code'"], ["src/code.ts", ""]])
+    const prior = { commit: "first", at: 100, changed: ["src/code.ts"], files }
+    const initial = selectBunTests({ ...prior, cache })
+    const changed = { ...prior, changed: ["docs/guide.md"] }
+    expect(selectBunTests({ ...changed, cache }).decisions).toEqual(selectBunTests(changed).decisions)
+    const history = new HistoryIndex()
+    history.observe({
+      commit: "earlier",
+      at: 1,
+      target: "src/report.test.ts",
+      project: ".",
+      files: prior.changed,
+      attempts: [false],
+      failed: true,
+      flaky: false,
+      durationMs: 500,
+      graphDistance: 1
+    })
+    expect(selectBunTests({ ...prior, cache, history }).decisions).not.toEqual(initial.decisions)
+    expect(selectBunTests({ ...prior, cache }).decisions).toEqual(initial.decisions)
+    files.set("src/package.json", "{}")
+    expect(selectBunTests({ ...prior, cache }).decisions).toEqual(selectBunTests(prior).decisions)
+  })
+
   it("scores at file granularity, even for sibling tests and shared imports", () => {
     const files = new Map(Object.entries({
       "pkg/package.json": "{}",

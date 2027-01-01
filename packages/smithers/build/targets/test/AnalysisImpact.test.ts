@@ -15,6 +15,52 @@ import {
 } from "../src/Analysis.ts"
 
 describe("Portable compiler-syntax, import-closure, target-graph and test-unit impact engine", () => {
+  it("tracks literal calls to module-relative readers and leaves dynamic reads open", () => {
+    const syntax = analyzeModuleSyntax(`
+      const here = __dirname;
+      const base = path.resolve(__dirname, "..");
+      const read = (name) => fs.readFileSync(path.join(here, name), "utf8");
+      const load = file => readFile(resolve(base, file));
+      read("local.json"); load("shared.txt");
+      read(file); read("a" + variable); read("/outside"); other.read("unrelated"); other?.read("optional");
+      // read("comment")
+      const text = 'load("string")';
+    `)
+    expect(syntax.hasOpenImport).toBe(true)
+    expect(syntax.imports.map((entry) => entry.specifier)).toEqual(["./..", "./local.json", "./../shared.txt"])
+  })
+
+  it("rejects ambiguous reader wrappers, nested declarations and computed paths", () => {
+    for (
+      const expression of [
+        "function() {}",
+        "(file, extra) => readFile(file)",
+        "() => readFile(file)",
+        "x => transform(x)",
+        "x => fs.readFileSync",
+        "x => readFile.bind(x)",
+        "x => readFile(x)",
+        "x => readFile(join(unknown, x))",
+        "x => readFile(join(__dirname, y))",
+        "x => readFile(join(__dirname, x, y))",
+        "x => readFile(join(__dirname, x) + suffix)",
+        "x => readFile(join(__dirname + x))"
+      ]
+    ) {
+      const syntax = analyzeModuleSyntax(`const read = ${expression}; read("secret.json");`)
+      expect(syntax.imports).toEqual([])
+    }
+    expect(analyzeModuleSyntax("const read = x => readFile(join(").imports).toEqual([])
+    expect(
+      analyzeModuleSyntax(`
+      const { fs } = mod;
+      const invalid: unknown = 1;
+      function scoped() { const read = x => readFile(join(__dirname, x)); }
+      read("other.txt");
+    `).imports
+    ).toEqual([])
+  })
+
   it("parses unit labels and declaration globs with brace expansion", () => {
     expect(parseUnitLabel("//packages/ci:test#test/Foo.test.ts")).toEqual({
       target: "//packages/ci:test",
