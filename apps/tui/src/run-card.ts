@@ -10,6 +10,7 @@ import { tabTitle } from "./surfaces.ts"
 import * as Tabs from "./tabs.ts"
 import type * as Transcript from "./transcript.ts"
 import * as Undo from "./undo.ts"
+import * as Inspection from "./vcs-inspection.ts"
 import type { Tab } from "./workspace.ts"
 
 export interface Card {
@@ -83,7 +84,7 @@ const step = (call: Transcript.Call): string => {
   }, { added: 0, removed: 0 })
   return `${glyph} ${verb === "" ? "" : `${verb} `}${Subagents.oneLine(call.subject)}${
     patches.length > 0 ? ` ${Undo.counts(counts)}` : ""
-  }${call.flow === "bash" && call.status !== "running" && call.exit !== undefined ? ` exit ${call.exit}` : ""}`
+  }${call.flow === "bash" && Inspection.exited(call) ? ` exit ${call.exit}` : ""}`
 }
 
 export const worker = (

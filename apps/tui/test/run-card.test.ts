@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import stringWidth from "string-width"
 import type { Run } from "../src/flows.ts"
 import * as RunCard from "../src/run-card.ts"
+import * as Subagents from "../src/subagents.ts"
 import * as Transcript from "../src/transcript.ts"
 import type { Tab } from "../src/workspace.ts"
 
@@ -118,6 +119,64 @@ test("a failed git validation is the receipt; a state display after the check is
     .toEqual(["git diff --check exit 2"])
   expect(checked({ flow: "bash", subject: "git status --porcelain", status: "ok", exit: 0, startedAt: 4_000 }))
     .toEqual(["node check.mjs exit 0"])
+})
+
+const bash = (fields: Partial<Transcript.Call>): Transcript.Call => ({
+  flow: "bash",
+  subject: "node check.mjs",
+  status: "ok",
+  startedAt: 3_000,
+  ...fields
+})
+
+test("an unconfirmed exit is never shown on a step, a receipt or a worker result", () => {
+  const cases: ReadonlyArray<readonly [string, Partial<Transcript.Call>]> = [
+    ["✗", { exit: -1 }],
+    ["✗", { exit: 256 }],
+    ["✗", { exit: Number.NaN }],
+    ["✗", { exit: 1.5 }],
+    ["✗", { status: "failed", exit: -1 }],
+    ["✗", { status: "failed", exit: 1, denied: true }],
+    ["■", { status: "stopped", exit: 143 }],
+    ["■", { status: "stopped", exit: 0 }],
+    ["◐", { status: "running", exit: 0 }]
+  ]
+  for (const [glyph, fields] of cases) {
+    const history = transcript([bash(fields)])
+    const live = RunCard.worker(tab, history, 5_000)
+    expect(live.steps).toEqual([`${glyph} node check.mjs`])
+    expect(live.receipts).toEqual([])
+    expect(RunCard.worker({ ...tab, status: "done", endedAt: 6_000 }, history, 9_000).receipts).toEqual([])
+    expect(Subagents.result(history)).toEqual({ files: [] })
+  }
+})
+
+test("a confirmed exit stays on the step, the receipt and the worker result", () => {
+  const cases = [["✓", "ok", 0], ["✗", "ok", 255], ["✗", "failed", 1], ["✗", "failed", 255], [
+    "✗",
+    "failed",
+    0
+  ]] as const
+  for (const [glyph, status, exit] of cases) {
+    const history = transcript([bash({ status, exit })])
+    expect(RunCard.worker(tab, history, 5_000).steps).toEqual([`${glyph} node check.mjs exit ${exit}`])
+    expect(RunCard.worker({ ...tab, status: "done", endedAt: 6_000 }, history, 9_000).receipts)
+      .toEqual([`node check.mjs exit ${exit}`])
+    expect(Subagents.result(history)).toEqual({ files: [], check: { command: "node check.mjs", exit } })
+  }
+})
+
+test("a settled worker does not fall back to an earlier pass when its last exit is unconfirmed", () => {
+  const history = transcript([bash({ exit: 0 }), bash({ exit: -1, startedAt: 4_000 })])
+  expect(RunCard.worker({ ...tab, status: "done", endedAt: 6_000 }, history, 9_000).receipts).toEqual([])
+})
+
+test("a successful inspection shows its exit as a step but is not check evidence", () => {
+  const history = transcript([bash({ subject: "git status --porcelain", exit: 0 })])
+  const live = RunCard.worker(tab, history, 5_000)
+  expect(live.steps).toEqual(["✓ git status --porcelain exit 0"])
+  expect(live.receipts).toEqual([])
+  expect(Subagents.result(history)).toEqual({ files: [] })
 })
 
 test("an undone patch remains inspectable and cannot be undone twice", () => {

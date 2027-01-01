@@ -58,8 +58,7 @@ export const belongsTo = (entry: Command, call: Transcript.Call): boolean => ori
 export const itemOf = (entry: Command): string | undefined => origins.get(entry)?.item
 
 /** A confirmed CLI exit, as `ChangeRecord.evaluate` takes one: a safe integer from 0 to 255. */
-export const confirmed = (exit: unknown): exit is number =>
-  typeof exit === "number" && Number.isSafeInteger(exit) && exit >= 0 && exit <= 255
+export const confirmed = Inspection.confirmed
 
 /**
  * A successful, permitted edit or write saved before patch receipts: what it asked to change. It moves the edit clock

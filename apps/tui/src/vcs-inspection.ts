@@ -21,7 +21,13 @@ export interface Attempt {
   readonly status?: string | undefined
 }
 
-/** A permitted, settled call with a confirmed exit, unless it was a successful plain VCS inspection. */
-export const checksWork = (call: Attempt): boolean =>
-  !call.denied && call.status !== "stopped" && call.status !== "running" && call.exit !== undefined &&
-  !inspects(call.subject, call.exit)
+/** A confirmed CLI exit: a safe integer from 0 to 255. */
+export const confirmed = (exit: unknown): exit is number =>
+  typeof exit === "number" && Number.isSafeInteger(exit) && exit >= 0 && exit <= 255
+
+/** A permitted, settled call with a confirmed exit: the only kind whose exit may be shown. */
+export const exited = (call: Attempt): call is Attempt & { readonly exit: number } =>
+  !call.denied && call.status !== "stopped" && call.status !== "running" && confirmed(call.exit)
+
+/** A call that exited, unless it was a successful plain VCS inspection. */
+export const checksWork = (call: Attempt): boolean => exited(call) && !inspects(call.subject, call.exit)
