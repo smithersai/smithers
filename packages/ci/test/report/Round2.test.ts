@@ -437,6 +437,52 @@ describe("recommendations for normal mode", () => {
     commits: [{ ...first, ...change }, ...gain.commits.slice(1)]
   })
 
+  const withHits = (...hits: ReadonlyArray<number>) => ({
+    ...gain,
+    commits: hits.map((hit, index) => ({
+      ...first,
+      commit: String(index + 1).padStart(40, "0"),
+      normal: {
+        ...first.normal,
+        counts: { ...first.normal.counts, hit, ran: 4 - hit },
+        wallMs: hit ? 49000 : 53000,
+        workMs: 125000
+      }
+    }))
+  })
+
+  it("separates paired time with and without reuse when normal mode costs more work", () => {
+    const report = withHits(0, 2, 0, 1, 0)
+    const advice = recommendationOf(report)
+    expect(advice.decision).toBe("no-change")
+    for (const output of [advice.next, text(report), html(report)]) {
+      expect(output).toContain("2 commits with cache hits")
+      expect(output).toContain("1.0s less")
+      expect(output).toContain("3 commits without cache hits")
+      expect(output).toContain("3.0s more")
+    }
+    expect(recommendationOf(withHits(0, 0, 1)).next).toContain("1 commit with cache hits")
+    expect(recommendationOf(withHits(1, 1, 1)).next).toContain("3 commits with cache hits")
+    expect(recommendationOf(withHits(1, 1, 1)).next).not.toContain("without cache hits")
+    const tied = report.commits.map((pair) => ({ ...pair, normal: { ...pair.normal, wallMs: 50000 } }))
+    expect(recommendationOf({ ...report, commits: tied }).next).toContain("same elapsed time")
+    expect(recommendationOf({ ...report, flaky: 1 }).next).not.toContain("cache hits")
+  })
+
+  it("flags zero reuse even when a timing gain qualifies for a trial", () => {
+    const slow = withHits(0, 0, 0)
+    expect(recommendationOf(slow).next).toContain("No cache hits")
+    const quick = {
+      ...slow,
+      commits: slow.commits.map((pair) => ({ ...pair, normal: { ...pair.normal, wallMs: 40000 } }))
+    }
+    const advice = recommendationOf(quick)
+    expect(advice.decision).toBe("trial")
+    expect(advice.next).toContain("No cache hits")
+    expect(advice.next).toContain("order")
+    expect(advice.next).toContain("apply --check")
+  })
+
   it("counts elapsed time independently of parallel work and reports a CPU regression", () => {
     const advice = recommendationOf(gain)
     expect(advice).toMatchObject({ decision: "trial", wallSavedMs: 5000, workSavedMs: 60000, cpuSavedMs: -10000 })

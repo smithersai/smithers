@@ -56,8 +56,28 @@ const explain = (report: ReplayReport): Advice => {
 
 const meaningful = (baseline: number, saved: number) => saved >= 5000 && saved >= baseline / 10
 
+// Compare each change only with its own baseline. A cache hit and a quicker
+// run can coincide without one causing the other.
+const reuseTiming = (pairs: ReplayReport["commits"]) => {
+  const reused = pairs.filter(({ normal }) => normal.counts.hit > 0)
+  if (!reused.length) {
+    return "No cache hits. Inspect why steps ran again and which inputs changed."
+  }
+  const describeGroup = (group: ReplayReport["commits"], label: string) => {
+    const mean = group.reduce((avg, { baseline, normal }, i) =>
+      avg + (baseline.wallMs - normal.wallMs - avg) / (i + 1), 0)
+    const change = mean === 0 ? "the same elapsed time as" : `${delta(mean)} than`
+    return `${count(group.length, "commit")} ${label} cache hits averaged ${change} baseline.`
+  }
+  const without = pairs.filter(({ normal }) => normal.counts.hit === 0)
+  const withHits = describeGroup(reused, "with")
+  return without.length ? `${withHits} ${describeGroup(without, "without")}` : withHits
+}
+
 const investigate = (pairs: ReplayReport["commits"], workSavedMs: number) => {
-  if (workSavedMs <= 0) return "Keep the current workflow. Revisit if the checks or their scheduling change."
+  if (workSavedMs <= 0) {
+    return `Keep the current workflow. ${reuseTiming(pairs)}`
+  }
   if (pairs.some(({ baseline }) => baseline.workMs > baseline.wallMs)) {
     return "Parallel work can overlap. Check scheduling and the last required job on the critical path."
   }
@@ -120,13 +140,16 @@ const advise = (report: ReplayReport, sample: Sample | null): Advice => {
       next: investigate(pairs, workSavedMs)
     }
   }
+  const context = pairs.every(({ normal }) => normal.counts.hit === 0)
+    ? "No cache hits. Repeat with the run order reversed before attributing the gain to reuse. "
+    : ""
   return {
     ...savings,
     decision: "trial",
     reason: `Elapsed time fell by at least 5s and 10% on average and on ${wins} of ${pairs.length} commits.`,
-    next: report.targets === undefined
+    next: context + (report.targets === undefined
       ? "Preview with smithers-ci apply --check. Compare both workflows on the same commits before switching."
-      : "Compare smithers-ci check with current CI on the same commits for these targets."
+      : "Compare smithers-ci check with current CI on the same commits for these targets.")
   }
 }
 

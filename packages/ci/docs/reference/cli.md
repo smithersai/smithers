@@ -684,11 +684,16 @@ three representative changes and their parent available locally. Read
   normal mode did not consistently shorten the wait. For example, two
   parallel checks take 60s each. Reducing one to 10s cuts 50s of work while
   the other still takes 60s. Inspect dependencies and runner scheduling to
-  see which check holds up completion.
+  see which check holds up completion. When summed target time did not
+  fall, the report groups commits by whether normal mode had a cache hit.
+  Each group shows its mean elapsed difference from the same commits in
+  baseline mode. A hit can still cost more to verify than rerunning a step.
 - **Try normal mode alongside CI** (`trial`). Elapsed time fell by at least
   five seconds and 10% both on average and on a strict majority of the paired
   commits. These thresholds are a rule of thumb for starting a trial. Compare
   both workflows on the same revisions and keep every required check enabled.
+  If no step was reused, repeat the comparison in reverse order to check
+  whether going second affected the apparent gain.
 
 For a complete sample, `wallSavedMs` measures elapsed time saved per commit
 and `workSavedMs` measures the sum of individual target times saved per commit.
