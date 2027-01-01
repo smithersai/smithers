@@ -76,12 +76,16 @@ export const make = (kind: Kind, message: string): Observation => {
 }
 
 /**
- * Renders an observation as one context line for the next author call,
- * applying the message cap to older journal entries too.
+ * Renders an observation as one context line for the next author call.
+ * Applies the message cap to older journal entries too, then replaces each
+ * run of line breaks with one space without changing the journal message.
  *
  * @category projections
  * @since 0.1.0
  * @slop
  */
-export const render = (observation: Observation): string =>
-  `[${observation.kind}] ${make(observation.kind, observation.message).message}`
+export const render = (observation: Observation): string => {
+  const message = make(observation.kind, observation.message).message
+  const line = message.replace(/[\n\v\f\r\u0085\u2028\u2029]+/gu, " ")
+  return `[${observation.kind}] ${line}`
+}

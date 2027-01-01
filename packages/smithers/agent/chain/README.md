@@ -99,6 +99,12 @@ failing script, a failing handler, a value that will not serialize, and a
 denied or unknown catalog call, becomes a journaled observation the next
 author routes around.
 
+`Observation.render` formats an observation as one context line. It applies
+a limit of 8192 UTF-16 code units per message, including any truncation marker, then
+replaces each run of line breaks with one space. The journal retains the
+original line breaks. For example, a `call_failed` message of `first\nsecond`
+renders as `[call_failed] first second`.
+
 ## Limits a caller inherits
 
 32 links per chain, 64 calls per link, 4 levels of sub-chain nesting, a
