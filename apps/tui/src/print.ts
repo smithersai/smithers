@@ -97,6 +97,9 @@ const entered = (record: Session.Record): boolean => {
   }
 }
 
+/** What a stopped turn says in place of its steps where they do not fit a model's context window. */
+const stepsLeftOut = "This run stopped before it finished. Its steps are left out to fit the model's context window."
+
 /**
  * The last turns that were stopped, killed or failed, latest first, each told with its steps and
  * placed `at` the number of the `answered` entries `Session.restore` made of `records` before it.
@@ -129,18 +132,18 @@ const unanswered = (
       const { text } = record
       const { message } = outcome
       const transcript = Session.restore(stepsOf(records.slice(start, end))).transcript
-      const say = (stale: boolean) =>
-        unfinished(
-          text,
-          stale ? { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") } : transcript,
-          stale ? "This run stopped before it finished." : "This run stopped before it finished. Its steps so far:",
-          message,
-          plugin
-        )
+      const stepless = { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") }
+      const say = (steps: typeof transcript, lead: string) => unfinished(text, steps, lead, message, plugin)
+      const stale = say(stepless, "This run stopped before it finished.")
+      const whole = say(transcript, "This run stopped before it finished. Its steps so far:")
+      // Where its steps do not fit, it still says what was asked, steered and failed.
+      const entry = stepless.items.length === transcript.items.length
+        ? whole
+        : { ...whole, brief: say(stepless, stepsLeftOut).answer }
       told.push({
         at: answered - later,
-        entry: say(trims && outdated),
-        stale: trims && !outdated ? say(true) : undefined
+        entry: trims && outdated ? stale : entry,
+        stale: trims && !outdated ? stale : undefined
       })
     }
     outcome = undefined

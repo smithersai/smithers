@@ -19,7 +19,13 @@ export const instructionNames = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD",
 
 /** One earlier piece of the conversation, oldest first. */
 export type Entry =
-  | { readonly kind: "exchange"; readonly user: string; readonly answer: string }
+  | {
+    readonly kind: "exchange"
+    readonly user: string
+    readonly answer: string
+    /** A shorter answer a turn is shown instead where `answer` does not fit: a stopped turn without its steps. */
+    readonly brief?: string
+  }
   | { readonly kind: "shell"; readonly text: string }
   | { readonly kind: "undo"; readonly paths: ReadonlyArray<string> }
 
@@ -221,13 +227,25 @@ const measure = (entry: Entry, room: number): number => {
 }
 
 /**
+ * An entry as a turn can show it within `room` tokens, with its estimated
+ * tokens: whole, or an exchange too long whole with its brief as its answer.
+ */
+const shape = (entry: Entry, room: number): { readonly entry: Entry; readonly tokens: number } => {
+  const tokens = measure(entry, room)
+  if (tokens <= room || entry.kind !== "exchange" || entry.brief === undefined) return { entry, tokens }
+  const brief: Entry = { kind: "exchange", user: entry.user, answer: entry.brief }
+  return { entry: brief, tokens: measure(brief, room) }
+}
+
+/**
  * The entries a turn shows within `budget` tokens, oldest first, and whether
  * an undo record left out came just before them. Requests, answers and undo
- * records are taken newest first and stop at the first that does not fit, so
- * nothing older follows a newer entry left out; undo records then older than
- * every request taken guard none of them and go too. The newest shell output
- * after that point keeps its end in the room that remains, then older shell
- * outputs fit whole while they can.
+ * records are taken newest first, an exchange with its brief where only that
+ * fits, and stop at the first that does not fit, so nothing older follows a
+ * newer entry left out; undo records then older than every request taken
+ * guard none of them and go too. The newest shell output after that point
+ * keeps its end in the room that remains, then older shell outputs fit whole
+ * while they can.
  */
 const fitted = (
   history: ReadonlyArray<Entry>,
@@ -240,10 +258,10 @@ const fitted = (
   for (let at = history.length - 1; at >= 0; at--) {
     const entry = history[at]!
     if (entry.kind === "shell") continue
-    const tokens = measure(entry, room)
-    if (tokens <= room) {
-      kept.push({ at, entry, tokens })
-      room -= tokens
+    const fit = shape(entry, room)
+    if (fit.tokens <= room) {
+      kept.push({ at, ...fit })
+      room -= fit.tokens
       continue
     }
     from = at + 1

@@ -678,8 +678,9 @@ export class Workspace {
     const kept: Array<Context.Entry> = []
     let remaining = 24_000
     for (const entry of entries.toReversed()) {
+      // An exchange keeps its brief, said instead of its answer where that does not fit.
       const value: Context.Entry = entry.kind === "exchange"
-        ? { kind: "exchange", user: entry.user.slice(-2_000), answer: entry.answer.slice(-20_000) }
+        ? { ...entry, user: entry.user.slice(-2_000), answer: entry.answer.slice(-20_000) }
         : entry.kind === "shell"
         ? { kind: "shell", text: entry.text.slice(-4_000) }
         : { kind: "undo", paths: entry.paths.slice(-50) }

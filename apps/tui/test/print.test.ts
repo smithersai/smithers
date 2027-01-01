@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import * as Context from "../src/context.ts"
 import type * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
 import * as Print from "../src/print.ts"
@@ -412,7 +413,7 @@ it("keeps a stopped run in its place after a compaction, and lets one that was c
 })
 
 /** A terminal's conversation: an answered turn, then one it died in after a step and a steer. */
-const interrupted = () => {
+const interrupted = (printed = "renamed src/index.js") => {
   const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
   const { writer } = open(cwd, false)
   writer.append({ type: "user", at: 1, text: "Find the cause", by: "user" })
@@ -424,7 +425,7 @@ const interrupted = () => {
   })
   writer.append({ type: "user", at: 3, text: "Rename it", by: "user" })
   writer.append({ type: "event", at: 4, event: { _tag: "cell-produced", cell: { text: "rename()" } } as never })
-  writer.append({ type: "event", at: 5, event: { _tag: "cell-printed", text: "renamed src/index.js" } as never })
+  writer.append({ type: "event", at: 5, event: { _tag: "cell-printed", text: printed } as never })
   writer.append({ type: "user", at: 6, text: "Keep the old export too", by: "user", steered: true })
   return { cwd, writer }
 }
@@ -557,6 +558,74 @@ it("keeps a reopened terminal's stopped turns in place as it answers and compact
     expect(restarted()).toEqual(kept)
   }
 })
+
+/** A step's output longer than all the history a 2048-token seat is shown. */
+const flood = "x".repeat(4_000)
+
+/** What a seat of `window` tokens is shown ahead of "continue": the requests, and everything said. */
+const shown = (history: ReadonlyArray<Context.Entry>, window: number) => {
+  const shaped = Context.dialogue(history, "continue", window)
+  return {
+    asked: shaped.exchanges.map(({ user }) => user),
+    said: [...shaped.exchanges.flatMap(({ answer, user }) => [user, answer]), shaped.prompt].join("\n")
+  }
+}
+
+/** A small seat keeps the stopped task and steering, marked as without steps; a large one shows them all, once. */
+const carried = (history: ReadonlyArray<Context.Entry>) => {
+  const small = shown(history, 2048)
+  expect(small.asked).toEqual(["Find the cause", "Rename it"])
+  for (const text of ["stopped before it finished", "steps are left out", "Keep the old export too"]) {
+    expect(small.said).toContain(text)
+  }
+  expect(small.said).not.toContain("rename()")
+  expect(small.said).not.toContain("x".repeat(100))
+  const large = shown(history, 1_000_000)
+  expect(large.asked).toEqual(["Find the cause", "Rename it"])
+  expect(large.said).toContain("rename()")
+  expect(large.said).toContain(flood)
+  expect(large.said).not.toContain("steps are left out")
+  expect(large.said.split("Keep the old export too")).toHaveLength(2)
+}
+
+for (const plugin of ["code", "workspace"] as const) {
+  it(`keeps a reopened ${plugin} terminal's stopped task and steering when its step printed too much`, async () => {
+    const { cwd, writer } = interrupted(flood)
+    const reopened = Print.reopened(Session.load(writer.file), plugin)
+    writer.append(reopened.receipt!)
+    const { host, inputs, controls } = fake({ cwd })
+    const workspace = new Workspace({
+      host,
+      workerSeat: "worker:test",
+      history: () => reopened.tell(reopened.entries),
+      persist: () => {}
+    })
+    workspace.request({ id: "card", title: "Card", prompt: "continue", by: "user" })
+    await tick()
+    carried(inputs.get("card")?.history ?? [])
+    controls.get("card")!({ _tag: "done", answer: "ok" })
+    await tick()
+    workspace.dispose()
+  })
+
+  it(`keeps a stopped ${plugin} turn's task and steering in print --continue when its step printed too much`, async () => {
+    const { cwd } = interrupted(flood)
+    const next = Print.conversation(cwd, true, undefined, plugin)
+    if ("error" in next) throw new Error(next.error)
+    const { host, inputs, controls } = fake({ cwd })
+    const printed = Print.run({
+      host,
+      prompt: "continue",
+      workerSeat: "worker:test",
+      delegable: [],
+      conversation: next
+    })
+    await tick()
+    carried(inputs.get(next.root)?.history ?? [])
+    controls.get(next.root)!({ _tag: "done", answer: "ok" })
+    await printed
+  })
+}
 
 it("tells a reopened terminal a killed print run without opening any worker's file", async () => {
   const { host, inputs } = fake()
