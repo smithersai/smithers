@@ -204,6 +204,7 @@ describe("guest kill scripts", () => {
   })
 
   it("plants cancellation before reading an empty pidfile", async () => {
+    // Use relative paths in sh so Windows drive letters and the host temp path never enter shell source.
     const directory = mkdtempSync(join(tmpdir(), "smthrs-kill-order-"))
     const bin = join(directory, "bin")
     const pidfile = join(directory, "command.pid")
@@ -219,13 +220,12 @@ describe("guest kill scripts", () => {
     )
     chmodSync(join(bin, "cat"), 0o755)
 
-    const killer = spawnNode("/bin/sh", ["-c", killScript(pidfile, "TERM")], {
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-        SMTHRS_READ: read,
-        SMTHRS_RELEASE: release
-      },
+    // Put the intercepted cat first from inside the shell: Git for Windows'
+    // launcher prepends its own directories to the PATH it is given, and a
+    // drive letter's colon would split a PATH entry.
+    const killer = spawnNode("sh", ["-c", `PATH=./bin:$PATH; ${killScript("command.pid", "TERM")}`], {
+      cwd: directory,
+      env: { ...process.env, SMTHRS_READ: "cat-read", SMTHRS_RELEASE: "release-cat" },
       stdio: "ignore"
     })
     let wrapperCode: number | null = null
@@ -239,9 +239,9 @@ describe("guest kill scripts", () => {
       }
       expect(existsSync(read)).toBe(true)
       const wrapper = spawnNode(
-        "/bin/sh",
-        ["-c", `echo $$ > ${pidfile}; ${cancelGuard(pidfile)}; : > ${ran}`],
-        { stdio: "ignore" }
+        "sh",
+        ["-c", `echo $$ > command.pid; ${cancelGuard("command.pid")}; : > command-ran`],
+        { cwd: directory, stdio: "ignore" }
       )
       const wrapperExit = await once(wrapper, "exit") as [number | null, NodeJS.Signals | null]
       wrapperCode = wrapperExit[0]

@@ -8,6 +8,7 @@ import { cancelMarker, hostKillScript, killScript } from "../src/internal/killSc
 
 /** Run the emitted script against inert stat files; never signal a real pid. */
 const collect = async (parents: ReadonlyArray<readonly [number, number]>, host: boolean) => {
+  // Use relative paths in sh so Windows drive letters and the host temp path never enter shell source.
   const directory = await mkdtemp(join(tmpdir(), "smthrs-kill-tree-"))
   try {
     const proc = join(directory, "proc")
@@ -30,16 +31,16 @@ const collect = async (parents: ReadonlyArray<readonly [number, number]>, host: 
     }
     const script = (host
       ? hostKillScript(1, "TERM").replace("command -v pgrep >/dev/null 2>&1", "false")
-      : killScript(pidfile, "TERM")).replaceAll("/proc/", `${proc}/`)
-    const result = spawnSync("/bin/sh", [
+      : killScript("command.pid", "TERM")).replaceAll("/proc/", "./proc/")
+    const result = spawnSync("sh", [
       "-c",
       // Count executed reads, including those inside command substitutions.
       // The kill stub records how many completed before the first signal.
-      `read() { printf 'read\n' >> '${reads}'; command read "$@"; }; ` +
+      `read() { printf 'read\n' >> reads; command read "$@"; }; ` +
       // One line per `kill` invocation: the freeze, the signal, the thaw.
-      `kill() { wc -l < '${reads}' > '${collected}'; printf '%s ' "$@" >> '${signals}'; echo >> '${signals}'; return 0; }; ` +
+      `kill() { wc -l < reads > collected; printf '%s ' "$@" >> signals; echo >> signals; return 0; }; ` +
       script
-    ], { encoding: "utf8", timeout: 30_000 })
+    ], { cwd: directory, encoding: "utf8", timeout: 30_000 })
     expect(result.error).toBeUndefined()
     expect(result.status).toBe(0)
     expect(result.stderr).toBe("")

@@ -21,3 +21,14 @@ that it retained all existing file inputs. Cold runs use a dedicated Go
 cache directory. Quarantine refusal now preserves the key, HTTP status
 and original diagnostic as a tagged failure. The 43 focused build tests
 and tracked hygiene check passed on macOS.
+
+## Shell and process fixtures
+
+Keep shell source independent of the host temp path. The cancellation
+tests run sh inside their scratch directory. The process tree tests
+query native Windows process IDs and parent IDs and verify the grandchild
+before and after the kill. The benchmark fixture round-trips CR, LF,
+quotes and empty arguments through Bash on every platform.
+
+On the Pro, the 27 shell cases, five process reaping cases and benchmark
+path checks passed. Native Windows execution remains a separate CI gate.

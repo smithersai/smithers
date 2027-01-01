@@ -15,13 +15,27 @@
  * Spends no tokens, needs no docker, needs no dataset.
  */
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { spawnScriptSync } from "./script-command.mjs"
+import { join, posix, resolve } from "node:path"
+import { shellPath, spawnBashSync, spawnScriptSync } from "./script-command.mjs"
 
 const root = resolve(import.meta.dirname, "..")
+// The script prints the paths Bash uses, which on Windows are not Node's.
+const shellRoot = shellPath(root)
+const artifact = (...parts) => posix.join(shellRoot, ...parts)
+
+// The assertions below are only as good as the arguments that reach Bash. Drive
+// the Windows transport on every host: a lost CR or LF would turn a refusal
+// into an accepted name, and a split one would break the decoding.
+const exact = ["A=1\nB=2", "a__b\n", "a__b\r", "a\r\nb", "", "space ' quote\" $(x) `x` \\ $HOME"]
+const echoed = spawnBashSync(
+  ["-c", "printf \"%s\\0\" \"$@\"", "run-paths-fixture", ...exact],
+  { encoding: "utf8" },
+  "win32"
+)
+assert.equal(echoed.status, 0, echoed.stderr)
+assert.deepEqual(echoed.stdout.split("\0"), [...exact, ""])
 
 const names = [
   "RUN_INDEX",
@@ -51,7 +65,7 @@ const paths = (harness, instance, index, base = root, cwd = root, env = {}) => {
   assert.equal(result.status, 0, result.stderr)
   // Decode with Bash, as the runners do: %q output is shell syntax, and values
   // may contain quotes, backslashes or newlines in the checkout's path.
-  const decoded = spawnSync("bash", [
+  const decoded = spawnBashSync([
     "-c",
     "eval \"$1\"; shift; for name in \"$@\"; do printf \"%s\\0\" \"${!name}\"; done",
     "run-paths-fixture",
@@ -83,10 +97,10 @@ const instance = "django__django-16612"
 // No index: today's names, exactly
 // ---------------------------------------------------------------------------
 const plain = paths("flows", instance)
-assert.equal(plain.WORK, join(root, "work", instance))
-assert.equal(plain.PATCH, join(root, "patches", `${instance}.patch`))
-assert.equal(plain.TIMINGS, join(root, "timings", `${instance}.json`))
-assert.equal(plain.LOG_PREFIX, join(root, "logs-agent", instance))
+assert.equal(plain.WORK, artifact("work", instance))
+assert.equal(plain.PATCH, artifact("patches", `${instance}.patch`))
+assert.equal(plain.TIMINGS, artifact("timings", `${instance}.json`))
+assert.equal(plain.LOG_PREFIX, artifact("logs-agent", instance))
 assert.equal(plain.CONTAINER, "flowsbench-django--django-16612")
 assert.equal(plain.SUFFIX, "")
 // A run always has an index even when its paths do not carry one, because the
@@ -97,7 +111,7 @@ assert.equal(plain.RUN_ID, `${instance}-r1`)
 // the patch a selection reads always come from one run. An unindexed run whose
 // patch is `<id>.patch` must not overwrite the archive that belongs to
 // `<id>-r1.patch`.
-assert.equal(plain.JOURNAL, join(root, "journals", instance))
+assert.equal(plain.JOURNAL, artifact("journals", instance))
 
 assert.notEqual(
   plain.JOURNAL,
@@ -106,10 +120,10 @@ assert.notEqual(
 )
 
 const plainCodex = paths("codex", instance)
-assert.equal(plainCodex.WORK, join(root, "work-codex", instance))
-assert.equal(plainCodex.PATCH, join(root, "patches-codex", `${instance}.patch`))
-assert.equal(plainCodex.TIMINGS, join(root, "timings-codex", `${instance}.json`))
-assert.equal(plainCodex.LOG_PREFIX, join(root, "logs-codex", instance))
+assert.equal(plainCodex.WORK, artifact("work-codex", instance))
+assert.equal(plainCodex.PATCH, artifact("patches-codex", `${instance}.patch`))
+assert.equal(plainCodex.TIMINGS, artifact("timings-codex", `${instance}.json`))
+assert.equal(plainCodex.LOG_PREFIX, artifact("logs-codex", instance))
 assert.equal(plainCodex.CONTAINER, "codexbench-django--django-16612")
 
 // ---------------------------------------------------------------------------
@@ -127,12 +141,12 @@ for (const round of ["r1", "r2", "r3", "r4", "r5"]) {
     assert.equal(derived.RUN_INDEX, round)
     assert.equal(derived.RUN_ID, `${instance}-${round}`)
     assert.equal(derived.SUFFIX, `-${round}`)
-    assert.equal(derived.WORK, join(root, root_, `${instance}-${round}`))
-    assert.equal(derived.PATCH, join(root, patches, `${instance}-${round}.patch`))
-    assert.equal(derived.TIMINGS, join(root, timings, `${instance}-${round}.json`))
-    assert.equal(derived.LOG_PREFIX, join(root, logs, `${instance}-${round}`))
+    assert.equal(derived.WORK, artifact(root_, `${instance}-${round}`))
+    assert.equal(derived.PATCH, artifact(patches, `${instance}-${round}.patch`))
+    assert.equal(derived.TIMINGS, artifact(timings, `${instance}-${round}.json`))
+    assert.equal(derived.LOG_PREFIX, artifact(logs, `${instance}-${round}`))
     assert.equal(derived.CONTAINER, `${prefix}-django--django-16612-${round}`)
-    assert.equal(derived.JOURNAL, join(root, "journals", `${instance}-${round}`))
+    assert.equal(derived.JOURNAL, artifact("journals", `${instance}-${round}`))
     // The journal is written by the flows side only, so it is the one name the
     // two harnesses share for a given round.
     const names = harness === "flows"
@@ -156,8 +170,8 @@ const flowsLane = paths("flows", instance, "r90")
 const codexLane = paths("codex", instance, "r90c")
 assert.equal(codexLane.RUN_INDEX, "r90c")
 assert.equal(codexLane.RUN_ID, `${instance}-r90c`)
-assert.equal(codexLane.PATCH, join(root, "patches-codex", `${instance}-r90c.patch`))
-assert.equal(codexLane.LOG_PREFIX, join(root, "logs-codex", `${instance}-r90c`))
+assert.equal(codexLane.PATCH, artifact("patches-codex", `${instance}-r90c.patch`))
+assert.equal(codexLane.LOG_PREFIX, artifact("logs-codex", `${instance}-r90c`))
 assert.equal(codexLane.CONTAINER, "codexbench-django--django-16612-r90c")
 assert.notEqual(codexLane.WORK, paths("codex", instance, "r90").WORK)
 assert.notEqual(flowsLane.PATCH, paths("flows", instance, "r90c").PATCH)
@@ -174,6 +188,7 @@ assert.notEqual(flowsLane.PATCH, paths("flows", instance, "r90c").PATCH)
 // ---------------------------------------------------------------------------
 const artifacts = mkdtempSync(join(tmpdir(), "swb-artifact-root-"))
 try {
+  const shellArtifacts = shellPath(artifacts)
   const rooted = [
     "WORK_ROOT",
     "WORK",
@@ -191,9 +206,9 @@ try {
   for (const harness of ["flows", "codex"]) {
     for (const index of [undefined, "r3", "r90c"]) {
       const here = paths(harness, instance, index)
-      const there = paths(harness, instance, index, root, root, { SWB_ARTIFACT_ROOT: artifacts })
+      const there = paths(harness, instance, index, root, root, { SWB_ARTIFACT_ROOT: shellArtifacts })
       for (const name of rooted) {
-        assert.equal(there[name], here[name].replace(root, artifacts), name)
+        assert.equal(there[name], here[name].replace(shellRoot, shellArtifacts), name)
       }
       // A container name is a docker name, not a path, so it is the same run
       // wherever its artifacts are written; so are the run's own identifiers.
@@ -213,12 +228,12 @@ try {
     /SWB_ARTIFACT_ROOT must be an absolute path/u
   )
   assert.match(
-    refuses(["flows", instance, "r1"], { SWB_ARTIFACT_ROOT: join(artifacts, "absent") }),
+    refuses(["flows", instance, "r1"], { SWB_ARTIFACT_ROOT: posix.join(shellArtifacts, "absent") }),
     /SWB_ARTIFACT_ROOT must be an existing directory/u
   )
   for (const separator of ["\n", "\r", "\r\n"]) {
     assert.match(
-      refuses(["codex", instance], { SWB_ARTIFACT_ROOT: `${artifacts}${separator}$(touch marker)` }),
+      refuses(["codex", instance], { SWB_ARTIFACT_ROOT: `${shellArtifacts}${separator}$(touch marker)` }),
       /SWB_ARTIFACT_ROOT must not contain CR or LF/u
     )
   }
@@ -248,7 +263,7 @@ try {
         const args = [harness, instance, "r1"]
         args[field === "instance" ? 1 : 2] += `${separator}$(touch marker)`
         const result = spawnScriptSync(join(root, "lib/run-paths.sh"), args, { encoding: "utf8" })
-        const evaluated = spawnSync("bash", ["-c", "eval \"$1\"", "run-paths-fixture", result.stdout], {
+        const evaluated = spawnBashSync(["-c", "eval \"$1\"", "run-paths-fixture", result.stdout], {
           encoding: "utf8",
           cwd: scratch
         })
@@ -271,16 +286,29 @@ try {
 
   // The checkout path is not an identifier. Preserve its bytes without running
   // either kind of command substitution or expanding shell metacharacters.
-  const unusualRoot = join(scratch, "space ' quote\" $(touch marker) `touch marker` \\ $HOME\n\r")
-  mkdirSync(join(unusualRoot, "lib"), { recursive: true })
-  copyFileSync(join(root, "lib/run-paths.sh"), join(unusualRoot, "lib/run-paths.sh"))
+  // Bash makes the directory, because only MSYS can spell most of these names on
+  // Windows. A backslash separates directories there, so no name can hold one,
+  // and the name ends in text because MSYS Bash may read a final CR, which `pwd`
+  // follows with LF, as part of a CRLF line ending.
+  const unusualName = process.platform === "win32"
+    ? "space ' quote\" $(touch marker) `touch marker` $HOME\n\r end"
+    : "space ' quote\" $(touch marker) `touch marker` \\ $HOME\n\r"
+  const unusualRoot = posix.join(shellPath(scratch), unusualName)
+  const made = spawnBashSync([
+    "-c",
+    "mkdir -p \"$1/lib\" && cp \"$2\" \"$1/lib/run-paths.sh\"",
+    "run-paths-fixture",
+    unusualRoot,
+    artifact("lib/run-paths.sh")
+  ], { encoding: "utf8" })
+  assert.equal(made.status, 0, made.stderr)
   for (const harness of ["flows", "codex"]) {
     for (const index of [undefined, "r90c"]) {
       const expected = paths(harness, instance, index)
       const actual = paths(harness, instance, index, unusualRoot, scratch)
       assert.equal(existsSync(join(scratch, "marker")), false, "evaluating paths must not execute commands")
       for (const name of names) {
-        assert.equal(actual[name], expected[name].replace(root, unusualRoot), name)
+        assert.equal(actual[name], expected[name].replace(shellRoot, unusualRoot), name)
       }
     }
   }
