@@ -106,6 +106,40 @@ try {
     assert.equal(await page.isVisible("#terminalPanel"), true)
     await page.click("#theme")
     assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme)
+    // Without a model, the caption leads straight to the real demo. Following it opens the section natively,
+    // again on the same hash, and lands at its start so the scope, review and setup stay in view.
+    const shortcut = page.locator('.caption a[href="#realChecks"]')
+    const real = page.locator(".walkthrough:has(#evidence)")
+    assert.equal(await shortcut.textContent(), "Run without a model ↓")
+    for (const visit of [1, 2]) {
+      assert.equal(await real.evaluate(node => node.open), false)
+      await shortcut.focus()
+      await page.keyboard.press("Enter")
+      await page.waitForFunction(() => {
+        const target = document.getElementById("realChecks")
+        return target.closest("details").open && Math.abs(target.getBoundingClientRect().top) < 1
+      })
+      assert.equal(await page.evaluate(() => location.hash), "#realChecks")
+      for (const selector of ["#realChecks", "#realChecks + p", "#realChecks + p a", '[data-target="evidence"]']) {
+        assert.ok(await page.locator(selector).evaluate(node => {
+          const rect = node.getBoundingClientRect()
+          return rect.height > 0 && rect.top > -1 && rect.bottom < innerHeight + 1
+        }), selector + " is outside the viewport on visit " + visit)
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      if (visit === 2) {
+        // Copying works from the revealed section. Wait for the mark to clear so the click below is checked on its own.
+        await page.focus('[data-target="evidence"]')
+        await page.keyboard.press("Enter")
+        await page.waitForSelector('[data-target="evidence"][data-copied]')
+        assert.equal(await page.evaluate(() => navigator.clipboard.readText()), demoRun)
+        await page.waitForSelector('[data-target="evidence"]:not([data-copied])')
+      }
+      // The summary still toggles. Closing it means the next visit follows a hash that is already set.
+      await page.focus(".walkthrough:has(#evidence) summary")
+      await page.keyboard.press("Enter")
+      assert.equal(await real.evaluate(node => node.open), false)
+    }
     await page.click('.walkthrough:has([download="import.test.mjs"]) summary')
     await page.click(".walkthrough:has(#evidence) summary")
     // With both sections open, the demo keeps its line breaks, fits its box and copies exactly what llms.txt lists.

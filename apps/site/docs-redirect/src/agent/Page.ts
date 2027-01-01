@@ -122,7 +122,7 @@ export const html = `<!doctype html>
     </div>
     <div class="example" id="example">
       ${demo}
-      <div class="caption"><span>Preset edits · Browser tests</span><a href="#guide">Try it locally ↓</a></div>
+      <div class="caption"><span>Preset edits · Browser tests</span><a href="#realChecks">Run without a model ↓</a></div>
     </div>
   </section>
   <details class="walkthrough">
@@ -133,7 +133,7 @@ export const html = `<!doctype html>
   </details>
   <details class="walkthrough">
     <summary>Run real checks on your machine</summary>
-    <p>${demoScope}</p>
+    <p id="realChecks">${demoScope}</p>
     <p>Review <a href="${demoSource}">${demoLabel}</a> first. ${demoSetup}</p>
     ${command("evidence", markup(demoRun), "demo commands", "evidenceStatus")}
     <p id="evidenceStatus" role="status"></p>

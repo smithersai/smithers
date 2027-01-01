@@ -452,6 +452,26 @@ describe("Smithers Agent", () => {
     expect(css).not.toContain("#evidence span")
   })
 
+  test("the hero caption sends visitors without a model to the start of the real demo", async () => {
+    const page = await (await run(new Request("https://agent.smithers.sh/"), OFF)).response.text()
+    // The browser label stays beside the link. Get started still leads to the guide, which uses a model.
+    expect(page).toContain('<div class="caption"><span>Preset edits · Browser tests</span><a href="#realChecks">Run without a model ↓</a></div>')
+    expect(page).not.toContain("Try it locally")
+    expect(page.match(/<a href="#guide">[^<]*<\/a>/g)).toEqual(['<a href="#guide">Get started</a>'])
+    expect(page).toContain('<section id="guide" class="guide">')
+    // Following the fragment opens its details without script. The target starts the content,
+    // so the scope, review link, setup and commands all follow it.
+    expect(page.match(/id="realChecks"/g)).toEqual(['id="realChecks"'])
+    const start = page.indexOf("<summary>Run real checks on your machine</summary>")
+    expect(start).toBeGreaterThan(0)
+    const section = page.slice(start, page.indexOf("</details>", start))
+    expect(section).toMatch(/^<summary>Run real checks on your machine<\/summary>\s*<p id="realChecks">The CSV example replays preset edits/)
+    const at = ["Review <a href=", "The commands create", '<code id="evidence">', 'data-target="evidence"', "The demo checks two JSON files"]
+      .map(part => section.indexOf(part))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+  })
+
   test("serves only the product paths on the configured agent host", async () => {
     for (const [path, contentType] of [
       ["/", "text/html"], ["/index.html", "text/html"], ["/agent.svg", "image/svg+xml"],
