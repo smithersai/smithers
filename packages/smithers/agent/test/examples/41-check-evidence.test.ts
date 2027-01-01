@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -121,6 +122,44 @@ it.live("refuses a scratch directory that is shared or holds an input or the cur
     }
   }))
 
+// Each input must be a distinct file, so a second name for the same file is refused before any state exists.
+it.live("refuses an input named twice, directly or through an alias", () =>
+  Effect.gen(function*() {
+    const scratch = join(directory, "twice")
+    const input = write("twice.json", "{}")
+    const aliases = [input, relative(process.cwd(), input)]
+    if (process.platform !== "win32") {
+      const link = join(directory, "twice-link.json")
+      symlinkSync(input, link)
+      aliases.push(link)
+    }
+
+    for (const alias of aliases) {
+      const error = yield* Effect.flip(main(scratch, [input, alias]))
+      expect(String(error)).toContain("Pass each input file once")
+    }
+    expect(existsSync(scratch)).toBe(false)
+  }))
+
+// Paths count by where they really lead, so a symlink back into scratch cannot feed engine state in as input.
+it.live("refuses an input that reaches scratch through a symlink", () =>
+  Effect.gen(function*() {
+    if (process.platform !== "win32") {
+      const scratch = join(directory, "linked")
+      const input = write("linked.json", "{}")
+      expect((yield* main(scratch, [input])).verified).toBe(true)
+
+      const back = join(directory, "linked-back")
+      const state = join(directory, "linked-state.json")
+      symlinkSync(scratch, back)
+      symlinkSync(join(scratch, "engine.sqlite"), state)
+      for (const path of [state, join(back, "engine.sqlite"), join(back, "workspace", "absent.json")]) {
+        const error = yield* Effect.flip(main(scratch, [input, path]))
+        expect(String(error)).toContain("Pass a scratch directory")
+      }
+    }
+  }), 120_000)
+
 it.live("counts only its own bodies while another scratch directory runs concurrently", () =>
   Effect.gen(function*() {
     const files = [
@@ -230,4 +269,33 @@ it("refuses a PostgreSQL backend before creating state", () => {
   expect(demo.stdout).toBe("")
   expect(demo.stderr).toContain("SMITHERS_BACKEND=sqlite")
   expect(readdirSync(cwd)).toEqual([])
+}, 120_000)
+
+// Bad arguments stop the command before it writes anything, and stderr says why.
+it("refuses extra demo arguments, a repeated input and a scratch that aliases the current directory", () => {
+  const cwd = join(directory, "aliases")
+  mkdirSync(cwd, { mode: 0o700 })
+  writeFileSync(join(cwd, "a.json"), "{}")
+
+  const demo = cli(cwd, ["--demo", "a.json"])
+  expect(demo.status).toBe(2)
+  expect(demo.stdout).toBe("")
+  expect(demo.stderr).toContain("Pass --demo alone")
+
+  const scratch = join(directory, "aliases-scratch")
+  const twice = cli(cwd, [scratch, "a.json", "./a.json"])
+  expect(twice.status).toBe(2)
+  expect(twice.stdout).toBe("")
+  expect(twice.stderr).toContain("Pass each input file once, but ./a.json repeats an earlier input")
+  expect(existsSync(scratch)).toBe(false)
+
+  if (process.platform !== "win32") {
+    // The scratch path reaches the current directory through a symlinked ancestor.
+    symlinkSync(directory, join(directory, "aliases-up"))
+    const here = cli(cwd, [join(directory, "aliases-up", "aliases"), "a.json"])
+    expect(here.status).toBe(2)
+    expect(here.stdout).toBe("")
+    expect(here.stderr).toContain("Pass a scratch directory")
+  }
+  expect(readdirSync(cwd)).toEqual(["a.json"])
 }, 120_000)

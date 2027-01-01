@@ -9,8 +9,8 @@ import { NodeRuntime } from "@smthrs/platform-node"
 import { Effect, Exit, Layer, Schema } from "effect"
 import * as References from "effect/References"
 import { createHash, randomUUID } from "node:crypto"
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { join, relative, resolve, sep } from "node:path"
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 
 /** The whole rule, a pure function of the payload bytes. Its source text is its version. */
 const validate = (content: string) => {
@@ -87,7 +87,39 @@ const selectsPostgres = () =>
   (process.env.SMITHERS_BACKEND !== "sqlite" && (process.env.SMITHERS_POSTGRES_URL ?? "").trim() !== "")
 const LOCAL_ONLY = "This example is local-only. Set SMITHERS_BACKEND=sqlite explicitly to run it"
 
-/** Engine state lives in a private scratch directory apart from the inputs and the current directory. */
+const APART = "Pass a scratch directory, then input files outside it, and run from outside it"
+
+/** The identity of the file or directory at a path, the same under every alias of it, or undefined when none is there. */
+const fileId = (path: string) => {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
+  } catch {
+    return undefined
+  }
+}
+
+/** The path with its symlinks resolved as far as it exists, so a missing input still has a real place. */
+const real = (path: string): string => {
+  try {
+    return realpathSync(path)
+  } catch {
+    const parent = dirname(path)
+    return parent === path ? path : join(real(parent), basename(path))
+  }
+}
+
+/** True when a real path is the directory with identity home or lies below it. */
+const under = (home: string, path: string): boolean => {
+  const parent = dirname(path)
+  return fileId(path) === home || (parent !== path && under(home, parent))
+}
+
+/**
+ * Engine state lives in a private scratch directory apart from the inputs and the current directory.
+ * Paths count by where they really lead, so a symlink or other alias is the same path.
+ * This assumes a trusted private work folder and is not a sandbox.
+ */
 const prepare = (scratch: string, files: ReadonlyArray<string>) =>
   Effect.try({
     try: () => {
@@ -95,13 +127,23 @@ const prepare = (scratch: string, files: ReadonlyArray<string>) =>
       const paths = files.map((file) => resolve(file))
       const within = (path: string) => path === root || path.startsWith(root + sep)
       if (paths.length === 0 || [process.cwd(), ...paths].some(within)) {
-        throw new Error("Pass a scratch directory, then input files outside it, and run from outside it")
+        throw new Error(APART)
+      }
+      const keys = paths.map((path) => fileId(path) ?? real(path))
+      const repeat = keys.findIndex((key, index) => keys.indexOf(key) !== index)
+      if (repeat >= 0) {
+        throw new Error(`Pass each input file once, but ${files[repeat]} repeats an earlier input`)
       }
       mkdirSync(root, { recursive: true, mode: 0o700 })
       const stat = lstatSync(root)
       const uid = process.getuid?.()
       if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) {
         throw new Error(`${root} must be a directory you own with mode 0700`)
+      }
+      // Now that scratch exists, follow each alias to where it leads, so none hands engine state back as input.
+      const home = fileId(root)
+      if (home === undefined || [process.cwd(), ...paths].some((path) => under(home, real(path)))) {
+        throw new Error(APART)
       }
       mkdirSync(join(root, "workspace"), { recursive: true, mode: 0o700 })
       return { root, paths }
@@ -199,7 +241,9 @@ if (import.meta.main) {
     console.error(error instanceof Error ? error.message : error)
     process.exitCode = 2
   }
-  if (scratch === "--demo" && files.length === 0) {
+  if (scratch === "--demo" && files.length > 0) {
+    refuse(new Error("Pass --demo alone, with no other arguments"))
+  } else if (scratch === "--demo") {
     await demo().then((ok) => {
       process.exitCode = ok ? 0 : 1
     }, refuse)
