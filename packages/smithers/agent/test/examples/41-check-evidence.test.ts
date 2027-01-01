@@ -15,10 +15,10 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { delimiter, dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll } from "vitest"
-import { main } from "../../examples/41-check-evidence.ts"
+import { main, quote } from "../../examples/41-check-evidence.ts"
 
 const directory = mkdtempSync(join(tmpdir(), "check-evidence-"))
 const inputs = join(directory, "inputs")
@@ -32,6 +32,13 @@ const write = (name: string, data: string | Uint8Array) => {
   return path
 }
 
+const environment = (backend: string) => ({
+  ...process.env,
+  SMITHERS_POSTGRES_URL: undefined,
+  DATABASE_URL: undefined,
+  SMITHERS_BACKEND: backend
+})
+
 /** The example as its own Node process, started directly with no shell, on an explicit backend and no PostgreSQL URL. */
 const example = fileURLToPath(new URL("../../examples/41-check-evidence.ts", import.meta.url))
 const cli = (cwd: string, args: ReadonlyArray<string>, backend = "sqlite") =>
@@ -39,8 +46,32 @@ const cli = (cwd: string, args: ReadonlyArray<string>, backend = "sqlite") =>
     cwd,
     encoding: "utf8",
     timeout: 30_000,
-    env: { ...process.env, SMITHERS_POSTGRES_URL: undefined, DATABASE_URL: undefined, SMITHERS_BACKEND: backend }
+    env: environment(backend)
   })
+
+/** The shell whose quoting the example promises, then every shell that must run an ordinary printed command. */
+type Shell = readonly [string, ...Array<string>]
+const quotingShell: Shell = process.platform === "win32"
+  ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+  : ["sh", "-c"]
+const shells: ReadonlyArray<Shell> = process.platform === "win32"
+  ? [quotingShell, ["cmd.exe", "/d", "/s", "/c"]]
+  : [quotingShell]
+
+/** Runs one command line exactly as printed. Its `node` is the Node running this test, so both share a cache key. */
+const paste = (cwd: string, command: string, [shell, ...flags]: Shell = quotingShell) => {
+  const { error, status, stderr, stdout } = spawnSync(shell, [...flags, command], {
+    cwd,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      ...environment("sqlite"),
+      PATH: `${dirname(process.execPath)}${delimiter}${process.env.PATH ?? ""}`
+    }
+  })
+  const evidence = `${shell} ran: ${command}\nerror: ${error}\nstdout: ${stdout}\nstderr: ${stderr}`
+  return { status, stdout, evidence }
+}
 
 // Each `main` call builds the engine on the scratch database and closes it
 // before returning, so a later call over the same scratch is a real restart.
@@ -271,8 +302,9 @@ it("prints only the JSON report to stdout and keeps refusals on stderr", () => {
 
 // From an empty folder the demo writes only inside one new private folder and prints a rerun command that works.
 it("runs the demo in a new private folder and reruns it from the printed paths", () => {
-  const cwd = join(directory, "demo")
-  mkdirSync(cwd)
+  mkdirSync(join(directory, "demo"))
+  // Each cached check is keyed by its full path, so start from the long name in case a shell expands a short one.
+  const cwd = realpathSync.native(join(directory, "demo"))
   const first = cli(cwd, ["--demo"])
   expect(first.status).toBe(0)
   const [folder = ""] = readdirSync(cwd)
@@ -310,6 +342,30 @@ it("runs the demo in a new private folder and reruns it from the printed paths",
     bodies: 0,
     checks: [{ status: "reused", ran: 0 }, { status: "failed", ran: 0 }]
   })
+
+  // The printed command itself, run unedited by each real shell, gives that same exit code and whole report.
+  const printed = lines.at(-1) ?? ""
+  for (const shell of shells) {
+    const pasted = paste(cwd, printed, shell)
+    expect(pasted.status, pasted.evidence).toBe(1)
+    expect(pasted.stdout.replaceAll("\r\n", "\n"), pasted.evidence).toBe(rerun.stdout)
+  }
+}, 120_000)
+
+// A checkout path may hold spaces, quotes or shell syntax, and the shell must hand each word to Node unchanged.
+it("quotes words so a real shell passes them on unchanged", () => {
+  const words = [
+    "plain/word.json",
+    "D:\\a\\word.json",
+    "C:\\two words\\it's.json",
+    "\u2018curly\u2019 \u201aquotes\u201b",
+    "$HOME $(exit 3) `exit 3` %PATH%; exit 3 & exit 3 | exit 3"
+  ]
+  // Percent-encoding keeps the reply ASCII, so no console code page can change it.
+  const reply = "process.stdout.write(process.argv.slice(1).map(encodeURIComponent).join())"
+  const echoed = paste(directory, ["node", "-e", reply, ...words].map(quote).join(" "))
+  expect(echoed.status, echoed.evidence).toBe(0)
+  expect(echoed.stdout.trimEnd().split(",").map(decodeURIComponent), echoed.evidence).toEqual(words)
 }, 120_000)
 
 // The harmless backend setting alone, with no connection URL, must stop the command before it creates any state.

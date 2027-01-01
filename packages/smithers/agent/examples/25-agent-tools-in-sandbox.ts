@@ -10,11 +10,15 @@
  * absolute paths, traversal and links. On POSIX the root must belong to the
  * running user and grant no group or other permissions (mode & 0o077 === 0), so
  * no other user can even reach the tree, whatever its inner modes, to swap a
- * path component between the link check and the file operation. The host must still
- * exclusively own the tree during the run; this is not an OS boundary against
- * concurrent mutations by the same user.
+ * path component between the link check and the file operation. Windows ignores
+ * modes and lets users open an inner path without access to its parent, so there
+ * the access lists of the root and everything in it must admit only this user,
+ * SYSTEM and Administrators. The host must still exclusively own the tree during
+ * the run; this is not an OS boundary against concurrent mutations by the same
+ * user.
  * The scripted seat makes the test deterministic and requires no API key.
  */
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
@@ -44,9 +48,11 @@ import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as PlatformError from "effect/PlatformError"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { lstatSync, mkdirSync, statSync } from "node:fs"
+import { join } from "node:path"
 
 /** What the step must answer with. Nothing downstream parses model text. */
 export const Tally = Schema.Struct({
@@ -141,6 +147,69 @@ export interface Summary {
 }
 
 /**
+ * Prints `private` when every owner and every allow entry in the tree names this
+ * user, SYSTEM (S-1-5-18) or Administrators (S-1-5-32-544), which own what an
+ * elevated user creates. CREATOR OWNER (S-1-3-0) and OWNER RIGHTS (S-1-3-4) only
+ * stand for an owner already checked. Links are not followed, since `resolve`
+ * refuses them. It calls .NET directly because Get-Acl fails to load when the
+ * parent process is a newer PowerShell.
+ */
+const windowsPrivacy = `
+$ErrorActionPreference = 'Stop'
+$sid = [System.Security.Principal.SecurityIdentifier]
+$user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$trusted = @($user, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0', 'S-1-3-4')
+$pending = [System.Collections.Stack]::new()
+$pending.Push([System.IO.DirectoryInfo]::new($env:SMITHERS_SCRATCH_ROOT))
+while ($pending.Count -gt 0) {
+  $entry = $pending.Pop()
+  $acl = $entry.GetAccessControl()
+  if ($trusted -notcontains $acl.GetOwner($sid).Value) { 'shared'; exit 0 }
+  foreach ($rule in $acl.GetAccessRules($true, $true, $sid)) {
+    if ($rule.AccessControlType -eq 'Allow' -and $trusted -notcontains $rule.IdentityReference.Value) {
+      'shared'; exit 0
+    }
+  }
+  if ($entry -is [System.IO.DirectoryInfo]) {
+    foreach ($child in $entry.GetFileSystemInfos()) {
+      if (-not ($child.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $pending.Push($child) }
+    }
+  }
+}
+'private'
+`
+
+/** The host checks access before building the agent's file-only services. */
+const isPrivate = (root: string) =>
+  Effect.gen(function*() {
+    if (process.platform !== "win32") {
+      const uid = process.getuid?.()
+      const info = statSync(root)
+      return uid !== undefined && info.uid === uid && (info.mode & 0o077) === 0
+    }
+    const systemRoot = process.env.SystemRoot
+    if (!systemRoot) return false
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const child = yield* spawner.spawn(ChildProcess.make(
+      join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsPrivacy],
+      {
+        // No shell interpolation or inherited provider credentials.
+        env: { SystemRoot: systemRoot, SMITHERS_SCRATCH_ROOT: root },
+        extendEnv: false,
+        shell: false,
+        stderr: "ignore"
+      }
+    ))
+    const verdict = yield* Stream.mkString(Stream.decodeText(child.stdout))
+    return Number(yield* child.exitCode) === 0 && verdict.trim() === "private"
+  }).pipe(
+    Effect.scoped,
+    Effect.timeout("30 seconds"),
+    Effect.provide(NodeChildProcessSpawner.layer)
+  )
+
+/**
  * A relative-path filesystem with only the operations needed by read/write.
  * Missing methods retain the inert defaults; no raw host method is spread in.
  * The host owns this scratch tree exclusively while the run is active.
@@ -162,24 +231,20 @@ const confinedFileSystem = (root: string) =>
       )
     }
     // The link walk below checks, then acts, so it is only sound while no other
-    // principal can change the tree. On POSIX, refuse a root another user owns or
-    // that grants any group or other permission: a traversable root would let
-    // another user reach a writable inner directory. The check is POSIX only;
-    // Windows has no getuid and libuv reports every writable directory as 0o777.
-    const uid = process.getuid?.()
-    if (uid !== undefined) {
-      const rootInfo = statSync(canonicalRoot)
-      if (rootInfo.uid !== uid || (rootInfo.mode & 0o077) !== 0) {
-        return yield* Effect.fail(
-          new PlatformError.PlatformError(
-            new PlatformError.BadArgument({
-              module: "FileSystem",
-              method: "root",
-              description: "Scratch roots must be owned by this user and grant no group or other permissions"
-            })
-          )
+    // principal can change the tree. Refuse a root another user owns or that
+    // grants any group or other permission: a traversable root would let another
+    // user reach a writable inner directory. An unreadable answer is a refusal.
+    const rootIsPrivate = yield* isPrivate(canonicalRoot)
+    if (!rootIsPrivate) {
+      return yield* Effect.fail(
+        new PlatformError.PlatformError(
+          new PlatformError.BadArgument({
+            module: "FileSystem",
+            method: "root",
+            description: "Scratch roots must be owned by this user and grant no group or other permissions"
+          })
         )
-      }
+      )
     }
     const resolve = (requested: string) =>
       Effect.try({

@@ -224,8 +224,15 @@ export const main = (scratch: string, files: ReadonlyArray<string>) =>
 const quiet = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.runPromise(Effect.provideService(effect, References.MinimumLogLevel, "None"))
 
-/** Quotes one word for a POSIX shell, so the printed rerun command is safe to paste. */
-const quote = (word: string) => /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+/**
+ * Quotes one word so the printed rerun command is safe to paste into a POSIX shell, or PowerShell on Windows.
+ * An ordinary Windows path stays bare, so that command also runs in cmd.exe, which has no single quotes.
+ */
+export const quote = (word: string) => {
+  if (process.platform !== "win32") return /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+  // PowerShell also ends a quoted word at a curly single quote, and doubling any of them keeps it literal.
+  return /^[\w.:/\\-]+$/.test(word) ? word : `'${word.replace(/['\u2018-\u201b]/g, "$&$&")}'`
+}
 
 /** Four real runs of main in a new private folder here. True only when each run shows what it should. */
 const demo = async () => {

@@ -121,9 +121,11 @@ and replacement remain supported. Root names cannot contain capability glob
 characters (`*` or `?`).
 
 On POSIX the scratch root must belong to the running user and grant no group or
-other permissions (mode `0700`); `main` creates it that way and refuses any other
-root, so no other user can reach the tree whatever its inner modes. Windows skips
-this check because it has no POSIX owner or mode bits.
+other permissions. The example requests mode `0700` when creating the root.
+On Windows, choose a directory private to your account. Before writing the
+first file, the host uses Windows PowerShell to check ownership and access
+rules throughout the tree. Only the current user, SYSTEM and Administrators
+may have access. If it cannot verify the permissions, the example stops.
 The host must still exclusively own the scratch tree during the run. Path checks
 do not provide an OS boundary against another process of the same user racing
 filesystem mutations. QuickJS bounds cell evaluation; the supplied host service confines
@@ -172,7 +174,8 @@ four times and prints one real result line per run. The runs are a cold check
 of both files, an engine restart that reuses both, an edit that reruns only
 `b.json` and an intentional failure where a malformed `b.json` blocks
 verification. It then prints the relative paths to edit and the exact command
-that reruns the check. It refuses PostgreSQL before it creates anything, never
+that reruns the check. Paste it into PowerShell on Windows or a POSIX shell
+on macOS and Linux. It refuses PostgreSQL before it creates anything, never
 overwrites a file it did not create and never deletes anything. It exits 0 when
 every run matches, including the expected failure, 1 when one does not and 2
 when it refuses the backend or an error stops it.

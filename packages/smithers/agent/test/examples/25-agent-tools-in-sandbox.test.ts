@@ -3,6 +3,7 @@ import * as Model from "@smthrs/model/Model"
 import * as ModelEvent from "@smthrs/model/ModelEvent"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
+import { execFileSync } from "node:child_process"
 import {
   chmodSync,
   existsSync,
@@ -18,7 +19,31 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { main } from "../../examples/25-agent-tools-in-sandbox.ts"
 
+const windows = process.platform === "win32"
 const directory = mkdtempSync(join(tmpdir(), "flows-examples-"))
+
+/** Runs a Windows system tool by its full path. A failed grant throws, so no case runs on an unprepared folder. */
+const windowsTool = (name: string, args: ReadonlyArray<string>) =>
+  execFileSync(join(process.env.SystemRoot!, "System32", name), args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true
+  })
+
+// mkdtemp makes this folder 0700 on POSIX. Windows ignores modes and inherits whatever the temp folder
+// grants, so give it the access a profile folder has: this user, SYSTEM and Administrators.
+if (windows) {
+  const user = /"(S-1-[\d-]+)"\s*$/.exec(windowsTool("whoami.exe", ["/user", "/fo", "csv", "/nh"]))?.[1]
+  if (user === undefined) throw new Error("whoami did not report this user's SID")
+  const grants = [user, "S-1-5-18", "S-1-5-32-544"].map((sid) => `*${sid}:(OI)(CI)F`)
+  windowsTool("icacls.exe", [directory, "/inheritance:r", "/grant:r", ...grants])
+}
+
+/** Opens a folder to other users: by mode on POSIX, and by the equivalent access entry on Windows. */
+const share = (path: string, mode: number, grant: string) => {
+  chmodSync(path, mode)
+  if (windows) windowsTool("icacls.exe", [path, "/grant", grant])
+}
 
 const cellModel = (cell: string) =>
   Model.make({
@@ -124,14 +149,21 @@ ctx.done({ totalLines: page.totalLines, wrotePath: written.path, bytesWritten: w
   { timeout: 60_000 }
 )
 
-for (const mode of [0o777, 0o755, 0o710]) {
+// Everyone is S-1-1-0 and Users, the closest match for a POSIX group, is S-1-5-32-545.
+for (
+  const [mode, grant] of [
+    [0o777, "*S-1-1-0:(OI)(CI)F"],
+    [0o755, "*S-1-1-0:(OI)(CI)RX"],
+    [0o710, "*S-1-5-32-545:(X)"]
+  ] as const
+) {
   it.effect(
     `refuses a scratch root with mode ${mode.toString(8)} that other users may reach`,
     () =>
       Effect.gen(function*() {
         const root = join(directory, `shared-root-${mode.toString(8)}`)
         mkdirSync(root, { recursive: true })
-        chmodSync(root, mode)
+        share(root, mode, grant)
         const refused = yield* Effect.exit(main(join(directory, `shared-root-${mode.toString(8)}.sqlite`), root))
         expect(refused._tag).toBe("Failure")
         expect(String(refused)).toContain("grant no group or other permissions")
@@ -140,3 +172,22 @@ for (const mode of [0o777, 0o755, 0o710]) {
     { timeout: 60_000 }
   )
 }
+
+// A 0700 root hides a writable inner folder on POSIX. Windows lets another user open that folder by its full
+// path without access to the root, so there the same tree must be refused.
+it.effect(
+  "never runs over an inner directory that other users can reach",
+  () =>
+    Effect.gen(function*() {
+      const root = join(directory, "open-inner")
+      const inner = join(root, "sub")
+      mkdirSync(inner, { recursive: true, mode: 0o700 })
+      chmodSync(root, 0o700)
+      share(inner, 0o777, "*S-1-1-0:(OI)(CI)F")
+      const exit = yield* Effect.exit(main(join(directory, "open-inner.sqlite"), root))
+      expect(exit._tag).toBe(windows ? "Failure" : "Success")
+      expect(String(exit).includes("grant no group or other permissions")).toBe(windows)
+      expect(existsSync(join(root, "notes.md"))).toBe(!windows)
+    }),
+  { timeout: 60_000 }
+)
