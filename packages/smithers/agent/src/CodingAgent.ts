@@ -27,8 +27,9 @@ export interface Options {
   readonly system?: ReadonlyArray<string> | undefined
   /**
    * Names configuration the agent cannot see, such as the model behind the seat,
-   * tools, grants or output contract. Runs recorded under another revision are
-   * refused. Omit it to keep matching runs recorded without one.
+   * tools, grants or output contract. The sandbox engine your host selects is not
+   * inferred, so include it here when it can change. Runs recorded under another
+   * revision are refused. Omit it to keep matching runs recorded without one.
    */
   readonly revision?: string | undefined
   /** Wall-clock allowance from the first durable start, including parks. */
@@ -97,7 +98,15 @@ const define = <const Name extends string, Output extends Schema.Top>(
     prompt: flow.prompt
   })
   return {
-    /** Native lifecycle operations include poll, interrupt and resume. */
+    /**
+     * Native lifecycle operations include poll, interrupt and resume.
+     *
+     * Calling `.flow.resume` on an open run after its `seat`, `system` or
+     * `revision` changed settles that run as refused. The refusal is terminal, and
+     * restoring the original values does not reopen the run. To reconnect safely,
+     * call `run` or `start` with the same prompt and execution id. If the values
+     * changed, that call is refused and an open run stays unsettled.
+     */
     flow,
     /** Register once in the application's runtime, before accepting work. */
     layer: Interpreter.layerWithImplementations(flow, implementation),

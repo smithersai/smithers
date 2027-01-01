@@ -501,10 +501,24 @@ there first. After a crash it opens again, with the unfinished turn marked
 interrupted. A saved conversation that Smithers cannot mark as open, for example
 in a read-only folder, is not resumed.
 
+The open mark holds a local process id, which Smithers checks against the
+processes it can see. Keep `SMITHERS_TUI_SESSION_DIR` private to one host and one
+PID namespace, and give each container with its own PID namespace its own
+directory. A process outside that namespace can take a live mark for a crashed
+one, remove it and write to the same conversation. To continue from another
+device, close the conversation where it is open, sign in to the same host, for
+example over SSH, and use `/resume` there in the same project directory.
+
 A new conversation is marked just before its first record is saved. If the mark
 or that record is refused, the terminal keeps working and warns that the
 conversation will not be saved. It stays unsaved after storage recovers, because
 its file would be missing the start; `/new` starts one that is saved.
+
+`/compact` is refused when part of a saved conversation is missing from its file.
+Reopen the conversation before using it again. If storage refuses the compact
+record, nothing is dropped and you can try again once storage works. If Smithers
+cannot confirm that the record was saved, reopen the conversation before trying
+again.
 
 Long cwd slugs are bounded to the filesystem's filename limit; the full path
 still determines the hash. Existing session folders remain readable.
