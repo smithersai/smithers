@@ -6,7 +6,7 @@
 import { HostLiveness } from "@smthrs/platform-node"
 
 import { RunState } from "@smthrs/engine-store/RunState"
-import { Ownership, type RunStore } from "@smthrs/run-store"
+import { Ownership, RunStore } from "@smthrs/run-store"
 import { Cause, Clock, Duration, Effect, Option, Schema } from "effect"
 
 interface Options {
@@ -25,6 +25,13 @@ const decodeCode = Schema.decodeUnknownEffect(
 const decodeState = Schema.decodeUnknownEffect(Schema.fromJsonString(RunState))
 const decodePark = Schema.decodeUnknownOption(Schema.fromJsonString(ParkedOwner))
 const decodeOwner = Schema.decodeUnknownOption(Schema.fromJsonString(Ownership.OwnerId))
+
+// A store error can contain private state and SQL. Only emit its stable code.
+const admissionReason = (cause: Cause.Cause<unknown>) => {
+  if (Cause.hasDies(cause)) return "defect"
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause))
+  return error instanceof RunStore.RunStoreError ? error.code : "failure"
+}
 
 /**
  * A released engine row does not release its separate control claim.
@@ -132,7 +139,10 @@ export const make =
     }).pipe(Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
         ? Effect.interrupt
-        : Effect.logWarning("Control ownership admission failed; leaving the execution parked", { runId }).pipe(
+        : Effect.logWarning("Control ownership admission failed; leaving the execution parked", {
+          runId,
+          reason: admissionReason(cause)
+        }).pipe(
           Effect.as(false)
         )
     ))

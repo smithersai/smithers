@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest"
 import { Ownership, RunStore } from "@smthrs/run-store"
 import * as TestRunStore from "@smthrs/run-store/test/TestRunStore"
-import { Cause, Clock, Duration, Effect, Exit, Layer } from "effect"
+import { Cause, Clock, Duration, Effect, Exit, Layer, Logger } from "effect"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 import * as ControlAffinity from "../src/internal/ControlAffinity.ts"
@@ -100,13 +100,32 @@ it.effect("fails closed for read errors and defects while preserving interruptio
     // Fault injection tests failure policy without replacing production SQLite
     // behavior in the ownership cases above.
     const error = new RunStore.RunStoreError({ code: "invalid_run", method: "get", message: "unreadable", cause: null })
+    const warnings: Array<unknown> = []
+    const capture = Logger.layer([Logger.make((entry) => {
+      if (entry.logLevel === "Warn") warnings.push(entry.message)
+    })])
     for (const get of [() => Effect.fail(error), () => Effect.die("sqlite unavailable")]) {
-      expect(yield* ControlAffinity.make({ runs: { ...runs, get }, claimant })("root")).toBe(false)
+      const admit = ControlAffinity.make({ runs: { ...runs, get }, claimant })
+      expect(yield* admit("root").pipe(Effect.provide(capture))).toBe(false)
     }
     const exit = yield* Effect.exit(
-      ControlAffinity.make({ runs: { ...runs, get: () => Effect.interrupt }, claimant })("root")
+      ControlAffinity.make({ runs: { ...runs, get: () => Effect.interrupt }, claimant })("root").pipe(
+        Effect.provide(capture)
+      )
     )
     expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    yield* Effect.gen(function*() {
+      const engineRuns = yield* RunStore.RunStore
+      yield* engineRuns.create("broken", JSON.stringify({ privateData: "stored value" }))
+      const admit = ControlAffinity.make({ runs, engineRuns, claimant })
+      expect(yield* admit("broken").pipe(Effect.provide(capture))).toBe(false)
+    }).pipe(Effect.provide(Layer.fresh(TestRunStore.layer)))
+    const message = "Control ownership admission failed; leaving the execution parked"
+    expect(warnings).toEqual([
+      [message, { runId: "root", reason: "invalid_run" }],
+      [message, { runId: "root", reason: "defect" }],
+      [message, { runId: "broken", reason: "failure" }]
+    ])
   })))
 
 it.effect("does not restart a child between its parent's cancellation request and the cascade", () =>
