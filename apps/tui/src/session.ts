@@ -1064,12 +1064,26 @@ const settledRun: ReadonlySet<Flows.Run["status"]> = new Set(["done", "failed", 
 export const interrupted = { _tag: "interrupted", headline: "Interrupted" } as const
 
 /**
+ * Whether `record`, an outcome with no open prompt, stopped a turn whose `user` record never saved. A `done`
+ * one already restores as an answer. One that repeats the prompt an `interrupted` receipt just settled is
+ * that turn's own late outcome, from a process that was still running it.
+ */
+const lostPrompt = (record: Outcome, previous: Outcome | undefined): boolean =>
+  (record.outcome?._tag === "failed" || record.outcome?._tag === "cancelled") &&
+  typeof record.prompt === "string" && record.prompt.trim() !== "" &&
+  !(previous?.outcome?._tag === "interrupted" && previous.prompt === record.prompt)
+
+/**
  * A chat session as it reads after a restart. A foreground turn is a prompt
  * (a `user` record that is not a steer) and its `outcome`; a prompt with no
  * outcome lost the process running it, and nothing runs it now. One followed
  * by a later prompt (a file from before these receipts) settles in place;
  * the last one's `receipt` is returned for the caller to append, so the file
  * says so too. Worker files never pass through here: a worker relaunches.
+ *
+ * A failed or cancelled outcome whose prompt never saved gets it back from the
+ * outcome, in memory only and just before it: whose steps the records ahead of
+ * it are is not known, so the turn is told without any.
  */
 export const recover = (records: ReadonlyArray<Record>, at = Date.now()): {
   readonly records: ReadonlyArray<Record>
@@ -1077,12 +1091,20 @@ export const recover = (records: ReadonlyArray<Record>, at = Date.now()): {
 } => {
   const recovered: Array<Record> = []
   let open: Extract<Record, { readonly type: "user" }> | undefined
+  let last: Outcome | undefined
   const settle = (when: number): Outcome => ({ type: "outcome", at: when, prompt: open!.text, outcome: interrupted })
   for (const record of records) {
     if (record.type === "user" && record.steered !== true) {
       if (open !== undefined) recovered.push(settle(record.at))
       open = record
-    } else if (record.type === "outcome") open = undefined
+    } else if (record.type === "outcome") {
+      // No `by`: who sent the prompt was lost with its record.
+      if (open === undefined && lostPrompt(record, last)) {
+        recovered.push({ type: "user", at: record.at, text: record.prompt })
+      }
+      open = undefined
+      last = record
+    }
     recovered.push(record)
   }
   if (open === undefined) return { records: recovered }

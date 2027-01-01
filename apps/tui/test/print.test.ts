@@ -132,6 +132,84 @@ for (const plugin of ["supervised", "code"] as const) {
   })
 }
 
+for (const plugin of ["supervised", "code"] as const) {
+  for (const outcome of [{ _tag: "cancelled" }, { _tag: "failed", message: "Checks refused" }] as const) {
+    it(`tells a ${plugin} conversation's ${outcome._tag} turn whose prompt never saved in its place, without steps`, () => {
+      const first: ReadonlyArray<Session.Record> = [
+        { type: "user", at: 1, text: "First" },
+        { type: "user", at: 2, text: "Private steer", steered: true },
+        { type: "outcome", at: 3, prompt: "First", outcome: { _tag: "done", answer: "Done" } }
+      ]
+      const step: Session.Record = { type: "note", at: 4, text: "Private mid-step" }
+      const stopped: Session.Record = { type: "outcome", at: 5, prompt: "Second", outcome }
+      const third: ReadonlyArray<Session.Record> = [
+        { type: "user", at: 6, text: "Third" },
+        { type: "outcome", at: 7, prompt: "Third", outcome: { _tag: "done", answer: "Done too" } }
+      ]
+      const cases: ReadonlyArray<readonly [ReadonlyArray<Session.Record>, ReadonlyArray<string>]> = [
+        [[], ["First", "Second"]],
+        [third, ["First", "Second", "Third"]],
+        [[...third, { type: "compact", at: 8, dropped: 1 }], ["Second", "Third"]]
+      ]
+      const turnsOf = (records: ReadonlyArray<Session.Record>) =>
+        records.filter((record) => record.type === "user" || record.type === "outcome")
+      for (const [after, told] of cases) {
+        const cwd = mkdtempSync(join(tmpdir(), "tui-lost-prompt-"))
+        const writer = Session.create(cwd)
+        for (const record of [...first, step, stopped, ...after]) writer.append(record)
+        const saved = Session.load(writer.file)
+        const restarted = Print.reopened(saved, plugin)
+        const history = restarted.tell(restarted.entries)
+        expect(restarted.receipt).toBeUndefined()
+        expect(restarted.prompts.filter((prompt) => prompt === "Second")).toHaveLength(1)
+        expect(history.flatMap((entry) => entry.kind === "exchange" ? [entry.user] : [])).toEqual([...told])
+        expect(JSON.stringify(history)).not.toContain("Private")
+        // As though its prompt had saved and none of its steps had.
+        const whole = Print.reopened([...first, { type: "user", at: 5, text: "Second" }, stopped, ...after], plugin)
+        expect(history).toEqual(whole.tell(whole.entries))
+        const printed = Print.conversation(cwd, true, undefined, plugin)
+        expect("history" in printed ? printed.history : printed.error).toEqual(history)
+        // Neither the prompt nor a receipt was written.
+        expect(turnsOf(Session.load(writer.file))).toEqual(turnsOf(saved))
+      }
+    })
+  }
+}
+
+it("gives a saved stop its lost prompt once, in memory only, and gives no other outcome one", () => {
+  const first: ReadonlyArray<Session.Record> = [
+    { type: "user", at: 1, text: "First" },
+    { type: "outcome", at: 2, prompt: "First", outcome: { _tag: "done", answer: "Done" } }
+  ]
+  const stopped: Extract<Session.Record, { type: "outcome" }> = {
+    type: "outcome",
+    at: 3,
+    prompt: "Second",
+    outcome: { _tag: "cancelled" }
+  }
+  const saved = [...first, stopped]
+  const before = structuredClone(saved)
+  const once = Session.recover(saved)
+  expect(once).toEqual({ records: [...first, { type: "user", at: 3, text: "Second" }, stopped] })
+  expect(Session.recover(once.records)).toEqual(once)
+  expect(saved).toEqual(before)
+  const unchanged: ReadonlyArray<ReadonlyArray<Session.Record>> = [
+    // A saved prompt is its turn's, whatever its outcome calls it.
+    [{ type: "user", at: 1, text: "Run checks" }, { ...stopped, prompt: "Run checks, then steered" }],
+    // An answer restores from its outcome alone, and a receipt is only written for a saved prompt.
+    [...first, { ...stopped, outcome: { _tag: "done", answer: "Done too" } }],
+    [...first, { ...stopped, outcome: Session.interrupted }],
+    // A malformed record is not a request.
+    [...first, { ...stopped, prompt: " " }],
+    [...first, { ...stopped, prompt: undefined as unknown as string }],
+    [...first, { ...stopped, prompt: 2 as unknown as string }],
+    [...first, { ...stopped, outcome: undefined as never }],
+    // Another terminal's recovery settled the turn before its own process did.
+    [{ type: "user", at: 1, text: "Second" }, { ...stopped, at: 2, outcome: Session.interrupted }, stopped]
+  ]
+  for (const records of unchanged) expect(Session.recover(records)).toEqual({ records })
+})
+
 const stopsNotice = "[Earlier stopped requests are omitted.]"
 
 for (const plugin of ["supervised", "code"] as const) {
