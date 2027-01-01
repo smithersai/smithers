@@ -359,6 +359,69 @@ describe("Session.guarded", () => {
       .toEqual(["before full disk", "after recovery"])
   })
 
+  it.each(["Second", "First"])(
+    "saves a refused prompt %s before its turn's next record, not in the turn before",
+    (text) => {
+      const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+      writeFileSync(file, "")
+      const writer = Session.guarded(Session.reopen(file), () => {})
+      const first: Session.Record = { type: "user", at: 1, text: "First" }
+      const prompt: Session.Record = { type: "user", at: 3, text, by: "user" }
+      const steer: Session.Record = { type: "user", at: 4, text: "Steer it", steered: true }
+      const outcome: Session.Record = {
+        type: "outcome",
+        at: 5,
+        prompt: text,
+        outcome: { _tag: "failed", message: "Build broke" }
+      }
+      expect(writer.append(first)).toBe(true)
+      chmodSync(file, 0o444)
+      try {
+        expect(writer.append({ type: "outcome", at: 2, prompt: "First", outcome: { _tag: "cancelled" } })).toBe(false)
+        expect(writer.append(prompt)).toBe(false)
+        expect(writer.append({ type: "caption", prose: "Refused with its prompt" })).toBe(false)
+      } finally {
+        chmodSync(file, 0o600)
+      }
+      expect(writer.append(steer)).toBe(true)
+      expect(writer.append(outcome)).toBe(true)
+      const saved = Session.load(file)
+      expect(saved).toEqual([first, prompt, steer, outcome])
+      expect(Session.recover(saved)).toEqual({
+        records: [
+          first,
+          { type: "outcome", at: 3, prompt: "First", outcome: Session.interrupted },
+          prompt,
+          steer,
+          outcome
+        ]
+      })
+    }
+  )
+
+  it.each([0, 1, 20])("saves a prompt once when its write throws %d bytes before its end", (missing) => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    writeFileSync(file, "")
+    const disk = Session.reopen(file)
+    let fail = true
+    const writer = Session.guarded({
+      file,
+      append: (record) => {
+        disk.append(record)
+        if (!fail) return
+        fail = false
+        const written = readFileSync(file, "utf8")
+        writeFileSync(file, written.slice(0, written.length - missing))
+        throw new Error("EIO: i/o error")
+      }
+    }, () => {})
+    const prompt: Session.Record = { type: "user", at: 1, text: "Fix it" }
+    const outcome: Session.Record = { type: "outcome", at: 2, prompt: "Fix it", outcome: { _tag: "cancelled" } }
+    expect(writer.append(prompt)).toBe(false)
+    expect(writer.append(outcome)).toBe(true)
+    expect(Session.load(file)).toEqual([prompt, outcome])
+  })
+
   const contextRecords: Array<Session.Record> = [
     { type: "user", at: 1, text: "refused" },
     { type: "outcome", at: 1, prompt: "refused", outcome: { _tag: "done", answer: "refused" } },
@@ -407,6 +470,171 @@ describe("Session.guarded", () => {
       { type: "note", at: 0, text: "saved first" },
       { type: "compact", at: 3, dropped: 1 }
     ])
+  })
+
+  it.each(["before", "after"])(
+    "counts a whole compact as saved when its write throws %s the newline, and keeps it once",
+    (when) => {
+      const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+      const first: Session.Record = { type: "user", at: 1, text: "older file without a final newline" }
+      const compact: Session.Record = { type: "compact", at: 2, dropped: 1 }
+      const next: Session.Record = { type: "compact", at: 3, dropped: 2 }
+      const last: Session.Record = { type: "note", at: 4, text: "reopened" }
+      writeFileSync(file, JSON.stringify(first))
+      const disk = Session.reopen(file)
+      let fail = true
+      const reports: Array<Session.WriteFailed> = []
+      const writer = Session.guarded({
+        file,
+        append: (record) => {
+          disk.append(record)
+          if (!fail) return
+          fail = false
+          if (when === "before") writeFileSync(file, readFileSync(file, "utf8").trimEnd())
+          throw new Error("EIO: i/o error")
+        }
+      }, (failure) => reports.push(failure))
+
+      expect(writer.append(compact)).toBe(true)
+      expect(writer.hasGap()).toBe(false)
+      expect(reports).toEqual([])
+      expect(Session.load(file)).toEqual([first, compact])
+      expect(writer.append(next)).toBe(true)
+      Session.reopen(file).append(last)
+      expect(Session.load(file)).toEqual([first, compact, next, last])
+    }
+  )
+
+  it("refuses a compact torn partway without a gap, and saves only its retry", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    const first: Session.Record = { type: "user", at: 1, text: "kept" }
+    const retry: Session.Record = { type: "compact", at: 3, dropped: 1 }
+    writeFileSync(file, JSON.stringify(first) + "\n")
+    const disk = Session.reopen(file)
+    let fail = true
+    const reports: Array<Session.WriteFailed> = []
+    const writer = Session.guarded({
+      file,
+      append: (record) => {
+        if (!fail) return disk.append(record)
+        fail = false
+        appendFileSync(file, `{"type":"compact","at":2`)
+        throw new Error("ENOSPC: no space left on device")
+      }
+    }, (failure) => reports.push(failure))
+
+    expect(writer.append({ type: "compact", at: 2, dropped: 1 })).toBe(false)
+    expect(writer.hasGap()).toBe(false)
+    expect(reports).toHaveLength(1)
+    expect(writer.append(retry)).toBe(true)
+    expect(Session.load(file)).toEqual([first, retry])
+  })
+
+  it("keeps a gap when a failed compact cannot be read back", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    const compact: Session.Record = { type: "compact", at: 1, dropped: 1 }
+    const next: Session.Record = { type: "user", at: 2, text: "saved again" }
+    writeFileSync(file, "")
+    const disk = Session.reopen(file)
+    let fail = true
+    const writer = Session.guarded({
+      file,
+      append: (record) => {
+        disk.append(record)
+        if (!fail) return
+        fail = false
+        chmodSync(file, 0o000)
+        throw new Error("EIO: i/o error")
+      }
+    }, () => {})
+    try {
+      expect(writer.append(compact)).toBe(false)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    expect(writer.hasGap()).toBe(true)
+    expect(writer.append(next)).toBe(true)
+    expect(writer.hasGap()).toBe(true)
+    expect(Session.load(file)).toEqual([compact, next])
+  })
+
+  it("never takes an earlier identical compact for a refused one", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    const compact: Session.Record = { type: "compact", at: 1, dropped: 1 }
+    writeFileSync(file, "")
+    const writer = Session.guarded(Session.reopen(file), () => {})
+    expect(writer.append(compact)).toBe(true)
+    chmodSync(file, 0o444)
+    try {
+      // The first is refused by its write, the second by the repair before it.
+      expect(writer.append(compact)).toBe(false)
+      expect(writer.append(compact)).toBe(false)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    expect(writer.hasGap()).toBe(false)
+    expect(Session.load(file)).toEqual([compact])
+    expect(writer.append(compact)).toBe(true)
+    expect(Session.load(file)).toEqual([compact, compact])
+  })
+
+  it.each([true, false])(
+    "tells whether a compact landed (%s) after an identical one and an older file's torn record",
+    (whole) => {
+      const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+      const compact: Session.Record = { type: "compact", at: 1, dropped: 1 }
+      const earlier = JSON.stringify(compact) + "\n"
+      writeFileSync(file, `${earlier}{"type":"note","at":1,"text":"${"torn ".repeat(40)}`)
+      const disk = Session.reopen(file)
+      const writer = Session.guarded({
+        file,
+        append: (record) => {
+          disk.append(record)
+          if (!whole) writeFileSync(file, earlier)
+          throw new Error("EIO: i/o error")
+        }
+      }, () => {})
+      expect(writer.append(compact)).toBe(whole)
+      expect(writer.hasGap()).toBe(false)
+      expect(Session.load(file)).toEqual(whole ? [compact, compact] : [compact])
+    }
+  )
+
+  it.each([0, 1])("saves a refused prompt identical to the last saved one, after %d other refusals", (refusals) => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    const prompt: Session.Record = { type: "user", at: 1, text: "Again" }
+    const outcome: Session.Record = { type: "outcome", at: 2, prompt: "Again", outcome: { _tag: "cancelled" } }
+    writeFileSync(file, "")
+    const writer = Session.guarded(Session.reopen(file), () => {})
+    expect(writer.append(prompt)).toBe(true)
+    chmodSync(file, 0o444)
+    try {
+      if (refusals > 0) expect(writer.append(outcome)).toBe(false)
+      expect(writer.append(prompt)).toBe(false)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    expect(writer.append(outcome)).toBe(true)
+    expect(Session.load(file)).toEqual([prompt, prompt, outcome])
+  })
+
+  it("saves a new file's first prompt once when its write throws after creating the file", () => {
+    const disk = Session.create("/work/first-throws")
+    const prompt: Session.Record = { type: "user", at: 1, text: "Fix it" }
+    const outcome: Session.Record = { type: "outcome", at: 2, prompt: "Fix it", outcome: { _tag: "cancelled" } }
+    let fail = true
+    const writer = Session.guarded({
+      file: disk.file,
+      append: (record) => {
+        disk.append(record)
+        if (!fail) return
+        fail = false
+        throw new Error("EIO: i/o error")
+      }
+    }, () => {})
+    expect(writer.append(prompt)).toBe(false)
+    expect(writer.append(outcome)).toBe(true)
+    expect(Session.load(disk.file).slice(1)).toEqual([prompt, outcome])
   })
 
   it("reports the first refused write of each run of failures instead of throwing, and keeps saving once the disk accepts again", () => {
@@ -1414,6 +1642,58 @@ describe("a conversation open in one process", () => {
     }
     expect(thrown).toBeInstanceOf(Session.Unsaved)
     expect((thrown as Session.Unsaved).cause).toBe(disk)
+  })
+
+  it("saves nothing after a refused first record whose mark cannot be removed", () => {
+    const { file } = Session.create("/work/marked-stuck")
+    const folder = Session.directory("/work/marked-stuck")
+    const disk = "ENOSPC: no space left on device"
+    const tried: Array<Session.Record> = []
+    const next = Session.markedWriter({
+      file,
+      append: (record) => {
+        tried.push(record)
+        // A read-only folder keeps the mark.
+        chmodSync(folder, 0o500)
+        throw new Error(disk)
+      }
+    }, "terminal")
+    const failures: Array<Session.WriteFailed> = []
+    const writer = Session.guarded(next, (failure) => failures.push(failure))
+    const first: Session.Record = { type: "name", name: "First" }
+    try {
+      expect(writer.append(first)).toBe(false)
+      expect(beside(file)).toEqual([`${basename(file)}.terminal-${process.pid}`])
+    } finally {
+      chmodSync(folder, 0o700)
+    }
+    expect(writer.append({ type: "name", name: "Second" })).toBe(false)
+    expect(tried).toEqual([first])
+    expect(next.held?.()).toBe(false)
+    expect(writer.hasGap()).toBe(true)
+    expect(failures).toEqual([expect.objectContaining({ file, message: disk, lost: true })])
+  })
+
+  it("never saves a refused prompt after its writer's release", () => {
+    const { append, file } = Session.create("/work/released-prompt")
+    let full = false
+    const next = Session.markedWriter({
+      file,
+      append: (record) => {
+        if (full) throw new Error("ENOSPC: no space left on device")
+        append(record)
+      }
+    }, "terminal")
+    const writer = Session.guarded(next, () => {})
+    expect(writer.append({ type: "user", at: 1, text: "Saved" })).toBe(true)
+    full = true
+    expect(writer.append({ type: "user", at: 2, text: "Refused" })).toBe(false)
+    full = false
+    next.release()
+    const saved = readFileSync(file, "utf8")
+    expect(writer.append({ type: "outcome", at: 3, prompt: "Refused", outcome: { _tag: "cancelled" } })).toBe(false)
+    expect(readFileSync(file, "utf8")).toBe(saved)
+    expect(beside(file)).toEqual([])
   })
 
   it("takes no record after its writer's release, whether unwritten, begun or resumed", () => {

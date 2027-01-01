@@ -521,15 +521,24 @@ export const create = (
   }
 }
 
-/** Repair only the final JSONL fragment; scan backwards without rereading a long conversation. */
-const repairTail = (file: string): void => {
-  const fd = openSync(file, "r+")
+/**
+ * Repair only the final JSONL fragment; scan backwards without rereading a long conversation.
+ * Returns where the file's whole records end. With `"r"` it only looks, and changes nothing.
+ */
+const repairTail = (file: string, flags: "r" | "r+" = "r+"): number => {
+  const fd = openSync(file, flags)
   try {
     const size = fstatSync(fd).size
     const unchanged = () => {
       if (fstatSync(fd).size !== size) throw new Error("Session changed while repairing its final record")
     }
-    if (size === 0) return
+    const cut = (end: number): number => {
+      if (flags === "r") return end
+      unchanged()
+      ftruncateSync(fd, end)
+      return end
+    }
+    if (size === 0) return 0
     const chunk = Buffer.allocUnsafe(64 * 1024)
     let start = 0
     let content = false
@@ -547,11 +556,7 @@ const repairTail = (file: string): void => {
       }
       end = position
     }
-    if (!content) {
-      unchanged()
-      ftruncateSync(fd, 0)
-      return
-    }
+    if (!content) return cut(0)
     const tail = Buffer.allocUnsafe(size - start)
     let read = 0
     while (read < tail.length) {
@@ -563,14 +568,13 @@ const repairTail = (file: string): void => {
       JSON.parse(tail.toString("utf8"))
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error
-      unchanged()
-      ftruncateSync(fd, start)
-      return
+      return cut(start)
     }
-    if (tail.at(-1) !== 10) {
+    if (flags === "r+" && tail.at(-1) !== 10) {
       unchanged()
       writeSync(fd, "\n", size, "utf8")
     }
+    return size
   } finally {
     closeSync(fd)
   }
@@ -762,8 +766,13 @@ export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Ma
         release = opened.release
         writer.append(record)
       } catch (error) {
-        release?.()
+        // Set before the cleanup, which the disk may refuse too.
         lost = new Unsaved({ cause: error })
+        try {
+          release?.()
+        } catch {
+          // The mark left behind names this process, so it means nothing once this process exits.
+        }
         throw lost
       }
     },
@@ -791,6 +800,38 @@ export interface WriteFailed {
  */
 const contextRecordTypes = new Set<Record["type"]>(["user", "outcome", "shell-start", "shell", "undo"])
 
+/** A prompt or compact to save. `start` is where the file's whole records ended just before it was tried. */
+interface Attempt {
+  readonly record: Record
+  start?: number
+}
+
+/** Where the next record of `file` starts, without repairing it: its writer may still have to make it writable. */
+const nextStart = (file: string): number => existsSync(file) ? repairTail(file, "r") : 0
+
+/**
+ * Whether a write that threw left its whole record at the file's end, with or without its newline.
+ * Only bytes after `start` count, so an earlier identical record never does. Throws when the file cannot be read.
+ */
+const landed = (file: string, { record, start }: Attempt): boolean => {
+  if (start === undefined) return false
+  const expected = line(record).trim()
+  const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0
+  // One byte more than the record: the newline after it, or the one before it.
+  const length = Math.min(size - start, Buffer.byteLength(expected) + 1)
+  if (length < Buffer.byteLength(expected)) return false
+  const tail = Buffer.alloc(length)
+  const fd = openSync(file, "r")
+  try {
+    if (readSync(fd, tail, 0, length, size - length) !== length) {
+      throw new Error("Session changed while reading its final record")
+    }
+  } finally {
+    closeSync(fd)
+  }
+  return tail.toString("utf8").trim() === expected
+}
+
 /**
  * `writer`, whose appends never throw: a turn, shell or undo settles on screen
  * even when its record cannot be saved. `report` hears the first failure of
@@ -799,7 +840,10 @@ const contextRecordTypes = new Set<Record["type"]>(["user", "outcome", "shell-st
  * failed write's torn record is repaired only while the writer may change the file.
  * `append` returns whether its own record was saved, since `report` hears only the first refusal.
  * `hasGap` stays true once a record the context depends on was refused, even after later writes succeed.
- * A refused `compact` leaves no gap, because its caller then drops nothing.
+ * A refused prompt is saved once before its turn's next record, so that record never joins the turn before it.
+ * The next prompt drops it instead.
+ * A `compact` whose write threw with the whole record on disk counts as saved, because a retry would drop twice.
+ * A refused one leaves no gap, because its caller then drops nothing, unless the file cannot be read to tell.
  */
 export const guarded = (
   writer: Writer,
@@ -810,20 +854,51 @@ export const guarded = (
   readonly hasGap: () => boolean
 } => {
   let failing = false
+  /** The last write threw, so the file may end partway through a record or without its newline. */
+  let torn = false
+  /** The latest prompt, while refused. */
+  let refused: Attempt | undefined
   let lost = false
   let gap = false
+  /** Whether a compact whose write threw was saved all the same. Not knowing leaves a gap. */
+  const saved = (compact: Attempt): boolean => {
+    try {
+      return landed(writer.file, compact)
+    } catch {
+      gap = true
+      return false
+    }
+  }
   return {
     file: writer.file,
     hasGap: () => gap,
     append: (record) => {
       if (lost) return false
+      const tried: Attempt = { record }
+      const opensTurn = record.type === "user" && record.steered !== true
       try {
-        if (failing && writer.held?.() !== false && existsSync(writer.file)) repairTail(writer.file)
+        // Without its mark the file is not this process's to read or repair.
+        if (writer.held?.() !== false) {
+          if (torn && existsSync(writer.file)) repairTail(writer.file)
+          if (refused !== undefined && !opensTurn && !landed(writer.file, refused)) {
+            refused.start = nextStart(writer.file)
+            writer.append(refused.record)
+          }
+          refused = undefined
+          if (opensTurn || record.type === "compact") tried.start = nextStart(writer.file)
+        }
         writer.append(record)
         failing = false
+        torn = false
         return true
       } catch (thrown) {
+        torn = true
         lost = thrown instanceof Unsaved
+        if (opensTurn) refused = tried
+        if (record.type === "compact" && !lost && saved(tried)) {
+          failing = false
+          return true
+        }
         gap ||= lost || contextRecordTypes.has(record.type)
         const error = thrown instanceof Unsaved ? thrown.cause : thrown
         if (!failing) {

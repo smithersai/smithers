@@ -1429,7 +1429,7 @@ export function App(props: AppProps) {
         // Stopped or failed: told from now on in its place, as a restart tells it, before any follow-up
         // starts. Only the file's last turn is read back, and only one that holds this turn's own prompt and
         // outcome is retold, so a torn or foreign turn keeps the last retelling rather than another task. A turn
-        // whose prompt or outcome the disk refused is in no file whole, so it is told from memory instead.
+        // whose prompt or outcome the disk refused may be in no file whole, so it is told from memory instead.
         try {
           const saved = promptSaved && outcomeSaved
             ? Session.lastTurn(writer.current.file) ?? []
@@ -1918,7 +1918,12 @@ export function App(props: AppProps) {
           return true
         }
         if (!writer.current.append({ type: "compact", at: Date.now(), dropped })) {
-          setStatus("Nothing was dropped because /compact could not be saved. Try again once storage works", "danger")
+          setStatus(
+            writer.current.hasGap()
+              ? "Could not confirm that /compact was saved. Reopen this conversation before trying again"
+              : "Nothing was dropped because /compact could not be saved. Try again once storage works",
+            "danger"
+          )
           return true
         }
         // The stopped turns told in their places move with it; one whose next entry went goes too.
