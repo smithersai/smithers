@@ -254,7 +254,7 @@
     },
     {
       "id": "bench/predictive-ci",
-      "description": "Build Smithers from scratch and benchmark Predictive CI across pinned TypeScript repositories in historical-replay or isolated fresh-paired mode against hard product release gates.",
+      "description": "Build Smithers from scratch and benchmark Predictive CI across pinned TypeScript repositories in historical-replay or isolated fresh-paired mode against hard product release gates, or run the Smithers CI chain eval in chain-eval mode.",
       "summary": null,
       "featured": false,
       "kind": "ts",

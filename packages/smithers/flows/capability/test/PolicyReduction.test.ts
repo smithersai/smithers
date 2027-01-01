@@ -59,11 +59,13 @@ describe("ordered policy reduction", () => {
     expect(checked).toBe(71_749) // (1 + 12 + 144) × (1 + 24 + 432)
   })
 
-  it.each([
-    [4095, 4097, -1, "allow"],
-    [4096, 4096, 0, "allow"],
-    [257, 65_281, 1, "deny"]
-  ] as const)("checks work before ignoring a wildcard grant at %i × %i", (width, length, delta, expected) => {
+  it.each(
+    [
+      [4095, 4097, -1, "allow"],
+      [4096, 4096, 0, "allow"],
+      [257, 65_281, 1, "deny"]
+    ] as const
+  )("checks work before ignoring a wildcard grant at %i × %i", (width, length, delta, expected) => {
     // Use unchecked host values only for the two lengths above the schema limit.
     const request = new Capability(
       { action: "net:private", resource: "x".repeat(length) },

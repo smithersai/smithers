@@ -155,6 +155,23 @@ The cost is that one edit lands in several places. If you change:
 If you miss a generated file, CI reports drift. Regenerate it and review
 the diff alongside the source change.
 
+### The factory projection
+
+After editing `.smithers/FACTORY.ts`, a flow description or a workflow
+entry, regenerate the files that the app reads. A description change can
+affect the catalog even when the flow name stays the same.
+
+```bash
+pnpm exec smthrs target '//:factoryProjection' --write
+pnpm exec smthrs lint '//:factoryProjection'
+jj diff -- .smithers/factory.json .smithers/home.json
+```
+
+Review the changed rows against the source. Include the generated changes
+in the same commit. If you added or moved a file, check the target index
+below as well. To check both without writing either file, run
+`pnpm exec smthrs lint '//:factoryProjection' '//:targetIndex'`.
+
 ### The target index
 
 `.smithers/target-index.json` records one row per labeled target. The planner
