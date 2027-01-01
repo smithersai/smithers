@@ -70,8 +70,10 @@ const reuseTiming = (pairs: ReplayReport["commits"]) => {
     return "No cache hits. Inspect why steps ran again and which inputs changed."
   }
   const describeGroup = (group: ReplayReport["commits"], label: string) => {
-    const mean = group.reduce((avg, { baseline, normal }, i) =>
-      avg + (baseline.wallMs - normal.wallMs - avg) / (i + 1), 0)
+    const mean = group.reduce(
+      (avg, { baseline, normal }, i) => avg + (baseline.wallMs - normal.wallMs - avg) / (i + 1),
+      0
+    )
     const change = mean === 0 ? "the same elapsed time as" : `${delta(mean)} than`
     return `${count(group.length, "commit")} ${label} cache hits averaged ${change} baseline.`
   }

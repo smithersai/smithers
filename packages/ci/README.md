@@ -1,16 +1,35 @@
 # Smithers CI
 
-**Drop-in, self-optimizing CI built from first principles.**
+<pre align="center">
+███████╗███╗   ███╗██╗████████╗██╗  ██╗███████╗██████╗ ███████╗
+██╔════╝████╗ ████║██║╚══██╔══╝██║  ██║██╔════╝██╔══██╗██╔════╝
+███████╗██╔████╔██║██║   ██║   ███████║█████╗  ██████╔╝███████╗
+╚════██║██║╚██╔╝██║██║   ██║   ██╔══██║██╔══╝  ██╔══██╗╚════██║
+███████║██║ ╚═╝ ██║██║   ██║   ██║  ██║███████╗██║  ██║███████║
+╚══════╝╚═╝     ╚═╝╚═╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝
+</pre>
+
+<p align="center"><strong>Drop-in, self-optimizing CI built from first principles.</strong></p>
+
+<p align="center">
+  <a href="https://ci.smithers.sh">Website</a> ·
+  <a href="https://ci.smithers.sh/docs/getting-started/quickstart">Quickstart</a> ·
+  <a href="https://ci.smithers.sh/docs/concepts/heads">Two Heads</a> ·
+  <a href="https://ci.smithers.sh/docs/getting-started/agents">Connect an Agent</a> ·
+  <a href="https://ci.smithers.sh/status">Status</a>
+</p>
+
+## Overview
 
 Attach one Smithers factory to any Git repository, with **no checked-in configuration**. Smithers folds your Git history commit by commit into a private, progressively refined Bazel-style target graph. A real-time classifier orders its checks, and it pairs fast speculative feedback (`unsafe head`) with deterministic verification (`safe head`). Every check runs in a confined sandbox.
-
-[Website](https://ci.smithers.sh) · [Quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) · [Two Heads](https://ci.smithers.sh/docs/concepts/heads) · [Connect an Agent](https://ci.smithers.sh/docs/getting-started/agents) · [Status](https://ci.smithers.sh/status)
 
 > **Release status:** `attach` and the factory commands below are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today.
 
 ---
 
-## Quickstart (Zero Repo Edits)
+<a id="quickstart-zero-repo-edits"></a>
+
+## Quickstart
 
 > **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on Node.js 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
 
