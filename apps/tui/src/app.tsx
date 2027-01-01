@@ -218,8 +218,8 @@ export function App(props: AppProps) {
   const arming = useRef(Approvals.idle)
   const entries = useRef<Array<Context.Entry>>(restored.current?.entries ?? [])
   /**
-   * What a turn is told: `entries`, and in their places the restored turns that never answered,
-   * which `/compact` moves with the entries it drops.
+   * What a turn is told: `entries`, and in their places the turns that never answered, restored or
+   * stopped since (`Print.retell`), which `/compact` moves with the entries it drops.
    */
   const retold = useRef<Pick<ReturnType<typeof Print.reopened>, "tell" | "compacted">>({
     tell: restored.current?.tell ?? ((current) => current),
@@ -1381,6 +1381,21 @@ export function App(props: AppProps) {
         outcome: headline === undefined ? outcome : { ...outcome, headline }
       })
       if (outcome._tag === "done") entries.current.push({ kind: "exchange", user: said, answer: outcome.answer })
+      else {
+        // Stopped or failed: told from now on in its place, as a restart tells it, before any follow-up
+        // starts. Only records that end in this turn's own prompt and outcome are retold, so a write that
+        // failed or tore keeps the last retelling rather than telling another task in its place.
+        try {
+          const saved = Session.load(writer.current.file)
+          const last = saved.at(-1)
+          const own = saved.findLast((record) => record.type === "user" && record.steered !== true)
+          if (last?.type === "outcome" && last.at === at && own?.type === "user" && own.at === startedAt) {
+            retold.current = Print.retell(saved, entries.current.length, props.host.plugin)
+          }
+        } catch (error) {
+          Log.write("session.retell", error)
+        }
+      }
       if (headline !== undefined) setTranscript((current) => Transcript.failure(current, headline, at))
       if (outcome._tag === "cancelled") setTranscript((current) => Transcript.stopped(current, at))
       live.current.turn = undefined

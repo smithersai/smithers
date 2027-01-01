@@ -207,6 +207,15 @@ export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Ho
   }
 }
 
+/**
+ * `reopened`'s `tell` and `compacted` once a terminal's turn stops or fails, from the `records` its
+ * conversation saved: the turns a restart would tell, in the same places, placed among the `answered`
+ * entries the terminal holds, which a restart restores from the same records. Nothing else is
+ * restored, and no worker's file is opened: a terminal's turn kept its steps in the conversation.
+ */
+export const retell = (records: ReadonlyArray<Session.Record>, answered: number, plugin: Host.Host["plugin"]) =>
+  retelling(Session.recover(records).records, answered, plugin, (turn) => turn)
+
 /** A new conversation, or with `continued` the latest one in `cwd`. */
 export const conversation = (
   cwd: string,

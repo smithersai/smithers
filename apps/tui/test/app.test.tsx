@@ -11,6 +11,7 @@ import { act } from "react"
 import { App, type AppProps } from "../src/app.tsx"
 import { FlowError, type Port, type Settled } from "../src/flows.ts"
 import type * as Host from "../src/host.ts"
+import * as Print from "../src/print.ts"
 import * as Session from "../src/session.ts"
 
 // Headless component units: explicit Host boundary doubles and real session
@@ -315,6 +316,76 @@ test("failed turn remains visible and the next submitted prompt can recover", as
     "failed",
     "done"
   ])
+})
+
+/** What a restart tells the turn admitted with `saved`: the conversation up to the outcome before it. */
+const reopenedHistory = (saved: ReadonlyArray<Session.Record>) => {
+  const state = Print.reopened(
+    saved.slice(0, saved.findLastIndex((record) => record.type === "outcome") + 1),
+    host.plugin
+  )
+  return state.tell(state.entries)
+}
+
+test("a live failed turn is told to the follow-up it starts as a reopened conversation tells it", async () => {
+  await mount()
+  await type("Earlier")
+  await enter()
+  await settle(0, { _tag: "done", answer: "Earlier done" })
+  await type("Run checks")
+  await enter()
+  await type("Queued later")
+  await key("RETURN", { meta: true })
+  await settle(1, { _tag: "failed", message: "Checks refused", detail: "Fixture failure" })
+  // The follow-up starts at once, told the failure just saved, in its place, as a run that stopped before it finished.
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Earlier", "Run checks", "Queued later"])
+  const told = reopenedHistory(turns[2]!.admittedRecords)
+  expect(told).toHaveLength(2)
+  expect(JSON.stringify(told[1])).toContain("Run checks")
+  expect(turns[2]!.history).toEqual(told)
+  expect(turns[2]!.history[0]).toEqual({ kind: "exchange", user: "Earlier", answer: "Earlier done" })
+  expect(turns[2]!.history[1]).toMatchObject({
+    kind: "exchange",
+    user: "Run checks",
+    answer: expect.stringContaining("stopped before it finished")
+  })
+})
+
+test("live cancelled turns are told as a reopen tells them, the last three, past a later answer", async () => {
+  // Code Mode: once a later turn answers, a stopped turn keeps its task, not its old steps.
+  host = { ...host, plugin: "code" }
+  await mount()
+  const stopped = ["First stop", "Second stop", "Third stop", "Fourth stop"]
+  for (const [index, prompt] of stopped.entries()) {
+    await type(prompt)
+    await enter()
+    await settle(index, { _tag: "cancelled" })
+  }
+  await type("Next request")
+  await enter()
+  expect(turns.map((turn) => turn.input.prompt)).toEqual([...stopped, "Next request"])
+  expect(turns.map((turn) => turn.history.length)).toEqual([0, 1, 2, 3, 3])
+  expect(turns[4]!.history).toEqual(reopenedHistory(turns[4]!.admittedRecords))
+  expect(JSON.stringify(turns[4]!.history)).not.toContain("First stop")
+  await settle(4, { _tag: "done", answer: "Next done" })
+  await type("Last request")
+  await enter()
+  expect(turns[5]!.history).toHaveLength(4)
+  expect(turns[5]!.history[3]).toEqual({ kind: "exchange", user: "Next request", answer: "Next done" })
+  expect(turns[5]!.history).toEqual(reopenedHistory(turns[5]!.admittedRecords))
+})
+
+test("a failed turn that no longer reads back still starts its follow-up and retells nothing", async () => {
+  await mount()
+  await type("Run checks")
+  await enter()
+  await type("Queued later")
+  await key("RETURN", { meta: true })
+  // Nothing saved reads back as this turn's own prompt and outcome, so no task is told in its place.
+  rmSync(Session.list(cwd)[0]!.file)
+  await settle(0, { _tag: "failed", message: "Checks refused", detail: "Fixture failure" })
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Run checks", "Queued later"])
+  expect(turns[1]!.history).toEqual([])
 })
 
 test("distinct admissions of identical prompts persist separately and start in FIFO order", async () => {
