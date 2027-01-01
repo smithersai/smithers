@@ -101,7 +101,10 @@ const fixture = async () => {
 
   const step = (
     shell: string,
-    options: { readonly machine?: string; readonly data?: ReadonlyArray<ReturnType<typeof S.Shell.Test>> } = {}
+    options: {
+      readonly machine?: string
+      readonly data?: ReadonlyArray<ReturnType<typeof S.Shell.Test> | ReturnType<typeof S.Shell.Build>>
+    } = {}
   ) =>
     S.Shell.Test({
       sandbox: "none",
@@ -116,6 +119,8 @@ const fixture = async () => {
   const second = step("/bin/sh print.sh; : second", { machine: "pair", data: [first] })
   const setup = step("/bin/sh print.sh; : setup", { machine: "mixed" })
   const reusable = step("/bin/cat input.txt", { machine: "mixed", data: [setup] })
+  const install = S.Shell.Build({ machine: "plain", sandbox: "none", cache: false, shell: "echo installed" })
+  const check = step("/bin/cat input.txt", { machine: "plain", data: [install] })
   const index = PackageIndex.make({
     root,
     workspace: S.Workspace("run-pinned", {
@@ -127,7 +132,7 @@ const fixture = async () => {
     packages: [{
       file: "PACKAGE.ts",
       packagePath: "",
-      value: S.Package({ targets: { alone, local, first, second, setup, reusable } })
+      value: S.Package({ targets: { alone, local, first, second, setup, reusable, install, check } })
     }]
   })
   /** One CI run of a target and what it waits for: each result, and how many recorded and real runs there were. */
@@ -135,6 +140,7 @@ const fixture = async () => {
     const before = { traced: await count(traced), ran: await count(ran) }
     const options = {
       index,
+      evidence: true,
       cacheDirectory: ".flows",
       verb: "auto" as const,
       patterns: [`//:${name}`],
@@ -155,6 +161,7 @@ const fixture = async () => {
     const results = Object.fromEntries(summary.results.map((result) => [result.label.slice(3), result]))
     return {
       results,
+      reads: summary.cacheReads,
       statuses: Object.fromEntries(Object.entries(results).map(([label, result]) => [label, result.status])),
       traced: await count(traced) - before.traced,
       ran: await count(ran) - before.ran
@@ -164,6 +171,34 @@ const fixture = async () => {
 }
 
 describe("a step of a CI job whose records are all of other runs", () => {
+  posixIt("looks up the consumer only once after an uncached prerequisite", async () => {
+    const { ci, write } = await fixture()
+    const cold = { statuses: { install: "ran", check: "ran" }, reads: 1, traced: 1 }
+    expect(await ci("check", run(1))).toMatchObject(cold)
+    expect(await ci("check", run(2))).toMatchObject({
+      statuses: { install: "ran", check: "hit" },
+      reads: 1,
+      traced: 0
+    })
+    await write("input.txt", "two\n")
+    expect(await ci("check", run(3))).toMatchObject(cold)
+  })
+
+  posixIt("keeps a reusable result through a burst of run-specific results", async () => {
+    const { ci, write } = await fixture()
+    await write("print.sh", "echo stable\n")
+    expect((await ci("alone", run(1))).statuses).toEqual({ alone: "ran" })
+    await write("print.sh", "echo run $GITHUB_RUN_ID\n")
+    for (const id of [run(2), run(3), run(4), run(5)]) {
+      expect((await ci("alone", id)).statuses).toEqual({ alone: "ran" })
+    }
+    expect((await ci("alone", run(5))).statuses).toEqual({ alone: "hit" })
+    await write("print.sh", "echo stable\n")
+    expect((await ci("alone", run(6))).statuses).toEqual({ alone: "hit" })
+    await write("input.txt", "changed\n")
+    expect((await ci("alone", run(7))).statuses).toEqual({ alone: "ran" })
+  })
+
   posixIt("traces the real command but stops storing repeated misses after two runs", async () => {
     const { ci } = await fixture()
     for (const id of [run(1), run(2)]) {

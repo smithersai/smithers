@@ -4098,10 +4098,12 @@ const executeWith = (
       const found = new Map<string, string>()
       const measurePreimage = (raw: string): void => {
         const path = raw.startsWith("/") ? raw : NodePath.join(real, raw)
+        const actual = seen.place(path)
+        if (found.has(actual)) return
         const state = ObservedReads.foundAs(path, seen.measured, seen.io)
         // Keep absence too: an open with O_CREAT followed by a lookup cannot by itself
         // distinguish a new file from an existing input. Never infer absence from Git.
-        found.set(seen.place(path), state)
+        found.set(actual, state)
       }
       for (const stored of earlier) {
         for (const row of stored.reads) {
@@ -4760,8 +4762,25 @@ const executeWith = (
         const host = (observing ??= services.observer(services.sandboxHost()))
         if ("reason" in host) return kept
         const recorder = observedRecorderId(host)
+        // A group of files runs nothing itself, so it holds a target back only by what it holds: a target after a
+        // group waits for each step the group reaches.
+        const isGroup = (label: string): boolean => byLabel.get(label)?.rule === "Filegroup"
+        const waitsFor = new Map(candidates.map((node) => {
+          const reached = new Set(node.dependencies)
+          for (const label of reached) {
+            if (isGroup(label)) { for (const inner of byLabel.get(label)!.dependencies) reached.add(inner) }
+          }
+          return [node.label, [...reached].filter((label) => !isGroup(label))] as const
+        }))
         const records = new Map<string, ReadonlyArray<ObservedReads.Record>>()
         for (const node of candidates) {
+          // Candidates are in dependency order. A missing prerequisite can never join the
+          // shrinking set below. Read this step's history only once, after its producers run,
+          // when their actual outputs may still let it hit. Keep producer evidence until then.
+          if (!waitsFor.get(node.label)!.every((label) => kept.has(label))) {
+            potentiallyReusable.add(node.label)
+            continue
+          }
           const stored = (yield* recordsOf(node, node.observed!.key, recorder)).records
           if (stored.length === 0) continue
           records.set(node.label, stored)
@@ -4779,16 +4798,6 @@ const executeWith = (
           unmade = Machine.unmade(start, stateOf)
           commitFiles = start.held?.files
         }
-        // A group of files runs nothing itself, so it holds a target back only by what it holds: a target after a
-        // group waits for each step the group reaches.
-        const isGroup = (label: string): boolean => byLabel.get(label)?.rule === "Filegroup"
-        const waitsFor = new Map(candidates.map((node) => {
-          const reached = new Set(node.dependencies)
-          for (const label of reached) {
-            if (isGroup(label)) { for (const inner of byLabel.get(label)!.dependencies) reached.add(inner) }
-          }
-          return [node.label, [...reached].filter((label) => !isGroup(label))] as const
-        }))
         /** What a recorded step left, as its manifest lists it; nothing where the store cannot say. */
         const leftIn = async (
           node: PackageNode,
@@ -4981,6 +4990,24 @@ const executeWith = (
           return producer === undefined ? [] : [producer]
         })
       }
+    }
+    // Leave room for the last cross-run result when a burst of results tied to
+    // individual workflow runs would evict it. This changes retention only. All
+    // lookups still verify the record, its machine, inputs and environment.
+    const historyFor = (
+      added: ObservedReads.Record,
+      earlier: ReadonlyArray<ObservedReads.Record>
+    ): ReadonlyArray<ObservedReads.Record> => {
+      if (added.machine === undefined || earlier.length < ObservedReads.maximumRecords) return earlier
+      const bound = (record: ObservedReads.Record) =>
+        record.variables?.some(([name]) => name === RunPinned.variable) === true
+      const last = earlier[earlier.length - 1]!
+      if (
+        !bound(added) || bound(last) || last.machine?.tree !== added.machine.tree ||
+        earlier.some((record) => record.id === added.id)
+      ) return earlier
+      const recent = earlier.slice(0, -1)
+      return recent.every(bound) ? [...recent.slice(0, -1), last] : earlier
     }
     /**
      * Runs an observed target plainly without reading from or writing to the cache.
@@ -5358,7 +5385,7 @@ const executeWith = (
           }
           // A program an earlier step left running answered this run, and nothing holds what that program did: the
           // run is the step's verdict, and nothing is stored.
-          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, retained)
+          const stored = unheard !== undefined ? undefined : ObservedReads.store(record, historyFor(record, retained))
           if (unheard !== undefined) {
             unstored(
               node,

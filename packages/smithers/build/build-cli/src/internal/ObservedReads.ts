@@ -1940,6 +1940,7 @@ const readTrace = (
   const renameEnds = new Map<string, number>()
   const refusals = new Set<string>()
   const outside = new Set<string>()
+  const privateNamespace = "it made a namespace of its own"
   /** Refuses a run that reached outside itself. */
   const reach = (how: string): void => {
     refusals.add(how)
@@ -3048,7 +3049,9 @@ const readTrace = (
       }
       case "unshare": {
         if (!ok) return
-        if (/CLONE_NEW/.test(args[0]!)) refusals.add("it made a namespace of its own")
+        // A private namespace can read a different filesystem. Never store it, and use the
+        // same bounded recording cooldown as other commands outside the recorder's view.
+        if (/CLONE_NEW/.test(args[0]!)) reach(privateNamespace)
         // A process that stops sharing its working directory, or its descriptors, has its own from here on.
         if (/CLONE_FS/.test(args[0]!)) cells.set(pid, { path: cell.path })
         if (/CLONE_FILES/.test(args[0]!)) tables.set(pid, new Map(tableOf(pid)))
@@ -3247,7 +3250,9 @@ const readTrace = (
     sealed = false
     const unseen = marked ? /^\+\+\+ unrecorded: (.*) \+\+\+$/s.exec(rest) : null
     if (unseen !== null) {
-      refusals.add(unseen[1]!)
+      // The native recorder marks the request before the kernel returns, including clone3.
+      if (supervised && unseen[1] === privateNamespace) reach(privateNamespace)
+      else refusals.add(unseen[1]!)
       continue
     }
     const asking = marked ? /^\+\+\+ rights: (.*) \+\+\+$/s.exec(rest) : null
@@ -4022,6 +4027,24 @@ const unreadable = (name: string, state: string): string =>
  */
 const same = (now: string, held: string): boolean => now === held && !unread(held)
 
+// Reuse a single status within one measurement. A later lookup always asks again.
+const statusAt = (path: string, io: Io): NodeFs.Stats | undefined => {
+  const quietly = withoutError.get(io.lstat)
+  return quietly === undefined ? io.lstat(path) : quietly(path)
+}
+
+const failedMeasurement = (cause: unknown): string => {
+  const code = codeOf(cause)
+  return code === "ENOENT" || code === "ENOTDIR" ? absent : `!${code}`
+}
+
+const measuredAt = (path: string, io: Io, stats: NodeFs.Stats): string => {
+  if (stats.isSymbolicLink()) return `l:${io.readlink(path)}`
+  if (stats.isDirectory()) return "d"
+  if (!stats.isFile()) return `o:${stats.mode & NodeFs.constants.S_IFMT}`
+  return `f:${digestOf(path, io)}${(stats.mode & 0o111) === 0 ? "" : ":x"}`
+}
+
 /**
  * What is at a path, as one comparable text: `-` when nothing is, `d` for a
  * directory, `l:<target>` for a symbolic link, `f:<digest>` for a file (with
@@ -4035,14 +4058,10 @@ const same = (now: string, held: string): boolean => now === held && !unread(hel
  */
 export const measure = (path: string, io: Io = defaultIo): string => {
   try {
-    const stats = io.lstat(path)
-    if (stats.isSymbolicLink()) return `l:${io.readlink(path)}`
-    if (stats.isDirectory()) return "d"
-    if (!stats.isFile()) return `o:${stats.mode & NodeFs.constants.S_IFMT}`
-    return `f:${digestOf(path, io)}${(stats.mode & 0o111) === 0 ? "" : ":x"}`
+    const stats = statusAt(path, io)
+    return stats === undefined ? absent : measuredAt(path, io, stats)
   } catch (cause) {
-    const code = codeOf(cause)
-    return code === "ENOENT" || code === "ENOTDIR" ? absent : `!${code}`
+    return failedMeasurement(cause)
   }
 }
 
@@ -6636,8 +6655,8 @@ function* cheapestFirst(
 ): Iterable<Record["reads"][number]> {
   const cost = (path: string): number => {
     try {
-      const stats = io.lstat(absolute(path))
-      return stats.isFile() ? stats.size : 0
+      const stats = statusAt(absolute(path), io)
+      return stats?.isFile() ? stats.size : 0
     } catch {
       return 0
     }
@@ -6723,25 +6742,24 @@ export const remembering = (
   memory: Digests = new Map()
 ): Measuring & { readonly using: (io: Io) => (path: string) => string } => {
   const using = (io: Io) => (path: string): string => {
-    let fingerprint: string | undefined
-    try {
-      const stats = io.lstat(path)
-      if (stats.isFile() && now() - stats.ctimeMs > 2000) {
-        fingerprint = `${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.ino}:${stats.dev}:${stats.mode}`
-      }
-    } catch {
-      fingerprint = undefined
-    }
     const known = memory.get(path)
     // The last used is the last kept when there are too many to keep.
     memory.delete(path)
-    if (fingerprint !== undefined && known !== undefined && known[0] === fingerprint) {
-      memory.set(path, known)
-      return known[1]
+    try {
+      const stats = statusAt(path, io)
+      if (stats === undefined) return absent
+      if (!stats.isFile() || !(now() - stats.ctimeMs > 2000)) return measuredAt(path, io, stats)
+      const fingerprint = `${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${stats.ino}:${stats.dev}:${stats.mode}`
+      if (known !== undefined && known[0] === fingerprint) {
+        memory.set(path, known)
+        return known[1]
+      }
+      const state = measuredAt(path, io, stats)
+      memory.set(path, [fingerprint, state])
+      return state
+    } catch (cause) {
+      return failedMeasurement(cause)
     }
-    const state = measure(path, io)
-    if (fingerprint !== undefined) memory.set(path, [fingerprint, state])
-    return state
   }
   return Object.assign(using(io), { using })
 }

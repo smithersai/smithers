@@ -158,6 +158,25 @@ Setting `observe: false` on a `Shell.Test` still permits reuse based on
 declared inputs. To run all selected targets once without reuse, use
 `smthrs ci '//...' --no-cache`.
 
+### Reusing checks across workflow runs
+
+When an install must run, Smithers waits for its outputs before checking the
+dependent step's cache. A test can still hit if the installed files it read
+are unchanged. A changed input still forces a rerun.
+
+For a CI machine, a result that used `GITHUB_RUN_ID` can only answer a run
+with the same value. When those results fill the four available slots, Smithers
+keeps the most recent result independent of that variable on the same machine
+alongside the three newest run-specific results. Every candidate still goes
+through the same input and environment checks.
+
+If the recorder reports a private namespace, it cannot verify the filesystem
+view. Smithers never caches that execution. For the next
+day, misses on that declaration run without recording, just like a step
+that reached an external service. The command still runs and failures
+still fail the job. The native recorder flags the
+request before the kernel responds. A strace log only flags a successful call.
+
 ### Checking observed outputs before restoring files
 
 A recorded shell step may have read only `dist/index.d.ts` from a build

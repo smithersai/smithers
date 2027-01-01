@@ -1436,3 +1436,26 @@ describe("a job of observed steps", () => {
     }
   )
 })
+
+posixIt("runs namespace-creating steps on every miss, recording again after a day", async () => {
+  const { base, root, run, tracer, write } = await fixture()
+  const calls = Path.join(base, "calls")
+  const services = await tracer(`echo traced >> '${calls}'
+echo '100 unshare(CLONE_NEWNS) = 0' > "$out"
+exec "$@"`)
+  const check = () => run(["check"], services)
+  expect(await check()).toEqual({ check: "ran" })
+  expect(await check()).toEqual({ check: "ran" })
+  await write("input.txt", "fail")
+  expect(await check()).toEqual({ check: "failed" })
+  expect(await Fs.readFile(calls, "utf8")).toBe("traced\n")
+
+  const directory = Path.join(root, ".flows", "evidence")
+  const name = (await Fs.readdir(directory)).find((file) => file.endsWith(".outside.json"))!
+  const file = Path.join(directory, name)
+  const evidence = JSON.parse(await Fs.readFile(file, "utf8"))
+  await Fs.writeFile(file, JSON.stringify({ ...evidence, at: Date.now() - CacheEvidence.attemptMemoryMs - 1 }))
+  await write("input.txt", "pass")
+  expect(await check()).toEqual({ check: "ran" })
+  expect(await Fs.readFile(calls, "utf8")).toBe("traced\ntraced\n")
+})

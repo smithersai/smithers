@@ -1336,6 +1336,9 @@ describe("reading a trace", () => {
     // A namespace of its own, or a working directory or descriptors of its own.
     expect(read("100 unshare(CLONE_NEWUSER|CLONE_NEWNS) = 0").refusals).toEqual(["it made a namespace of its own"])
     expect(read("100 unshare(CLONE_NEWUSER) = -1 EPERM (Operation not permitted)").refusals).toEqual([])
+    expect(read("100 unshare(CLONE_NEWUSER|CLONE_NEWNS) = 0").outside).toEqual(["it made a namespace of its own"])
+    expect(read("100 unshare(CLONE_NEWUSER) = -1 EPERM (Operation not permitted)").outside).toEqual([])
+    expect(read("100 unshare(CLONE_FS|CLONE_FILES) = 0").outside).toEqual([])
     const own = read([
       "100 clone(child_stack=0x1, flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_THREAD) = 101",
       "101 unshare(CLONE_FS|CLONE_FILES) = 0",
@@ -1444,10 +1447,11 @@ describe("reading a trace", () => {
     expect(read([...lines, "100 openat(AT_FDCWD, \"/w/b\", O_RDONLY) = 0"].join("\n")).refusals)
       .toEqual(["its trace was cut short"])
     // What the supervisor could not see is why the run stores nothing.
-    expect(
-      read([...lines.slice(0, -1), "100 +++ unrecorded: it made a namespace of its own +++", lines.at(-1)].join("\n"))
-        .refusals
-    ).toEqual(["it made a namespace of its own"])
+    const marker = "100 +++ unrecorded: it made a namespace of its own +++"
+    const refusal = read([...lines.slice(0, -1), marker, lines.at(-1)].join("\n"))
+    expect(refusal.refusals).toEqual(["it made a namespace of its own"])
+    expect(refusal.outside).toEqual(refusal.refusals)
+    expect(read([...lines.slice(1, -1), marker].join("\n")).outside).toEqual([])
     // A trace strace wrote has neither line.
     expect(read(lines.slice(1, -1).join("\n")).refusals).toEqual([])
   })
@@ -1720,6 +1724,32 @@ describe("measuring", () => {
     await Fs.writeFile(Path.join(root, "c"), "")
     expect(ObservedReads.listing(root, ["c"])).toBe(both)
     expect(ObservedReads.listing(Path.join(root, "a"), [])).toBeUndefined()
+  })
+
+  it("asks for status once per measurement and checks missing paths again", async () => {
+    const root = await directory()
+    const file = Path.join(root, "appears")
+    let calls = 0
+    const io = {
+      ...ObservedReads.defaultIo,
+      lstat: (path: string) => {
+        calls++
+        return NodeFs.lstatSync(path)
+      }
+    }
+    const inspect = ObservedReads.remembering(io)
+    expect(inspect(file)).toBe("-")
+    await Fs.writeFile(file, "one")
+    expect(inspect(file)).toBe(ObservedReads.measure(file))
+    expect(inspect(root)).toBe("d")
+    expect(calls).toBe(3)
+    const denied = ObservedReads.remembering({
+      ...io,
+      lstat: () => {
+        throw Object.assign(new Error("denied"), { code: "EACCES" })
+      }
+    })
+    expect(denied(file)).toBe("!EACCES")
   })
 
   it("remembers a digest while the file's status stays the same", async () => {
