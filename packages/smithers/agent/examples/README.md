@@ -164,6 +164,19 @@ cache. Either keeps `verified` false. The process exits 0 when verified, 1 when
 not and 2 when it refuses its arguments or backend. The test rebuilds the engine
 on one database for each restart.
 
+With dependencies installed, run `node examples/41-check-evidence.ts --demo` or
+`node check.mts --demo` in a folder holding a standalone copy saved as
+`check.mts`. The demo makes one new private folder under the current directory
+and writes `a.json`, `b.json` and the SQLite state only there. It runs `main`
+four times and prints one real result line per run. The runs are a cold check
+of both files, an engine restart that reuses both, an edit that reruns only
+`b.json` and an intentional failure where a malformed `b.json` blocks
+verification. It then prints the relative paths to edit and the exact command
+that reruns the check. It refuses PostgreSQL before it creates anything, never
+overwrites a file it did not create and never deletes anything. It exits 0 when
+every run matches, including the expected failure, 1 when one does not and 2
+when it refuses the backend or an error stops it.
+
 The evidence is narrow. It covers the bytes each check read, reread after the
 check and again before the report. Only `validate` is digested, so keep the rule
 inside it. The environment names Node and the platform, not the installed

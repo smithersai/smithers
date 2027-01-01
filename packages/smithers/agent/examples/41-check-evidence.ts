@@ -1,6 +1,7 @@
 /**
  * Checks that each named file holds one JSON object, reusing results from the production step cache.
  * Run with node examples/41-check-evidence.ts <private-scratch-dir> a.json b.json
+ * or with --demo alone for a guided tour in a new folder under the current directory.
  */
 import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
 import { Action, Flow, Interpreter } from "@smthrs/flow"
@@ -8,8 +9,8 @@ import { NodeRuntime } from "@smthrs/platform-node"
 import { Effect, Exit, Layer, Schema } from "effect"
 import * as References from "effect/References"
 import { createHash, randomUUID } from "node:crypto"
-import { lstatSync, mkdirSync, readFileSync } from "node:fs"
-import { join, resolve, sep } from "node:path"
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { join, relative, resolve, sep } from "node:path"
 
 /** The whole rule, a pure function of the payload bytes. Its source text is its version. */
 const validate = (content: string) => {
@@ -84,6 +85,7 @@ const identity = (path: string, bytes: Uint8Array | undefined): ChangeRecord.Ide
 const selectsPostgres = () =>
   process.env.SMITHERS_BACKEND === "postgres" ||
   (process.env.SMITHERS_BACKEND !== "sqlite" && (process.env.SMITHERS_POSTGRES_URL ?? "").trim() !== "")
+const LOCAL_ONLY = "This example is local-only. Set SMITHERS_BACKEND=sqlite explicitly to run it"
 
 /** Engine state lives in a private scratch directory apart from the inputs and the current directory. */
 const prepare = (scratch: string, files: ReadonlyArray<string>) =>
@@ -132,9 +134,7 @@ const check = (counter: Counter, path: string) =>
 export const main = (scratch: string, files: ReadonlyArray<string>) =>
   Effect.scoped(Effect.gen(function*() {
     if (selectsPostgres()) {
-      return yield* Effect.fail(
-        new Error("This example is local-only. Set SMITHERS_BACKEND=sqlite explicitly to run it")
-      )
+      return yield* Effect.fail(new Error(LOCAL_ONLY))
     }
     const { root, paths } = yield* prepare(scratch, files)
     const { counter, flows } = makeFlows()
@@ -154,15 +154,59 @@ export const main = (scratch: string, files: ReadonlyArray<string>) =>
     return { version: record.version, verified: record.verified, bodies: counter.bodies, checks }
   }))
 
+/** Silence Effect logs for the command and the demo, so stdout carries their output and nothing else. */
+const quiet = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.runPromise(Effect.provideService(effect, References.MinimumLogLevel, "None"))
+
+/** Quotes one word for a POSIX shell, so the printed rerun command is safe to paste. */
+const quote = (word: string) => /^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`
+
+/** Four real runs of main in a new private folder here. True only when each run shows what it should. */
+const demo = async () => {
+  if (selectsPostgres()) throw new Error(LOCAL_ONLY)
+  const folder = relative(process.cwd(), mkdtempSync(join(process.cwd(), "check-evidence-demo-")))
+  const [scratch, a, b] = [join(folder, "state"), join(folder, "a.json"), join(folder, "b.json")] as const
+  writeFileSync(a, "{\"name\":\"a\"}", { flag: "wx" })
+  writeFileSync(b, "{\"port\":8080}", { flag: "wx" })
+  console.log(`Demo files and SQLite state are in ${folder}`)
+  const steps = [
+    ["1 cold check of two files", undefined, "2 passed passed true"],
+    ["2 engine restart on the same SQLite state", undefined, "0 reused reused true"],
+    ["3 after editing b.json", "{\"port\":8081}", "1 reused passed true"],
+    ["4 intentional failure, malformed b.json blocks verification", "{\"port\":", "1 reused failed false"]
+  ] as const
+  let ok = true
+  for (const [label, edit, expected] of steps) {
+    if (edit !== undefined) writeFileSync(b, edit)
+    const { bodies, checks, verified } = await quiet(main(scratch, [a, b]))
+    const matches = [bodies, ...checks.map(({ status }) => status), verified].join(" ") === expected
+    ok &&= matches
+    const results = checks.map(({ finding, status }, index) =>
+      `${index === 0 ? "a.json" : "b.json"} ${status}${status === "failed" ? ` (${finding})` : ""}`
+    )
+    const note = matches ? "" : `, unexpected, wanted ${expected}`
+    console.log(`${label}: ${results.join(", ")}, ran ${bodies} of ${checks.length}, verified ${verified}${note}`)
+  }
+  const script = relative(process.cwd(), import.meta.filename)
+  console.log(ok ? `Demo OK. Edit ${a} or ${b} and rerun the same check with` : "Demo FAILED. Rerun the check with")
+  console.log(["node", script.startsWith("-") ? `./${script}` : script, scratch, a, b].map(quote).join(" "))
+  return ok
+}
+
 if (import.meta.main) {
   const [scratch = "", ...files] = process.argv.slice(2)
-  // Silence Effect logs for the command only, so stdout carries the JSON report and nothing else.
-  const program = Effect.provideService(main(scratch, files), References.MinimumLogLevel, "None")
-  await Effect.runPromise(program).then((report) => {
-    console.log(JSON.stringify(report, null, 2))
-    process.exitCode = report.verified ? 0 : 1
-  }, (error: unknown) => {
+  const refuse = (error: unknown) => {
     console.error(error instanceof Error ? error.message : error)
     process.exitCode = 2
-  })
+  }
+  if (scratch === "--demo" && files.length === 0) {
+    await demo().then((ok) => {
+      process.exitCode = ok ? 0 : 1
+    }, refuse)
+  } else {
+    await quiet(main(scratch, files)).then((report) => {
+      console.log(JSON.stringify(report, null, 2))
+      process.exitCode = report.verified ? 0 : 1
+    }, refuse)
+  }
 }

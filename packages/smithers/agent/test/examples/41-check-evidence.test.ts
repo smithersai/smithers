@@ -1,9 +1,20 @@
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { spawnSync } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll } from "vitest"
 import { main } from "../../examples/41-check-evidence.ts"
@@ -158,6 +169,49 @@ it("prints only the JSON report to stdout and keeps refusals on stderr", () => {
   expect(refused.stderr).toContain("Pass a scratch directory")
 }, 120_000)
 
+// From an empty folder the demo writes only inside one new private folder and prints a rerun command that works.
+it("runs the demo in a new private folder and reruns it from the printed paths", () => {
+  const cwd = join(directory, "demo")
+  mkdirSync(cwd)
+  const first = cli(cwd, ["--demo"])
+  expect(first.status).toBe(0)
+  const [folder = ""] = readdirSync(cwd)
+  expect(readdirSync(cwd)).toEqual([folder])
+  expect(folder).toMatch(/^check-evidence-demo-/)
+  expect(readdirSync(join(cwd, folder)).sort()).toEqual(["a.json", "b.json", "state"])
+  if (process.platform !== "win32") expect(statSync(join(cwd, folder)).mode & 0o077).toBe(0)
+
+  const a = join(folder, "a.json")
+  const b = join(folder, "b.json")
+  const args = [join(folder, "state"), a, b]
+  const lines = first.stdout.trimEnd().split("\n")
+  expect(lines.slice(0, -1)).toEqual([
+    `Demo files and SQLite state are in ${folder}`,
+    "1 cold check of two files: a.json passed, b.json passed, ran 2 of 2, verified true",
+    "2 engine restart on the same SQLite state: a.json reused, b.json reused, ran 0 of 2, verified true",
+    "3 after editing b.json: a.json reused, b.json passed, ran 1 of 2, verified true",
+    "4 intentional failure, malformed b.json blocks verification: a.json reused, b.json failed (Not valid JSON), ran 1 of 2, verified false",
+    `Demo OK. Edit ${a} or ${b} and rerun the same check with`
+  ])
+  // The script path is relative to the real current directory and quoted only when it needs it.
+  const script = relative(realpathSync(cwd), realpathSync(example))
+  expect([`node ${script} ${args.join(" ")}`, `node '${script}' ${args.join(" ")}`]).toContain(lines.at(-1))
+
+  // A second demo gets its own folder and leaves the first one as it was.
+  expect(cli(cwd, ["--demo"]).status).toBe(0)
+  expect(readdirSync(cwd)).toHaveLength(2)
+  expect(readFileSync(join(cwd, b), "utf8")).toBe("{\"port\":")
+
+  // The printed paths reach the same engine state, so a.json is reused and the cached failure stays a failure.
+  const rerun = cli(cwd, args)
+  expect(rerun.status).toBe(1)
+  expect(JSON.parse(rerun.stdout)).toMatchObject({
+    verified: false,
+    bodies: 0,
+    checks: [{ status: "reused", ran: 0 }, { status: "failed", ran: 0 }]
+  })
+}, 120_000)
+
 // The harmless backend setting alone, with no connection URL, must stop the command before it creates any state.
 it("refuses a PostgreSQL backend before creating state", () => {
   const cwd = join(directory, "offline")
@@ -169,4 +223,11 @@ it("refuses a PostgreSQL backend before creating state", () => {
   expect(refused.stdout).toBe("")
   expect(refused.stderr).toContain("SMITHERS_BACKEND=sqlite")
   expect(existsSync(scratch)).toBe(false)
+
+  // The demo refuses the same way before it makes its folder.
+  const demo = cli(cwd, ["--demo"], "postgres")
+  expect(demo.status).toBe(2)
+  expect(demo.stdout).toBe("")
+  expect(demo.stderr).toContain("SMITHERS_BACKEND=sqlite")
+  expect(readdirSync(cwd)).toEqual([])
 }, 120_000)
