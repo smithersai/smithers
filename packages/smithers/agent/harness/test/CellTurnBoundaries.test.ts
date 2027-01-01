@@ -1347,7 +1347,7 @@ describe("CellTurn steering boundaries", () => {
      * at the boundary after the second cell. The window is the one `Agent`
      * builds in code mode: the teaching, the host's prefix, then the task.
      */
-    const switched = async (from: string, to: string, refresh: boolean) => {
+    const switched = async (from: string, to: string, refresh: boolean, changed = false) => {
       const model = ScriptedModel.make([
         emits(`console.log("cell one")`),
         emits(`console.log("cell two")`),
@@ -1364,6 +1364,9 @@ describe("CellTurn steering boundaries", () => {
           seatChanges: [{ _tag: "SeatChange", delivery: "steer", admittedAt: 1, seat: `openai:${to}` }]
         }
       })
+      // The changed case starts from a catalog holding a flow every refresh
+      // drops, with a locale fact the re-teaching must carry along once.
+      const initial = changed ? [...workspace, descriptor("prior-extra")] : workspace
       const contextWindow = CellTurn.teach(
         ContextWindow.make({
           modelId: from,
@@ -1372,14 +1375,15 @@ describe("CellTurn steering boundaries", () => {
             { kind: "instructions", zone: "prefix", content: [ModelRequest.Message.user("Fix the failing test.")] }
           ]
         }),
-        workspace,
-        undefined,
+        initial,
+        changed ? { locale: "C.UTF-8" } : undefined,
         undefined,
         "code"
       )
+      if (changed) expect(contractsIn(ContextWindow.render(contextWindow))[0]).toContain("prior-extra")
       const { failure } = await collect({
         state: state({ seat: `openai:${from}`, contextWindow, maxFrames: 6 }),
-        flows: workspace,
+        flows: initial,
         profile: "code",
         refreshFlows: refresh ? Effect.succeed(workspace) : undefined
       }, { engine: ScriptedEngine.make(model.model).layer, steering })
@@ -1420,6 +1424,21 @@ describe("CellTurn steering boundaries", () => {
         expect(requests.map(contractsIn)).toEqual([[generic], [generic], [lesson], [lesson]])
       }
     )
+
+    it("drops a flow the refreshed catalog removed and keeps one locale fact across the switch", async () => {
+      const requests = await switched(lessonModel, genericModel, true, true)
+      const lesson = contractFor(lessonModel)
+      const generic = contractFor(genericModel)
+      // Every frame, the first generic request and the next included, teaches
+      // one contract for the current model listing only the refreshed catalog.
+      expect(requests.map(contractsIn)).toEqual([[lesson], [lesson], [generic], [generic]])
+      for (const request of requests) {
+        const system = request.system.map((part) => part.text)
+        expect(system.join("\n")).not.toContain("prior-extra")
+        expect(shown(request)).not.toContain("prior-extra")
+        expect(system.filter((text) => text.includes("Locale: C.UTF-8"))).toHaveLength(1)
+      }
+    })
   })
 
   it("tells the model a cell held by a person's message did not run", async () => {

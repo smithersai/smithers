@@ -156,6 +156,38 @@ describe("CodingAgent", () => {
     expect(answers).toEqual(["finished", "finished"])
   })
 
+  it("fails a single unfinished frame as a typed harness error and replays it without asking again", async () => {
+    const oneFrame = (script: ScriptedModel.Script) =>
+      reviewer.layer.pipe(
+        Layer.provideMerge(CodingAgent.layerHost({ maxFrames: 1 })),
+        Layer.provideMerge(services(script))
+      )
+    let calls = 0
+    const run = Effect.flip(reviewer.run("Wait for the value.", { executionId: "one-frame" }))
+    const failures = await Effect.runPromise(
+      Effect.all([run, run]).pipe(Effect.provide(oneFrame(() => {
+        calls++
+        return { name: "poll", text: "```cell\nconsole.log(7)\n```" }
+      })))
+    )
+    expect(calls).toBe(1)
+    for (const failure of failures) {
+      expect(failure).not.toBeInstanceOf(Schema.SchemaError)
+      // Error fields are non-enumerable, so read each one as a property. The
+      // message substring holds for either "1 frame" or "1 frames".
+      expect(failure).toHaveProperty("_tag", "/harness/HarnessError")
+      expect(failure).toHaveProperty("code", "model_failed")
+      expect(failure).toHaveProperty(
+        "message",
+        expect.stringContaining("ended without a completed answer after 1 frame")
+      )
+    }
+    const answer = await Effect.runPromise(
+      reviewer.run("Answer now.").pipe(Effect.provide(oneFrame(() => reply("done"))))
+    )
+    expect(answer).toBe("done")
+  })
+
   it("keeps prompt size flat across identical cells", async () => {
     const counter = CodingAgent.make("fixture/count", { seat: "reviewer" })
     const sizes = async (options: Partial<AgentAction.Host>) => {
