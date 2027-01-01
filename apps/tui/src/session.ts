@@ -665,10 +665,7 @@ export const busy = (pid: number): string =>
   `That conversation is open in another Smithers process (pid ${pid}). Wait for it to finish`
 
 /** A new conversation's first record was refused, so none of the conversation is saved. */
-export class Unsaved extends Data.TaggedError("SessionUnsaved")<{
-  readonly message: string
-  readonly cause: unknown
-}> {}
+export class Unsaved extends Data.TaggedError("SessionUnsaved")<{ readonly cause: unknown }> {}
 
 /** The writer of a conversation this process has open, with its mark. */
 export interface Marked extends Writer {
@@ -698,7 +695,7 @@ export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Ma
         writer.append(record)
       } catch (error) {
         release?.()
-        lost = new Unsaved({ message: error instanceof Error ? error.message : String(error), cause: error })
+        lost = new Unsaved({ cause: error })
         throw lost
       }
     },
@@ -732,8 +729,9 @@ export const guarded = (writer: Writer, report: (failure: WriteFailed) => void):
         if (failing && existsSync(writer.file)) repairTail(writer.file)
         writer.append(record)
         failing = false
-      } catch (error) {
-        lost = error instanceof Unsaved
+      } catch (thrown) {
+        lost = thrown instanceof Unsaved
+        const error = thrown instanceof Unsaved ? thrown.cause : thrown
         if (!failing) {
           report({
             _tag: "SessionWriteFailed",

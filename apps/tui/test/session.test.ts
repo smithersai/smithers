@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { inspect } from "node:util"
+import * as Failures from "../src/failures.ts"
 import * as Flows from "../src/flows.ts"
 import * as Dispatch from "../src/key-dispatch.ts"
 import * as Panels from "../src/panels.ts"
@@ -1267,6 +1268,31 @@ describe("a conversation open in one process", () => {
     expect(readFileSync(next.file, "utf8")).toBe(torn)
     expect(beside(next.file)).toEqual([])
     expect(failures).toEqual([expect.objectContaining({ file: next.file, lost: true })])
+  })
+
+  it("reports the disk's own error for a refused first record as lost, and never shows it to a person", () => {
+    const disk = new Error("ENOSPC: no space left on device")
+    const { file } = Session.create("/work/marked-full")
+    const next = Session.markedWriter({
+      file,
+      append: () => {
+        throw disk
+      }
+    }, "terminal")
+    const failures: Array<Session.WriteFailed> = []
+    Session.guarded(next, (failure) => failures.push(failure)).append({ type: "user", at: 1, text: "First" })
+    expect(failures).toEqual([{ _tag: "SessionWriteFailed", file, message: disk.message, lost: true }])
+    expect(Failures.present("resume", failures[0]!).sentence).not.toContain("ENOSPC")
+
+    // Every later record is refused with the same original error.
+    let thrown: unknown
+    try {
+      next.append({ type: "user", at: 2, text: "Second" })
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeInstanceOf(Session.Unsaved)
+    expect((thrown as Session.Unsaved).cause).toBe(disk)
   })
 
   it("belongs to one terminal while its turn runs, and that turn settles once", () => {
