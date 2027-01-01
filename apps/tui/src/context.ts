@@ -32,6 +32,8 @@ export type Entry =
     readonly steering?: string
     /** The shorter steering said with `brief`. */
     readonly briefSteering?: string
+    /** Whether stopped turns older than this one are left out, which the host says just before it. */
+    readonly stopsOmitted?: boolean
   }
   | { readonly kind: "shell"; readonly text: string }
   | { readonly kind: "undo"; readonly paths: ReadonlyArray<string> }
@@ -144,6 +146,10 @@ export const files = (cwd: string): string | undefined => {
 /** `value` as data, every "<" escaped so it cannot close the block. */
 const untrusted = (value: string): string => `<untrusted-data>\n${value.replaceAll("<", "&lt;")}\n</untrusted-data>`
 
+/** The host's notice before an exchange that older stopped turns are left out, or nothing. */
+const stopsNotice = (entry: Extract<Entry, { kind: "exchange" }>): string =>
+  entry.stopsOmitted === true ? "[Earlier stopped requests are omitted.]\n" : ""
+
 /** What the user said in an exchange: the request, then what they steered into its stopped run. */
 const userHalf = (entry: Extract<Entry, { kind: "exchange" }>): string =>
   (entry.steering ?? "") === "" ? entry.user : `${entry.user}\n${entry.steering}`
@@ -154,7 +160,7 @@ const answerHalf = (entry: Extract<Entry, { kind: "exchange" }>): string =>
 
 const text = (entry: Entry): string =>
   entry.kind === "exchange"
-    ? `User: ${userHalf(entry)}\nYou answered: ${answerHalf(entry)}`
+    ? `${stopsNotice(entry)}User: ${userHalf(entry)}\nYou answered: ${answerHalf(entry)}`
     : entry.kind === "undo"
     ? `User reverted earlier edits to: ${entry.paths.join(", ")}. Re-read them before editing.`
     : `User ran a shell command:\n${entry.text}`
@@ -248,7 +254,7 @@ const tail = (output: string, room: number): { readonly entry: Entry; readonly t
 const measure = (entry: Entry, room: number): number => {
   const most = room * 4
   if (entry.kind === "exchange") {
-    const user = userHalf(entry)
+    const user = stopsNotice(entry) + userHalf(entry)
     return user.length + entry.answer.length > most ? Infinity : cost(user) + cost(answerHalf(entry)) + framing
   }
   if (entry.kind === "shell") return entry.text.length > most ? Infinity : cost(note(entry))
@@ -371,7 +377,7 @@ export const dialogue = (history: ReadonlyArray<Entry>, prompt: string, contextW
   let notes = shown.length === history.length ? "" : reverted && shown.length > 0 ? revertedOmission : omission
   for (const entry of shown) {
     if (entry.kind === "exchange") {
-      exchanges.push({ user: notes + userHalf(entry), answer: answerHalf(entry) })
+      exchanges.push({ user: notes + stopsNotice(entry) + userHalf(entry), answer: answerHalf(entry) })
       notes = ""
     } else {
       notes += note(entry)

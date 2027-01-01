@@ -75,9 +75,9 @@ const inWorker = (tabs: ReadonlyArray<Tab>): Steps => {
 /** A stopped turn as the turns after it are told it: before the entry at `at` of their history. */
 interface Stopped {
   at: number
-  entry: Context.Entry
+  entry: Extract<Context.Entry, { kind: "exchange" }>
   /** What it says once a later turn answers, for a plugin whose old code and output go then. */
-  stale: Context.Entry | undefined
+  stale: Extract<Context.Entry, { kind: "exchange" }> | undefined
 }
 
 /**
@@ -148,14 +148,15 @@ const stop = (
  * The last turns that were stopped, killed or failed, latest first, each told with its steps and
  * placed `at` the number of the `answered` entries `Session.restore` made of `records` before it.
  * Places count from the end: `/compact` drops the oldest entries, and a stopped turn older than
- * what it dropped goes with them. Only the turns told are replayed, each on its own.
+ * what it dropped goes with them. Only the turns told are replayed, each on its own;
+ * `omitted` is the place of the latest one not told, if any, whose steps stay unread.
  */
 const unanswered = (
   records: ReadonlyArray<Session.Record>,
   answered: number,
   plugin: Host.Host["plugin"],
   stepsOf: Steps
-): Array<Stopped> => {
+): { readonly told: Array<Stopped>; readonly omitted: number | undefined } => {
   const told: Array<Stopped> = []
   let later = 0
   let outdated = false
@@ -163,7 +164,7 @@ const unanswered = (
   let end = records.length
   // As in `Session.restore`, a `!cmd` result it refuses makes no entry.
   const refused = Session.unpaired(records)
-  for (let start = records.length - 1; start >= 0 && told.length < retold; start--) {
+  for (let start = records.length - 1; start >= 0; start--) {
     const record = records[start]!
     if (entered(record) && !refused.has(record)) later++
     if (record.type === "outcome") {
@@ -173,13 +174,14 @@ const unanswered = (
     if (record.type !== "user" || record.steered === true) continue
     if (outcome !== undefined && outcome._tag !== "done") {
       if (later > answered) break
+      if (told.length === retold) return { told, omitted: answered - later }
       const turn = stepsOf(records.slice(start, end))
       told.push(stop(turn, record.text, outcome.message, answered - later, outdated, plugin))
     }
     outcome = undefined
     end = start
   }
-  return told
+  return { told, omitted: undefined }
 }
 
 /**
@@ -188,7 +190,9 @@ const unanswered = (
  * or after every restored entry, ahead of anything added since. Once an answer follows a code or
  * workspace turn, it keeps its task, steering and errors, not its old code and output.
  * `compacted(dropped)` follows a `/compact` that removed the `dropped` oldest entries: each turn
- * moves with them, and one goes with the entry that followed it. Only the turns told are kept.
+ * moves with them, and one goes with the entry that followed it. Only the turns told are kept,
+ * and the place of the latest one before them: until `/compact` drops it, the oldest told is marked
+ * `stopsOmitted`.
  */
 const retelling = (
   records: ReadonlyArray<Session.Record>,
@@ -196,7 +200,7 @@ const retelling = (
   plugin: Host.Host["plugin"],
   stepsOf: Steps
 ) => {
-  let turns = unanswered(records, answered, plugin, stepsOf)
+  let { told: turns, omitted } = unanswered(records, answered, plugin, stepsOf)
   const tell = (entries: Array<Context.Entry>): Array<Context.Entry> => {
     if (turns.length === 0) return entries
     const answer = entries.findLastIndex((entry) => entry.kind === "exchange")
@@ -207,13 +211,16 @@ const retelling = (
         turn.entry = turn.stale
         turn.stale = undefined
       }
-      history.splice(turn.at, 0, turn.entry)
+      // Marked on a copy, so the mark goes once `/compact` drops the omitted turn's place.
+      const marked = omitted !== undefined && turn === turns.at(-1)
+      history.splice(turn.at, 0, marked ? { ...turn.entry, stopsOmitted: true } : turn.entry)
     }
     return history
   }
   const compacted = (dropped: number) => {
     turns = turns.filter((turn) => turn.at >= dropped)
     for (const turn of turns) turn.at -= dropped
+    if (omitted !== undefined) omitted = omitted < dropped ? undefined : omitted - dropped
   }
   /**
    * A live turn that just stopped or failed, told from now on as a restart tells it: from its saved
@@ -226,7 +233,9 @@ const retelling = (
     const outcome = turn.find((record) => record.type === "outcome")
     if (prompt?.type !== "user" || prompt.steered === true || outcome?.type !== "outcome") return
     if (outcome !== turn.at(-1) || outcome.outcome._tag === "done") return
-    turns = [stop(stepsOf(turn), prompt.text, outcome.outcome.message, at, false, plugin), ...turns].slice(0, retold)
+    const stops = [stop(stepsOf(turn), prompt.text, outcome.outcome.message, at, false, plugin), ...turns]
+    omitted = stops[retold]?.at ?? omitted
+    turns = stops.slice(0, retold)
   }
   return { tell, compacted, stopped }
 }

@@ -463,7 +463,7 @@ repository root down, or the working directory alone outside a repository,
 after `~/.smithers/agent/AGENTS.md`), and the conversation so far. A judged
 worker leaves out each instruction chunk Jev is at least 90% sure its request does
 not need; the coordinator sees every file whole.
-The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation, in print mode or the terminal, restores completed exchanges and, in their places, the last three turns that were stopped, failed or interrupted, with their steering and steps. It does not reissue an interrupted command. In the terminal, the next request includes a stopped or failed turn immediately, even without a restart.
+The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation, in print mode or the terminal, restores completed exchanges and, in their places, the last three turns that were stopped, failed or interrupted, with their steering and steps, and a short notice when earlier ones are omitted. It does not reissue an interrupted command. In the terminal, the next request includes a stopped or failed turn immediately, even without a restart.
 
 When `--continue` restores an unfinished turn, Code Mode sends the last cell
 and its output. With `--plugin workspace` it sends the last two. After a later

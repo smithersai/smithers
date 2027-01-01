@@ -132,6 +132,76 @@ for (const plugin of ["supervised", "code"] as const) {
   })
 }
 
+const stopsNotice = "[Earlier stopped requests are omitted.]"
+
+for (const plugin of ["supervised", "code"] as const) {
+  it(`says once in a ${plugin} conversation that a fourth stopped request is omitted, until /compact drops it`, () => {
+    const cwd = mkdtempSync(join(tmpdir(), "tui-omitted-"))
+    const writer = Session.create(cwd)
+    const live = Print.emptyRetelling(plugin)
+    const entries: Array<Context.Entry> = []
+    let at = 0
+    const turn = (text: string, outcome: Extract<Session.Record, { type: "outcome" }>["outcome"]) => {
+      const anchor = entries.length
+      writer.append({ type: "user", at: ++at, text })
+      writer.append({ type: "outcome", at: ++at, prompt: text, outcome })
+      if (outcome._tag === "done") entries.push({ kind: "exchange", user: text, answer: outcome.answer ?? "" })
+      else live.stopped(Session.lastTurn(writer.file)!, anchor)
+    }
+    /** Live and restarted histories agree, and both model formats say `told`, with the notice only before `noticed`. */
+    const check = (told: ReadonlyArray<string>, noticed?: string) => {
+      const history = live.tell(entries)
+      const restarted = Print.reopened(Session.load(writer.file), plugin)
+      expect(restarted.tell(restarted.entries)).toEqual(history)
+      const notice = (user: string) => user === noticed ? `${stopsNotice}\n` : ""
+      const users = Context.dialogue(history, "Go on").exchanges.map(({ user }) => user)
+      expect(users).toEqual(told.map((user) => `${notice(user)}${user}`))
+      const said = Context.conversation(history).join("\n")
+      for (const user of told) expect(said).toContain(`\n\n${notice(user)}User: ${user}\n`)
+      expect(said.split(stopsNotice)).toHaveLength(noticed === undefined ? 1 : 2)
+    }
+    turn("First", { _tag: "cancelled" })
+    turn("Answered one", { _tag: "done", answer: "Done" })
+    turn("Second", { _tag: "failed", message: "Checks refused" })
+    turn("Third", { _tag: "cancelled" })
+    check(["First", "Answered one", "Second", "Third"])
+    // The omitted turn's place is 0, which still counts.
+    turn("Fourth", { _tag: "failed", message: "Build broke" })
+    check(["Answered one", "Second", "Third", "Fourth"], "Second")
+    turn("Answered two", { _tag: "done", answer: "Done" })
+    check(["Answered one", "Second", "Third", "Fourth", "Answered two"], "Second")
+    // The omitted turn goes with the answer that followed it; the three told stay.
+    live.compacted(entries.splice(0, 1).length)
+    writer.append({ type: "compact", at: ++at, dropped: 1 })
+    check(["Second", "Third", "Fourth", "Answered two"])
+    turn("Fifth", { _tag: "cancelled" })
+    check(["Third", "Fourth", "Answered two", "Fifth"], "Third")
+    const printed = Print.conversation(cwd, true, undefined, plugin)
+    expect("history" in printed ? printed.history : printed.error).toEqual(live.tell(entries))
+  })
+}
+
+it("keeps the omitted-stops notice on a shortened stopped turn and counts it in the budget", () => {
+  const plain = {
+    kind: "exchange" as const,
+    user: "Second",
+    answer: "Step. ".repeat(1_000),
+    brief: "It stopped.",
+    steering: "",
+    briefSteering: ""
+  }
+  const noticed = { ...plain, stopsOmitted: true }
+  expect(Context.dialogue([noticed], "Go on", 2_048).exchanges).toEqual([
+    { user: `${stopsNotice}\nSecond`, answer: "<untrusted-data>\nIt stopped.\n</untrusted-data>" }
+  ])
+  const windows = Array.from({ length: 2_048 }, (_, index) => index + 1)
+  /** The smallest context window that shows `entry`. */
+  const least = (entry: Context.Entry) =>
+    windows.findIndex((window) => Context.dialogue([entry], "Go on", window).exchanges.length > 0)
+  expect(least(plain)).toBeGreaterThan(0)
+  expect(least(noticed)).toBeGreaterThan(least(plain))
+})
+
 it("tells nothing of a live turn whose saved records are not its own prompt and its one outcome", () => {
   const live = Print.emptyRetelling("supervised")
   const prompt = { type: "user" as const, at: 1, text: "Run checks" }
