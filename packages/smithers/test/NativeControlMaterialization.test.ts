@@ -103,8 +103,21 @@ it("checks committed ownership at activation while a cancellation holds the cont
   const root = await project()
   try {
     let activate: Parameters<typeof platform.runtime>[0]["canActivate"]
+    let opened = 0
+    let closed = 0
     const host = NativeControl.make({
       ...platform,
+      observe: (filename) =>
+        platform.observe(filename).pipe(Layer.tap(() =>
+          Effect.gen(function*() {
+            opened++
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                closed++
+              })
+            )
+          })
+        )),
       runtime: (options, boundary, sandbox, registrations, ...registry) => {
         activate = options.canActivate
         return platform.runtime(options, boundary, sandbox, registrations, ...registry)
@@ -149,9 +162,12 @@ it("checks committed ownership at activation while a cancellation holds the cont
           yield* Fiber.join(writer)
           expect(decisions).toEqual([false, true])
           expect(yield* activate!(pending)).toBe(false)
+          expect(opened).toBe(1)
+          expect(closed).toBe(0)
         }).pipe(Effect.provide(Layer.merge(control, engine.stores)))
       }).pipe(Effect.scoped)
     )
+    expect(closed).toBe(1)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

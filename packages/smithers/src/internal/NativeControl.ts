@@ -2068,13 +2068,21 @@ export const make = (
         // nor its release-grant lookup may queue on the control writer. Use a
         // scoped reader of the same committed control state for both. Keep the
         // native reads inside the activation transaction and the policy intact.
-        const reader = yield* Layer.build(observeControl(
+        const observations = observeControl(
           controlFiles.get(engine.host) ?? options.databases?.control ?? databasePath(stateRoot)
-        ))
-        activationAdmission = affinity(
-          Context.get(reader, RunStore.RunStore),
-          releasePolicy(Context.get(reader, Journal.Journal))
         )
+        // A replay can finish without activating a single row. Share one
+        // reader in the host scope once needed. Never cache a failed open
+        // or a decision, since ownership can change between activations.
+        const reader = yield* Layer.buildWithScope(observations, yield* Scope.Scope).pipe(
+          Effect.cachedWithTTL((exit) => exit._tag === "Success" ? "Infinity" : 0)
+        )
+        activationAdmission = (runId) =>
+          Effect.flatMap(reader, (services) =>
+            affinity(
+              Context.get(services, RunStore.RunStore),
+              releasePolicy(Context.get(services, Journal.Journal))
+            )(runId))
         admission = (runId) =>
           routing.canExecute(workspaceRoot, runId).pipe(
             Effect.flatMap((allowed) => allowed ? controlAffinity(runId) : Effect.succeed(false)),

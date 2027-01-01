@@ -949,39 +949,48 @@ describe("NodeControl.layer", () => {
     }
   }, 120_000)
 
-  it("shares one control writer and opens one read-only activation connection", async () => {
-    const project = await mkdtemp(join(tmpdir(), "flows-cli-single-control-db-"))
-    const filename = NodeControl.databasePath(project)
-    const writers = vi.spyOn(NodeControl.platform, "database")
-    const readers = vi.spyOn(NodeControl.platform, "observe")
-    try {
-      const handles = await Effect.runPromise(
-        Effect.gen(function*() {
-          yield* ControlService.Control
-          yield* MemoryStore.MemoryStore
-          return process.platform === "win32" ? undefined : openHandles(filename)
-        }).pipe(
-          Effect.provide(NodeControl.layer({ root: project, evaluator: ScriptedJudge.layer })),
-          Effect.scoped,
-          Effect.orDie
+  it.each(["local", "replay"] as const)(
+    "shares one control writer and opens only needed readers (%s)",
+    async (mode) => {
+      const project = await mkdtemp(join(tmpdir(), "flows-cli-single-control-db-"))
+      const filename = NodeControl.databasePath(project)
+      const writers = vi.spyOn(NodeControl.platform, "database")
+      const readers = vi.spyOn(NodeControl.platform, "observe")
+      try {
+        const handles = await Effect.runPromise(
+          Effect.gen(function*() {
+            yield* ControlService.Control
+            yield* MemoryStore.MemoryStore
+            return process.platform === "win32" ? undefined : openHandles(filename)
+          }).pipe(
+            Effect.provide(NodeControl.layer({
+              root: project,
+              evaluator: ScriptedJudge.layer,
+              ...(mode === "replay" ? { replayOnly: ReplayOnly.layer(() => Effect.void) } : {})
+            })),
+            Effect.scoped,
+            Effect.orDie
+          )
         )
-      )
 
-      // Activation reads committed ownership while cancellation can hold the
-      // writer. Control and memory must still share that single writer.
-      expect(writers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
-      expect(readers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
-      // Also check the live SQLite handles where descriptors can be enumerated.
-      if (process.platform !== "win32") {
-        expect(handles).toBe(2)
-        expect(openHandles(filename)).toBe(0)
+        // Activation reads committed ownership while cancellation can hold the
+        // writer. Control and memory must still share that single writer.
+        expect(writers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
+        expect(readers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
+        // Local startup activates memory maintenance. A fresh replay starts
+        // no maintenance work, so declaring the layer must not open a reader.
+        if (process.platform !== "win32") {
+          expect(handles).toBe(mode === "local" ? 2 : 1)
+          expect(openHandles(filename)).toBe(0)
+        }
+      } finally {
+        readers.mockRestore()
+        writers.mockRestore()
+        await rm(project, { recursive: true, force: true })
       }
-    } finally {
-      readers.mockRestore()
-      writers.mockRestore()
-      await rm(project, { recursive: true, force: true })
-    }
-  }, 60_000)
+    },
+    60_000
+  )
 
   it("does not own an executor when the command targets a remote", async () => {
     const ownsExecutor = await Effect.runPromise(
