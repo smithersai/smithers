@@ -1912,9 +1912,17 @@ export function App(props: AppProps) {
           setStatus("Nothing to compact")
           return true
         }
+        // A reopened conversation drops by this count, so the file must hold the same entries as the screen.
+        if (writer.current.hasGap()) {
+          setStatus("Reopen this conversation before using /compact. Some of it was not saved", "warning")
+          return true
+        }
+        if (!writer.current.append({ type: "compact", at: Date.now(), dropped })) {
+          setStatus("Nothing was dropped because /compact could not be saved. Try again once storage works", "danger")
+          return true
+        }
         // The stopped turns told in their places move with it; one whose next entry went goes too.
         retold.current.compacted(entries.current.splice(0, dropped).length)
-        writer.current.append({ type: "compact", at: Date.now(), dropped })
         setStatus(`Dropped the ${dropped} oldest context entries`)
         return true
       }

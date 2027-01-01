@@ -786,21 +786,35 @@ export interface WriteFailed {
 }
 
 /**
+ * Records that decide which entries a reopened context holds. While the file lacks one,
+ * a saved `compact` count may drop a different entry there than it drops on screen.
+ */
+const contextRecordTypes = new Set<Record["type"]>(["user", "outcome", "shell-start", "shell", "undo"])
+
+/**
  * `writer`, whose appends never throw: a turn, shell or undo settles on screen
  * even when its record cannot be saved. `report` hears the first failure of
  * each run of failures; a write that succeeds again ends the run. After
  * `Unsaved` the file is left alone, because this process does not hold it. A
  * failed write's torn record is repaired only while the writer may change the file.
  * `append` returns whether its own record was saved, since `report` hears only the first refusal.
+ * `hasGap` stays true once a record the context depends on was refused, even after later writes succeed.
+ * A refused `compact` leaves no gap, because its caller then drops nothing.
  */
 export const guarded = (
   writer: Writer,
   report: (failure: WriteFailed) => void
-): { readonly file: string; readonly append: (record: Record) => boolean } => {
+): {
+  readonly file: string
+  readonly append: (record: Record) => boolean
+  readonly hasGap: () => boolean
+} => {
   let failing = false
   let lost = false
+  let gap = false
   return {
     file: writer.file,
+    hasGap: () => gap,
     append: (record) => {
       if (lost) return false
       try {
@@ -810,6 +824,7 @@ export const guarded = (
         return true
       } catch (thrown) {
         lost = thrown instanceof Unsaved
+        gap ||= lost || contextRecordTypes.has(record.type)
         const error = thrown instanceof Unsaved ? thrown.cause : thrown
         if (!failing) {
           report({

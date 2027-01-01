@@ -1,13 +1,14 @@
 import { testRender } from "@opentui/react/test-utils"
 import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
-import { afterEach, beforeEach, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
 import { act } from "react"
 import { App } from "../src/app.tsx"
+import * as Context from "../src/context.ts"
 import type * as Host from "../src/host.ts"
 import type { Model } from "../src/models.ts"
 import * as Session from "../src/session.ts"
@@ -120,6 +121,7 @@ afterEach(async () => {
       setup?.renderer.destroy()
     })
   } finally {
+    mock.restore()
     setup = undefined
     if (previousRoot === undefined) delete process.env.SMITHERS_TUI_SESSION_DIR
     else process.env.SMITHERS_TUI_SESSION_DIR = previousRoot
@@ -178,6 +180,89 @@ test("model changes leave the running input unchanged and apply to the next queu
     { kind: "exchange", user: "First request", answer: "First answer" }
   ])
 })
+
+/** Closes the app and opens the same saved conversation again. */
+const reopen = async () => {
+  await act(async () => {
+    setup!.renderer.destroy()
+    await setImmediate()
+  })
+  await mount()
+}
+
+test(
+  "/compact refuses after an answer was not saved, and works once the conversation is reopened",
+  async () => {
+    // The count is fixed because these turns report no token usage.
+    const compactable = spyOn(Context, "compactable").mockReturnValue(3)
+    await mount()
+    await command("Unsaved request")
+    chmodSync(saved.file, 0o444)
+    await finish(0, "Unsaved answer")
+    chmodSync(saved.file, 0o600)
+    await command("Saved request")
+    await finish(1, "Saved answer")
+    await command("/compact")
+    expect(frame()).toContain("Reopen this conversation")
+    expect(records().filter((record) => record.type === "compact")).toEqual([])
+    await command("Check live context")
+    expect(turns[2]!.input.history).toEqual([
+      { kind: "exchange", user: "Old question", answer: "Old answer" },
+      { kind: "exchange", user: "Recent question", answer: "Recent answer" },
+      { kind: "exchange", user: "Unsaved request", answer: "Unsaved answer" },
+      { kind: "exchange", user: "Saved request", answer: "Saved answer" }
+    ])
+    await finish(2, "Live answer")
+
+    await reopen()
+    compactable.mockReturnValue(2)
+    await command("/compact")
+    expect(records().filter((record) => record.type === "compact")).toMatchObject([{ dropped: 2 }])
+    await command("Check reopened context")
+    const answers = turns[3]!.input.history.flatMap((entry) => entry.kind === "exchange" ? [entry.answer] : [])
+    expect(answers).toContain("Saved answer")
+    expect(answers).toContain("Live answer")
+    expect(answers).not.toContain("Old answer")
+    expect(answers).not.toContain("Recent answer")
+  },
+  30_000
+)
+
+test(
+  "/compact that cannot be saved drops nothing, live or after reopening",
+  async () => {
+    spyOn(Context, "compactable").mockReturnValue(1)
+    await mount()
+    // The app's first write restores the file's mode, so a turn is saved before the file is made read-only.
+    await command("Saved request")
+    await finish(0, "Saved answer")
+    chmodSync(saved.file, 0o444)
+    try {
+      await command("/compact")
+    } finally {
+      chmodSync(saved.file, 0o600)
+    }
+    expect(frame()).toContain("Nothing was dropped")
+    await command("Check live context")
+    expect(turns[1]!.input.history).toEqual([
+      { kind: "exchange", user: "Old question", answer: "Old answer" },
+      { kind: "exchange", user: "Recent question", answer: "Recent answer" },
+      { kind: "exchange", user: "Saved request", answer: "Saved answer" }
+    ])
+    await finish(1, "Live answer")
+
+    await reopen()
+    expect(records().filter((record) => record.type === "compact")).toEqual([])
+    await command("Check reopened context")
+    expect(turns[2]!.input.history).toEqual([
+      { kind: "exchange", user: "Old question", answer: "Old answer" },
+      { kind: "exchange", user: "Recent question", answer: "Recent answer" },
+      { kind: "exchange", user: "Saved request", answer: "Saved answer" },
+      { kind: "exchange", user: "Check live context", answer: "Live answer" }
+    ])
+  },
+  30_000
+)
 
 test(
   "/compact with nothing to compact leaves context and journal unchanged",

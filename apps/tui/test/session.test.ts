@@ -359,6 +359,56 @@ describe("Session.guarded", () => {
       .toEqual(["before full disk", "after recovery"])
   })
 
+  const contextRecords: Array<Session.Record> = [
+    { type: "user", at: 1, text: "refused" },
+    { type: "outcome", at: 1, prompt: "refused", outcome: { _tag: "done", answer: "refused" } },
+    { type: "shell-start", at: 1, id: "launch", excluded: false },
+    {
+      type: "shell",
+      at: 1,
+      result: { command: "ls", output: "", exitCode: 0, cancelled: false },
+      excluded: false
+    },
+    { type: "undo", at: 1, calls: ["call"], paths: ["a.ts"] }
+  ]
+  it.each(contextRecords)("keeps a gap after a refused $type record until the file is reopened", (record) => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    writeFileSync(file, "")
+    const writer = Session.guarded(Session.reopen(file), () => {})
+    // The first write restores the file's mode, so it must come before the file is made read-only.
+    expect(writer.append({ type: "note", at: 0, text: "saved first" })).toBe(true)
+    chmodSync(file, 0o444)
+    try {
+      expect(writer.append(record)).toBe(false)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    expect(writer.append({ type: "user", at: 2, text: "saved again" })).toBe(true)
+    expect(writer.hasGap()).toBe(true)
+    expect(Session.guarded(Session.reopen(file), () => {}).hasGap()).toBe(false)
+  })
+
+  it("has no gap after a refused note or compact, and a compact can be saved again", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    writeFileSync(file, "")
+    const writer = Session.guarded(Session.reopen(file), () => {})
+    // The first write restores the file's mode, so it must come before the file is made read-only.
+    expect(writer.append({ type: "note", at: 0, text: "saved first" })).toBe(true)
+    chmodSync(file, 0o444)
+    try {
+      expect(writer.append({ type: "note", at: 1, text: "refused" })).toBe(false)
+      expect(writer.append({ type: "compact", at: 2, dropped: 1 })).toBe(false)
+    } finally {
+      chmodSync(file, 0o600)
+    }
+    expect(writer.hasGap()).toBe(false)
+    expect(writer.append({ type: "compact", at: 3, dropped: 1 })).toBe(true)
+    expect(Session.load(file)).toEqual([
+      { type: "note", at: 0, text: "saved first" },
+      { type: "compact", at: 3, dropped: 1 }
+    ])
+  })
+
   it("reports the first refused write of each run of failures instead of throwing, and keeps saving once the disk accepts again", () => {
     const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
     writeFileSync(file, "")
