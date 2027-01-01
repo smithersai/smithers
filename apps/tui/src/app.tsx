@@ -1308,7 +1308,10 @@ export function App(props: AppProps) {
       prompt,
       seat: live.current.seat,
       history: retold.current.tell(entries.current),
-      ...(live.current.seat.startsWith("replay:") ? {} : { role: "coordinator" as const }),
+      // A supervised replay stands in for a worker, so it keeps worker capabilities.
+      ...(props.host.plugin === "supervised" && live.current.seat.startsWith("replay:")
+        ? {}
+        : { role: "coordinator" as const }),
       workerSeat: props.workerSeat ?? props.seat,
       background: `${workspace.context()}\nFlow runs: ${runs.context()}\nMonitors: ${monitors.context()}\nAgents: ${
         Agents.context(runs.listed())

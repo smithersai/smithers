@@ -351,6 +351,24 @@ test("a live failed turn is told to the follow-up it starts as a reopened conver
   })
 })
 
+for (
+  const [plugin, role] of [
+    ["code", "coordinator"],
+    ["workspace", "coordinator"],
+    ["supervised", undefined]
+  ] as const
+) {
+  test(`an interactive ${plugin} replay turn passes ${role ?? "no"} role`, async () => {
+    host = { ...host, plugin }
+    await mount()
+    await type("Finish the task")
+    await enter()
+    await waitFor(() => turns.length === 1)
+    expect(turns[0]!.input.seat).toBe("replay:test")
+    expect(turns[0]!.input.role).toBe(role)
+  })
+}
+
 test("live cancelled turns are told as a reopen tells them, the last three, past a later answer", async () => {
   // Code Mode: once a later turn answers, a stopped turn keeps its task, not its old steps.
   host = { ...host, plugin: "code" }
