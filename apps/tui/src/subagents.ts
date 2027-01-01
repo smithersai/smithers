@@ -4,6 +4,7 @@ import type { Run } from "./flows.ts"
 import * as Timeline from "./timeline.ts"
 import type * as Transcript from "./transcript.ts"
 import * as Tree from "./tree.ts"
+import * as Inspection from "./vcs-inspection.ts"
 import type { Tab } from "./workspace.ts"
 
 /** A settled worker's evidence in one line: each changed file's counts, and its last command's exit status. */
@@ -20,19 +21,9 @@ export interface Result {
  */
 export const oneLine = (command: string): string => command.replaceAll(/\r\n|[\n\r]/g, " ↵ ").replaceAll("\t", " ")
 
-const showsState =
-  /^(?:git|jj)[ \t]+(?:status|st|diff|log|show|blame)\b(?!.*[ \t]--(?:check|exit-code|quiet)\b)(?:[ \t]+[A-Za-z0-9_./:@%+=,-]+)*[ \t]*$/
-/**
- * Omit only successful plain VCS inspections, optionally separated by known command boundaries.
- * The whole segment must match: pipes, redirections, quotes, expansions and other uncertain syntax
- * stay receipts. In particular, operators inside quoted arguments cannot turn into command boundaries.
- */
-const inspects = (command: string, exit: number): boolean =>
-  exit === 0 &&
-  command.trim().split(/[ \t]*(?:&&|\|\||;|\n)[ \t]*/).every((segment) => showsState.test(segment))
-
+/** A command that checked the work: the same predicate change records use. */
 export const checksWork = (call: Transcript.Call): call is Transcript.Call & { readonly exit: number } =>
-  !call.denied && call.exit !== undefined && !inspects(call.subject, call.exit)
+  Inspection.checksWork(call)
 
 /**
  * A worker's result from its transcript: files summed per path in first-seen order, undone changes left

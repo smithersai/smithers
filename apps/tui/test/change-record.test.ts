@@ -1,3 +1,4 @@
+import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
 import { expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -200,4 +201,101 @@ test("a removed declared input invalidates its previous observation", async () =
   const finish = await Inputs.begin(cwd, { mode: "hermetic", command: "check", reads: ["entry"], writes: [] })
   unlinkSync(file)
   expect(await finish!()).toEqual([{ path: "entry", changed: true }])
+})
+
+const edited: Transcript.Call = { flow: "edit", subject: "math.js", startedAt: 2, status: "ok", patches: [patch] }
+const ran = (subject: string, startedAt: number, exit: number): Transcript.Call => ({
+  flow: "bash",
+  subject,
+  startedAt,
+  status: "ok",
+  exit
+})
+const turnOf = (calls: ReadonlyArray<Transcript.Call>) =>
+  Change.record([{
+    kind: "cell",
+    id: "c",
+    index: 1,
+    source: "",
+    printed: "",
+    prose: "",
+    status: "stopped",
+    startedAt: 1,
+    calls: [...calls]
+  }]).turns[0]!
+
+test("a successful plain inspection cannot hide an earlier failed check", () => {
+  const calls = [edited, ran("npm test", 3, 1), ran("git status", 4, 0), ran("jj diff", 5, 0)]
+  const turn = turnOf(calls)
+  expect(turn.commands.map((entry) => entry.command)).toEqual(["npm test", "git …", "jj …"])
+  const origins = turn.commands.map((entry) => calls.findIndex((origin) => Change.belongsTo(entry, origin)))
+  expect(origins).toEqual([1, 2, 3])
+  expect(Change.headline(turn)).toBe("exit 1 · historical · inputs unverified")
+  expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
+  expect(Change.details(turn).split("\n").slice(-3)).toEqual([
+    "npm test exit 1 · historical · inputs unverified",
+    "git … exit 0 · historical · inputs unverified",
+    "jj … exit 0 · historical · inputs unverified"
+  ])
+})
+
+test("an edit followed only by plain inspections still has checks not run", () => {
+  for (const subject of ["git status", "jj diff", "git diff src/math.js && jj st", "git log -3; git show HEAD"]) {
+    const turn = turnOf([edited, ran(subject, 3, 0)])
+    expect(turn.commands.map((entry) => entry.outcome)).toEqual(["exited"])
+    expect(turn.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+    expect(turn.checks.status).toBe("not-run")
+    expect(Change.headline(turn)).toBe("checks not run")
+  }
+  const earlier = turnOf([ran("npm test", 1, 0), edited, ran("git diff", 3, 0)])
+  expect(earlier.checks.status).toBe("not-run")
+  expect(Change.headline(earlier)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+})
+
+test("real checks and commands with uncertain syntax still decide checks", () => {
+  for (
+    const subject of [
+      "git diff --check",
+      "git diff --exit-code",
+      "git status | grep math",
+      "git status > status.txt",
+      "git diff \"a;b\"",
+      "git log --format='%h %s'",
+      "git show $REV",
+      "git status && npm test"
+    ]
+  ) {
+    const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
+    expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  }
+  expect(Change.headline(turnOf([edited, ran("npm test", 3, 0), ran("git diff --check", 4, 2)])))
+    .toBe("exit 2 · historical · inputs unverified")
+})
+
+test("denied, unfinished, stopped and failed inspections stay distinct", () => {
+  const failed = ran("npm test", 3, 1)
+  const denied = turnOf([
+    edited,
+    failed,
+    { flow: "bash", subject: "git status", startedAt: 4, status: "failed", denied: true }
+  ])
+  expect(denied.commands.map((entry) => entry.outcome)).toEqual(["exited", "denied"])
+  expect(Change.headline(denied)).toBe("exit 1 · historical · inputs unverified")
+  expect(denied.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
+  for (const [status, outcome] of [["running", "unfinished"], ["stopped", "stopped"], ["failed", "failed"]] as const) {
+    const turn = turnOf([edited, failed, { flow: "bash", subject: "git status", startedAt: 4, status }])
+    expect(turn.commands.map((entry) => entry.outcome)).toEqual(["exited", outcome])
+    expect(Change.headline(turn)).toBe(`${outcome} · no confirmed exit`)
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
+  }
+  expect(Change.headline(turnOf([edited, failed, ran("git status", 4, 128)])))
+    .toBe("exit 128 · historical · inputs unverified")
+  const refused = turnOf([
+    edited,
+    { flow: "bash", subject: "npm test", startedAt: 3, status: "failed", denied: true },
+    ran("git status", 4, 0)
+  ])
+  expect(refused.checks.status).toBe("not-run")
+  expect(Change.headline(refused)).toBe("checks not run · denied")
 })

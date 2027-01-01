@@ -5,6 +5,7 @@ import { isAbsolute, relative } from "node:path"
 import * as Changes from "./changes.ts"
 import type * as Transcript from "./transcript.ts"
 import * as Undo from "./undo.ts"
+import * as Inspection from "./vcs-inspection.ts"
 
 interface Edit {
   readonly path: string
@@ -50,6 +51,17 @@ export const commandName = (source: string): string => {
 // Link a displayed check to its exact call without serializing the call identity or source.
 const origins = new WeakMap<Command, Transcript.Call>()
 export const belongsTo = (entry: Command, call: Transcript.Call): boolean => origins.get(entry) === call
+
+/**
+ * Whether a command can decide its turn's checks, by the worker cards' predicate: a denied command never ran,
+ * and a successful plain VCS inspection stays on record without checking the work. Unfinished, stopped and
+ * failed commands have no confirmed exit, so they remain uncertain attempts.
+ */
+const decides = (entry: Command): boolean => {
+  if (entry.outcome === "denied") return false
+  const call = origins.get(entry)
+  return entry.outcome !== "exited" || call === undefined || Inspection.checksWork(call)
+}
 
 interface Group {
   readonly worker: string | undefined
@@ -110,7 +122,6 @@ export const review = (
           : after !== undefined
           ? { ...later.get(local(after.path))!, when: "after" as const }
           : undefined
-        if (!denied) group.lastAttempt = Math.max(index, group.lastAttempt)
         const entry: Command = {
           command: commandName(call.subject),
           outcome,
@@ -121,6 +132,7 @@ export const review = (
           ...(outcome === "exited" && staleInput !== undefined ? { staleInput } : {})
         }
         origins.set(entry, call)
+        if (decides(entry)) group.lastAttempt = Math.max(index, group.lastAttempt)
         group.commands.push(entry)
       }
     })
@@ -174,7 +186,7 @@ export const review = (
       ...(state === undefined ? {} : { state })
     }))
     commands.reverse()
-    const last = commands.findLast((entry) => entry.outcome !== "denied")
+    const last = commands.findLast(decides)
     const checks = ChangeRecord.evaluate(lastAttempt > lastEdit ? { exitCode: last?.exitCode } : undefined, undefined)
     return { anchor, turn, files, commands, checks, ...(worker === undefined ? {} : { worker: safe(worker) }) }
   })
@@ -209,8 +221,9 @@ export const evidence = (command: Command): string => {
   return "historical · inputs unverified"
 }
 
+/** The latest command that decides checks, else the latest denied one. Every command stays in `details`. */
 export const headline = (turn: Turn): string => {
-  const latest = turn.commands.findLast((entry) => entry.outcome !== "denied") ?? turn.commands.at(-1)
+  const latest = turn.commands.findLast(decides) ?? turn.commands.findLast((entry) => entry.outcome === "denied")
   if (latest === undefined) return "checks not run"
   const line = latest.exitCode === undefined ? evidence(latest) : `exit ${latest.exitCode} · ${evidence(latest)}`
   return turn.checks.status === "not-run" ? `checks not run · ${line}` : line
