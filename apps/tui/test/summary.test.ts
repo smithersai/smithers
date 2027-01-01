@@ -8,7 +8,7 @@ test.each(
     // A confirmed exit shows on the row and in the header, zero included; a stopped command says stopped.
     [0, false, "done", "Ran check (exit 0)"],
     [7, false, "failed", "Ran check (exit 7)"],
-    [null, false, "failed", "Ran check"],
+    [null, false, undefined, "Shell ended · outcome unknown: check"],
     [0, true, "cancelled", "Ran check (stopped)"],
     [null, true, "cancelled", "Ran check (stopped)"]
   ] as const
@@ -23,14 +23,14 @@ test.each(
   expect(result.rows).toEqual([{
     id: "0",
     label,
-    status,
+    ...(status === undefined ? {} : { status }),
     details: [{ kind: "code", code: "check", language: "bash" }, { kind: "text", text: "diagnostic\n" }]
   }])
   expect(result.summary).toBe(
     status === "done"
       ? "check exit 0 · historical · inputs unverified"
       : status === "failed"
-      ? `failed: ${label}${exitCode === null ? "" : " · historical · inputs unverified"}`
+      ? `failed: ${label} · historical · inputs unverified`
       : label
   )
 })
@@ -52,6 +52,26 @@ test.each(
   expect(result.rows[0]!.label).toContain(command)
   expect(result.rows[0]!.details[0]).toEqual({ kind: "code", code: command, language: "bash" })
 })
+
+test.each([null, -1, 256, Number.NaN])(
+  "a settled !cmd with exit code %s claims neither success nor failure, and leads over an earlier exit 0",
+  (exitCode) => {
+    const command = "node test.mjs --customer=example"
+    const passed = Transcript.shell(
+      Transcript.empty,
+      { command: "check", output: "", exitCode: 0, cancelled: false },
+      false
+    )
+    const result = Summary.panel(
+      Transcript.shell(passed, { command, output: "", exitCode, cancelled: false }, false)
+    )
+    expect(result.rows).toHaveLength(2)
+    expect(result.rows[0]!.status).toBe("done")
+    expect(result.rows[1]!.label).toBe(`Shell ended · outcome unknown: ${command}`)
+    expect(result.rows[1]).not.toHaveProperty("status")
+    expect(result.summary).toBe("Shell ended · outcome unknown: node …")
+  }
+)
 
 type AgentCall = Omit<Transcript.Call, "startedAt">
 const agentCommand = "npm test --customer ACME-42"

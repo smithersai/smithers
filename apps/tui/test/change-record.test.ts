@@ -518,7 +518,9 @@ test("a !cmd row says exit 0 only when it exited 0, and long rows stay within 24
   const row = (record: Session.Record) => chat(replayed([...claimed, record])).rows.at(-1)
   expect(row(shelled("npm test", 6, 0))).toMatchObject({ label: "Ran npm test (exit 0)", status: "done" })
   // No reported code is no exit, and never a success.
-  expect(row(shelled("npm test", 6, null))).toMatchObject({ label: "Ran npm test", status: "failed" })
+  const ended = row(shelled("npm test", 6, null))
+  expect(ended).toMatchObject({ label: "Shell ended · outcome unknown: npm test" })
+  expect(ended?.status).toBeUndefined()
   expect(row(shelled("npm test", 6, null, true))).toMatchObject({
     label: "Ran npm test (stopped)",
     status: "cancelled"
@@ -925,8 +927,9 @@ test("only a safe integer exit from 0 to 255 is confirmed, in cell and !cmd rows
   }
   for (const exit of [256, -1, 1.5]) {
     const panel = chat(replayed([...claimed, shelled("npm test", 6, exit)]))
-    expect(panel.summary).toBe("failed: Ran npm test")
-    expect(panel.rows.at(-1)).toMatchObject({ label: "Ran npm test", status: "failed" })
+    expect(panel.summary).toBe("Shell ended · outcome unknown: npm test")
+    expect(panel.rows.at(-1)).toMatchObject({ label: "Shell ended · outcome unknown: npm test" })
+    expect(panel.rows.at(-1)?.status).toBeUndefined()
     expect(panel.rows[0]!.label).toBe("1 file · unknown · no confirmed exit · fix add")
   }
   const top = chat(replayed([...claimed, shelled("npm test", 6, 255)]))

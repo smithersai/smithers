@@ -767,6 +767,59 @@ test(
   30_000
 )
 
+test(
+  "stopped turns the disk refused are told redacted and in place to later turns, and /new starts without them",
+  async () => {
+    const secret = `sk-${"a1B2c3D4".repeat(5)}`
+    const attach = detachedStorage()
+    await mount()
+    await type(`Run checks with ${secret}`)
+    await enter()
+    await waitFor(() => setup!.captureCharFrame().includes("This conversation will not be saved"))
+    attach()
+    await type("Queued later")
+    await key("RETURN", { meta: true })
+    await settle(0, { _tag: "failed", message: `Checks refused for ${secret}`, detail: `Fixture ${secret}` })
+    expect(turns.map((turn) => turn.input.prompt)).toEqual([`Run checks with ${secret}`, "Queued later"])
+    const first = {
+      kind: "exchange",
+      user: "Run checks with [REDACTED_API_KEY]",
+      answer: expect.stringContaining("stopped before it finished")
+    }
+    expect(turns[1]!.history).toHaveLength(1)
+    expect(turns[1]!.history[0]).toMatchObject(first)
+    expect(JSON.stringify(turns[1]!.history)).toContain("Checks refused")
+    expect(JSON.stringify(turns[1]!.history)).not.toContain(secret)
+    expect(JSON.stringify(turns[1]!.history)).not.toContain("Fixture ")
+    await settle(1, { _tag: "done", answer: "Later done" })
+    // Only the first refusal is reported, and a later turn that stops is still told.
+    await type("Third task")
+    await enter()
+    await settle(2, { _tag: "cancelled" })
+    await type("Next request")
+    await enter()
+    expect(turns[3]!.history).toHaveLength(3)
+    expect(turns[3]!.history[0]).toMatchObject(first)
+    expect(turns[3]!.history[1]).toEqual({ kind: "exchange", user: "Queued later", answer: "Later done" })
+    expect(turns[3]!.history[2]).toMatchObject({
+      kind: "exchange",
+      user: "Third task",
+      answer: expect.stringContaining("stopped before it finished")
+    })
+    expect(JSON.stringify(turns[3]!.history)).not.toContain(secret)
+    expect(JSON.stringify(turns[3]!.history)).not.toContain("Fixture ")
+    expect(Session.list(cwd)).toEqual([])
+    await settle(3, { _tag: "done", answer: "Next done" })
+    await type("/new")
+    await enter()
+    await type("Fresh request")
+    await enter()
+    expect(turns[4]!.input.prompt).toBe("Fresh request")
+    expect(turns[4]!.history).toEqual([])
+  },
+  30_000
+)
+
 test("new conversation is refused while work runs and succeeds after completion", async () => {
   await mount()
   await type("Work")

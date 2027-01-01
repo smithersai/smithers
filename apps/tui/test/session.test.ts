@@ -1461,13 +1461,16 @@ describe("a conversation open in one process", () => {
     expect(beside(writer.file)).toEqual([])
   }, 30_000)
 
-  it("ignores and clears a mark written before this boot, whoever has its process id now", () => {
+  it("ignores and leaves a mark written before this boot whose process id a live process has now", () => {
     const { file } = Session.create("/work/held-before-boot")
+    const mark = `${file}.print-${process.ppid}`
     other(file, "print")
-    utimesSync(`${file}.print-${process.ppid}`, 0, 0)
+    utimesSync(mark, 0, 0)
     const held = Session.hold(file, "print")
-    expect(beside(file)).toEqual([`${basename(file)}.print-${process.pid}`])
-    if ("release" in held) held.release()
+    if ("pid" in held) throw new Error("refused for a process from before this boot")
+    expect(beside(file)).toEqual([basename(mark), `${basename(file)}.print-${process.pid}`].sort())
+    held.release()
+    expect(beside(file)).toEqual([basename(mark)])
   })
 
   it.skipIf(!["darwin", "linux"].includes(process.platform) || !existsSync("/bin/ps"))(

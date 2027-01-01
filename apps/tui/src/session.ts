@@ -254,7 +254,8 @@ const append = (file: string | number, text: string): void => {
   if (Debug.enabled) Debug.endSync("session.append", began)
 }
 
-const text = (value: string): string => String(Redaction.redact(value))
+/** `value` as a session file holds it: the journal's textual credential rules applied. */
+export const text = (value: string): string => String(Redaction.redact(value))
 
 /** `value` as JSON with string values and property names redacted. */
 const strings = (value: unknown): string =>
@@ -683,9 +684,10 @@ export const hold = (file: string, mode: Mode): Held => {
       const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
       const pid = Number(other?.[2])
       if (other === null || pid === process.pid) continue
-      if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
-      // A reused id's mark is passed over, never removed: its live process may be taking it right now.
-      else if (!reused(join(folder, name), pid)) {
+      if (!running(pid)) rmSync(join(folder, name), { force: true })
+      // A reused id's mark is passed over, never removed, even one from before this boot:
+      // its live process may be taking it right now, and not have restamped it yet.
+      else if (!beforeBoot(join(folder, name)) && !reused(join(folder, name), pid)) {
         release()
         return { pid }
       }
@@ -762,18 +764,23 @@ export interface WriteFailed {
  * each run of failures; a write that succeeds again ends the run. After
  * `Unsaved` the file is left alone, because this process does not hold it. A
  * failed write's torn record is repaired only while the writer may change the file.
+ * `append` returns whether its own record was saved, since `report` hears only the first refusal.
  */
-export const guarded = (writer: Writer, report: (failure: WriteFailed) => void): Writer => {
+export const guarded = (
+  writer: Writer,
+  report: (failure: WriteFailed) => void
+): { readonly file: string; readonly append: (record: Record) => boolean } => {
   let failing = false
   let lost = false
   return {
     file: writer.file,
     append: (record) => {
-      if (lost) return
+      if (lost) return false
       try {
         if (failing && writer.held?.() !== false && existsSync(writer.file)) repairTail(writer.file)
         writer.append(record)
         failing = false
+        return true
       } catch (thrown) {
         lost = thrown instanceof Unsaved
         const error = thrown instanceof Unsaved ? thrown.cause : thrown
@@ -786,6 +793,7 @@ export const guarded = (writer: Writer, report: (failure: WriteFailed) => void):
           })
         }
         failing = true
+        return false
       }
     }
   }

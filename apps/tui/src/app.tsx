@@ -140,6 +140,30 @@ const noModel = "No model is connected. Type /connect to connect one."
 
 const noEffect = (): void => {}
 
+/**
+ * The fewest records that tell a stopped turn whose prompt or outcome the disk refused: what was asked, redacted as a
+ * session file holds it, and the first sentence of its failure. Its steps are not kept.
+ */
+const unsavedTurn = (
+  said: string,
+  startedAt: number,
+  outcome: Host.Outcome,
+  at: number
+): ReadonlyArray<Session.Record> => {
+  const prompt = Session.text(said)
+  return [
+    { type: "user", at: startedAt, text: prompt },
+    {
+      type: "outcome",
+      at,
+      prompt,
+      outcome: outcome._tag === "failed"
+        ? { _tag: "failed", message: Summary.sentence(Session.text(outcome.message)) }
+        : { _tag: "cancelled" }
+    }
+  ]
+}
+
 export function App(props: AppProps) {
   const renderStarted = Debug.enabled ? Debug.startTimer() : 0
   const renderBodyEnded = useRef(0)
@@ -244,7 +268,7 @@ export function App(props: AppProps) {
       restored.release
     )
   )
-  const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
+  const writer = useRef(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
     if (restored.receipt !== undefined) writer.current.append(restored.receipt)
@@ -1311,7 +1335,12 @@ export function App(props: AppProps) {
     const startedAt = Date.now()
     // Where a stop is told among the entries; `/compact` waits for the turn, so none before it move.
     const anchor = entries.current.length
-    writer.current.append({ type: "user", at: startedAt, text: prompt, ...(by === undefined ? {} : { by }) })
+    const promptSaved = writer.current.append({
+      type: "user",
+      at: startedAt,
+      text: prompt,
+      ...(by === undefined ? {} : { by })
+    })
     setTranscript((current) => Transcript.user(current, prompt, false, startedAt))
     const handle = props.host.run({
       prompt,
@@ -1389,7 +1418,7 @@ export function App(props: AppProps) {
         const failure = FailureCopy.describe(outcome.error)
         headline = `${failure.headline}\n${failure.line}`
       }
-      writer.current.append({
+      const outcomeSaved = writer.current.append({
         type: "outcome",
         at,
         prompt: said,
@@ -1399,9 +1428,12 @@ export function App(props: AppProps) {
       else {
         // Stopped or failed: told from now on in its place, as a restart tells it, before any follow-up
         // starts. Only the file's last turn is read back, and only one that holds this turn's own prompt and
-        // outcome is retold, so a write that failed or tore keeps the last retelling rather than another task.
+        // outcome is retold, so a torn or foreign turn keeps the last retelling rather than another task. A turn
+        // whose prompt or outcome the disk refused is in no file whole, so it is told from memory instead.
         try {
-          const saved = Session.lastTurn(writer.current.file) ?? []
+          const saved = promptSaved && outcomeSaved
+            ? Session.lastTurn(writer.current.file) ?? []
+            : unsavedTurn(said, startedAt, outcome, at)
           const own = saved[0]
           const last = saved.at(-1)
           if (own?.type === "user" && own.at === startedAt && last?.type === "outcome" && last.at === at) {

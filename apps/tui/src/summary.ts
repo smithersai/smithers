@@ -104,8 +104,8 @@ const recorded = (turn: Change.Turn, earlier?: Parameters<typeof Change.headline
 const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
 /**
  * A `!cmd`'s line under the given name. A stopped command has no confirmed exit, whatever code it reported, nor has
- * one without a code from 0 to 255. A launch that saved no result may never have run, so its
- * line claims neither.
+ * one without a code from 0 to 255, whose line says its outcome is unknown. A launch that saved no result may never
+ * have run, so its line claims neither.
  */
 const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: string): string => {
   if (item.unconfirmed === true) {
@@ -113,14 +113,21 @@ const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: str
   }
   if (name === "" && item.result?.cancelled === true) return "Shell stopped · effects unknown"
   const code = item.result?.exitCode
+  if (item.result !== undefined && !item.result.cancelled && !Change.confirmed(code)) {
+    return clip(`Shell ended · outcome unknown${name === "" ? "" : `: ${name}`}`, 240)
+  }
   const ending = item.result?.cancelled ? " (stopped)" : Change.confirmed(code) ? ` (exit ${code})` : ""
   return clip(`Ran ${name}${ending}`, 240)
 }
-/** A `!cmd` row's status. An unconfirmed launch has none: its synthesized result is not evidence of an outcome. */
+/**
+ * A `!cmd` row's status. An unconfirmed launch has none: its synthesized result is not evidence of an outcome. Nor has
+ * a command that settled without a confirmed exit, which shows neither success nor failure.
+ */
 const shellStatus = (item: Extract<Transcript.Item, { kind: "shell" }>): Pick<Panels.Row, "status"> => {
   if (item.unconfirmed === true) return {}
   if (item.result === undefined) return { status: "running" }
   if (item.result.cancelled) return { status: "cancelled" }
+  if (!Change.confirmed(item.result.exitCode)) return {}
   return { status: item.result.exitCode === 0 ? "done" : "failed" }
 }
 /**
@@ -282,7 +289,7 @@ export const panel = (
     ? heading(last, lastItem)
     : last?.status === "running"
     ? heading(last, lastItem)
-    : last !== undefined && lastItem?.kind === "shell" && lastItem.unconfirmed === true
+    : last !== undefined && last.status === undefined && lastItem?.kind === "shell"
     ? heading(last, lastItem)
     : refused.length > 0
     ? refused.map((call) => refusedRequest(call)!).join("; ")
