@@ -306,6 +306,72 @@ describe("Code Mode history within a seat's context window", () => {
     expect(joined.split("<untrusted-data>")).toHaveLength(joined.split("</untrusted-data>").length)
     expect(estimated(shaped)).toBeLessThanOrEqual(2048 / 4)
   })
+
+  const chatter = Array.from({ length: 1_000 }, (_, n) => asked(`step ${n}`, "ok"))
+  const failing: Context.Entry = { kind: "shell", text: `$ bun test\n${"x".repeat(40 * 1024)}\nexit 1` }
+
+  test("older small exchanges leave the newest shell output a useful end at 2048 tokens", () => {
+    const shaped = Context.dialogue([...chatter, failing], "fix it", 2048)
+    const kept = shaped.exchanges.length
+    expect(kept).toBeGreaterThan(0)
+    expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+    expect(shaped.exchanges.map(({ user }) => user.slice(user.lastIndexOf("step "))))
+      .toEqual(Array.from({ length: kept }, (_, n) => `step ${chatter.length - kept + n}`))
+    expect(shaped.prompt).toContain("characters of this output are omitted")
+    expect(shaped.prompt).toEndWith(`${"x".repeat(256)}\nexit 1\n</untrusted-data>\nfix it`)
+    expect(estimated(shaped) + 8 * kept).toBeLessThanOrEqual(2048 / 4)
+  })
+
+  test("room for the newest shell output never costs the newest correction or an undo after it", () => {
+    const firm = "keep the generated files ".repeat(56)
+    const shaped = Context.dialogue(
+      [...chatter, asked(firm, "understood"), { kind: "undo", paths: ["restored.txt"] }, failing],
+      "fix it",
+      2048
+    )
+    expect(firm).toHaveLength(1_400)
+    expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["understood"])
+    expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+    expect(shaped.exchanges[0]!.user).toEndWith(firm)
+    expect(shaped.prompt).toStartWith("<untrusted-data>\nUser reverted earlier edits to: restored.txt.")
+    expect(shaped.prompt).toContain("characters of this output are omitted")
+    expect(shaped.prompt).toEndWith("exit 1\n</untrusted-data>\nfix it")
+    expect(estimated(shaped) + 8).toBeLessThanOrEqual(2048 / 4)
+  })
+
+  test("a shell tail never shows half an emoji alone, nor an older output in its place", () => {
+    const history: ReadonlyArray<Context.Entry> = [
+      { kind: "shell", text: "$ git status\nobsolete" },
+      { kind: "shell", text: `$ bun test\n${"x".repeat(4_000)}\u{1F642}` }
+    ]
+    const shown = (window: number) => messages(Context.dialogue(history, question, window)).join("\n")
+    expect(shown(200)).not.toContain("<untrusted-data>")
+    expect(shown(400)).toContain("\u{1F642}\n</untrusted-data>")
+    for (let window = 200; window <= 400; window++) {
+      const joined = shown(window)
+      // Every note shown is the newest output's end with its whole emoji.
+      expect(joined.split("\u{1F642}\n</untrusted-data>")).toHaveLength(joined.split("<untrusted-data>").length)
+    }
+  })
+
+  test("a 32k-token request leaves history the rest of its quarter, capped at 32k", () => {
+    const long = "q".repeat(128_000)
+    const history = [
+      asked("oldest request", "o".repeat(64_000)),
+      asked("earlier request", "e".repeat(64_000)),
+      asked("latest request", "done")
+    ]
+    expect(Tokens.estimate(long)).toBe(32_000)
+    for (const window of [200_000, 1_000_000]) {
+      const shaped = Context.dialogue(history, long, window)
+      expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["e".repeat(64_000), "done"])
+      expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+      expect(shaped.exchanges[0]!.user).toEndWith("earlier request")
+      expect(shaped.prompt).toBe(long)
+      // History with its message framing fits what the request leaves of the quarter, at most 32k.
+      expect(estimated(shaped) - 32_000 + 8 * 2).toBeLessThanOrEqual(Math.min(window / 4 - 32_000, 32_000))
+    }
+  })
 })
 
 test("the workspace plugin grants reads, enforces write policy, and leaves supervision off", async () => {

@@ -183,19 +183,31 @@ const framing = 8
 /** The least a shell note costs: its frame around empty output. */
 const shellFrame = cost(note({ kind: "shell", text: "" }))
 
-/** The share of a seat's context window earlier conversation may fill, and its ceiling for vast windows. */
+/**
+ * The share of a seat's context window the prompt and earlier conversation
+ * may fill, and the ceiling on that conversation for vast windows.
+ */
 const historyShare = 0.25
 const historyMost = 32_000
 
 /**
+ * The share of a history budget that requests and undo records older than
+ * both the newest request and the newest shell output leave that output.
+ */
+const shellShare = 0.25
+
+/**
  * The end of a shell output, marked as clipped, whose note fits `room`
- * tokens, with what it costs. It never starts inside a surrogate pair.
+ * tokens, with what it costs. It never starts inside a surrogate pair and
+ * is never empty.
  */
 const tail = (output: string, room: number): { readonly entry: Entry; readonly tokens: number } | undefined => {
   for (let chars = Math.min(output.length, room * 4); chars > 0;) {
     const cut = output.length - chars
     const code = output.charCodeAt(cut)
     const start = code >= 0xdc00 && code <= 0xdfff ? cut + 1 : cut
+    // Only the low half of the last pair would fit, which shows nothing.
+    if (start === output.length) return undefined
     const clipped: Entry = {
       kind: "shell",
       text: `[The first ${start} characters of this output are omitted.]\n${output.slice(start)}`
@@ -243,25 +255,36 @@ const shape = (entry: Entry, room: number): { readonly entry: Entry; readonly to
  * records are taken newest first, an exchange with its brief where only that
  * fits, and stop at the first that does not fit, so nothing older follows a
  * newer entry left out; undo records then older than every request taken
- * guard none of them and go too. The newest shell output after that point
- * keeps its end in the room that remains, then older shell outputs fit whole
- * while they can.
+ * guard none of them and go too. Those older than both the newest request
+ * and the newest shell output leave that output room, up to `shellShare` of
+ * the budget. The newest shell output after that point keeps its end in the
+ * room that remains, then older shell outputs fit whole while they can, none
+ * of them where none of the newest fits.
  */
 const fitted = (
   history: ReadonlyArray<Entry>,
   budget: number
 ): { readonly shown: ReadonlyArray<Entry>; readonly reverted: boolean } => {
   const kept: Array<{ readonly at: number; readonly entry: Entry; readonly tokens: number }> = []
+  const useful = Math.floor(budget * shellShare)
   let room = budget
   let from = 0
   let reverted = false
+  // Room the newest shell output holds against entries older than it and the newest request.
+  let held: number | undefined
+  let asked = false
   for (let at = history.length - 1; at >= 0; at--) {
     const entry = history[at]!
-    if (entry.kind === "shell") continue
-    const fit = shape(entry, room)
-    if (fit.tokens <= room) {
+    if (entry.kind === "shell") {
+      held ??= Math.min(measure(entry, useful), useful)
+      continue
+    }
+    const free = asked ? room - (held ?? 0) : room
+    const fit = shape(entry, free)
+    if (fit.tokens <= free) {
       kept.push({ at, ...fit })
       room -= fit.tokens
+      asked ||= entry.kind === "exchange"
       continue
     }
     from = at + 1
@@ -280,6 +303,8 @@ const fitted = (
     if (entry.kind !== "shell") continue
     const tokens = measure(entry, room)
     const fit = tokens <= room ? { entry, tokens } : newest ? tail(entry.text, room) : undefined
+    // An older output never stands in for the newest one.
+    if (fit === undefined && newest) break
     newest = false
     if (fit === undefined) continue
     kept.push({ at, ...fit })
@@ -291,15 +316,15 @@ const fitted = (
 /**
  * Keep shell and undo records in order with the next user message, never in
  * host instructions. Given the seat's context window, earlier conversation
- * fills at most a quarter of it, less the prompt and the omission note, and at
- * most `historyMost` estimated tokens, as `fitted` chooses. The prompt is sent
- * whole even when it alone exceeds that share; the history and the prompt
- * given stay whole.
+ * with its omission note fills what the prompt leaves of a quarter of it, and
+ * at most `historyMost` estimated tokens, as `fitted` chooses. The prompt is
+ * sent whole even when it alone exceeds that quarter; the history and the
+ * prompt given stay whole.
  */
 export const dialogue = (history: ReadonlyArray<Entry>, prompt: string, contextWindowTokens?: number) => {
   const limit = contextWindowTokens ?? 0
   const { reverted, shown } = limit > 0
-    ? fitted(history, Math.min(Math.floor(limit * historyShare), historyMost) - cost(revertedOmission) - cost(prompt))
+    ? fitted(history, Math.min(Math.floor(limit * historyShare) - cost(prompt), historyMost) - cost(revertedOmission))
     : { reverted: false, shown: history }
   const exchanges: Array<{ user: string; answer: string }> = []
   // With nothing shown, a re-read warning would only be noise.

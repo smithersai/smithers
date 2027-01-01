@@ -211,17 +211,20 @@ keep their user and assistant roles. Shell and undo records accompany the
 next request as data. Continuing a conversation does not execute saved code.
 
 For each turn, Smithers sets aside up to a quarter of the model's context
-window for the current request and earlier conversation. It caps this share
-at 32,000 estimated tokens, including message framing. The actual token
-count depends on the model. Your current request always goes through whole,
-even if it exceeds the share.
+window for the current request and earlier conversation. Earlier
+conversation gets what the request leaves of that quarter, capped at 32,000
+estimated tokens including message framing. The actual token count depends
+on the model. Your current request always goes through whole, even if it
+exceeds the quarter.
 
 Smithers keeps the newest requests, answers and undo records that fit.
 If a correction cannot fit, older instructions stay out too. If a revert
 falls just outside the retained context, a note asks the model to reread
-files. The newest shell output can use the remaining space. A long result
+files. The newest shell output can use the remaining space. Requests and
+undo records older than both that output and the newest request leave it
+room, up to a quarter of the space for earlier conversation. A long result
 keeps its ending with a notice about what was cut. Older shell results must
-fit in full.
+fit in full, and stay out when none of the newest fits.
 
 These limits leave the journal and screen intact. `/compact` drops the
 oldest entries from the conversation. It always keeps the newest entry,
