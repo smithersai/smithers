@@ -13558,7 +13558,7 @@
       "declarations": {
         "adapters/Build.d.ts": "9ea1e38b8e9fbe3f0a11c883279ad94ee7de6d7ac51c84e75d127a3a8ee2fded",
         "adapters/Cache.d.ts": "6784d2639d3a3983c7987d522e6a319ad4d40d8d3405953629b3f6c25b234055",
-        "adapters/ChildIO.d.ts": "ac5c4f1a1ae5a682eef5e4b10a49063de193be12acdca7122891cd7fd97ee23f",
+        "adapters/ChildIO.d.ts": "281a151ae7f4a2817ba5b7871c7993d1ae3258c68431ae9e138f74129e146d34",
         "adapters/Git.d.ts": "46bdc469cf1134c74dbc2ccf939cc90325a047b6d7f00e027c77c42d2f41955d",
         "adapters/GitHubProvider.d.ts": "659427fe79adad10103965c76e520647c3e5fc2c1aeb2fe9409c1272bfca61cd",
         "adapters/Languages.d.ts": "be0fede82fb0e82ceb907ff7c97cc841542f10eb1b53e300605423508263bf9b",

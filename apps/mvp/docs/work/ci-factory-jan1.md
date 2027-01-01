@@ -84,3 +84,8 @@ seconds each for that case. Both tests also passed on Node.
 These results describe the focused fixes above. The full platform
 matrix, including Windows directory restoration and replay, still
 needs independent verification.
+
+The adapter lint caught a missing blank line after the ChildIO module
+comment. The declaration diff adds only the module description and
+`@since` tag. The reviewed digest for that one file now matches the
+release build. All 54 package baselines and the changed source lint pass.
