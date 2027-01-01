@@ -1101,9 +1101,22 @@ describe("Host.run frame budget", () => {
       // That notice is no answer: the turn fails, so the terminal never keeps it as a done exchange.
       if (outcome._tag !== "failed") throw new Error(`Expected a failure, got ${JSON.stringify(outcome)}`)
       expect(outcome.message).toBe("This turn used all 8 frames without completing the request")
+      // No model call failed: the turn left its work unfinished, and says how many frames it spent.
+      expect(outcome.error).toMatchObject({
+        _tag: "/harness/HarnessError",
+        code: "completion_incomplete",
+        cause: { _tag: "TurnFramesExhausted", frames: 8 }
+      })
       // The person's own turn is not a worker, and its terminal copy does not call it one.
       const copy = FailureCopy.describe(outcome.error)
       expect(`${copy.headline}\n${copy.line}`).not.toMatch(/worker/i)
+      expect(copy).toMatchObject({
+        headline: "Turn reached its frame limit",
+        line: "It did not finish. Ask to continue with the remaining work.",
+        actions: ["details"]
+      })
+      // Neither a provider nor the network is blamed for a turn that ran out of frames.
+      expect(["dependency", "infra"]).not.toContain(copy.fault)
     }, 60_000)
 
     test(`a ${plugin} foreground turn that completes on its last frame keeps its answer`, async () => {

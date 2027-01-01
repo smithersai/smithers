@@ -235,13 +235,15 @@ const framesExhausted = (frames: number): HarnessError =>
   })
 
 /**
- * A code or workspace turn the person waits on that used every frame without completing. It is not a
- * worker, so it carries no `FramesExhausted` cause, whose copy names a worker and offers to resume it.
+ * A code or workspace turn the person waits on that used every frame without completing. No model call
+ * failed: the turn left its work unfinished. It is not a worker either, so it carries its own
+ * `TurnFramesExhausted` cause, whose copy asks the person to continue rather than resume a worker.
  */
 const turnFramesExhausted = (frames: number): HarnessError =>
   new HarnessError({
-    code: "model_failed",
-    message: `This turn used all ${frames} frames without completing the request`
+    code: "completion_incomplete",
+    message: `This turn used all ${frames} frames without completing the request`,
+    cause: { _tag: "TurnFramesExhausted", frames }
   })
 
 /**

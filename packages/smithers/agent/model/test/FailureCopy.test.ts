@@ -174,6 +174,34 @@ describe("FailureCopy.describe", () => {
       .toBe("Worker stopped unexpectedly")
   })
 
+  it("names a foreground turn that spent its frames as a turn to continue, not a worker or model failure", () => {
+    const turn = {
+      _tag: "/harness/HarnessError",
+      code: "completion_incomplete",
+      message: "This turn used all 8 frames without completing the request",
+      cause: { _tag: "TurnFramesExhausted", frames: 8 }
+    }
+    const expected = {
+      headline: "Turn reached its frame limit",
+      line: "It did not finish. Ask to continue with the remaining work.",
+      actions: ["details"]
+    }
+    expect(FailureCopy.describe(turn)).toMatchObject(expected)
+    // Through a further wrapper, as the terminal's failed outcome may carry it.
+    expect(FailureCopy.describe(new Error("turn", { cause: turn }))).toMatchObject(expected)
+    // No worker, model, provider or network is blamed, whatever seat ran the turn, and no worker resume is offered.
+    const copy = FailureCopy.describe(turn, "openai:gpt-6-sol")
+    expect(`${copy.headline}\n${copy.line}`).not.toMatch(/worker|model|provider|connection|network|OpenAI/i)
+    expect(copy.actions).not.toContain("resume")
+    // The worker's copy, the bare harness code and a model failure keep their own words.
+    expect(
+      FailureCopy.describe({ ...turn, code: "model_failed", cause: { _tag: "FramesExhausted", frames: 6 } })
+    ).toMatchObject({ headline: "Worker ran out of frames", actions: ["resume", "switch-model", "details"] })
+    expect(FailureCopy.describe({ _tag: "/harness/HarnessError", code: "completion_incomplete", message: "m" }))
+      .toMatchObject({ headline: "Worker left work unfinished", actions: ["resume", "switch-model", "details"] })
+    expect(FailureCopy.describe(new ModelError({ code: "unknown", message: "raw" })).headline).toBe("Model call failed")
+  })
+
   it("uses a generic bug headline for an unknown error", () => {
     expect(FailureCopy.describe(new Error("private stack detail"))).toMatchObject({
       headline: "Worker stopped unexpectedly",

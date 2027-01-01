@@ -160,6 +160,12 @@ const harness: Record<string, readonly [string, string]> = {
 /** Causes that name what happened better than the model or harness wrapper around them. */
 const causes: Readonly<Record<string, readonly [string, string, ReadonlyArray<Action>]>> = {
   FramesExhausted: ["Worker ran out of frames", "It stopped without an answer.", ["resume", "switch-model", "details"]],
+  // A foreground turn is the person's own: they continue it by asking, not by resuming a worker.
+  TurnFramesExhausted: [
+    "Turn reached its frame limit",
+    "It did not finish. Ask to continue with the remaining work.",
+    ["details"]
+  ],
   "/harness/CellTurn/RepeatedFailure": ["Worker repeated one failure", "It stopped after five identical frames.", [
     "resume",
     "switch-model",
