@@ -1895,6 +1895,26 @@ it("isolates trace fixtures from the parent repository while allowing their own 
   expect(ObservedReads.heldByGit(root)(["src"])).toEqual(new Set())
 })
 
+// The tracer splits targets on slash before resolving each parent step. Convert
+// the spelling only. Resolving a link here would hide a dependency from the test.
+const windowsTraceTarget = (target: string, drive: string): string => {
+  const name = target.replaceAll("\\", "/")
+  const prefix = HostPath.win32.parse(name).root
+  if (prefix === "" || prefix === "/") return name
+  if (prefix.toLowerCase() !== drive.replaceAll("\\", "/").toLowerCase()) {
+    throw new Error("Trace link target is on another drive")
+  }
+  return "/" + name.slice(prefix.length)
+}
+
+it("preserves parent steps and relative links in the POSIX spelling of Windows trace targets", () => {
+  const drive = "D:\\"
+  expect(windowsTraceTarget("d:\\ws\\into\\..\\a", drive)).toBe("/ws/into/../a")
+  expect(windowsTraceTarget("\\ws\\into", drive)).toBe("/ws/into")
+  expect(windowsTraceTarget("src\\a.txt", drive)).toBe("src/a.txt")
+  expect(() => windowsTraceTarget("C:\\ws\\a.txt", drive)).toThrow("another drive")
+})
+
 // Linux newfstatat traces below come from a filesystem where st_nlink
 // includes each immediate subdirectory. NTFS reports 1 even after mkdir.
 // Preserve native counts where available and derive missing counts from the
@@ -2393,15 +2413,34 @@ describe("recording what a run read", () => {
     const { base, record, root, rows } = await setup()
     await Fs.mkdir(Path.join(base, "real", "deep"), { recursive: true })
     await Fs.writeFile(Path.join(base, "real", "beside.txt"), "beside")
-    await Fs.symlink(Path.join(base, "real", "deep"), Path.join(root, "into"))
-    await Fs.symlink("src/a.txt", Path.join(root, "alias"))
-    const stored = rows(record([
-      // `into/..` is the parent of where the link points, not of the link.
-      open(root, "into/../beside.txt"),
-      open(root, "alias"),
-      open(root, "./src/../src/b.txt"),
-      open(root, "/")
-    ]))
+    const deep = HostPath.resolve(base, "real", "deep")
+    const into = Path.join(root, "into")
+    await Fs.symlink(deep, into, "dir")
+    await Fs.symlink("src/a.txt", Path.join(root, "alias"), "file")
+    expect(await Fs.realpath(into)).toBe(await Fs.realpath(deep))
+    const drive = HostPath.parse(deep).root
+    const io: ObservedReads.Io = {
+      ...ObservedReads.defaultIo,
+      readlink: (file) => {
+        const target = NodeFs.readlinkSync(file)
+        return process.platform === "win32" ? windowsTraceTarget(target, drive) : target
+      }
+    }
+    const changed = (stored: ObservedReads.Record) =>
+      ObservedReads.changed(stored, root, (file) => ObservedReads.measure(file, io), io)
+    const stored = rows(record(
+      [
+        // `into/..` is the parent of where the link points, not of the link.
+        open(root, "into/../beside.txt"),
+        open(root, "alias"),
+        open(root, "./src/../src/b.txt"),
+        open(root, "/")
+      ],
+      [],
+      undefined,
+      [],
+      io
+    ))
     expect(stored.reads.map((row) => row[0])).toEqual([
       "/",
       Path.join(base, "real", "beside.txt"),
@@ -2411,10 +2450,11 @@ describe("recording what a run read", () => {
       "src/b.txt"
     ])
     expect(stored.reads.find((row) => row[0] === "alias")).toEqual(["alias", "l:src/a.txt"])
+    expect(changed(stored)).toBeUndefined()
     // Pointing the link elsewhere changes what the run would read.
     await Fs.rm(Path.join(root, "alias"))
-    await Fs.symlink("src/b.txt", Path.join(root, "alias"))
-    expect(ObservedReads.changed(stored, root)).toBe("alias changed")
+    await Fs.symlink("src/b.txt", Path.join(root, "alias"), "file")
+    expect(changed(stored)).toBe("alias changed")
   })
 
   describe("an openat2 with RESOLVE flags", () => {

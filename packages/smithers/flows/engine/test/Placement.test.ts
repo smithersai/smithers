@@ -18,6 +18,8 @@ import { HttpClientErrorSchema } from "effect/http/HttpClientError"
 import { RpcClient, RpcSerialization, RpcServer } from "effect/rpc"
 import { RpcClientDefect, RpcClientError } from "effect/rpc/RpcClientError"
 import { TestClock } from "effect/testing"
+import { once } from "node:events"
+import { createServer } from "node:net"
 import { callRemote } from "../src/FlowEngine/Placed.ts"
 import { FlowEngine, FlowProxy, FlowProxyServer, Hosts } from "../src/index.ts"
 import { withCrypto } from "./Crypto.ts"
@@ -223,6 +225,26 @@ describe("a placed .child()", () => {
   it.effect("dies with the transport's error once the remote engine stays unreachable", () =>
     withCrypto(
       Effect.gen(function*() {
+        // Refuse every connection before an engine can answer. A closed port
+        // can take several TCP retries on Windows, or belong to another service.
+        let connections = 0
+        const peer = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const server = createServer((socket) => {
+              connections++
+              socket.destroy()
+            })
+            server.listen(0, "127.0.0.1")
+            await once(server, "listening")
+            return server
+          }),
+          (server) =>
+            Effect.promise(() =>
+              new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+            )
+        )
+        const address = peer.address()
+        if (!address || typeof address === "string") return yield* Effect.die(new Error("Missing TCP address"))
         let asks = 0
         let settled = 0
         const a = yield* Layer.build(
@@ -235,9 +257,8 @@ describe("a placed .child()", () => {
                 connect: (group) =>
                   RpcClient.make(group as never).pipe(
                     Effect.provide(
-                      // Port 1 answers nothing.
                       RpcClient.layerProtocolHttp({
-                        url: "http://127.0.0.1:1/",
+                        url: `http://127.0.0.1:${address.port}/`,
                         transformClient: (http) =>
                           HttpClient.tapError(
                             HttpClient.tapRequest(http, () => Effect.sync(() => asks++)),
@@ -258,15 +279,16 @@ describe("a placed .child()", () => {
           Parent.execute({ version: "6.0" }, { executionId: "parent-6" }).pipe(onA(a))
         )
         // Each retry's sleep registers only after the refused fetch settles on
-        // real I/O. Node settles it within one macrotask; Bun can take dozens.
-        // So wait out every ask in flight, and move the clock only between asks.
+        // real I/O. Wait out every ask and advance the clock only between asks.
         // An ask that neither fails nor settles within `inFlightTurns` turns
         // is a transport that swallowed it, not a slow refusal.
         const inFlightTurns = 10_000
         let adjustments = 0
         let waited = 0
         while (asking.pollUnsafe() === undefined && adjustments < 60) {
-          yield* Effect.promise(() => new Promise((resolve) => setImmediate(resolve)))
+          // Bun can drain thousands of chained immediates before polling a socket.
+          // Yield through the timers phase so a real I/O turn can complete.
+          yield* Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
           if (settled < asks) {
             if (++waited >= inFlightTurns) {
               return yield* Effect.die(
@@ -284,6 +306,8 @@ describe("a placed .child()", () => {
         expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toMatchObject({ _tag: "RpcClientError" })
         // The first ask and twelve more.
         expect(asks).toBe(13)
+        expect(settled).toBe(13)
+        expect(connections).toBe(13)
       }).pipe(Effect.scoped)
     ))
 
