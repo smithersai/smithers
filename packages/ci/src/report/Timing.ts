@@ -4,7 +4,7 @@
  * @since 1.0.0
  */
 
-import { comparisonOf, observedTimings, type ReplayReport } from "../contract/ReplayReport.vibe"
+import { comparisonOf, differentTargetCounts, observedTimings, type ReplayReport } from "../contract/ReplayReport.vibe"
 import { count, duration, jobsCovered, ratio, speedupCommits, times } from "./Format.vibe"
 
 /**
@@ -47,6 +47,12 @@ const explain = (report: ReplayReport): Advice => {
   }
   if (report.cold !== undefined || (report.firstRun !== undefined && report.firstRun.normalMs === undefined)) {
     return insufficient("The requested warmup did not finish.", "Include the preceding commit and repeat the replay.")
+  }
+  if (report.commits.some(differentTargetCounts)) {
+    return insufficient(
+      "Baseline and normal mode reported different target counts.",
+      "Compare executed targets plus cache hits on each commit before comparing elapsed times."
+    )
   }
   return insufficient(
     "Replay did not establish complete coverage.",

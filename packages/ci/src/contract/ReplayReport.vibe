@@ -535,6 +535,15 @@ const incomplete = (sample: Pick<ReplayCommit, keyof typeof coverage>, native: b
   [sample.notRead, sample.notReplayed, sample.stepsLeftOut, sample.runnerSteps].some((entries) => (entries?.length ?? 0) > 0)
 
 /**
+ * Count each hit as one executed target and compare each commit separately.
+ *
+ * @category accessors
+ * @since 1.0.0
+ */
+export const differentTargetCounts = ({ baseline, normal }: ReplayCommit): boolean =>
+  baseline.counts.ran + baseline.counts.hit !== normal.counts.ran + normal.counts.hit
+
+/**
  * Compare identical sets of successful baseline and normal runs. A partial run,
  * an unfinished requested warmup or a verdict disagreement rules out a summary.
  * Read the pairs directly so a saved summary cannot override the evidence.
@@ -553,7 +562,8 @@ export const comparisonOf = (report: ReplayReport): NonNullable<ReplayReport["co
     report.asked !== undefined || (report.notReplayedCommits?.length ?? 0) > 0 ||
     (report.toolVersions?.length ?? 0) > 0 || (report.withheld?.length ?? 0) > 0 || incomplete(report, native) ||
     report.commits.some((pair) =>
-      incomplete(pair, native) || !pair.baseline.ok || pair.baseline.counts.skipped > 0 || pair.normal.counts.skipped > 0 ||
+      incomplete(pair, native) || differentTargetCounts(pair) ||
+      !pair.baseline.ok || pair.baseline.counts.skipped > 0 || pair.normal.counts.skipped > 0 ||
       (report.jobs !== undefined && pair.jobs !== undefined && pair.jobs.total > report.jobs.total)
     )
   ) return null

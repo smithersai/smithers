@@ -679,7 +679,10 @@ three representative changes and their parent available locally. Read
 - **Keep CI unchanged for now** (`insufficient-evidence`). A single pair can
   show timings. A trial needs at least three distinct commits, complete
   coverage, passing checks and positive elapsed times. Resolve missing
-  coverage, retries or mismatches before drawing conclusions.
+  coverage, retries or mismatches before drawing conclusions. On each
+  commit, the number of executed targets plus cache hits must match
+  between baseline and normal mode. Unequal counts leave the recorded
+  durations available for diagnosis and rule out a speedup comparison.
 - **Keep CI unchanged** (`no-change`). The replay had enough evidence, but
   normal mode did not consistently shorten the wait. For example, two
   parallel checks take 60s each. Reducing one to 10s cuts 50s of work while

@@ -437,6 +437,18 @@ describe("recommendations for normal mode", () => {
     commits: [{ ...first, ...change }, ...gain.commits.slice(1)]
   })
 
+  it("requires matching target counts on each commit, including cache hits", () => {
+    const changed = (ran: number) => ({ ...first.normal, counts: { ...first.normal.counts, ran } })
+    for (const ran of [6, 8]) {
+      const report = replaceFirst({ normal: changed(ran) })
+      expect(comparisonOf(report)).toBeNull()
+      expect(observedTimings(report)?.commits).toBe(3)
+      expect(recommendationOf(report).decision).toBe("insufficient-evidence")
+      expect(recommendationOf(report).reason).toContain("different target counts")
+      for (const render of [text, html]) expect(render(report)).not.toContain("apply --check")
+    }
+    expect(recommendationOf(replaceFirst({ normal: changed(7) })).decision).toBe("trial")
+  })
   const withHits = (...hits: ReadonlyArray<number>) => ({
     ...gain,
     commits: hits.map((hit, index) => ({
@@ -444,7 +456,7 @@ describe("recommendations for normal mode", () => {
       commit: String(index + 1).padStart(40, "0"),
       normal: {
         ...first.normal,
-        counts: { ...first.normal.counts, hit, ran: 4 - hit },
+        counts: { ...first.normal.counts, hit, ran: 40 - hit },
         wallMs: hit ? 49000 : 53000,
         workMs: 125000
       }

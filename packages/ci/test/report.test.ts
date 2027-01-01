@@ -1113,7 +1113,7 @@ describe("failed steps", () => {
     const at = (sha: string, baselineMs: number, normalMs: number, ran: number): ReplayCommit => ({
       ...commit,
       commit: sha,
-      baseline: { ...commit.baseline, wallMs: baselineMs },
+      baseline: { ...commit.baseline, wallMs: baselineMs, counts: { hit: 0, ran: 11, failed: 0, skipped: 0 } },
       normal: { ...commit.normal, wallMs: normalMs, counts: { hit: 11 - ran, ran, failed: 0, skipped: 0 } }
     })
     const slower = [at("35bae0d1", 1100, 1900, 11), at("cb5e4c0a", 1100, 1700, 0)]
