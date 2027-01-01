@@ -35,6 +35,15 @@ task, human corrections and the last cell with its output or error. Variables
 stay in the sandbox. The flow engine records execution independently of that
 short transcript. Use a persistent flow runtime to recover across processes.
 
+On a persistent runtime, a new host continues an open run. Finished model turns
+and calls replay, and a model turn that was cut off is asked again. The engine
+refuses to repeat an unkeyed irreversible call that was cut off, and the run
+gets one attempt with no automatic retry. Releases without this support stored
+prompts differently. Reusing the execution id of one of their runs, finished or
+not, fails with `ExecutionIdentityConflict` instead of starting the work over.
+Choose a new id to run the prompt again. A flow of yours that calls the agent
+inline stores its own input, so finish its open runs before you upgrade.
+
 A cell containing only `await ctx.call(name, input)` displays the result once
 through the usual bounded print channel. Use `const result = await ctx.call(name, input)`
 to keep it in the sandbox or `void await ctx.call(name, input)` to discard it.

@@ -9,6 +9,7 @@ import { Flow, Interpreter } from "@smthrs/flow"
 import type * as Duration from "effect/Duration"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 import * as Agent from "./Agent.ts"
 import * as AgentAction from "./AgentAction.ts"
 
@@ -37,6 +38,21 @@ export interface RunOptions {
   readonly executionId?: string | undefined
 }
 
+/**
+ * A prompt, stored as `{ v1 }`. Releases whose runs could not resume stored a
+ * bare string, so each side refuses the other's runs instead of starting them
+ * over. A later change that recorded runs cannot resume under needs a new key.
+ */
+const Prompt = Schema.Struct({ v1: Schema.String }).pipe(
+  Schema.decodeTo(
+    Schema.String.check(Schema.isPattern(/\S/)),
+    SchemaTransformation.transform({
+      decode: ({ v1 }) => v1,
+      encode: (v1) => ({ v1 })
+    })
+  )
+)
+
 const define = <const Name extends string, Output extends Schema.Top>(
   name: Name,
   options: Options,
@@ -48,8 +64,10 @@ const define = <const Name extends string, Output extends Schema.Top>(
     model: options.seat,
     system: options.system,
     deadline: options.deadline,
-    payload: { prompt: Schema.String.check(Schema.isPattern(/\S/)) },
+    payload: { prompt: Prompt },
     prompt: ({ prompt }) => prompt,
+    // Each model turn and call inside the loop is its own durable step, so a new host may re-enter it.
+    resumable: true,
     success: output,
     error: AgentAction.AgentFailure
   })

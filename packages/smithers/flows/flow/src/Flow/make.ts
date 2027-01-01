@@ -16,7 +16,7 @@ import type { Declared } from "../Action/Action.ts"
 import * as Action from "../Action/make.ts"
 import { lowerDeclarations } from "../internal/Declarations.ts"
 import * as DeclarationSite from "../internal/DeclarationSite.ts"
-import type * as RetryPolicy from "../RetryPolicy.ts"
+import * as RetryPolicy from "../RetryPolicy.ts"
 import type { Any, AnyStructSchema, BodySuccess, DeclarationMetadata, Flow, PromptFlow } from "./Flow.ts"
 import { makeProto } from "./internal.ts"
 import { TypeId } from "./TypeId.ts"
@@ -192,6 +192,25 @@ export const make: {
       readonly prompt: (payload: PayloadSchemaOf<Payload>["Type"]) => string
       readonly body?: never
       readonly implementationVersion?: string | undefined
+      /**
+       * Lets a new host re-enter this prompt's action after a restart, instead
+       * of refusing it as an irreversible step whose outcome is unknown.
+       *
+       * Declare it only when the host's implementation records every external
+       * effect as its own durable step, so that re-entry replays the finished
+       * ones. The engine still refuses an unkeyed irreversible step inside it.
+       *
+       * The action gets one attempt and is never shared between executions. It
+       * must keep the irreversible tier, which is the default.
+       *
+       * Adding it to an existing flow changes the flow's identity, but a host
+       * matches a recorded execution by flow tag and encoded payload. The new
+       * identity alone therefore does not stop an open execution recorded
+       * without it from starting over. Change the payload's encoding in the
+       * same release, so that neither version decodes the other's. A flow that
+       * calls this one inline stores its own payload and needs the same change.
+       */
+      readonly resumable?: true | undefined
     }
   ): PromptFlow<Tag, PayloadSchemaOf<Payload>, Success, Error>
 } = <
@@ -206,6 +225,7 @@ export const make: {
     readonly body?: Body<Payload, Success, Error, Requires> | undefined
     readonly prompt?: ((payload: PayloadSchemaOf<Payload>["Type"]) => string) | undefined
     readonly implementationVersion?: string | undefined
+    readonly resumable?: true | undefined
   }
 ): any => {
   if (typeof tag !== "string" || tag.trim().length === 0) {
@@ -217,6 +237,12 @@ export const make: {
     (options.body !== undefined && options.prompt !== undefined)
   ) {
     throw new TypeError(`Flow.make: "${tag}" must declare exactly one function: body or prompt`)
+  }
+  const tier = options.effects?.tier ?? "irreversible"
+  // A key on a sealed action names a cache entry that executions share, so a
+  // resumable prompt is keyed only on the tier that needs a key to re-enter.
+  if (options.resumable === true && tier !== "irreversible") {
+    throw new TypeError(`Flow.make: "${tag}" resumable requires the irreversible tier`)
   }
   // Invalid static configuration is a programmer error thrown at construction,
   // the same contract as effect's own `ExecutionPlan.make` (which throws on
@@ -260,14 +286,23 @@ export const make: {
     capabilities: options.capabilities,
     effects: options.effects,
     annotations,
-    tier: options.effects?.tier ?? "irreversible",
+    tier,
+    idempotencyKey: options.resumable === true ? "prompt" : undefined,
+    // A key alone would add the engine's default retries, and a second attempt
+    // would repeat the steps the first one finished.
+    retryPolicy: options.resumable === true ? { ...RetryPolicy.transient, maxAttempts: 1 } : undefined,
     implementationVersion: options.implementationVersion,
     declaredFrom: options.declaredFrom
   }) as unknown as Declared<`${Tag}/prompt`, PayloadSchemaOf<Payload>, Success, Error>
   // The adapter only describes one dispatch. Prompt rendering belongs to the
   // host implementation and its reviewed source/implementation identity.
   const body = action === undefined ? options.body : Node.capture(
-    { action: action.name, implementationVersion: action.implementationVersion ?? null },
+    {
+      action: action.name,
+      implementationVersion: action.implementationVersion ?? null,
+      // Captured only when declared, so every other prompt keeps its identity.
+      ...(options.resumable === true ? { resumable: true } : {})
+    },
     (payload: PayloadSchemaOf<Payload>["Type"]) => action.call(payload as never)
   )
   return DeclarationSite.annotate(

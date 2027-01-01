@@ -1,10 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto"
-import { AgentAction, Budget, CodingAgent, EventSink, QuotaPolicy, ScriptedJudge, Seat } from "@smthrs/agent"
+import {
+  AgentAction,
+  Budget,
+  CodingAgent,
+  EventSink,
+  QuotaPolicy,
+  ScriptedJudge,
+  Seat,
+  SeatResolver
+} from "@smthrs/agent"
 import * as Entry from "@smthrs/agent/CodingAgent"
 import { FlowEngine } from "@smthrs/engine"
+import { Flow, Interpreter } from "@smthrs/flow"
+import * as Model from "@smthrs/model/Model"
 import { NodeRuntime } from "@smthrs/platform-node"
 import { ScriptedModel } from "@smthrs/testing"
-import { Effect, Layer, Option, Schema } from "effect"
+import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -24,6 +35,53 @@ const services = (script: ScriptedModel.Script, tokens = 4_000) =>
   )
 
 const reply = (value: string) => ({ name: "answer", text: "```cell\nctx.done(" + JSON.stringify(value) + ")\n```" })
+
+/** Resolves every seat to `model`, which can hold a turn open where a synchronous script cannot. */
+const modelSeats = (model: Model.Model) =>
+  SeatResolver.layer({
+    resolve: (id) =>
+      Effect.succeed(Seat.make({
+        id,
+        modelId: id,
+        model,
+        contextWindowTokens: SeatResolver.contextWindowTokensFor(id),
+        route: {
+          prepare: (request) => {
+            const bodyText = JSON.stringify(request)
+            return Effect.succeed({
+              routeId: id,
+              protocolId: "offline",
+              method: "POST",
+              url: "https://example.invalid",
+              publicHeaders: {},
+              body: new TextEncoder().encode(bodyText),
+              bodyText
+            })
+          }
+        }
+      }))
+  })
+
+/** A fresh engine and budget over the database in `root`, whose earlier hosts all count as dead. */
+const sqliteServices = (root: string, hostId: string, model: Model.Model) =>
+  Layer.mergeAll(
+    NodeRuntime.layerHost(
+      {
+        filename: join(root, "turns.sqlite"),
+        workspaceRoot: root,
+        owner: { hostId },
+        signals: [],
+        isAlive: () => Effect.succeed(false)
+      },
+      Layer.empty,
+      Layer.empty
+    ),
+    modelSeats(model),
+    ScriptedJudge.layer,
+    Budget.layer({ tokens: { max: 4000, onExceeded: "fail" } }),
+    QuotaPolicy.layerDefault(),
+    NodeCrypto.layer
+  )
 
 describe("CodingAgent", () => {
   it("exports the same constructor and installs a bounded host without grants", async () => {
@@ -118,6 +176,197 @@ describe("CodingAgent", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  it("exposes its prompt and an irreversible action limited to one attempt", () => {
+    const { action, prompt } = reviewer.flow
+    expectTypeOf(action.name).toEqualTypeOf<"test/review/prompt">()
+    expect(action).toMatchObject({
+      name: "test/review/prompt",
+      tier: "irreversible",
+      retryPolicy: { maxAttempts: 1 }
+    })
+    expect(prompt({ prompt: "Check this." })).toBe("Check this.")
+  })
+
+  it("runs the same prompt as separate executions, together and in turn", async () => {
+    let calls = 0
+    const host = reviewer.layer.pipe(
+      Layer.provideMerge(CodingAgent.layerHost()),
+      Layer.provideMerge(services(() => reply("answer " + ++calls)))
+    )
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const prompt = "Check the return type."
+        const ids = yield* Effect.all([reviewer.start(prompt), reviewer.start(prompt)])
+        expect(new Set(ids).size).toBe(2)
+        const answers = yield* Effect.all(ids.map((executionId) => reviewer.run(prompt, { executionId })))
+        expect([...answers].sort()).toEqual(["answer 1", "answer 2"])
+        expect(yield* reviewer.run(prompt)).toBe("answer 3")
+      }).pipe(Effect.provide(host))
+    )
+    expect(calls).toBe(3)
+  })
+
+  it("continues a run on a new SQLite host with the first cell's variable after its host is released", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const task = "Remember the names."
+    const executionId = "mid-run"
+    const requests: Array<string> = []
+    let resolved = 0
+    /** Records a request and returns how many the model has received across both hosts. */
+    const record = (request: Parameters<ScriptedModel.Script>[0]) =>
+      requests.push(ScriptedModel.transcript(request).map((part) => part.content).join("\n"))
+    const cell = (source: string) => ({ name: "cell", text: "```cell\n" + source + "\n```" })
+    /** A fresh engine, budget and sandbox over the same database. */
+    const host = (hostId: string, model: Model.Model) =>
+      reviewer.layer.pipe(
+        Layer.provideMerge(CodingAgent.layerHost()),
+        Layer.provideMerge(sqliteServices(root, hostId, model)),
+        Layer.provideMerge(EventSink.layer({
+          emit: (event) =>
+            Effect.sync(() => {
+              if (event._tag === "resolved") resolved++
+            })
+        }))
+      )
+    try {
+      await Effect.runPromise(Effect.gen(function*() {
+        const reached = yield* Deferred.make<void>()
+        const model = ScriptedModel.make({
+          script: (request) =>
+            record(request) === 1
+              ? cell([
+                "const found = { names: ['alpha', 'beta'].map((name) => [...name].reverse().join('')) }",
+                "console.log('names noted')"
+              ].join("\n"))
+              : undefined,
+          // The second turn hangs until its host is released under it.
+          fallback: Model.make({
+            stream: () => Stream.fromEffect(Effect.andThen(Deferred.succeed(reached, undefined), Effect.never))
+          })
+        })
+        // `start` leaves no waiter to interrupt: leaving this scope only releases the host.
+        yield* Effect.gen(function*() {
+          yield* reviewer.start(task, { executionId })
+          yield* Deferred.await(reached)
+          const polled = yield* reviewer.flow.poll(executionId)
+          expect(Option.exists(polled, (result) => result._tag === "Complete")).toBe(false)
+        }).pipe(Effect.provide(host("before", model)))
+      }))
+      expect(requests).toHaveLength(2)
+      expect(resolved).toBe(0)
+
+      const model = ScriptedModel.make({
+        script: (request) => {
+          record(request)
+          return cell("ctx.done(found.names.join('/'))")
+        }
+      })
+      const after = await Effect.runPromise(
+        Effect.gen(function*() {
+          const answer = yield* reviewer.run(task, { executionId })
+          const replayed = yield* reviewer.run(task, { executionId })
+          const usage = yield* (yield* Budget.current).usageOf(executionId)
+          return { answer, replayed, usage }
+        }).pipe(Effect.provide(host("after", model)))
+      )
+      // Each answered turn costs 200 tokens, so the first one was charged exactly once.
+      expect(after).toMatchObject({ answer: "ahpla/ateb", replayed: "ahpla/ateb", usage: { tokens: 400 } })
+      expect(resolved).toBe(1)
+      // The new host asked only for the turn that was cut off, never for the completed first one.
+      expect(requests).toHaveLength(3)
+      expect(requests[0]).not.toContain("names noted")
+      expect(requests[1]).toContain("names noted")
+      expect(requests[2]).toBe(requests[1])
+      // The model never saw the computed value, so the answer came from the variable itself.
+      expect(requests[2]).not.toContain("ahpla")
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("refuses an unresolved run recorded before prompts were resumable instead of starting it over", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const task = "Review once."
+    const executionId = "before-upgrade"
+    const options = { seat: "reviewer", system: ["Review the supplied code."] }
+    // What CodingAgent.make declared for `reviewer` before it set `resumable`.
+    const earlier = Flow.make(reviewer.flow._tag, {
+      modelInvocable: false,
+      model: options.seat,
+      system: options.system,
+      payload: { prompt: Schema.String.check(Schema.isPattern(/\S/)) },
+      prompt: ({ prompt }) => prompt,
+      success: Schema.String,
+      error: AgentAction.AgentFailure
+    })
+    const earlierLayer = Interpreter.layerWithImplementations(
+      earlier,
+      AgentAction.implement(earlier.action, { ...options, prompt: earlier.prompt })
+    )
+    try {
+      await Effect.runPromise(Effect.gen(function*() {
+        const dispatched = yield* Deferred.make<void>()
+        const model = Model.make({
+          stream: () => Stream.fromEffect(Effect.andThen(Deferred.succeed(dispatched, undefined), Effect.never))
+        })
+        // Leaving this scope releases the host while its first model call is still open.
+        yield* Effect.gen(function*() {
+          yield* earlier.execute({ prompt: task }, { executionId, discard: true })
+          yield* Deferred.await(dispatched)
+          const polled = yield* earlier.poll(executionId)
+          expect(Option.exists(polled, (result) => result._tag === "Complete")).toBe(false)
+        }).pipe(Effect.provide(earlierLayer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "before", model))
+        )))
+      }))
+
+      let calls = 0
+      const model = ScriptedModel.make({ script: () => reply("answer " + ++calls) })
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          // Restoring the run directly must not reach the model, however the engine reports the refusal.
+          yield* reviewer.flow.resume(executionId).pipe(Effect.exit, Effect.timeoutOption("20 seconds"))
+          expect(calls).toBe(0)
+          // Reusing its id with the same prompt is a typed conflict, not an answer or a run that never settles.
+          const refusal = yield* Effect.flip(reviewer.run(task, { executionId })).pipe(
+            Effect.timeoutOption("20 seconds")
+          )
+          expect(Option.getOrUndefined(refusal)).toMatchObject({
+            code: "execution_identity_conflict",
+            field: "payload"
+          })
+          expect(calls).toBe(0)
+          // The same host answers fresh work, so the refusal came from the earlier journal.
+          expect(yield* reviewer.run(task)).toBe("answer 1")
+        }).pipe(Effect.provide(reviewer.layer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "after", model))
+        )))
+      )
+      expect(calls).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("stores prompts in a versioned form that earlier releases refuse, and refuses theirs", () => {
+    // A host restores a run by decoding its stored input with this codec.
+    const current = Schema.toCodecJson(reviewer.flow.payloadSchema)
+    const earlier = Schema.toCodecJson(Schema.Struct({ prompt: Schema.String.check(Schema.isPattern(/\S/)) }))
+    const payload = { prompt: "  Review once.\n" }
+    const stored = { prompt: { v1: payload.prompt } }
+    expect(Schema.encodeUnknownSync(current)(payload)).toEqual(stored)
+    expect(Schema.decodeUnknownSync(current)(stored)).toEqual(payload)
+    for (const prompt of [payload.prompt, JSON.stringify(stored.prompt)]) {
+      expect(Schema.decodeUnknownSync(earlier)({ prompt })).toEqual({ prompt })
+      expect(() => Schema.decodeUnknownSync(current)({ prompt })).toThrow()
+    }
+    expect(() => Schema.decodeUnknownSync(earlier)(stored)).toThrow()
+    expect(() => Schema.decodeUnknownSync(current)({ prompt: { v1: " \t" } })).toThrow()
+    expect(() => Schema.encodeUnknownSync(current)({ prompt: " \t" })).toThrow()
   })
 
   it("keeps the task as a user message and exposes it to later cells", async () => {

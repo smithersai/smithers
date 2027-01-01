@@ -199,6 +199,53 @@ describe("canonical prompt flows", () => {
     })
   }
 
+  it("keys a resumable prompt for one attempt and leaves other prompts unchanged", () => {
+    const options = {
+      payload: { count: Schema.Number },
+      success: Schema.String,
+      prompt: ({ count }: { readonly count: number }) => `Count ${count}`
+    }
+    const plain = Flow.make("prompt/resumable", options)
+    const unset = Flow.make("prompt/resumable", { ...options, resumable: undefined })
+    const resumable = Flow.make("prompt/resumable", { ...options, resumable: true })
+    for (const flow of [plain, unset]) {
+      expect(flow.action.tier).toBe("irreversible")
+      expect(flow.action.idempotencyKey).toBeUndefined()
+      expect(flow.action.retryPolicy).toBeUndefined()
+      expect(Node.functionIdentity(flow.body)).toEqual(Node.functionIdentity(plain.body))
+    }
+    expect(resumable.action).toMatchObject({
+      name: "prompt/resumable/prompt",
+      tier: "irreversible",
+      idempotencyKey: "prompt",
+      retryPolicy: { maxAttempts: 1 }
+    })
+    expect(resumable.annotate(Flow.ModelInvocable, false).action).toBe(resumable.action)
+    const graph = Graph.build(resumable, { count: 1 }, { callbackIdentity: "stable" })
+    expect(graph.diagnostics).toEqual([])
+    expect(graph.nodes.map(({ kind }) => kind)).toEqual(["ActionCall", "FlowCall"])
+  })
+
+  it("gives a resumable prompt its own stable identity", () => {
+    const declare = (resumable?: true) =>
+      Flow.make("prompt/resumable-identity", { payload: {}, prompt: () => "run", resumable })
+    expect(Node.functionIdentity(declare(true).body)).toEqual(Node.functionIdentity(declare(true).body))
+    expect(Node.functionIdentity(declare(true).body)).not.toEqual(Node.functionIdentity(declare().body))
+  })
+
+  it("refuses a resumable prompt outside the irreversible tier", () => {
+    for (const tier of ["sealed", "compensable"] as const) {
+      expect(() =>
+        Flow.make("prompt/resumable-tier", {
+          payload: {},
+          effects: { reads: [], writes: [], tier, mode: "hermetic", onConflict: "fail" },
+          prompt: () => "run",
+          resumable: true
+        })
+      ).toThrow(/resumable requires the irreversible tier/)
+    }
+  })
+
   it("refuses JavaScript declarations without one callable behavior", () => {
     const invalid = [
       { payload: {} },
