@@ -16,8 +16,11 @@ export interface Attempt {
   readonly subject: string
   readonly exit?: number | undefined
   readonly denied?: boolean | undefined
+  /** A stopped or running call has no confirmed exit, whatever it reported. */
+  readonly status?: string | undefined
 }
 
-/** A permitted call with a confirmed exit, unless it was a successful plain VCS inspection. */
+/** A permitted, settled call with a confirmed exit, unless it was a successful plain VCS inspection. */
 export const checksWork = (call: Attempt): boolean =>
-  !call.denied && call.exit !== undefined && !inspects(call.subject, call.exit)
+  !call.denied && call.status !== "stopped" && call.status !== "running" && call.exit !== undefined &&
+  !inspects(call.subject, call.exit)

@@ -8,6 +8,7 @@ import * as Changes from "../src/changes.ts"
 import * as Inputs from "../src/declared-inputs.ts"
 import * as RunCard from "../src/run-card.ts"
 import * as Session from "../src/session.ts"
+import * as Subagents from "../src/subagents.ts"
 import * as Summary from "../src/summary.ts"
 import * as Transcript from "../src/transcript.ts"
 
@@ -298,4 +299,92 @@ test("denied, unfinished, stopped and failed inspections stay distinct", () => {
   ])
   expect(refused.checks.status).toBe("not-run")
   expect(Change.headline(refused)).toBe("checks not run · denied")
+})
+
+test("a check that starts before an edit ends cannot check it, and ties keep journal order", () => {
+  const long: Transcript.Call = { ...ran("npm test", 2, 0), endedAt: 6, inputs: [{ path: "math.js", changed: false }] }
+  const during = turnOf([long, { ...edited, startedAt: 3, endedAt: 4 }])
+  expect(during.commands[0]).toMatchObject({
+    editedAfter: { path: "math.js", turn: 1 },
+    staleInput: { path: "math.js", turn: 1, when: "during" }
+  })
+  expect(during.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+  expect(Change.headline(during)).toBe("checks not run · exit 0 · stale · math.js changed during command")
+  const after = turnOf([{ ...long, endedAt: 3 }, { ...edited, startedAt: 3, endedAt: 4 }])
+  expect(after.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
+  expect(after.checks.status).toBe("not-run")
+  const before = turnOf([{ ...edited, startedAt: 1, endedAt: 2 }, long])
+  expect(before.commands[0]).not.toHaveProperty("editedAfter")
+  expect(before.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(Change.headline(before)).toBe("exit 0 · historical · inputs unverified")
+  const formatted = turnOf([edited, { ...ran("npm run fmt", 3, 0), patches: [patch] }])
+  expect(formatted.checks.status).toBe("not-run")
+  expect(Change.headline(formatted)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+})
+
+test("a stopped, running or denied command with a spurious exit 0 has no confirmed exit", () => {
+  for (const [status, outcome] of [["stopped", "stopped"], ["running", "unfinished"]] as const) {
+    const turn = turnOf([edited, { ...ran("npm test", 3, 0), status }])
+    expect(turn.commands[0]).toMatchObject({ outcome })
+    expect(turn.commands[0]).not.toHaveProperty("exitCode")
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
+    expect(Change.headline(turn)).toBe(`${outcome} · no confirmed exit`)
+  }
+  const denied = turnOf([edited, { ...ran("npm test", 3, 0), status: "failed", denied: true }])
+  expect(denied.commands[0]).not.toHaveProperty("exitCode")
+  expect(Change.headline(denied)).toBe("checks not run · denied")
+  const transcript: Transcript.Transcript = {
+    ...Transcript.empty,
+    items: [{
+      kind: "cell",
+      id: "c",
+      index: 1,
+      source: "",
+      printed: "",
+      prose: "",
+      status: "stopped",
+      startedAt: 1,
+      calls: [edited, { ...ran("npm test", 3, 0), status: "stopped" }, ran("git status", 4, 0)]
+    }]
+  }
+  expect(Subagents.result(transcript)).not.toHaveProperty("check")
+  const card = RunCard.worker(
+    {
+      id: "fix",
+      title: "Fix",
+      seat: "test",
+      depth: 0,
+      prompt: "",
+      file: "worker",
+      status: "done",
+      startedAt: 1
+    },
+    transcript,
+    10
+  )
+  expect(card.receipts.filter((line) => line.includes("exit"))).toEqual([])
+})
+
+test("a parsed record still ignores the successful inspections its headline ignored", () => {
+  const turn = turnOf([edited, ran("npm test", 3, 1), ran("git status", 4, 0)])
+  const parsed: Change.Turn = JSON.parse(JSON.stringify(turn))
+  expect(parsed.commands.map((entry) => entry.inspection ?? false)).toEqual([false, true])
+  expect(Change.headline(parsed)).toBe("exit 1 · historical · inputs unverified")
+  expect(Change.details(parsed)).toBe(Change.details(turn))
+  expect(JSON.stringify(parsed)).not.toMatch(/git status/)
+})
+
+test("./a and a are one input path, without joining unrelated paths or claiming a check", () => {
+  const read = (path: string) => turnOf([{ ...ran("npm test", 1, 0), inputs: [{ path, changed: false }] }, edited])
+  for (const path of ["./math.js", ".//math.js", "././math.js"]) {
+    const turn = read(path)
+    expect(turn.commands[0]!.observedInputs).toEqual([path])
+    expect(turn.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
+    expect(turn.checks.status).toBe("not-run")
+  }
+  for (const path of ["lib/math.js", "/math.js", "../math.js", "math.js.map"]) {
+    const turn = read(path)
+    expect(turn.commands[0]).not.toHaveProperty("staleInput")
+    expect(Change.headline(turn)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+  }
 })

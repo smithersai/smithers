@@ -17,7 +17,9 @@ export interface Command extends ChangeRecord.Verdict {
   readonly exitCode?: number
   readonly outcome: "exited" | "unfinished" | "stopped" | "denied" | "failed" | "unknown"
   readonly observedInputs?: ReadonlyArray<string>
-  /** The first observed edit after the command, even if its dependencies are unknown. */
+  /** A successful plain VCS inspection: on record, but it did not check the work. */
+  readonly inspection?: true
+  /** The first observed edit that finished after the command started, even if its dependencies are unknown. */
   readonly editedAfter?: Edit
   /** Only a measured, named input can be identified as stale. */
   readonly staleInput?: Edit & { readonly when: "during" | "after" }
@@ -48,7 +50,8 @@ export const commandName = (source: string): string => {
   return tool ? tool[0] + (tool[0] === text ? "" : " …") : "shell script"
 }
 
-// Link a displayed check to its exact call without serializing the call identity or source.
+// Link a displayed check to its exact call without serializing the call identity or source. Lookup only:
+// whether a command counted is recorded on the entry, so a parsed record keeps it.
 const origins = new WeakMap<Command, Transcript.Call>()
 export const belongsTo = (entry: Command, call: Transcript.Call): boolean => origins.get(entry) === call
 
@@ -57,11 +60,7 @@ export const belongsTo = (entry: Command, call: Transcript.Call): boolean => ori
  * and a successful plain VCS inspection stays on record without checking the work. Unfinished, stopped and
  * failed commands have no confirmed exit, so they remain uncertain attempts.
  */
-const decides = (entry: Command): boolean => {
-  if (entry.outcome === "denied") return false
-  const call = origins.get(entry)
-  return entry.outcome !== "exited" || call === undefined || Inspection.checksWork(call)
-}
+const decides = (entry: Command): boolean => entry.outcome !== "denied" && entry.inspection !== true
 
 interface Group {
   readonly worker: string | undefined
@@ -73,7 +72,10 @@ interface Group {
   lastAttempt: number
 }
 
-/** The journal supplies causal order when calls have the same millisecond timestamp. */
+/**
+ * Commands are ordered by when they started and edits by when they ended, so a check that began before an edit
+ * finished cannot cover it. The journal supplies causal order when they share a millisecond.
+ */
 export const review = (
   items: ReadonlyArray<Transcript.Item>,
   cwd?: string,
@@ -83,7 +85,12 @@ export const review = (
   const events: Array<{ at: number; apply: (index: number) => void }> = []
   const local = (path: string) => cwd !== undefined && isAbsolute(path) ? relative(cwd, path) : path
   const pathOf = (path: string) => safe(local(path))
-  const later = new Map<string, Edit>()
+  // Lexical identity for matching only: `./a`, `a//` and `a/.` name `a`. `..` stays, since a link decides it.
+  const same = (path: string) => {
+    const name = local(path)
+    return (name.startsWith("/") ? "/" : "") + name.split("/").filter((part) => part !== "" && part !== ".").join("/")
+  }
+  const later = new Map<string, { readonly edit: Edit; readonly at: number }>()
   let next: Edit | undefined
   const edit = (group: Group, path: string, at: number) => {
     events.push({
@@ -91,36 +98,39 @@ export const review = (
       apply: (index) => {
         group.lastEdit = Math.max(index, group.lastEdit)
         next = { turn: group.turn, path: pathOf(path) }
-        later.set(local(path), next)
+        later.set(same(path), { edit: next, at })
       }
     })
   }
-  const command = (group: Group, call: Transcript.Call, at: number) => {
+  // Ordered by its start: a command cannot have checked an edit that finished after it began.
+  const command = (group: Group, call: Transcript.Call) => {
     events.push({
-      at,
+      at: call.startedAt,
       apply: (index) => {
-        const denied = call.denied === true
-        const exitCode = denied ? undefined : call.exit
-        const outcome = denied ?
+        const outcome = call.denied === true ?
           "denied"
           : call.status === "stopped" ?
           "stopped"
           : call.status === "running" ?
           "unfinished"
-          : exitCode !== undefined ?
+          : call.exit !== undefined ?
           "exited"
           : call.status === "failed" ?
           "failed"
           : "unknown"
+        // Only a permitted, settled command has a confirmed exit, whatever a stopped one reported.
+        const exitCode = outcome === "exited" ? call.exit : undefined
         // A shell's declared reads are a lexical pre-check. They cannot identify
         // its toolchain, inherited environment or dependencies opened at runtime.
-        const verdict = ChangeRecord.evaluate(denied ? undefined : { exitCode }, undefined)
+        const verdict = ChangeRecord.evaluate(outcome === "denied" ? undefined : { exitCode }, undefined)
         const during = call.inputs?.find((input) => input.changed)
-        const after = call.inputs?.find((input) => later.has(local(input.path)))
+        // A journaled edit to an input that finished before the command did changed it during the run.
+        const after = call.inputs?.map((input) => later.get(same(input.path))).find((hit) => hit !== undefined)
+        const end = call.endedAt ?? call.startedAt
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
           : after !== undefined
-          ? { ...later.get(local(after.path))!, when: "after" as const }
+          ? { ...after.edit, when: after.at < end ? "during" as const : "after" as const }
           : undefined
         const entry: Command = {
           command: commandName(call.subject),
@@ -128,6 +138,7 @@ export const review = (
           ...verdict,
           ...(call.inputs === undefined ? {} : { observedInputs: call.inputs.map((input) => pathOf(input.path)) }),
           ...(exitCode === undefined ? {} : { exitCode }),
+          ...(outcome === "exited" && !Inspection.checksWork(call) ? { inspection: true as const } : {}),
           ...(outcome === "exited" && next !== undefined ? { editedAfter: next } : {}),
           ...(outcome === "exited" && staleInput !== undefined ? { staleInput } : {})
         }
@@ -157,11 +168,11 @@ export const review = (
     if (item.kind === "cell") {
       group.cells.push(item)
       for (const call of item.calls) {
-        const at = call.endedAt ?? call.startedAt
+        // The journal decides a tie: a command starts before the patches it produced.
+        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call)
         for (const patch of call.denied ? [] : call.patches ?? []) {
-          for (const path of Changes.ends(patch)) edit(group, path, at)
+          for (const path of Changes.ends(patch)) edit(group, path, call.endedAt ?? call.startedAt)
         }
-        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call, at)
       }
     } else if (item.kind === "shell") {
       command(group, {
@@ -170,7 +181,7 @@ export const review = (
         status: item.result === undefined ? "running" : item.result.cancelled ? "stopped" : "ok",
         exit: item.result?.exitCode ?? undefined,
         startedAt: item.at ?? 0
-      }, item.at ?? 0)
+      })
     } else if (item.kind === "note") {
       for (const path of item.undoPaths ?? []) edit(group, path, item.at ?? 0)
     }
