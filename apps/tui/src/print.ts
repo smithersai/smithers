@@ -45,6 +45,8 @@ export interface Conversation {
   readonly history: ReadonlyArray<Context.Entry>
   /** This turn's root worker. */
   readonly root: string
+  /** Drops this process's mark on it; `run` does so once the turn ends. */
+  readonly release?: () => void
 }
 
 /** Print mode's root workers, among a conversation's tabs. */
@@ -64,7 +66,10 @@ const inWorker = (tabs: ReadonlyArray<Tab>): Steps => {
     const worker = roots.findLast((tab) => ids.has(tab.id))
     if (worker === undefined) return turn
     try {
-      return Session.load(worker.file)
+      const steps = Session.load(worker.file)
+      // A malformed record parses, then fails to restore: the worker's damage, not the conversation's.
+      Session.restore(steps)
+      return steps
     } catch (error) {
       Log.write("print.history", error)
       return turn
@@ -262,6 +267,21 @@ export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Ho
 /** `reopened`'s `tell`, `compacted` and `stopped` for a new conversation, with no turn to tell yet. */
 export const emptyRetelling = (plugin: Host.Host["plugin"]) => retelling([], 0, plugin, (turn) => turn)
 
+/**
+ * What a print turn continues from, with the `receipt` the caller appends. Unlike `reopened`, it
+ * reads a stopped print turn's steps from its worker's file. Throws when a record is malformed.
+ */
+const continuation = (records: ReadonlyArray<Session.Record>, plugin: Host.Host["plugin"]) => {
+  const recovered = Session.recover(records)
+  const { entries, workspace } = Session.restore(recovered.records)
+  const turns = workspace.tabs.filter(isRoot).length
+  return {
+    history: retelling(recovered.records, entries.length, plugin, inWorker(workspace.tabs)).tell(entries),
+    root: turns === 0 ? rootId : `${rootId}-${turns + 1}`,
+    receipt: recovered.receipt
+  }
+}
+
 /** A new conversation, or with `continued` the latest one in `cwd`. */
 export const conversation = (
   cwd: string,
@@ -270,37 +290,35 @@ export const conversation = (
   unsaved: (failure: Session.WriteFailed) => void = () => {},
   plugin?: Host.Host["plugin"]
 ): Conversation | { readonly error: string } => {
-  const guarded = (writer: Session.Writer) => Session.guarded(writer, unsaved)
   const file = continued ? Session.latest(cwd) : undefined
   if (continued && file === undefined) return { error: "No conversation to continue in this directory" }
-  const writer = guarded(file === undefined ? Session.create(cwd) : Session.reopen(file))
+  if (file === undefined) {
+    const fresh = Session.markedWriter(Session.create(cwd), "print")
+    return { writer: Session.guarded(fresh, unsaved), history: [], root: rootId, release: fresh.release }
+  }
+  let opened: Session.Held
   try {
-    const opened = Session.hold(writer.file, "print")
-    if ("pid" in opened) return { error: `${Session.busy(opened.pid)}, or run without --continue to start another.` }
+    opened = Session.hold(file, "print")
   } catch (error) {
-    // Nobody else can write a new conversation. One that cannot be marked is not safe to add to.
-    if (file !== undefined) return { error: Failures.line("resume", error, `Details: ${Log.path()}`) }
-    Log.write("print.hold", error)
+    // One that cannot be marked is not safe to add to.
+    return { error: Failures.line("resume", error, `Details: ${Log.path()}`) }
   }
-  if (file === undefined) return { writer, history: [], root: rootId }
-  let records: ReadonlyArray<Session.Record>
+  if ("pid" in opened) return { error: `${Session.busy(opened.pid)}, or run without --continue to start another.` }
+  let saved: ReturnType<typeof continuation>
   try {
-    records = Session.load(file)
+    saved = continuation(Session.load(file), plugin)
   } catch (error) {
-    return { error: Session.quarantine(file, error) }
+    const damaged = Session.quarantine(file, error)
+    opened.release()
+    return { error: damaged }
   }
-  const recovered = Session.recover(records)
-  const { entries, workspace } = Session.restore(recovered.records)
-  if (recovered.receipt !== undefined) writer.append(recovered.receipt)
-  const turns = workspace.tabs.filter(isRoot).length
-  return {
-    writer,
-    history: retelling(recovered.records, entries.length, plugin, inWorker(workspace.tabs)).tell(entries),
-    root: turns === 0 ? rootId : `${rootId}-${turns + 1}`
-  }
+  const marked = Session.markedWriter(Session.reopen(file), "print", opened.release)
+  const writer = Session.guarded(marked, unsaved)
+  if (saved.receipt !== undefined) writer.append(saved.receipt)
+  return { writer, history: saved.history, root: saved.root, release: marked.release }
 }
 
-export const run = (options: {
+const runTurn = (options: {
   readonly host: Host.Host
   readonly prompt: string
   /** The seat of a worker nobody chose one for; routed instead when the host routes. */
@@ -376,7 +394,7 @@ export const run = (options: {
       })
     }
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let finished = false
     const check = () => {
       if (finished) return
@@ -399,8 +417,24 @@ export const run = (options: {
         ...(failure.fault === "bug" ? { log: Log.path() } : {})
       })
     }
-    const unsubscribe = workspace.subscribe(check)
+    const unsubscribe = workspace.subscribe(() => {
+      try {
+        check()
+      } catch (error) {
+        // Thrown into the workspace instead, it would leave the run and its mark open for good.
+        reject(error)
+      }
+    })
     workspace.request({ id: root, title: "Print", prompt: options.prompt, by: "user" })
     check()
   })
+}
+
+/** Runs one print turn, then frees its conversation for other processes, even when the turn throws. */
+export const run = async (options: Parameters<typeof runTurn>[0]): Promise<Outcome> => {
+  try {
+    return await runTurn(options)
+  } finally {
+    options.conversation?.release?.()
+  }
 }

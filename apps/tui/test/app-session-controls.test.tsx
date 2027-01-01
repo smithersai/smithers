@@ -3,7 +3,7 @@ import * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as ModelRequest from "@smthrs/model/ModelRequest"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { Schema } from "effect"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate } from "node:timers/promises"
@@ -357,6 +357,32 @@ test("a saved conversation disappearing after the picker opens refuses without r
   rmSync(saved.file)
   await key("RETURN")
   expect(frame()).toContain("That conversation could not be opened.")
+  expect(frame()).toContain("Retained draft")
+  expect(turns).toHaveLength(0)
+  await type(" continued")
+  await key("RETURN")
+  expect(turns[0]!.input.prompt).toBe("Retained draft continued")
+  expect(turns[0]!.input.history).toEqual([{ kind: "exchange", user: "Earlier question", answer: "Earlier answer" }])
+  expect(Session.list(cwd).map((session) => session.file)).toEqual([active.file])
+  expect(Session.load(active.file).filter((record) => record.type === "user").map((record) => record.text))
+    .toEqual(["Earlier question", "Retained draft continued"])
+})
+
+test("a malformed saved conversation is set aside unmarked, and the active session and draft go on", async () => {
+  await type("Retained draft")
+  await palette("resume")
+  await type("Saved target")
+  // Valid JSON that loads; only restoring it finds the missing outcome.
+  const malformed = `${JSON.stringify({ type: "outcome", at: 103, prompt: "Saved question" })}\n`
+  appendFileSync(saved.file, malformed)
+  await key("RETURN")
+  await waitFor(() => existsSync(`${saved.file}.damaged`))
+  expect(readFileSync(`${saved.file}.damaged`, "utf8")).toBe(savedBytes + malformed)
+  expect(existsSync(saved.file)).toBe(false)
+  expect(existsSync(`${saved.file}.terminal-${process.pid}`)).toBe(false)
+  // The shown conversation never let go of its own mark.
+  expect(existsSync(`${active.file}.terminal-${process.pid}`)).toBe(true)
+  expect(frame()).toContain("Earlier question")
   expect(frame()).toContain("Retained draft")
   expect(turns).toHaveLength(0)
   await type(" continued")

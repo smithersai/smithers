@@ -2,9 +2,9 @@ import * as Seat from "@smthrs/agent/Seat"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import { expect, it } from "bun:test"
 import { Effect } from "effect"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import * as Context from "../src/context.ts"
 import type * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
@@ -1271,6 +1271,111 @@ it("refuses to continue a conversation another running process has open", async 
   expect("error" in refused && refused.error).toContain("open in another Smithers process")
   // The other process is still running that turn, so nothing settles it.
   expect(readFileSync(writer.file, "utf8")).toBe(before)
+})
+
+/** Whether this process has a print mark on `file`. */
+const markedHere = (file: string) => existsSync(`${file}.print-${process.pid}`)
+
+/** Valid JSON that `Session.load` accepts and `Session.restore` cannot read: its outcome is missing. */
+const malformed = `${JSON.stringify({ type: "outcome", at: 2, prompt: "Rename it" })}\n`
+
+it("sets a malformed conversation aside on --continue and leaves no mark", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const first = open(cwd, false)
+  const file = first.writer.file
+  first.writer.append({ type: "user", at: 1, text: "Rename it", by: "user" })
+  first.release?.()
+  appendFileSync(file, malformed)
+  const before = readFileSync(file, "utf8")
+  const refused = Print.conversation(cwd, true)
+  expect(refused).toHaveProperty("error")
+  expect("error" in refused && refused.error).toContain(`Moved to ${basename(file)}.damaged.`)
+  expect(readFileSync(`${file}.damaged`, "utf8")).toBe(before)
+  expect(existsSync(file)).toBe(false)
+  expect(markedHere(file)).toBe(false)
+  // The damage is out of the way of the next run.
+  expect(Print.conversation(cwd, true)).toEqual({ error: "No conversation to continue in this directory" })
+})
+
+it("keeps a conversation whose stopped worker's file is malformed", async () => {
+  const { host, inputs } = fake()
+  const opened = open(host.cwd, false)
+  void Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation: opened })
+  await tick()
+  const step = (event: object) => inputs.get(Print.rootId)!.onEvent(event as never)
+  step({ _tag: "cell-produced", cell: { text: "rename()" } })
+  step({ _tag: "cell-printed", text: "renamed src/index.js" })
+  const [tab] = Session.restore(Session.load(opened.writer.file)).workspace.tabs
+  appendFileSync(tab!.file, malformed)
+  expect(open(host.cwd, true).history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+  expect(existsSync(opened.writer.file)).toBe(true)
+})
+
+it("marks a conversation from its first record, or before reading a saved one, until the turn ends", async () => {
+  const { host, controls } = fake()
+  const options = { host, workerSeat: "worker:test", delegable: [] }
+  const first = open(host.cwd, false)
+  const file = first.writer.file
+  expect(markedHere(file)).toBe(false)
+  const printed = Print.run({ ...options, prompt: "Find it", conversation: first })
+  expect(markedHere(file)).toBe(true)
+  await tick()
+  controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
+  await printed
+  expect(markedHere(file)).toBe(false)
+
+  const next = open(host.cwd, true)
+  expect(markedHere(file)).toBe(true)
+  const again = Print.run({ ...options, prompt: "Fix it", conversation: next })
+  await tick()
+  controls.get(next.root)!({ _tag: "done", answer: "ok" })
+  await again
+  expect(markedHere(file)).toBe(false)
+})
+
+for (const type of ["user", "outcome"] as const) {
+  it(`frees a conversation when saving its ${type} record throws`, async () => {
+    const { host, controls } = fake()
+    const first = open(host.cwd, false)
+    first.writer.append({ type: "user", at: 1, text: "Find it", by: "user" })
+    first.release?.()
+    const opened = open(host.cwd, true)
+    const file = opened.writer.file
+    expect(markedHere(file)).toBe(true)
+    const writer: Session.Writer = {
+      file,
+      append: (record) => {
+        if (record.type === type) throw new Error("refused")
+      }
+    }
+    const ended = Print.run({
+      host,
+      prompt: "Fix it",
+      workerSeat: "worker:test",
+      delegable: [],
+      conversation: { ...opened, writer }
+    }).then(() => "answered", (error: Error) => error.message)
+    await tick()
+    // A run that threw at its first record started no worker.
+    controls.get(opened.root)?.({ _tag: "done", answer: "ok" })
+    expect(await ended).toBe("refused")
+    expect(markedHere(file)).toBe(false)
+  })
+}
+
+it("saves none of a new conversation it could not mark, and still answers", async () => {
+  const { host, controls } = fake()
+  const lost: Array<boolean | undefined> = []
+  const conversation = Print.conversation(host.cwd, false, (failure) => lost.push(failure.lost))
+  if ("error" in conversation) throw new Error(conversation.error)
+  // A directory where the mark belongs refuses it.
+  mkdirSync(`${conversation.writer.file}.print-${process.pid}`, { recursive: true })
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
+  expect(await printed).toEqual({ _tag: "done", answer: "ok" })
+  expect(lost).toEqual([true])
+  expect(existsSync(conversation.writer.file)).toBe(false)
 })
 
 it("never pays a model to caption a worker nobody will see", async () => {

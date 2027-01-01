@@ -1572,13 +1572,14 @@ export function App(props: AppProps) {
    * `next`, whose records are `records`. Prompt history carries over when
    * `records` has none (`/new`). `opened` is the mark of `next`, which a resumed
    * conversation takes before its file is read; a new one is marked at its first record.
+   * `state` is what `records` restore to, passed in by a caller that handles a damaged file.
    */
   const adopt = useCallback((
     next: Session.Writer,
     records: ReadonlyArray<Session.Record>,
-    opened?: { readonly release: () => void }
+    opened?: { readonly release: () => void },
+    state = Print.reopened(records, props.host.plugin)
   ) => {
-    const state = Print.reopened(records, props.host.plugin)
     durableWriter.current.release()
     durableWriter.current = Session.markedWriter(next, "terminal", opened?.release)
     writer.current = Session.guarded(durableWriter.current, unsaved)
@@ -1635,16 +1636,19 @@ export function App(props: AppProps) {
     const opened = hold(file)
     if ("refused" in opened) return setStatus(opened.refused, "danger")
     let records: ReadonlyArray<Session.Record>
+    let state: ReturnType<typeof Print.reopened>
     try {
       records = Session.load(file)
+      // A malformed record parses, and fails only here.
+      state = Print.reopened(records, props.host.plugin)
     } catch (error) {
       const damaged = Session.quarantine(file, error)
       opened.release()
       return setStatus(damaged, "danger")
     }
-    const state = adopt(Session.reopen(file), records, opened)
+    adopt(Session.reopen(file), records, opened, state)
     setStatus(`Resumed ${state.name ?? basename(file)}`)
-  }, [adopt, setStatus])
+  }, [adopt, props.host.plugin, setStatus])
 
   /** `/new` and `/resume` wait for a turn, a `!cmd`, an undo, workers and flow runs, from any door. */
   const occupied = () =>
