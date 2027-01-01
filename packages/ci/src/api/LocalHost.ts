@@ -19,7 +19,6 @@ import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import { git } from "../adapters/Git.ts"
-import { makeLocalObservation } from "../adapters/Observation.ts"
 import { openState } from "../adapters/State.ts"
 import type { Decision as CoreDecision, Issuer, LineInit, State } from "../chain/index.ts"
 import { initialState, lineageOf } from "../chain/index.ts"
@@ -39,7 +38,7 @@ import { connect, type FactoryClient, type Reply } from "./Client.ts"
 import { noteIncident, noteSignals, noteSilences, silenceMetas } from "./LocalRecords.ts"
 import { type LineRecord, type LocalStore, openLocalStore } from "./LocalStore.ts"
 import { type DecisionRecord, viewOf } from "./LocalView.ts"
-import { type JobContext, type Progress, repairLine, syncLine, verifyLine } from "./LocalWork.ts"
+import type { JobContext, Progress } from "./LocalWork.ts"
 import { type Method, method, type Scope, SCOPES } from "./Schema.ts"
 import type { ErrorBody, Inputs, Issue, Operation } from "./Wire.ts"
 
@@ -228,20 +227,32 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
   const l1 = await Effect.runPromise(openState(Path.join(stateDir, "l1")))
   const l2: LocalStore = openLocalStore(stateDir, repo, line, clock)
   const platform = `${process.platform}-${process.arch}`
-  const observation = makeLocalObservation({ gitDir: Path.join(stateDir, "git"), issuer: LOCAL_ISSUER, platform })
-  const context: JobContext = {
+  const base = {
     checkout,
     stateDir,
     init,
     lineage,
     l1,
-    observation,
     platform,
     issuer: LOCAL_ISSUER,
     buildFrom: options.buildFrom ?? Path.dirname(new URL(import.meta.url).pathname),
     environment: { PATH: String(environment["PATH"] ?? ""), HOME: stateDir },
     now: clock
   }
+
+  // Status, settings and inspection read the journals without starting the build runtime.
+  // Jobs run serially on this client and share one observation cache for its private Git tree.
+  const loadWorker = async () => {
+    const [{ makeLocalObservation }, jobs] = await Promise.all([
+      import("../adapters/Observation.ts"),
+      import("./LocalWork.ts")
+    ])
+    const observation = makeLocalObservation({ gitDir: Path.join(stateDir, "git"), issuer: LOCAL_ISSUER, platform })
+    const context: JobContext = { ...base, observation }
+    return { jobs, context }
+  }
+  let worker: Awaited<ReturnType<typeof loadWorker>> | undefined
+  const execution = async () => worker ??= await loadWorker()
 
   const stateOf = (): State =>
     Effect.runSync(Effect.orElseSucceed(l1.journal.load(lineage), () => null)) ?? initialState(init)
@@ -377,20 +388,26 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
       }
       switch (dispatch.method) {
         case "attach":
-          return Effect.runPromise(syncLine(context, input.history ?? DEFAULT_HISTORY, progress))
-        case "sync":
-          return Effect.runPromise(syncLine(context, "all", progress))
-        case "verify":
+        case "sync": {
+          const { context, jobs } = await execution()
+          const history = dispatch.method === "attach" ? input.history ?? DEFAULT_HISTORY : "all"
+          return Effect.runPromise(jobs.syncLine(context, history, progress))
+        }
+        case "verify": {
+          const { context, jobs } = await execution()
           return Effect.runPromise(
-            verifyLine(context, {
+            jobs.verifyLine(context, {
               run: ++runs,
               oid: input.oid ?? null,
               cold: input.cold === true,
               speculative: input.speculative === true
             }, progress)
           )
-        case "retryRepair":
-          return Effect.runPromise(repairLine(context, input.id ?? "", progress))
+        }
+        case "retryRepair": {
+          const { context, jobs } = await execution()
+          return Effect.runPromise(jobs.repairLine(context, input.id ?? "", progress))
+        }
         case "unsilenceCache":
           return unsilenceJob(input.silenceId ?? "", input.reason ?? "unsilenced_manual", progress)
         case "detach":

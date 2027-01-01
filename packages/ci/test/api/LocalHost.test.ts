@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect"
 import { spawnSync } from "node:child_process"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import * as Observation from "../../src/adapters/Observation.ts"
 import { openState } from "../../src/adapters/State.ts"
 import { FactoryError } from "../../src/api/Client.ts"
 import { defaultStateDir, isInside, LOCAL_ISSUER, type LocalClient, open } from "../../src/api/LocalHost.ts"
@@ -52,6 +53,28 @@ const attach = async (client: LocalClient, key = "attach-1", history?: "all" | n
 }
 
 describe("the local factory host", () => {
+  it("settles a failed worker start and reuses the recovered worker on the next sync", async () => {
+    const checkout = repository()
+    const client = await opened(checkout, temp("state"))
+    const observation = vi.spyOn(Observation, "makeLocalObservation").mockImplementationOnce(() => {
+      throw new Error("observation unavailable")
+    })
+    try {
+      expect(await attach(client, "start")).toMatchObject({
+        state: "failed",
+        issue: { code: "job_failed", message: expect.stringContaining("observation unavailable") }
+      })
+      expect(await attach(client, "recover")).toMatchObject({ state: "done" })
+      const next = await client.sync({ key: "sync-after-recovery", rev: 0 })
+      await client.drain()
+      expect(await client.operation({ id: next.id })).toMatchObject({ state: "done" })
+      expect(observation).toHaveBeenCalledTimes(2)
+    } finally {
+      observation.mockRestore()
+      await client.close()
+    }
+  })
+
   it("resolves its state outside the checkout and refuses a state directory inside it", async () => {
     expect(defaultStateDir("/repo", { XDG_STATE_HOME: "/state" })).toMatch(
       /^\/state\/smithers-ci\/factory\/[0-9a-f]{16}$/

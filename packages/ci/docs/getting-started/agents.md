@@ -19,10 +19,24 @@ Smithers CI plugs into any coding agent as an **MCP server** or **agent skill** 
 
 ### Local factory over stdio
 
-Attach the repository, then start the factory MCP server on stdio:
+From the checkout you want the agent to follow, attach once and check
+which revision the local factory has verified.
 
 ```sh
 smithers-ci attach
+smithers-ci status --json
+```
+
+A null `safeHead` means there is no verified head yet. Otherwise,
+compare `safeHead.oid` with `unsafeHead`. If they differ, the proof
+applies only to the revision it names. A status read uses the local
+journals and starts no checks. See [Two heads](../concepts/heads.md)
+for the difference between local verification and GitHub delivery.
+
+Choose one command for your client's stdio server. For an agent that
+only reports progress, use the first.
+
+```sh
 smithers-ci mcp --factory             # read-only ci_* tools
 smithers-ci mcp --factory --allow-run # adds ci_sync and ci_verify
 ```

@@ -149,6 +149,37 @@ afterAll(() => {
 })
 
 describe("P01 P02 the factory CLI leaves the checkout untouched", () => {
+  it("opens the local line for status without loading job execution or repository analysis", () => {
+    // Observe a real process. A time budget alone cannot detect an eager import on a fast runner.
+    const receipt = Path.join(home, "status-imports.json")
+    const probe = `
+      import { registerHooks } from "node:module"
+      import { writeFileSync } from "node:fs"
+      const loaded = new Set()
+      registerHooks({ load(url, context, next) {
+        const result = next(url, context)
+        if (url.startsWith("file:")) loaded.add(new URL(url).pathname)
+        return result
+      } })
+      process.on("exit", () => writeFileSync(${JSON.stringify(receipt)}, JSON.stringify([...loaded])))
+    `
+    const result = spawnSync(process.execPath, [
+      "--import",
+      "data:text/javascript," + encodeURIComponent(probe),
+      bin,
+      "status",
+      "--state-dir",
+      Path.join(home, "status-only")
+    ], { cwd: checkout, env, encoding: "utf8", timeout: 120_000 })
+    expect(result.status, result.stderr).toBe(3)
+    expect(result.stderr).toContain("This repository is not attached.")
+    const loaded = JSON.parse(Fs.readFileSync(receipt, "utf8")) as Array<string>
+    expect(loaded.some((path) => path.endsWith("/api/LocalHost.ts"))).toBe(true)
+    expect(loaded.filter((path) => /\/(?:api\/Local(?:Work|Runtime)|adapters\/Observation)\.ts$/.test(path))).toEqual(
+      []
+    )
+  })
+
   it("attaches, reads, checks speculatively, verifies and detaches without changing one checkout byte", () => {
     const before = snapshot(checkout)
     const unattached = cli("status")
