@@ -107,6 +107,15 @@ const decisions = (runId: string) =>
       .map((entry) => entry.payload as { readonly decision: string; readonly evidence?: string })
   })
 
+/** Reclaim must keep the plan the child recorded, including its producer and payload. */
+const orphanPlans = Effect.gen(function*() {
+  const journal = yield* Journal.Journal
+  yield* journal.flush
+  const page = yield* journal.entries({ runId: JournalEvent.RunId.make(orphan), limit: 1000 })
+  expect(page.hasMore).toBe(false)
+  return page.entries.filter((entry) => entry.eventType === "flows.engine.plan-recorded")
+})
+
 /** Every attempt the run's journal opened, with whether it also closed it. */
 const attemptSpans = (runId: string) =>
   Effect.gen(function*() {
@@ -273,6 +282,9 @@ describe("a reclaimed attempt reuses the step cache (issue #3898)", () => {
         }),
         ({ engine, execute }) =>
           Effect.gen(function*() {
+            const original = yield* orphanPlans
+            expect(original).toHaveLength(1)
+            expect(original[0]?.sourceId).toMatch(/^reclaimed-attempt-child\//)
             // A quick restart: the dead owner's lease is fresh, so nothing
             // steals the orphan while the restart runs and records `Test`.
             const restarted = yield* execute(restart)
@@ -282,6 +294,7 @@ describe("a reclaimed attempt reuses the step cache (issue #3898)", () => {
             // survivor holds no lease across this jump.
             yield* TestClock.adjust(expiry)
             yield* until(Effect.map(statusOf(orphan), (status) => status === "completed"))
+            expect(yield* orphanPlans).toEqual(original)
             return {
               restarted,
               during,

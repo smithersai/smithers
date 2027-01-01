@@ -1,6 +1,6 @@
 import { Action, Flow, FlowRuntime, Interpreter } from "@smthrs/flow"
 import { Jj } from "@smthrs/kernel"
-import { Node } from "@smthrs/plan"
+import { Node, type Planned } from "@smthrs/plan"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -44,10 +44,14 @@ export const Test = Action.withCache(
   { scope: "shared" }
 )
 
+// Vitest rewrites imported names inside callbacks. Keep the flow body
+// identical to the one the plain Node child records for a later reclaim.
+const runTest = Node.bindPlanned((plan: Planned.Planned<string>) => Test.call({ plan }))
+
 export const Fix = Flow.make("reclaimed-attempt/Fix", {
   payload: { issue: Schema.String },
   success: Schema.String,
-  body: (input) => Plan.call(input).pipe(Node.bindPlanned((plan) => Test.call({ plan })))
+  body: (input) => Plan.call(input).pipe(runTest)
 })
 
 /** What each step does when it really runs. */
