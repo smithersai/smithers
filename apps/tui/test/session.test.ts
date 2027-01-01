@@ -22,6 +22,7 @@ import * as Flows from "../src/flows.ts"
 import * as Dispatch from "../src/key-dispatch.ts"
 import * as Panels from "../src/panels.ts"
 import * as Session from "../src/session.ts"
+import * as Shell from "../src/shell.ts"
 
 let previousSessionDirectory: string | undefined
 beforeEach(() => {
@@ -385,6 +386,31 @@ describe("credentials in a saved session", () => {
     if (forked._tag !== "Forked") throw new Error(forked._tag)
     const saved = readFileSync(forked.writer.file, "utf8")
     for (const secret of [key, pat]) expect(saved).not.toContain(secret)
+  })
+
+  it("saves a !cmd launch without its text and pairs its redacted result by an id no rule rewrites", () => {
+    const writer = Session.create(mkdtempSync(join(tmpdir(), "tui-cwd-")))
+    const id = "9b2f6a0e-4c1d-4e8a-9f3b-2d7c5e1a8b64"
+    writer.append({ type: "shell-start", at: 1, id, excluded: false })
+    writer.append({
+      type: "shell",
+      at: 2,
+      id,
+      excluded: false,
+      result: { command: `echo ${pat}`, output: `${pat}\n`, exitCode: 0, cancelled: false }
+    })
+    const [, launch, result] = readFileSync(writer.file, "utf8").trimEnd().split("\n")
+    expect(JSON.parse(launch!)).toEqual({ type: "shell-start", at: 1, id, excluded: false })
+    expect(result).not.toContain(pat)
+    expect(JSON.parse(result!)).toMatchObject({ id, result: { command: "echo [REDACTED]" } })
+    expect(Session.restore(Session.load(writer.file)).transcript.items).toEqual([
+      expect.objectContaining({
+        kind: "shell",
+        at: 1,
+        command: "echo [REDACTED]",
+        result: expect.objectContaining({ exitCode: 0 })
+      })
+    ])
   })
 
   it("redacts what the TUI re-executes and marks it, so a restore never relaunches a placeholder", () => {
@@ -891,6 +917,62 @@ it("stores model-call timing without duplicating the prompt and conversation", (
     expect(statSync(writer.file).mode & 0o777).toBe(0o600)
     expect(statSync(Session.directory("/work/private")).mode & 0o777).toBe(0o700)
   }
+})
+
+describe("a shell command's launch", () => {
+  it("settles its result in the row the launch placed, keeping that turn after a next task entered while it ran", () => {
+    const writer = Session.create("/work/shell")
+    const passed = { command: "npm test", output: "12 passed", exitCode: 0, cancelled: false }
+    const hidden = { command: "cat .env", output: "", exitCode: 0, cancelled: false }
+    const lint = { command: "npm run lint", output: "clean", exitCode: 0, cancelled: false }
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    writer.append({ type: "shell-start", at: 2, id: "passed", excluded: false })
+    writer.append({ type: "user", at: 3, text: "next task" })
+    writer.append({ type: "shell", at: 4, id: "passed", excluded: false, result: passed })
+    writer.append({ type: "shell-start", at: 5, id: "hidden", excluded: true })
+    writer.append({ type: "shell", at: 6, id: "hidden", excluded: true, result: hidden })
+    // A result from before launches were saved stays where it was written.
+    writer.append({ type: "shell", at: 7, excluded: false, result: lint })
+    const restored = Session.restore(Session.load(writer.file))
+    expect(restored.transcript.items.map((item) => [item.kind, item.at])).toEqual([
+      ["user", 1],
+      ["shell", 2],
+      ["user", 3],
+      ["shell", 5],
+      ["shell", 7]
+    ])
+    expect(restored.transcript.items.filter((item) => item.kind === "shell")).toEqual([
+      expect.objectContaining({ command: "npm test", excluded: false, output: "12 passed", result: passed }),
+      expect.objectContaining({ command: "cat .env", excluded: true, result: hidden }),
+      expect.objectContaining({ command: "npm run lint", excluded: false, result: lint })
+    ])
+    // The agent hears an included result when it finished, and never an excluded one.
+    expect(restored.entries).toEqual([
+      { kind: "shell", text: Shell.contextText(passed) },
+      { kind: "shell", text: Shell.contextText(lint) }
+    ])
+  })
+
+  it("shows a launch whose process ended first as stopped with no exit: never running, rerun, queued or in context", () => {
+    const writer = Session.create("/work/shell")
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    writer.append({ type: "outcome", at: 2, prompt: "fix add", outcome: { _tag: "done", answer: "fixed" } })
+    writer.append({ type: "shell-start", at: 3, id: "lost", excluded: false })
+    // A damaged file that repeats a launch still leaves no row running.
+    writer.append({ type: "shell-start", at: 4, id: "again", excluded: true })
+    writer.append({ type: "shell-start", at: 5, id: "again", excluded: true })
+    const records = Session.load(writer.file)
+    expect(Session.recover(records).receipt).toBeUndefined()
+    const restored = Session.restore(records)
+    const stopped = { command: "", output: "", exitCode: null, cancelled: true }
+    expect(restored.transcript.items.filter((item) => item.kind === "shell")).toEqual([
+      expect.objectContaining({ at: 3, excluded: false, result: stopped }),
+      expect.objectContaining({ at: 4, excluded: true, result: stopped }),
+      expect.objectContaining({ at: 5, excluded: true, result: stopped })
+    ])
+    expect(restored.entries).toEqual([{ kind: "exchange", user: "fix add", answer: "fixed" }])
+    expect(restored.queued).toEqual([])
+  })
 })
 
 describe("a conversation open in one process", () => {

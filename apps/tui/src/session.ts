@@ -151,7 +151,19 @@ export type Record =
       readonly failure?: FailureCopy.Description
     }
   }
-  | { readonly type: "shell"; readonly at: number; readonly result: Shell.Result; readonly excluded: boolean }
+  /**
+   * A `!cmd` launched: its row's place, time and turn, with no command or output.
+   * The `shell` record naming `id` settles it; a launch with none lost its process.
+   */
+  | { readonly type: "shell-start"; readonly at: number; readonly id: string; readonly excluded: boolean }
+  | {
+    readonly type: "shell"
+    readonly at: number
+    readonly result: Shell.Result
+    readonly excluded: boolean
+    /** The launch this settles; absent in files from before launches were saved. */
+    readonly id?: string
+  }
   /** An Alt+Enter follow-up admitted to this conversation's FIFO queue. */
   | { readonly type: "queued"; readonly at: number; readonly prompt: Queued }
   /** A follow-up left the queue: its turn started, or it went back to the editor. */
@@ -330,8 +342,8 @@ const contributed = (record: Contributed): Contributed => {
  * re-executable too: its prompt and nested flow input are free text an agent
  * wrote. One whose operands redaction would change is not restored as
  * runnable (`rowAction`, `contributed`); every other action keeps its bytes.
- * `session` and `undo` hold ids and paths, which a rule could mistake for a
- * key (`~/sk-demo-project`).
+ * `session`, `undo` and `shell-start` hold ids and paths, which a rule could
+ * mistake for a key (`~/sk-demo-project`); a `shell` result keeps its `id` too.
  */
 const line = (record: Record): string => {
   switch (record.type) {
@@ -342,7 +354,13 @@ const line = (record: Record): string => {
     }
     case "session":
     case "undo":
+    case "shell-start":
       return JSON.stringify(record) + "\n"
+    case "shell": {
+      // The id pairs a result with its launch: no rule may rewrite one side of the pair.
+      const { id, ...rest } = record
+      return (id === undefined ? strings(rest) : JSON.stringify({ ...redacted(rest), id })) + "\n"
+    }
     case "patch": {
       const patches = record.receipt.patches.map((patch) => {
         const clean = text(patch.patch)
@@ -949,6 +967,8 @@ export const restore = (records: ReadonlyArray<Record>): {
   const flowCommands = new Map<string, FlowCommand>()
   const monitors = new Map<string, Monitors.Monitor>()
   let transcript = Transcript.empty
+  /** Each launched `!cmd`'s row, by the id its result names. */
+  const launches = new Map<string, string>()
   const entries: Array<Context.Entry> = []
   const prompts: Array<string> = []
   let queued: ReadonlyArray<Queued> = []
@@ -1052,11 +1072,27 @@ export const restore = (records: ReadonlyArray<Record>): {
       case "event":
         transcript = Transcript.apply(transcript, record.event, record.at)
         break
-      case "shell":
-        transcript = Transcript.shell(transcript, record.result, record.excluded, record.at)
+      case "shell-start":
+        launches.set(record.id, Transcript.nextId(transcript))
+        transcript = Transcript.shellStart(transcript, "", record.excluded, record.at)
+        break
+      case "shell": {
+        // A result settles the row its launch placed, so the row keeps its launch time and turn.
+        const started = record.id === undefined ? undefined : launches.get(record.id)
+        if (started === undefined) {
+          transcript = Transcript.shell(transcript, record.result, record.excluded, record.at)
+        } else {
+          launches.delete(record.id!)
+          const command = record.result.command
+          const items = transcript.items.map((item) =>
+            item.id === started && item.kind === "shell" ? { ...item, command } : item
+          )
+          transcript = Transcript.shellDone({ ...transcript, items }, started, record.result)
+        }
         prompts.push(`${record.excluded ? "!!" : "!"}${record.result.command}`)
         if (!record.excluded) entries.push({ kind: "shell", text: Shell.contextText(record.result) })
         break
+      }
       case "outcome":
         if (record.outcome._tag === "done") {
           entries.push({ kind: "exchange", user: record.prompt, answer: record.outcome.answer ?? "" })
@@ -1088,6 +1124,12 @@ export const restore = (records: ReadonlyArray<Record>): {
       case "session":
         break
     }
+  }
+  // A launch with no result lost its process: it reads stopped with no exit, never as running, and nothing reruns it.
+  for (const item of transcript.items) {
+    if (item.kind !== "shell" || item.result !== undefined) continue
+    const stopped: Shell.Result = { command: item.command, output: "", exitCode: null, cancelled: true }
+    transcript = Transcript.shellDone(transcript, item.id, stopped)
   }
   return {
     transcript,

@@ -1395,9 +1395,15 @@ export function App(props: AppProps) {
       return
     }
     let id = ""
+    const at = Date.now()
+    // Saved before it runs, with no command or output. Its result names `launch` in the same file,
+    // so a restore keeps this row where it is now: at its launch time, in its turn.
+    const journal = writer.current
+    const launch = crypto.randomUUID()
+    journal.append({ type: "shell-start", at, id: launch, excluded })
     setTranscript((current) => {
       id = Transcript.nextId(current)
-      return Transcript.shellStart(current, command, excluded, Date.now())
+      return Transcript.shellStart(current, command, excluded, at)
     })
     const running = Shell.run({
       command,
@@ -1410,7 +1416,7 @@ export function App(props: AppProps) {
     live.current.shell = running
     setShell(running)
     void running.done.then((result) => {
-      writer.current.append({ type: "shell", at: Date.now(), result: Shell.persisted(result, excluded), excluded })
+      journal.append({ type: "shell", at: Date.now(), id: launch, result: Shell.persisted(result, excluded), excluded })
       if (!excluded) entries.current.push({ kind: "shell", text: Shell.contextText(result) })
       setTranscript((current) => Transcript.shellDone(current, id, result))
       if (live.current.shell === running) live.current.shell = undefined

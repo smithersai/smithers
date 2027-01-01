@@ -12,16 +12,24 @@ const restore = (file: string, cwd: string) => {
     header?.type !== "session" || header.version !== 1 || header.cwd !== cwd ||
     typeof header.id !== "string" || !header.id || !Number.isFinite(header.createdAt) || records.length < 2
   ) throw new Session.Corrupt(file, 1)
+  // A `!cmd` result names its launch: each launch once, settled at most once, alike in exclusion. One naming
+  // no open launch would otherwise be placed at its completion, after edits the command may not cover.
+  const launches = new Map<string, boolean | null>()
   for (const [index, entry] of records.entries()) {
     if (index === 0) continue
     if (
       typeof entry?.type !== "string" || entry.type === "session" ||
       ("at" in entry && !Number.isFinite(entry.at)) ||
       (entry.type === "user" && typeof entry.text !== "string") ||
+      (entry.type === "shell-start" && (!Number.isFinite(entry.at) || typeof entry.id !== "string" ||
+        !entry.id || launches.has(entry.id) || typeof entry.excluded !== "boolean")) ||
       (entry.type === "shell" && (typeof entry.result?.command !== "string" ||
-        (entry.result.exitCode !== null && !Number.isSafeInteger(entry.result.exitCode)))) ||
+        (entry.result.exitCode !== null && !Number.isSafeInteger(entry.result.exitCode)) ||
+        ("id" in entry && launches.get(entry.id!) !== entry.excluded))) ||
       (entry.type === "event" && typeof entry.event?._tag !== "string")
     ) throw new Session.Corrupt(file, index + 1)
+    if (entry.type === "shell-start") launches.set(entry.id, entry.excluded)
+    else if (entry.type === "shell" && "id" in entry) launches.set(entry.id!, null)
   }
   return Session.restore(records)
 }

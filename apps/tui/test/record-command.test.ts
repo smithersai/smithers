@@ -1,3 +1,4 @@
+import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
 import { afterEach, beforeEach, expect, it } from "bun:test"
 import { execFile } from "node:child_process"
 import {
@@ -199,4 +200,109 @@ it("reads a saved physical checkout through a directory alias", () => {
   const original = inspect(cwd)
   expect(original).toHaveProperty("json")
   expect(inspect(alias)).toEqual(original)
+})
+
+it("places a restored !cmd at its launch, before the edits and the next task that came while it ran", () => {
+  const chat = Session.create(cwd)
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+    .map((line): Extract<Session.Record, { type: "event" }> => JSON.parse(line))
+    .filter(({ event }) => event._tag !== "model-delta")
+  const times = events.map(({ at }) => at)
+  chat.append({ type: "user", at: Math.min(...times) - 2, text: "fix add" })
+  chat.append({ type: "shell-start", at: Math.min(...times) - 1, id: "launch", excluded: false })
+  for (const { at, event } of events) {
+    chat.append({ type: "event", at, event })
+    if (event._tag === "cell-call-settled" && event.flowName === "edit") {
+      chat.append({
+        type: "patch",
+        receipt: {
+          call: Changes.identity(event.identity),
+          patches: [{ path: "math.js", patch: "--- math.js\n+++ math.js\n@@ -1 +1 @@\n-a - b\n+a + b\n" }]
+        }
+      })
+    }
+  }
+  chat.append({ type: "user", at: Math.max(...times) + 1, text: "next task" })
+  chat.append({
+    type: "shell",
+    at: Math.max(...times) + 2,
+    id: "launch",
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const before = readFileSync(chat.file)
+  const result = inspect(cwd)
+  if ("error" in result) throw new Error(result.error)
+  const { turns } = JSON.parse(result.json)
+  // Placed at its completion, the command would read as the next task's and as covering those edits.
+  expect(turns[0].commands).toContainEqual(
+    expect.objectContaining({ command: "npm test", exitCode: 0, editedAfter: { turn: 1, path: "math.js" } })
+  )
+  expect(turns.at(-1).commands).toEqual([])
+  expect(readFileSync(chat.file)).toEqual(before)
+})
+
+it("never certifies a !cmd whose process ended before its result, and keeps cancelled, legacy and excluded results", () => {
+  const chat = Session.create(cwd)
+  const ran = (command: string, exitCode: number | null, cancelled = false) => ({
+    command,
+    output: "",
+    exitCode,
+    cancelled
+  })
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({ type: "shell", at: 2, excluded: false, result: ran("npm test", 0) })
+  chat.append({ type: "shell-start", at: 3, id: "excluded", excluded: true })
+  chat.append({ type: "shell", at: 4, id: "excluded", excluded: true, result: ran("npm run lint", 1) })
+  chat.append({ type: "shell-start", at: 5, id: "cancelled", excluded: false })
+  chat.append({ type: "shell", at: 6, id: "cancelled", excluded: false, result: ran("npm run build", null, true) })
+  chat.append({ type: "shell-start", at: 7, id: "lost", excluded: false })
+  const before = readFileSync(chat.file)
+  const result = inspect(cwd)
+  if ("error" in result) throw new Error(result.error)
+  const [turn] = JSON.parse(result.json).turns
+  expect(turn.commands).toEqual([
+    expect.objectContaining({ command: "npm test", outcome: "exited", exitCode: 0 }),
+    expect.objectContaining({ command: "npm run lint", outcome: "exited", exitCode: 1 }),
+    expect.objectContaining({ command: "npm run build", outcome: "stopped" }),
+    expect.objectContaining({ command: "shell script", outcome: "stopped" })
+  ])
+  expect(turn.commands.map((command: { exitCode?: number }) => command.exitCode)).toEqual([0, 1, undefined, undefined])
+  expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
+  expect(readFileSync(chat.file)).toEqual(before)
+})
+
+it("refuses a !cmd result that names no open launch or differs from it, so it never certifies from its completion", () => {
+  const writer = Session.create(cwd)
+  writer.append({ type: "user", at: 1, text: "private" })
+  const saved = readFileSync(writer.file, "utf8")
+  const line = (record: object) => JSON.stringify(record) + "\n"
+  const start = (id: unknown, excluded: unknown = false) => line({ type: "shell-start", at: 2, id, excluded })
+  const done = (id: unknown, excluded = false) =>
+    line({
+      type: "shell",
+      at: 3,
+      id,
+      excluded,
+      result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+    })
+  for (
+    const data of [
+      saved + done("a"),
+      saved + done(7),
+      saved + start("a") + start("a") + done("a"),
+      saved + start("a") + done("a", true),
+      saved + start("a") + done("a") + done("a"),
+      saved + start("") + done(""),
+      saved + start(1) + done(1),
+      saved + start("a", "false") + done("a"),
+      saved + line({ type: "shell-start", id: "a", excluded: false }) + done("a")
+    ]
+  ) {
+    writeFileSync(writer.file, data)
+    expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+    expect(readFileSync(writer.file, "utf8")).toBe(data)
+  }
+  writeFileSync(writer.file, saved + start("a") + done("a"))
+  expect(inspect(cwd)).toHaveProperty("json")
 })
