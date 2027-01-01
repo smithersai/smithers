@@ -20,7 +20,7 @@ import * as Lifecycle from "./lifecycle.ts"
 import * as Log from "./log.ts"
 import type { DelegateModel } from "./models.ts"
 import * as Session from "./session.ts"
-import { type Tab, unfinished, Workspace } from "./workspace.ts"
+import { type Tab, tail, unfinished, Workspace } from "./workspace.ts"
 
 /** The first turn's root worker; its children are `print/<id>`, and turn two's root is `print-2`. */
 export const rootId = "print"
@@ -122,7 +122,7 @@ const stop = (
   const steered = { ...transcript, items: transcript.items.filter((item) => item.kind === "user") }
   const failure = message ?? transcript.items.flatMap((item) => item.kind === "error" ? [item.text] : []).at(-1)
   // The end of it, never from inside a surrogate pair.
-  const ending = failure?.slice(-200).replace(/^[\udc00-\udfff]/u, "")
+  const ending = failure === undefined ? undefined : tail(failure, 200)
   const say = (steps: typeof transcript, lead: string, brief: string) => ({
     ...unfinished(text, steps, lead, message, plugin),
     brief: unfinished(text, steered, brief, ending, plugin).answer

@@ -111,6 +111,9 @@ const ended = (tab: Tab, at: number): Tab => {
   const { driver, ...rest } = tab
   return { ...rest, drivers: [...tab.drivers ?? [], { ...driver, to: at }] }
 }
+/** `text`'s last `max` code units, from a whole character: a cut never keeps half of a surrogate pair. */
+export const tail = (text: string, max: number): string =>
+  text.length <= max ? text : text.slice(-max).replace(/^[\udc00-\udfff]/u, "")
 /** What a run that never answered had done, as an earlier exchange the next run can continue from. */
 export const unfinished = (
   prompt: string,
@@ -123,11 +126,11 @@ export const unfinished = (
   // Limit only what the next model sees. The journal retains every step.
   const cells = plugin === "code" ? all.slice(-1) : plugin === "workspace" ? all.slice(-2) : all
   const output = cells.map((item) =>
-    `Step ${item.index} output: ${item.printed.slice(-4_000)}${
-      item.error === undefined ? "" : `\nError: ${item.error.slice(-1_000)}`
+    `Step ${item.index} output: ${tail(item.printed, 4_000)}${
+      item.error === undefined ? "" : `\nError: ${tail(item.error, 1_000)}`
     }`
   ).join("\n")
-  const sources = cells.slice(-6).map((item) => `Step ${item.index} source: ${item.source.slice(-1_000)}`).join("\n")
+  const sources = cells.slice(-6).map((item) => `Step ${item.index} source: ${tail(item.source, 1_000)}`).join("\n")
   // Steering and errors each keep their own latest 1,000 characters, so a long error never crowds out a
   // steer, and an error that is the last error is said once, as that.
   const steering = transcript.items.flatMap((item) =>
@@ -138,15 +141,15 @@ export const unfinished = (
   ).join("\n")
   // Each from its end, never from inside a surrogate pair.
   const notes = [steering, errors].filter((part) => part !== "")
-    .map((part) => part.slice(-1_000).replace(/^[\udc00-\udfff]/u, "")).join("\n")
+    .map((part) => tail(part, 1_000)).join("\n")
   const truncated = output.length > 12_000 || sources.length > 5_000 || steering.length > 1_000 ||
     errors.length > 1_000 || cells.length < all.length || cells.length > 6 ||
     cells.some((item) => item.source.length > 1_000 || item.printed.length > 4_000 || (item.error?.length ?? 0) > 1_000)
   return {
     kind: "exchange",
     user: prompt,
-    answer: `${lead}\n${output.slice(-12_000)}\n${sources.slice(-5_000)}\n${notes}${
-      lastError === undefined ? "" : `\nLast error: ${lastError.slice(-1_000)}`
+    answer: `${lead}\n${tail(output, 12_000)}\n${tail(sources, 5_000)}\n${notes}${
+      lastError === undefined ? "" : `\nLast error: ${tail(lastError, 1_000)}`
     }${truncated ? "\nPrior transcript truncated." : ""}`
   }
 }
@@ -684,9 +687,9 @@ export class Workspace {
     for (const entry of entries.toReversed()) {
       // An exchange keeps its brief, said instead of its answer where that does not fit.
       const value: Context.Entry = entry.kind === "exchange"
-        ? { ...entry, user: entry.user.slice(-2_000), answer: entry.answer.slice(-20_000) }
+        ? { ...entry, user: tail(entry.user, 2_000), answer: tail(entry.answer, 20_000) }
         : entry.kind === "shell"
-        ? { kind: "shell", text: entry.text.slice(-4_000) }
+        ? { kind: "shell", text: tail(entry.text, 4_000) }
         : { kind: "undo", paths: entry.paths.slice(-50) }
       const size = JSON.stringify(value).length
       if (size > remaining) break

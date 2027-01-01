@@ -12,7 +12,7 @@ import * as Print from "../src/print.ts"
 import * as Runtime from "../src/runtime.ts"
 import * as Session from "../src/session.ts"
 import * as Shell from "../src/shell.ts"
-import { Workspace } from "../src/workspace.ts"
+import { unfinished, Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -741,6 +741,9 @@ const repeated: Saved = {
 /** A failure with a copy of its own, longer than a small seat's history, in characters of two code units. */
 const copied: Saved = { _tag: "failed", message: "boom", headline: `${"\u{1F6AB}".repeat(700)}!` }
 
+/** A failure whose copy is its message, in characters of two code units, whose last 1,000 begin inside one. */
+const paired: Saved = { _tag: "failed", message: `${"\u{1F6AB}".repeat(700)}!` }
+
 /** A conversation whose "Rename it", after "Find the cause" was answered, ran no step, was steered and stopped. */
 const unstepped = (outcome: Saved) => {
   const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
@@ -851,7 +854,64 @@ for (const plugin of ["code", "workspace"] as const) {
       expect(said.split("boom")).toHaveLength(2)
     }
   })
+
+  it(`cuts a stopped ${plugin} turn's long last error between pairs, for a wide seat too`, () => {
+    for (const history of tellings(unstepped(paired), plugin)) {
+      for (const window of [2048, 8192]) {
+        const { said } = shown(history, window)
+        expect(said).toContain("Last error: \u{1F6AB}")
+        expect(halved(said)).toBe(false)
+      }
+      // A wide seat is shown its last 1,000 code units from their first whole pair.
+      expect(shown(history, 8192).said).toContain(`Last error: ${"\u{1F6AB}".repeat(499)}!`)
+    }
+  })
 }
+
+it("tells an unfinished run's steps, steering and last error from their ends, never from inside a pair", () => {
+  // However a step's text is framed, one of the two ends leaves each cut inside a pair.
+  for (const end of ["!", "!!"]) {
+    const long = `${"\u{1F6AB}".repeat(3_000)}${end}`
+    const event = (at: number, value: object): Session.Record => ({ type: "event", at, event: value as never })
+    const records: Array<Session.Record> = [{ type: "user", at: 0, text: "Rename it", by: "user" }]
+    for (let at = 1; at <= 6; at++) {
+      records.push(
+        event(at, { _tag: "cell-produced", cell: { text: long } }),
+        event(at, { _tag: "cell-printed", text: long }),
+        event(at, { _tag: "cell-settled", outcome: { _tag: "settled" } })
+      )
+    }
+    records.push({ type: "user", at: 7, text: long, by: "user", steered: true })
+    const { answer } = unfinished("Rename it", Session.restore(records).transcript, "Go on.", long, "supervised")
+    for (const text of ["output: \u{1F6AB}", "source: \u{1F6AB}", `Last error: ${"\u{1F6AB}".repeat(499)}`]) {
+      expect(answer).toContain(text)
+    }
+    expect(halved(answer)).toBe(false)
+  }
+})
+
+it("hands a worker the ends of its history from whole characters", async () => {
+  for (const end of ["!", "!!"]) {
+    const long = (pairs: number) => `${"\u{1F6AB}".repeat(pairs)}${end}`
+    const entries: ReadonlyArray<Context.Entry> = [
+      { kind: "exchange", user: long(1_500), answer: long(10_500) },
+      { kind: "shell", text: long(2_500) }
+    ]
+    for (const entry of entries) {
+      const { host, inputs, controls } = fake()
+      const workspace = new Workspace({ host, workerSeat: "worker:test", history: () => [entry], persist: () => {} })
+      workspace.request({ id: "card", title: "Card", prompt: "continue", by: "user" })
+      await tick()
+      const [kept] = inputs.get("card")?.history ?? []
+      const texts = kept?.kind === "exchange" ? [kept.user, kept.answer] : kept?.kind === "shell" ? [kept.text] : []
+      expect(texts).toHaveLength(entry.kind === "exchange" ? 2 : 1)
+      expect(texts.filter(halved)).toEqual([])
+      controls.get("card")!({ _tag: "done", answer: "ok" })
+      await tick()
+      workspace.dispose()
+    }
+  }
+})
 
 it("tells a reopened terminal a killed print run without opening any worker's file", async () => {
   const { host, inputs } = fake()
