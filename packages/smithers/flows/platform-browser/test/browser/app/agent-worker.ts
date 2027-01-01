@@ -16,6 +16,7 @@ import { Evaluator, Model, ModelEvent, type ModelRequest, Route } from "@smthrs/
 import { Registry } from "@smthrs/registry"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
@@ -71,8 +72,19 @@ const host = AgentAction.layerHost({
   maxFrames: 4
 })
 
+// StorageDiagnostics classifies native failures before SqlError loses their
+// cause. Forward only its bounded stage and error name, on the same port and before
+// EngineStopped. No exception messages, paths or arbitrary log annotations.
+const startup = Logger.make((record) => {
+  const { annotations, message } = Logger.formatStructured.log(record)
+  if (message === "browser.sqlite.open" && annotations.outcome === "failed") {
+    self.postMessage({ _tag: "StorageFailure", stage: annotations.stage, type: annotations["error.type"] })
+  }
+})
+
 BrowserRuntime.run({
   name: "browser-test-agent",
+  telemetry: Logger.layer([startup]),
   sqlite: {
     module: () => import("@journeyapps/wa-sqlite/dist/wa-sqlite.mjs"),
     wasm: () => fetch("/wa-sqlite.wasm").then((response) => response.arrayBuffer())

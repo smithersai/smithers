@@ -71,6 +71,19 @@ it.effect("records a storage boundary and its native refusal without user conten
     expect(Telemetry.dump(telemetry)).not.toContain("private payload")
   }))
 
+it.effect("names a file system refusal by its standard DOMException name, without its message", () =>
+  Effect.gen(function*() {
+    const telemetry = Telemetry.make()
+    const refusals = ["NotReadableError", "InvalidModificationError", "TypeMismatchError", "AbortError"]
+    for (const name of refusals) {
+      const failure = { reason: { cause: new DOMException("private payload", name) } }
+      expect(yield* observe("opfs", Effect.fail(failure)).pipe(Effect.flip, telemetry.observed)).toBe(failure)
+    }
+    const failed = telemetry.lines("browser.sqlite.open").filter((log) => log.annotations.outcome === "failed")
+    expect(failed.map((log) => log.annotations["error.type"])).toEqual(refusals)
+    expect(Telemetry.dump(telemetry)).not.toContain("private payload")
+  }))
+
 it.effect("exports only the diagnostic classification, preserving the original failure for its caller", () =>
   Effect.gen(function*() {
     const exported: Array<string> = []

@@ -24,21 +24,41 @@ const failure = new Promise<never>((_, reject) => {
 })
 failure.catch(() => {})
 
+let storageFailure = ""
+
 const runtime = ManagedRuntime.make(BrowserEngine.layer({
   name: "browser-test-agent",
   worker: () => {
     const worker = new Worker(`/agent-worker.js${location.search}`, { type: "module" })
     worker.addEventListener("error", (event) => workerFailed(event.message))
+    worker.addEventListener("message", ({ data }) => {
+      if (data?._tag === "StorageFailure") {
+        storageFailure = `, browser.sqlite.open ${data.stage} failed ${data.type}`
+      }
+    })
     return worker
   }
 }))
+
+/**
+ * Playwright keeps only an error's message, and `EngineUnavailable` has none,
+ * so a harness call that fails with it names its reason and what the worker
+ * reported. It still fails.
+ */
+const named = (error: unknown): never => {
+  if (!(error instanceof BrowserEngine.EngineUnavailable)) throw error
+  throw new Error(
+    `the engine is unavailable, ${error.reason} (${error.error})${storageFailure}`,
+    { cause: error }
+  )
+}
 
 // Build the layer now: it starts this tab's engine worker, which wakes an
 // unfinished run as soon as it leads.
 await runtime.runPromise(BrowserEngine.BrowserEngine)
 
 const engine = <A, E>(f: (engine: BrowserEngine.Service) => Effect.Effect<A, E>) =>
-  Promise.race([runtime.runPromise(Effect.flatMap(BrowserEngine.BrowserEngine, f)), failure])
+  Promise.race([runtime.runPromise(Effect.flatMap(BrowserEngine.BrowserEngine, f)), failure]).catch(named)
 
 Object.assign(globalThis, {
   harness: {

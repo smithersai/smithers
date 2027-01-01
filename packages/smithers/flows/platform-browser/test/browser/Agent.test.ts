@@ -78,4 +78,30 @@ describe("an agent flow in the browser engine", () => {
       await profile.remove()
     }
   })
+
+  it("fails a run whose storage cannot open, naming the stage and what the browser refused", async () => {
+    const profile = Harness.profile()
+    const context = await Harness.launch(profile.directory)
+    try {
+      // A file where the pool keeps its directory, so Chromium itself refuses
+      // the open. `/cache` is a page of the same origin that starts no engine.
+      const setup = await context.newPage()
+      await setup.goto(`${server.origin}/cache`)
+      await setup.evaluate(async () => {
+        const root = await navigator.storage.getDirectory()
+        await root.getFileHandle("smithers", { create: true })
+      })
+      const page = await Harness.open(context, server.origin, "finish", "/agent")
+      const failed = await page.evaluate(() => (globalThis as unknown as Harnessed).harness.result("ask-3")).then(
+        () => "settled",
+        (error: Error) => error.message
+      )
+      expect(failed).toContain("engine-failed (SqlError)")
+      expect(failed).toContain("browser.sqlite.open opfs failed TypeMismatchError")
+      expect(labels(await Harness.logged(page))).toEqual([])
+    } finally {
+      await context.close()
+      await profile.remove()
+    }
+  })
 })
