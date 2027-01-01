@@ -81,6 +81,7 @@ import {
   unknownRunner
 } from "../contract/Inventory.vibe"
 import type { Failure } from "../contract/Parts.vibe"
+import { sha256Text } from "../chain/Math.ts"
 import { shardOf } from "../contract/Shard.vibe"
 import { setupExports } from "../inventory/Actions.vibe"
 import { forShell, forText, type Variant, variantKey, variantsOf } from "./Expressions.vibe"
@@ -187,6 +188,8 @@ export type DurationLookup = ReadonlyMap<string, number> | Readonly<Record<strin
  * @since 1.0.0
  */
 export interface PlanOptions {
+  /** Keep tool downloads for repeated runs of a step in a trusted local cache. */
+  readonly downloadCache?: boolean | undefined
   /** Measured durations in milliseconds keyed by step id, `job/step`, or target label. */
   readonly durations?: DurationLookup | undefined
   /**
@@ -287,7 +290,7 @@ interface Tail {
   readonly versions: string
 }
 
-interface Draft extends Omit<StepTarget, "rule" | "script" | "job" | "also" | "keeps"> {
+interface Draft extends Omit<StepTarget, "rule" | "script" | "job" | "also"> {
   readonly job: Job
   /** The runner the job names, when its targets run on that runner alone (`exactRunners`). */
   readonly runner: string | undefined
@@ -637,6 +640,18 @@ const scriptOf = (command: string, directory: string): string =>
     `${shell.join(" ")} ${quote(command)}`
   ].join("\n")
 
+// A tool cache is mutable. Only a step that always runs may see it. Keep the
+// job home fresh, including settings, credentials, wrappers and installed tools.
+// The user must opt in, and must not share the store across trust boundaries.
+const downloadTool = (step: Step): string | undefined => {
+  const command = step.command.trim()
+  if (command === "composer install") return "COMPOSER_CACHE_DIR"
+  if (/^mix deps\.get(?: --only [a-zA-Z0-9_]+)?$/.test(command)) return "HEX_CACHE_HOME"
+  // Only package a project. Never put the output of install or deploy into this repository.
+  const packaging = /^(?:mvn|\.\/mvnw)(?: (?:-B|-U|-V|-e|-show-version|--batch-mode|--update-snapshots|--errors|--show-version|clean))* package(?: -DskipTests)?$/
+  return packaging.test(command) ? "MAVEN_OPTS" : undefined
+}
+
 const validate = (inventory: Inventory): Failure | undefined => {
   const fail = (message: string): Failure => ({ code: "invalid-document", message, part: "generate" })
   const jobs = new Set<string>()
@@ -781,6 +796,19 @@ export const planSteps = (
       if (value === undefined) notes.add(`${step.id}: ${name} is not set, its value exists only on GitHub Actions.`)
       else env[name] = value
     }
+    const enabled = env["SMITHERS_CI_DOWNLOAD_CACHE"] === undefined
+      ? options?.downloadCache === true
+      : env["SMITHERS_CI_DOWNLOAD_CACHE"] === "1"
+    const tool = enabled && machine !== undefined && step.inputs === undefined && step.outputs === undefined &&
+        step.secrets.length === 0 && !Object.keys(step.secretEnv ?? {}).length && !step.withheld?.length
+      ? downloadTool(step)
+      : undefined
+    const downloads = tool !== undefined && !Object.hasOwn(env, tool) && !Object.hasOwn(env, "SMITHERS_CI_DOWNLOAD_DIR") &&
+      !Object.hasOwn(env, "SMITHERS_CI_CACHE") && env["SMITHERS_CI_PORTABLE"] !== "true"
+    if (downloads) {
+      const key = sha256Text(JSON.stringify([inventory.repository, machine, step.id, directory, step.command, versions]))
+      env["SMITHERS_CI_DOWNLOAD_DIR"] = `${cacheDirectoryToken}/downloads/v1/${key}`
+    }
     // Without runner text, the runner's own variables reach a step only when it names them. They enter its key,
     // so a step that reads the commit reruns on every commit. Runner text gives its step every runner variable
     // itself, but three things. What a run alone knows: the commit and the run's numbers, which the target passes
@@ -858,6 +886,7 @@ export const planSteps = (
     }
     const draft: Draft = {
       label: uniqueLabel(step, variant),
+      keeps: downloads || command.includes(cacheDirectoryToken),
       ...(env["SMITHERS_CI_PORTABLE"] === "true" ? { portableCommand: step.command } : {}),
       env,
       inheritEnv,
@@ -876,7 +905,18 @@ export const planSteps = (
       ...(durationMs === undefined ? {} : { durationMs }),
       job,
       runner,
-      command,
+      // Pass the path as data. Maven launchers split MAVEN_OPTS into words, so
+      // leave them alone where the path would not survive that splitting.
+      command: downloads ? [
+        ...(tool === "MAVEN_OPTS" ? [
+          `case "$SMITHERS_CI_DOWNLOAD_DIR" in`,
+          `  *[!a-zA-Z0-9_./-]*) ;;`,
+          `  /*) export MAVEN_OPTS="-Dmaven.repo.local=$SMITHERS_CI_DOWNLOAD_DIR";;`,
+          `esac`
+        ] : [`export ${tool}="$SMITHERS_CI_DOWNLOAD_DIR"`]),
+        "unset SMITHERS_CI_DOWNLOAD_DIR",
+        command
+      ].join("\n") : command,
       directory,
       installs,
       versions
@@ -1038,7 +1078,6 @@ export const planSteps = (
         outputs: declares ? draft.outputs : undefined,
         job: job.id,
         rule: setup ? "setup" : "check",
-        keeps: command.includes(cacheDirectoryToken),
         script: underVersions(versions, scriptOf(command, directory))
       }
     }

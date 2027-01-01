@@ -5076,6 +5076,7 @@ const executeWith = (
         const { records: earlier, retained, unread } = yield* recordsOf(node, observed.key, recorder)
         const awaited = awaitedBy(node)
         let why: string | undefined
+        let inputChanges = 0
         for (const stored of earlier) {
           const seen = seenBy(node)
           const moved = yield* joined(async () =>
@@ -5088,7 +5089,12 @@ const executeWith = (
               observed.variables,
               commitFile,
               (label) => answered.get(label),
-              commitHolds
+              commitHolds,
+              undefined,
+              undefined,
+              () => {
+                inputChanges++
+              }
             )
           )
           if (moved !== undefined) {
@@ -5171,6 +5177,17 @@ const executeWith = (
             outside,
             ", when its reads were last recorded; they are recorded again a day after that run"
           )
+        }
+        // All candidates were checked. If several distinct records missed on workspace
+        // inputs, run plainly for now. Keep looking up old results and periodically
+        // record a fresh one so a step can start hitting again when edits settle.
+        if (
+          machine !== undefined && inputChanges >= 3 && inputChanges === earlier.length && unread.length === 0 &&
+          !RunPinned.probe(observed.variables) && !keptForWorkflow(node) &&
+          earlier.every((record) => record.id !== undefined && !record.running && !record.served?.length) &&
+          new Set(earlier.map((record) => record.id)).size >= 3
+        ) {
+          return yield* runObservedUnstored(node, "workspace inputs changed across recent runs, recording periodically")
         }
         // One directory for a run's trace, removed with whatever the run left in it.
         const directory = NodePath.join(

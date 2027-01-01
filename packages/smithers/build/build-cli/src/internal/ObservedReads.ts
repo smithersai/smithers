@@ -6304,7 +6304,8 @@ export const changed = (
   served: (label: string) => ReadonlySet<string> | undefined = answered,
   holds: (names: ReadonlyArray<string>) => ReadonlySet<string> | undefined = heldByGit(root),
   mounts?: Mounts,
-  overlay?: ObservedOverlay.Overlay | undefined
+  overlay?: ObservedOverlay.Overlay | undefined,
+  changedInput?: () => void
 ): string | undefined => {
   // A program another step started answered this run: the run holds only with that step answered as it was then.
   for (const [label, id] of stored.served ?? []) {
@@ -6356,6 +6357,9 @@ export const changed = (
       if (other === absent && stored.made?.includes(path) === true && heldCreated(path) === true) {
         return `${path}, which the run made, is in the commit now`
       }
+      // Only a workspace input that this step did not itself write. Other kinds of
+      // misses (missing outputs, environment, producers) do not signal input churn.
+      if (other === undefined && state !== absent && !path.startsWith("/")) changedInput?.()
       // A path absent both before and after the run is new. A removed input that reappears changed.
       return state === absent && (other ?? absent) === absent ? `${path} now exists` : `${path} changed`
     }

@@ -62,9 +62,31 @@ The installed dependencies and build outputs saved between steps can take substa
 - Failed steps run again. A step skipped by prediction has no result to save.
 - Smithers records the names of secrets used by a step. Keep secret values
   out of the files your commands write.
-- A tool's own cache starts fresh with each job unless your workflow saves
-  and restores it. Files can still pass between steps of the same job.
+- A tool's own cache starts fresh with each job unless you opt in below
+  or your workflow restores it. Files can still pass between steps of the same job.
   See [GitHub Actions caches](github-actions.md#caches).
+
+## Reusing downloads on a trusted runner
+
+Run `SMITHERS_CI_DOWNLOAD_CACHE=1 smithers-ci replay` to measure local
+download reuse against the original workflow. For generated targets, set
+`SMITHERS_CI_DOWNLOAD_CACHE: "1"` in the environment of the workflow step
+before running `smithers-ci apply`. The generator API also accepts
+`downloadCache: true`. The default leaves the tool cache alone.
+
+On a fresh job machine, Smithers directs a plain `composer install` to a
+Composer cache, `mix deps.get` (including `--only test`) to a Hex cache,
+and common Maven package commands to a local Maven repository. Each step,
+matrix variant and toolchain gets a separate directory under
+`downloads/v1` in the build cache. Every selected step runs, including
+snapshot update checks. Explicit cache settings and compound shell commands
+keep their original behavior.
+
+Use this only with a private, persistent cache for code you trust together.
+Package managers can store mutable metadata, private packages and executable
+code. Never carry these directories from a pull request into a trusted build.
+Remove the download directories between runs to start fresh. An ephemeral
+runner without a persistent cache starts cold.
 
 ## When a result is reused
 

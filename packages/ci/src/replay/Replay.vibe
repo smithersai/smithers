@@ -941,7 +941,12 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       const inheritEnv = [...Object.keys(pushRefusal), "GIT_CONFIG_VALUE_0", ...Object.keys(places.normal.daemon)]
       // The notes name what `apply` leaves out: what this machine failed is no part of them.
       const left = notReplayed(keepingPrograms(allowed, keptOnRunner))
-      const publishOptions = { cache: request.cache, left, ...(allowDocker ? { allowDocker } : {}) }
+      const publishOptions = {
+        cache: request.cache,
+        left,
+        ...(person["SMITHERS_CI_DOWNLOAD_CACHE"] === "1" ? { downloadCache: true } : {}),
+        ...(allowDocker ? { allowDocker } : {})
+      }
       const generated = try parts.files(split, { ...publishOptions, inheritEnv })
       // Only the operational declaration passes the replay's guards to its steps.
       const published = request.applied === true ? try parts.files(split, publishOptions) : generated

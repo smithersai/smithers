@@ -422,3 +422,54 @@ describe("rendering script and matrix boundaries", () => {
     expect(publish).not.toContain("orphan")
   })
 })
+
+describe("local download caches", () => {
+  const plan = (command: string, env = {}, downloadCache = true) =>
+    Result.getOrThrow(planSteps(
+      inventory([
+        job("ci", [step("ci:1", command, { env })], { matrix: [{ runtime: "a" }, { runtime: "b" }] })
+      ]),
+      true,
+      { downloadCache }
+    )).targets
+
+  it.each([
+    ["mix deps.get", "HEX_CACHE_HOME"],
+    ["mix deps.get --only test", "HEX_CACHE_HOME"],
+    ["composer install", "COMPOSER_CACHE_DIR"],
+    ["mvn --batch-mode --update-snapshots clean package", "MAVEN_OPTS"],
+    ["./mvnw --batch-mode -show-version --update-snapshots --errors package -DskipTests", "MAVEN_OPTS"]
+  ])("keeps %s running and separates variants", (command, variable) => {
+    const targets = plan(command)
+    expect(targets).toHaveLength(2)
+    const paths = targets.map((target) => target.env["SMITHERS_CI_DOWNLOAD_DIR"])
+    expect(new Set(paths).size).toBe(2)
+    for (const target of targets) {
+      expect(target.keeps).toBe(true)
+      expect(target.script).toContain(command)
+      expect(target.script).toContain(`export ${variable}=`)
+      expect(target.env["SMITHERS_CI_DOWNLOAD_DIR"]).toMatch(
+        /^\{smthrs:cache-directory\}\/downloads\/v1\/[a-f0-9]{64}$/
+      )
+    }
+    expect(plan(command, {}, false).some((target) => target.keeps)).toBe(false)
+    expect(plan(command, { [variable]: "own" }).some((target) => target.keeps)).toBe(false)
+  })
+
+  it("leaves compound scripts, explicit settings and publishing alone", () => {
+    for (const command of ["mix deps.get && mix test", "mvn install", "mvn deploy", "composer update"]) {
+      expect(plan(command).some((target) => target.keeps)).toBe(false)
+    }
+    expect(plan("mix deps.get", { SMITHERS_CI_DOWNLOAD_CACHE: "0" })[0]!.keeps).toBe(false)
+    expect(plan("mix deps.get", { SMITHERS_CI_DOWNLOAD_CACHE: "1" }, false)[0]!.keeps).toBe(true)
+    expect(plan("mix deps.get", { SMITHERS_CI_CACHE: "false" })[0]!.keeps).toBe(false)
+  })
+
+  it("generates an uncached build for a step that uses the local download store", () => {
+    const doc = inventory([job("ci", [step("ci:1", "composer install")])])
+    const generated = Effect.runSync(files(doc, { downloadCache: true }))
+    const source = generated.find((file) => file.path === packagePath)!.content
+    expect(declaration(source, "ci-1")).toContain("cache: false")
+    expect(source).toContain("COMPOSER_CACHE_DIR")
+  })
+})

@@ -175,6 +175,13 @@ keeps the most recent result independent of that variable on the same machine
 alongside the three newest run-specific results. Every candidate still goes
 through the same input and environment checks.
 
+After at least three distinct records all miss on changed workspace inputs,
+a CI machine can run the command without recording another result. It still
+checks every candidate before deciding to run. A failure still fails the job.
+Every eighth workflow run, a rerun, or a run without a known number records
+again so a stable input can earn a new hit. Jobs exporting their checkout
+and records involving background programs keep recording as usual.
+
 An install can replace a package executable under `node_modules/.bin` while
 the native recorder is checking a call that could modify it. Smithers rejects
 that recording. For a day, the same declaration still runs on a miss, without

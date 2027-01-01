@@ -18,7 +18,7 @@ import { planSteps } from "./Steps.vibe"
  * @since 0.1.0
  */
 export effect function files(inventory: Ci, options?: RenderOptions): ReadonlyArray<GeneratedFile>!Failure {
-  const planOptions = options === undefined ? undefined : { durations: options.durations, minWrapMs: options.minWrapMs }
+  const planOptions = options
   const plan = try fromResult(planSteps(inventory, true, planOptions))
   return try fromResult(renderFiles(inventory, plan, options, () => planSteps(inventory, false, planOptions)))
 }
