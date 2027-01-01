@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, FileSystem, Layer, Option } from "effect"
+import { Cause, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Edit from "../src/Edit.ts"
 import * as Read from "../src/Read.ts"
@@ -321,6 +321,14 @@ describe("Edit anchoring", () => {
     expect(content).toBe("one\ntwo\n")
   })
 
+  it("explains how to supply an array of lines as one exact guard", () => {
+    const decode = Schema.decodeUnknownSync(Edit.Input)
+    const lines = ["first", "", "last"]
+    const input = { path: "/f", startLine: 1, endLine: 3, newString: "new" }
+    expect(() => decode({ ...input, expect: lines })).toThrow("lines.join(\"\\n\")")
+    expect(decode({ ...input, expect: lines.join("\n") }).expect).toBe("first\n\nlast")
+  })
+
   it("rejects expect when oldString is the anchor", async () => {
     const { content, failure } = await refusal(
       { "/ignored.py": "old\n" },
@@ -357,7 +365,10 @@ describe("Edit anchoring", () => {
     const neither = await refusal({ "/i.py": "one\ntwo\n" }, { path: "/i.py", newString: "x" })
     const blank = await refusal({ "/i.py": "one\ntwo\n" }, { path: "/i.py", oldString: "", newString: "x" })
     expect(inverted.failure?.message).toContain("before startLine")
-    expect(both.failure?.message).toContain("not by both")
+    expect(both.failure?.message).toContain("omit startLine and endLine")
+    expect(both.failure?.message).toContain("use expect")
+    expect(both.failure?.message).toContain("omit oldString and replaceAll")
+    expect(both.content).toBe("one\ntwo\n")
     expect(half.failure?.message).toContain("both startLine and endLine")
     expect(neither.failure?.message).toContain("write flow")
     expect(blank.failure?.message).toContain("must not be empty")

@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Invalid edit inputs now explain how to join expected lines and which fields to omit when mixing edit modes.
+
 - Edit diagnostics reuse normalized lines and avoid rescanning repeated prefixes when the requested block is missing.
 
 - `edit` with `replaceAll` now handles large match counts without exceeding the JavaScript argument limit.

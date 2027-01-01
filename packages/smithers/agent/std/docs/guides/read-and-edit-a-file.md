@@ -116,7 +116,9 @@ and checks the exact text of that range. A mismatch leaves the file unchanged
 and returns `no_match` with the current text. If the expected lines occur exactly
 once elsewhere, check the suggested range. Otherwise, the error reports any
 difference in line counts. For example, `"one\ntwo"` needs a two-line range.
-A final `\n` in `expect` adds an empty line to the check.
+A final `\n` in `expect` adds an empty line to the check. If you already have an
+array of raw lines, pass `expect: lines.join("\n")` to preserve interior blank
+lines. Keep any carriage returns from a CRLF file.
 
 The two forms do not mix. Each of these is `invalid_input`:
 

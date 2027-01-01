@@ -68,7 +68,8 @@ export const Input = Schema.Struct({
     description: "Last 1-based line to replace, inclusive"
   }),
   expect: Schema.optional(Schema.String).annotate({
-    description: "What those lines currently hold; the edit fails loudly if they hold anything else"
+    description: "What those lines currently hold; the edit fails loudly if they hold anything else",
+    message: "Use one string for expect. For an array, use lines.join(\"\\n\"). Omit expect with oldString"
   }),
   newString: Schema.String.annotate({ description: "Replacement text" }),
   replaceAll: Schema.optional(Schema.Boolean).annotate({ description: "Replace every occurrence instead of one" })
@@ -265,7 +266,10 @@ export const run = Effect.fn("Edit.run")(function*(
   const byLines = input.startLine !== undefined || input.endLine !== undefined
   if (input.oldString !== undefined && byLines) {
     return yield* Effect.fail(
-      invalid(input.path, "Anchor by oldString or by startLine/endLine, not by both")
+      invalid(
+        input.path,
+        "For oldString, omit startLine and endLine. For a line edit, omit oldString and replaceAll and use expect to check the current text."
+      )
     )
   }
   if (input.oldString === undefined && !byLines) {
