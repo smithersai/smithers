@@ -3,14 +3,21 @@
  * Run with node examples/41-check-evidence.ts <private-scratch-dir> a.json b.json
  * or with --demo alone for a guided tour in a new folder under the current directory.
  */
-import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
-import { Action, Flow, Interpreter } from "@smthrs/flow"
-import { NodeRuntime } from "@smthrs/platform-node"
+import type * as ChangeRecord from "@smthrs/agent/ChangeRecord"
 import { Effect, Exit, Layer, Schema } from "effect"
 import * as References from "effect/References"
 import { createHash, randomUUID } from "node:crypto"
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, relative, resolve, sep } from "node:path"
+
+// In a source checkout Smithers resolves to TypeScript that imports .vibe files, so the command registers their
+// loader before it loads Smithers. Published packages are plain JavaScript and never reach this import.
+if (import.meta.main && import.meta.resolve("@smthrs/flow").endsWith(".ts")) {
+  await import(import.meta.resolve("vibelang/register"))
+}
+const { assess } = await import("@smthrs/agent/ChangeRecord")
+const { Action, Flow, Interpreter } = await import("@smthrs/flow")
+const { NodeRuntime } = await import("@smthrs/platform-node")
 
 /** The whole rule, a pure function of the payload bytes. Its source text is its version. */
 const validate = (content: string) => {
@@ -207,7 +214,7 @@ export const main = (scratch: string, files: ReadonlyArray<string>) =>
     const runs = yield* Effect.forEach(paths, (path) => check(counter, path).pipe(Effect.provide(context)))
     // Reread every file, so each check is judged against the bytes there now.
     const required = runs.map(({ name, attempt }) => ({ name, attempt, current: identity(name, read(name)) }))
-    const record = ChangeRecord.assess(required)
+    const record = assess(required)
     const notes = runs.map(({ ran, finding }) => ({ ran, finding }))
     const checks = record.checks.map((verdict, index) => ({ ...verdict, ...notes[index] }))
     return { version: record.version, verified: record.verified, bodies: counter.bodies, checks }
