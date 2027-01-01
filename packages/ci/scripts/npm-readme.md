@@ -12,7 +12,7 @@ Attach one Smithers factory to any Git repository, with **no checked-in configur
 
 ## Quickstart (Zero Repo Edits)
 
-> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
+> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on Node.js 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
 
 Run the verified pinned command from [ci.smithers.sh/#attach](https://ci.smithers.sh/#attach), or with `smithers-ci` installed:
 

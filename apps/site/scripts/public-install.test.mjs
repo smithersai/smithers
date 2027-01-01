@@ -173,14 +173,15 @@ test("public install commands match and the next refresh preserves historical ev
   }
   for (const path of ["packages/ci/scripts/site/onboarding-prompt.md", "packages/ci/docs/splash/index.html"]) {
     const original = readFileSync(join(root, path), "utf8")
-    const copies = path.endsWith(".html") ? 2 : 1
+    // The landing page renders one benchmark prompt and one manual command.
+    const copies = 1
     checkPreview(original, current, copies, path)
     checkPreview(changed.get(path), next, copies, path)
     if (path.endsWith(".html")) {
       // The mobile layout groups arguments in spans. Check the exact copyable
       // text, including the spaces between arguments, on both release pins.
       for (const [html, pin] of [[original, current], [changed.get(path), next]]) {
-        const command = html.match(/<div class="manual-start">.*?<code>(.*?)<\/code>/s)?.[1]
+        const command = html.match(/<div class="manual-start" data-verb="inventory"><code>(.*?)<\/code>/s)?.[1]
         assert.equal(command?.replaceAll(/<\/?span>/g, ""), `npx --yes smithers-ci@${pin} inventory`, path)
       }
     }
