@@ -18,6 +18,7 @@ const REMEDIES: Readonly<Record<string, (detail: string) => string>> = {
   unsupported_action: (action) => `Replace ${action} with a run step.`,
   unsupported_setup: (setup) => `Remove the ${setup.replace(/:([^:]*)$/, " input $1")}.`,
   setup_toolchain_required: (setup) => `Install ${setup.replace(/^.*:/, "")} on this machine.`,
+  missing_tool: (tool) => `Install ${tool} on this machine.`,
   reusable_workflow: () => "Inline the reusable workflow's steps.",
   needs_missing: (job) => `Declare the job ${job}.`,
   shell: () => "Use bash or sh.",

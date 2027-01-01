@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
 import { gitArguments } from "../replay/GitArguments.ts"
-import { run, type SpawnError } from "./Process.ts"
+import { type Exited, run, runBytes, type RunOptions, type SpawnError } from "./Process.ts"
 
 /**
  * Why a Git command failed.
@@ -48,22 +48,24 @@ const environment = (extra: Readonly<Record<string, string>>): Record<string, st
   ...extra
 })
 
-/**
- * Run one Git command against a private repository (`gitDir`) or in a private worktree (`cwd`).
- *
- * @category commands
- * @since 1.0.0
- * @throws {never}
- */
-export const git = (
+/** Where and how one Git command runs. */
+interface GitOptions {
+  readonly gitDir?: string
+  readonly cwd?: string
+  readonly input?: string
+  readonly env?: Readonly<Record<string, string>>
+}
+
+/** Run one Git command, answering its output as `start` collects it. */
+const invoke = <A>(
   args: ReadonlyArray<string>,
-  options: {
-    readonly gitDir?: string
-    readonly cwd?: string
-    readonly input?: string
-    readonly env?: Readonly<Record<string, string>>
-  } = {}
-): Effect.Effect<string, GitError> =>
+  options: GitOptions,
+  start: (
+    command: string,
+    argv: ReadonlyArray<string>,
+    options: RunOptions
+  ) => Effect.Effect<Omit<Exited, "stdout"> & { readonly stdout: A }, SpawnError>
+): Effect.Effect<A, GitError> =>
   Effect.gen(function*() {
     const argv = [
       "-c",
@@ -74,14 +76,24 @@ export const git = (
       ...args
     ]
     const exited = yield* Effect.mapError(
-      run("git", gitArguments(argv), { cwd: options.cwd, env: environment(options.env ?? {}), input: options.input }),
+      start("git", gitArguments(argv), { cwd: options.cwd, env: environment(options.env ?? {}), input: options.input }),
       (error: SpawnError) => new GitError({ args: args.join(" "), code: null, stderr: error.detail })
     )
     if (exited.code !== 0) {
       return yield* new GitError({ args: args.join(" "), code: exited.code, stderr: exited.stderr })
     }
-    return exited.stdout.trim()
+    return exited.stdout
   })
+
+/**
+ * Run one Git command against a private repository (`gitDir`) or in a private worktree (`cwd`).
+ *
+ * @category commands
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const git = (args: ReadonlyArray<string>, options: GitOptions = {}): Effect.Effect<string, GitError> =>
+  Effect.map(invoke(args, options, run), (stdout) => stdout.trim())
 
 /**
  * Create the private bare repository at `gitDir` when it does not exist.
@@ -351,6 +363,47 @@ export const writeBlob = (gitDir: string, text: string): Effect.Effect<string, G
  */
 export const readBlob = (gitDir: string, oid: string): Effect.Effect<string, GitError> =>
   git(["cat-file", "blob", oid], { gitDir })
+
+const OBJECT_ID = /^[0-9a-f]{4,64}$/
+
+/**
+ * Read many blobs' text through one `git cat-file --batch`, each requested once, by oid. The answer is framed by each
+ * object's byte count, so multi-byte text decodes exactly; a missing object or one that is not a blob fails.
+ *
+ * @category objects
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const readBlobs = (
+  gitDir: string,
+  oids: Iterable<string>
+): Effect.Effect<ReadonlyMap<string, string>, GitError> => {
+  const wanted = [...new Set(oids)]
+  const args = ["cat-file", "--batch"]
+  const failure = (detail: string) => new GitError({ args: args.join(" "), code: null, stderr: detail })
+  if (wanted.length === 0) return Effect.succeed(new Map())
+  const malformed = wanted.find((oid) => !OBJECT_ID.test(oid))
+  if (malformed !== undefined) return Effect.fail(failure(`not an object id: ${JSON.stringify(malformed)}`))
+  return Effect.flatMap(invoke(args, { gitDir, input: `${wanted.join("\n")}\n` }, runBytes), (bytes) => {
+    const out = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const blobs = new Map<string, string>()
+    let at = 0
+    // Git answers in request order: `<oid> <type> <size>\n<content>\n`, or `<name> missing\n`.
+    for (const oid of wanted) {
+      const eol = out.indexOf(0x0a, at)
+      const header = out.toString("utf8", at, eol < 0 ? out.length : eol)
+      const [, type, size] = header.split(" ")
+      const start = eol + 1
+      const end = start + Number(size)
+      if (eol < 0 || type !== "blob" || !/^\d+$/.test(size ?? "") || out[end] !== 0x0a) {
+        return Effect.fail(failure(`${oid}: ${header.length > 0 ? header : "no answer"}`))
+      }
+      blobs.set(oid, out.toString("utf8", start, end))
+      at = end + 1
+    }
+    return Effect.succeed(blobs)
+  })
+}
 
 /**
  * The patch a commit makes to its first parent, for a change digest.

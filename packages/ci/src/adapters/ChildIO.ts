@@ -12,6 +12,18 @@ import { type ChildProcessHandle, ChildProcessSpawner } from "effect/process/Chi
 import * as Stream from "effect/Stream"
 
 /**
+ * Collect complete pipe output as its exact bytes.
+ *
+ * @category processes
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const bytesOf = (
+  stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>
+): Effect.Effect<Uint8Array, PlatformError.PlatformError> =>
+  Effect.map(Stream.runCollect(stream), (chunks) => Buffer.concat(chunks))
+
+/**
  * Decode complete pipe output as UTF-8, preserving leading byte order marks and characters split across chunks.
  *
  * @category processes
@@ -21,7 +33,7 @@ import * as Stream from "effect/Stream"
 export const textOf = (
   stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>
 ): Effect.Effect<string, PlatformError.PlatformError> =>
-  Effect.map(Stream.runCollect(stream), (chunks) => Buffer.concat(chunks).toString("utf8"))
+  Effect.map(bytesOf(stream), (bytes) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("utf8"))
 
 /**
  * Recover the signal from the Node spawner's failure cause. Propagate other exit status failures unchanged.

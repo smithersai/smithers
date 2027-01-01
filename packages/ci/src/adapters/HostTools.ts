@@ -7,6 +7,7 @@
  */
 
 import * as Effect from "effect/Effect"
+import * as Os from "node:os"
 import { run } from "./Process.ts"
 import { type HostTools, versionIn } from "./Toolchains.ts"
 
@@ -50,7 +51,7 @@ export const probe = (
   args: ReadonlyArray<string>,
   environment: Readonly<Record<string, string>>
 ): Effect.Effect<string | null> =>
-  run(command, args, { env: environment }).pipe(
+  run(command, args, { cwd: Os.tmpdir(), env: environment }).pipe(
     Effect.timeout(PROBE_TIMEOUT),
     Effect.map((exited) => exited.code === 0 ? versionIn(`${exited.stdout}\n${exited.stderr}`) : null),
     // A tool the host does not have is the common case, not a failure: it is left out and logged.

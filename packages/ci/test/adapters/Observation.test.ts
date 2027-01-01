@@ -1,8 +1,10 @@
+import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import { ChildProcessSpawner, make as makeSpawner } from "effect/process/ChildProcessSpawner"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
-import { isolate } from "../../src/adapters/Git.ts"
+import { isolate, readBlobs, writeBlob } from "../../src/adapters/Git.ts"
 import {
   blockersOn,
   type Check,
@@ -10,6 +12,7 @@ import {
   inspectionOf,
   inventoryOf,
   layer,
+  makeBlobCache,
   makeLocalObservation,
   MAX_READ_BYTES,
   proposeFromBrief,
@@ -367,4 +370,111 @@ describe("a commit that edits its workflows witnesses the jobs it removes (UR-06
         "lint"
       ])
     }))
+})
+
+describe("an inspection reads a tree's text in one batch and each blob once per session (UR-09)", () => {
+  const multibyte = "// héllo 世界 🚀 — ünïcode\npackage main\n"
+
+  it.effect("reads many blobs, multi-byte text included, through one git cat-file --batch", () =>
+    Effect.gen(function*() {
+      const real = yield* ChildProcessSpawner
+      let spawned = 0
+      const counting = makeSpawner((command) => {
+        spawned += 1
+        return real.spawn(command)
+      })
+      const gitDir = Path.join(temp("observe-batch"), "git")
+      gitIn(temp("observe-batch-cwd"), "init", "-q", "--bare", gitDir)
+      const texts = [multibyte, "plain\n", "", "\uFEFFbom\r\nline\n", "x".repeat(70_000)]
+      const oids = yield* Effect.forEach(texts, (text) => writeBlob(gitDir, text))
+      const read = yield* readBlobs(gitDir, [...oids, oids[0]!, oids[1]!]).pipe(
+        Effect.provideService(ChildProcessSpawner, counting)
+      )
+      expect(spawned).toBe(1)
+      expect([...read.keys()]).toEqual(oids)
+      expect(oids.map((oid) => read.get(oid))).toEqual(texts)
+      // Nothing to read starts no process.
+      expect(yield* readBlobs(gitDir, []).pipe(Effect.provideService(ChildProcessSpawner, counting))).toEqual(new Map())
+      expect(spawned).toBe(1)
+      // A missing object or a name that is not an object id fails, naming it.
+      const missing = yield* Effect.flip(readBlobs(gitDir, [oids[0]!, "f".repeat(40)]))
+      expect(missing.stderr).toBe(`${"f".repeat(40)}: ${"f".repeat(40)} missing`)
+      const tree = gitIn(gitDir, "mktree", "--missing")
+      expect((yield* Effect.flip(readBlobs(gitDir, [tree]))).stderr).toBe(`${tree}: ${tree} tree 0`)
+      expect((yield* Effect.flip(readBlobs(gitDir, ["HEAD\nx"]))).stderr).toBe("not an object id: \"HEAD\\nx\"")
+    }).pipe(Effect.provide(NodeServices.layer)))
+
+  it.effect("reads each commit's unchanged blobs from the session's cache, never from Git again", () =>
+    Effect.gen(function*() {
+      const real = yield* ChildProcessSpawner
+      const spawned: Array<string> = []
+      const counting = makeSpawner((command) => {
+        spawned.push(command._tag === "StandardCommand" ? command.args.join(" ") : "piped")
+        return real.spawn(command)
+      })
+      const checkout = temp("observe-cache")
+      gitIn(checkout, "init", "-q", "-b", "main")
+      const write = (files: Record<string, string>) => {
+        for (const [path, text] of Object.entries(files)) {
+          Fs.mkdirSync(Path.dirname(Path.join(checkout, path)), { recursive: true })
+          Fs.writeFileSync(Path.join(checkout, path), text)
+        }
+        gitIn(checkout, "add", ".")
+        gitIn(checkout, "commit", "-q", "-m", "c")
+        return gitIn(checkout, "rev-parse", "HEAD^{tree}").trim()
+      }
+      const first = write({
+        "go.mod": "module example.com/app\n",
+        "main.go": multibyte,
+        "core/Cargo.toml": "[package]\nname = \"core\"\n",
+        "package.json": JSON.stringify({ scripts: { test: "node --test" } }),
+        "README.md": "# not read\n"
+      })
+      const second = write({ "go.mod": "module example.com/app\n\ngo 1.22\n" })
+      const gitDir = Path.join(temp("observe-cache-state"), "git")
+      yield* isolate(gitDir, checkout, "origin")
+      const cache = makeBlobCache()
+      const readWith = (tree: string) =>
+        Effect.gen(function*() {
+          spawned.length = 0
+          const files = yield* readTree(gitDir, tree, cache).pipe(Effect.provideService(ChildProcessSpawner, counting))
+          return { files, batches: spawned.filter((args) => args.includes("cat-file")).length, spawns: spawned.length }
+        })
+      const one = yield* readWith(first)
+      // Four readable blobs, one batch: the listing and one `cat-file --batch`.
+      expect(one).toMatchObject({ batches: 1, spawns: 2 })
+      expect(one.files.get("main.go")).toBe(multibyte.trim())
+      expect(one.files.get("core/Cargo.toml")).toBe("[package]\nname = \"core\"")
+      expect(one.files.get("README.md")).toMatch(/^blob:[0-9a-f]{40}$/)
+      // The next commit changed go.mod alone: only its new blob is read.
+      const two = yield* readWith(second)
+      expect(two).toMatchObject({ batches: 1, spawns: 2 })
+      expect(two.files.get("go.mod")).toBe("module example.com/app\n\ngo 1.22")
+      expect(two.files.get("main.go")).toBe(multibyte.trim())
+      // Every blob of a tree read before is cached: only the listing runs.
+      const again = yield* readWith(first)
+      expect(again).toMatchObject({ batches: 0, spawns: 1 })
+      expect(again.files).toEqual(one.files)
+      // Without a session cache, a tree reads the same.
+      expect(yield* readTree(gitDir, second)).toEqual(two.files)
+    }).pipe(Effect.provide(NodeServices.layer)))
+
+  it("evicts the least recently read text once the cache holds more than its limit", () => {
+    const cache = makeBlobCache(10)
+    cache.set("a", "aaaa")
+    cache.set("b", "bbbb")
+    expect(cache.get("a")).toBe("aaaa")
+    cache.set("c", "cccc")
+    expect([cache.get("a"), cache.get("b"), cache.get("c")]).toEqual(["aaaa", undefined, "cccc"])
+    cache.set("a", "a")
+    cache.set("d", "dddd")
+    expect([cache.get("a"), cache.get("c"), cache.get("d")]).toEqual(["a", "cccc", "dddd"])
+    cache.set("e", "e".repeat(11))
+    expect([cache.get("a"), cache.get("c"), cache.get("d"), cache.get("e")]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined
+    ])
+  })
 })

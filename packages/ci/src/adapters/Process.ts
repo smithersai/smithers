@@ -11,7 +11,7 @@ import type * as PlatformError from "effect/PlatformError"
 import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
-import { endOf, onHost, textOf } from "./ChildIO.ts"
+import { bytesOf, endOf, onHost, textOf } from "./ChildIO.ts"
 
 /**
  * How a child process ended.
@@ -56,18 +56,24 @@ const spawnError = (command: string) => (error: PlatformError.PlatformError): Sp
 }
 
 /**
- * Run `command` with `args` to completion, in exactly the environment `options.env` names. Interrupting it stops the
- * child, and kills one that outlives its stop signal.
+ * How a child process ended, with its output's exact bytes.
  *
- * @category processes
+ * @category models
  * @since 1.0.0
- * @throws {never}
  */
-export const run = (
+export interface ExitedBytes extends Omit<Exited, "stdout"> {
+  readonly stdout: Uint8Array
+}
+
+const started = <A>(
   command: string,
   args: ReadonlyArray<string>,
-  options: RunOptions
-): Effect.Effect<Exited, SpawnError> =>
+  options: RunOptions,
+  collect: (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) => Effect.Effect<
+    A,
+    PlatformError.PlatformError
+  >
+): Effect.Effect<Omit<Exited, "stdout"> & { readonly stdout: A }, SpawnError> =>
   onHost(Effect.scoped(Effect.gen(function*() {
     // Keep the same diagnostic on every host and never pass invalid argv to a custom spawner.
     if (args.some((arg) => arg.includes("\u0000"))) {
@@ -88,9 +94,37 @@ export const run = (
       Effect.catchDefect((defect) => Effect.fail(new SpawnError({ command, detail: String(defect) })))
     )
     const [stdout, stderr, end] = yield* Effect.all([
-      textOf(handle.stdout),
+      collect(handle.stdout),
       textOf(handle.stderr),
       endOf(handle)
     ], { concurrency: "unbounded" }).pipe(Effect.mapError(spawnError(command)))
     return { ...end, stdout, stderr }
   })))
+
+/**
+ * Run `command` with `args` to completion, in exactly the environment `options.env` names. Interrupting it stops the
+ * child, and kills one that outlives its stop signal.
+ *
+ * @category processes
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const run = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: RunOptions
+): Effect.Effect<Exited, SpawnError> => started(command, args, options, textOf)
+
+/**
+ * Run `command` like `run`, answering its output's exact bytes: a reader that frames output by byte counts (`git
+ * cat-file --batch`) never sees a length shifted by decoding.
+ *
+ * @category processes
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const runBytes = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: RunOptions
+): Effect.Effect<ExitedBytes, SpawnError> => started(command, args, options, bytesOf)

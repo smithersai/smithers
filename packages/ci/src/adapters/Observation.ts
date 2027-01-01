@@ -36,7 +36,7 @@ import type { Commit, Inspection, Unit } from "../chain/index.ts"
 import { answer, canonicalDigest, compareText, HOST_FEATURE_COUNT, sortedUnique } from "../chain/index.ts"
 import { type Brief, type Inventory, proposeTools, REGISTRY, Toolbelt } from "../execution/PluginFlow.ts"
 import { Observation, ObservationError, type ObservationShape } from "../ports/index.ts"
-import { commitInfo, git } from "./Git.ts"
+import { commitInfo, git, readBlobs } from "./Git.ts"
 import { makeToolbelt, planUnits, type Tree } from "./Languages.ts"
 import { isActionManifest } from "./LocalActions.ts"
 import { toolOf } from "./Toolchains.ts"
@@ -301,25 +301,89 @@ export const removalsOf = (
 }
 
 /**
- * The files of a tree in the host's private repository: each path with its text where an inspection reads it,
- * else its blob id (which is its content's identity).
+ * The most characters of blob text one observation session keeps across the trees it reads.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const MAX_CACHED_CHARS = 32 * 1024 * 1024
+
+/**
+ * Blob text by oid, kept across the trees one observation session reads: an oid names its content, so an entry is
+ * never stale. The least recently read entries leave first once the texts exceed `limit` characters.
+ *
+ * @category inspection
+ * @since 1.0.0
+ */
+export interface BlobCache {
+  readonly get: (oid: string) => string | undefined
+  readonly set: (oid: string, text: string) => void
+}
+
+/**
+ * An empty blob cache holding at most `limit` characters.
  *
  * @category inspection
  * @since 1.0.0
  * @throws {never}
  */
-export const readTree = (gitDir: string, tree: string) =>
+export const makeBlobCache = (limit = MAX_CACHED_CHARS): BlobCache => {
+  const texts = new Map<string, string>()
+  let held = 0
+  return {
+    get: (oid) => {
+      const text = texts.get(oid)
+      if (text !== undefined) {
+        texts.delete(oid)
+        texts.set(oid, text)
+      }
+      return text
+    },
+    set: (oid, text) => {
+      held += text.length - (texts.get(oid)?.length ?? 0)
+      texts.delete(oid)
+      texts.set(oid, text)
+      for (const [oldest, kept] of texts) {
+        if (held <= limit) break
+        texts.delete(oldest)
+        held -= kept.length
+      }
+    }
+  }
+}
+
+/**
+ * The files of a tree in the host's private repository: each path with its text where an inspection reads it,
+ * else its blob id (which is its content's identity). Every text `cache` lacks is read in one `git cat-file --batch`,
+ * then kept in it; text is trimmed, as Git's answers always were, so a tree reads the same however it was fetched.
+ *
+ * @category inspection
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const readTree = (gitDir: string, tree: string, cache: BlobCache = makeBlobCache()) =>
   Effect.gen(function*() {
     const listing = yield* git(["ls-tree", "-r", "-z", "--full-tree", "-l", tree], { gitDir })
-    const files = new Map<string, string>()
+    const entries: Array<{ readonly path: string; readonly oid: string; readonly readable: boolean }> = []
     for (const entry of listing.split("\0").filter((line) => line.length > 0)) {
       const tab = entry.indexOf("\t")
       const [mode, type, oid, size] = entry.slice(0, tab).split(/\s+/)
       const path = entry.slice(tab + 1)
       if (type !== "blob" || mode === "120000") continue
-      const readable = readsText(path) && Number(size) <= MAX_READ_BYTES
-      files.set(path, readable ? yield* git(["cat-file", "blob", oid!], { gitDir }) : `blob:${oid}`)
+      entries.push({ path, oid: oid!, readable: readsText(path) && Number(size) <= MAX_READ_BYTES })
     }
+    const texts = new Map<string, string>()
+    for (const { oid, readable } of entries) {
+      const known = readable ? cache.get(oid) : undefined
+      if (known !== undefined) texts.set(oid, known)
+    }
+    const wanted = entries.filter((entry) => entry.readable && !texts.has(entry.oid)).map((entry) => entry.oid)
+    for (const [oid, text] of yield* readBlobs(gitDir, wanted)) {
+      texts.set(oid, text.trim())
+      cache.set(oid, text.trim())
+    }
+    const files = new Map<string, string>()
+    for (const { oid, path, readable } of entries) files.set(path, readable ? texts.get(oid)! : `blob:${oid}`)
     return files as Tree
   })
 
@@ -376,12 +440,14 @@ export const proposeFromBrief = (brief: Brief): string =>
 export const makeLocalObservation = (options: LocalObservationOptions): ObservationShape => {
   // The two trees read last: a commit's and its first parent's, which an inspection compares.
   let recent: ReadonlyArray<{ readonly tree: string; readonly files: Tree }> = []
+  // Blob text across every tree this session reads: a commit's unchanged manifests are read from Git once.
+  const blobs = makeBlobCache()
   const toolbelt = makeToolbelt((brief) => Effect.succeed(proposeFromBrief(brief)))
   const read = (tree: string) => {
     const cached = recent.find((entry) => entry.tree === tree)
     return cached !== undefined ?
       Effect.succeed(cached.files) :
-      Effect.tap(readTree(options.gitDir, tree), (files) =>
+      Effect.tap(readTree(options.gitDir, tree, blobs), (files) =>
         Effect.sync(() => {
           recent = [{ tree, files }, ...recent].slice(0, 2)
         }))

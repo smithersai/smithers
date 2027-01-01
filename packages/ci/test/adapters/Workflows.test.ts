@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Result from "effect/Result"
 import { inspectionOf } from "../../src/adapters/Observation.ts"
-import { checksOf, isRunnable, machineBlocker, MAX_MATRIX_CELLS } from "../../src/adapters/Workflows.ts"
+import { checksOf, isPosixShell, isRunnable, machineBlocker, MAX_MATRIX_CELLS } from "../../src/adapters/Workflows.ts"
 import { canonicalDigest, freeze, makeGraph, needsOf, requiredOf } from "../../src/chain/index.ts"
 import { lowerGraph } from "../../src/generate/Render.ts"
 
@@ -202,7 +202,7 @@ jobs:
         `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n${body}    steps:\n      - run: make\n`
       )
         .blocker
-    expect(unsupported("        include:\n          - os: a\n")).toBe("matrix")
+    expect(unsupported("        include:\n          - os: ${{ inputs.os }}\n")).toBe("matrix")
     expect(unsupported("        os: ${{ fromJSON(inputs.os) }}\n")).toBe("matrix")
     expect(unsupported("        os: [\"${{ inputs.os }}\"]\n")).toBe("matrix")
     const wide = Array.from({ length: 7 }, (_, axis) => `        a${axis}: [1, 2]\n`).join("")
@@ -459,7 +459,7 @@ ${upstream}  test:
     expect(blockerOfJob(malformed, "test")).toMatchObject({ blocker: "malformed_needs", origin: { requiredBy: [] } })
     // A reusable or untyped-matrix job keeps its edges, so the job it needs still names it.
     const reusable = at(
-      "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  call:\n    needs: build\n    uses: ./.github/workflows/r.yml\n  wide:\n    needs: [build]\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include: [{ a: 1 }]\n    steps:\n      - run: make\n"
+      "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n  call:\n    needs: build\n    uses: ./.github/workflows/r.yml\n  wide:\n    needs: [build]\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        include: ${{ fromJSON(needs.build.outputs.m) }}\n    steps:\n      - run: make\n"
     )
     expect(checksOf(reusable).map((check) => [check.job, check.needs, check.blocker])).toEqual([
       ["build", [], null],
@@ -655,7 +655,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        include: [{ a: 1 }]
+        include: \${{ fromJSON(inputs.m) }}
     steps:
       - run: make
   setup:
@@ -801,5 +801,219 @@ describe("cache saves and artifact downloads only prepare the runner (UR-05)", (
     expect(prepared("codecov/codecov-action@v4")).toMatchObject({
       blocker: "unsupported_action:codecov/codecov-action"
     })
+  })
+})
+
+describe("a literal matrix expands its include and exclude entries as GitHub does (UR-10)", () => {
+  const expand = (body: string, run = "echo ${{ matrix.os }}-${{ matrix.node }}") =>
+    checksOf(
+      at(
+        `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n${body}    steps:\n      - run: ${run}\n`
+      )
+    )
+
+  it("makes each include entry a cell of its own when the matrix has no axes", () => {
+    const checks = expand(
+      "        include:\n          - { os: linux, node: 20 }\n          - { os: linux, node: 22 }\n"
+    )
+    expect(checks.map((check) => [check.id, check.run, check.blocker])).toEqual([
+      [".github/workflows/ci.yml#x#0#0", "echo linux-20", null],
+      [".github/workflows/ci.yml#x#0#1", "echo linux-22", null]
+    ])
+    expect(checks.map((check) => check.matrix)).toEqual([
+      canonicalDigest(["matrix", { os: "linux", node: 20 }]),
+      canonicalDigest(["matrix", { os: "linux", node: 22 }])
+    ])
+  })
+
+  it("removes every cell an exclude entry matches on all of its keys", () => {
+    const checks = expand(
+      "        os: [a, b]\n        node: [1, 2]\n        exclude:\n          - { os: b, node: 2 }\n          - { node: \"1\" }\n"
+    )
+    // `"1"` is a string and matches no numeric cell: only `b-2` leaves.
+    expect(checks.map((check) => check.run)).toEqual(["echo a-1", "echo b-1", "echo a-2"])
+    expect(expand("        os: [a, b]\n        exclude:\n          - { os: a }\n").map((check) => check.run))
+      .toEqual(["echo b-"])
+  })
+
+  it("merges an include entry into every cell it agrees with and adds one that agrees with none", () => {
+    // The example GitHub documents: https://docs.github.com/en/actions/using-jobs/using-a-matrix-for-your-jobs
+    const checks = expand(
+      [
+        "        fruit: [apple, pear]",
+        "        animal: [cat, dog]",
+        "        include:",
+        "          - color: green",
+        "          - color: pink",
+        "            animal: cat",
+        "          - fruit: apple",
+        "            shape: circle",
+        "          - fruit: banana",
+        "          - fruit: banana",
+        "            animal: cat",
+        ""
+      ].join("\n"),
+      "echo ${{ matrix.fruit }}/${{ matrix.animal }}/${{ matrix.color }}/${{ matrix.shape }}"
+    )
+    expect(checks.map((check) => check.run)).toEqual([
+      "echo apple/cat/pink/circle",
+      "echo pear/cat/pink/",
+      "echo apple/dog/green/circle",
+      "echo pear/dog/green/",
+      "echo banana///",
+      "echo banana/cat//"
+    ])
+    expect(checks.every((check) => check.blocker === null)).toBe(true)
+  })
+
+  it("blocks a matrix whose include or exclude is not literal, names no axis, or expands too wide", () => {
+    const blocker = (body: string) => [...new Set(expand(body).map((check) => check.blocker))]
+    expect(blocker("        os: [a]\n        include:\n          - { os: a, node: \"${{ inputs.node }}\" }\n"))
+      .toEqual(["matrix"])
+    expect(blocker("        os: [a]\n        include: ${{ fromJSON(inputs.more) }}\n")).toEqual(["matrix"])
+    expect(blocker("        os: [a]\n        include:\n          - { os: a, node: { major: 20 } }\n")).toEqual([
+      "matrix"
+    ])
+    expect(blocker("        os: [a]\n        include:\n          - a\n")).toEqual(["matrix"])
+    expect(blocker("        os: [a]\n        exclude:\n          - { node: 20 }\n")).toEqual(["matrix"])
+    expect(blocker("        os: [a]\n        exclude:\n          - { os: a }\n")).toEqual(["matrix"])
+    const many = Array.from({ length: MAX_MATRIX_CELLS + 1 }, (_, n) => `          - { n: ${n} }\n`).join("")
+    expect(blocker(`        include:\n${many}`)).toEqual(["matrix"])
+    // A product wider than the limit that its exclude entries narrow to within it is kept.
+    const axes = "        a: [1, 2, 3, 4, 5, 6, 7, 8, 9]\n        b: [1, 2, 3, 4, 5, 6, 7, 8]\n"
+    expect(blocker(`${axes}        exclude:\n          - { a: 9 }\n`)).toEqual([null])
+    expect(expand(`${axes}        exclude:\n          - { a: 9 }\n`)).toHaveLength(64)
+    expect(blocker("        include: []\n")).toEqual([null])
+  })
+})
+
+describe("a step's bash or sh shell may carry the options GitHub's own templates use (UR-12)", () => {
+  const shellBlocker = (shell: string, where: "step" | "defaults" = "step") =>
+    only(
+      where === "step"
+        ? `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        shell: ${shell}\n`
+        : `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        shell: ${shell}\n    steps:\n      - run: make\n`
+    ).blocker
+
+  it("accepts bash and sh with -e, -u, -x, -o pipefail, --noprofile and --norc", () => {
+    for (
+      const shell of [
+        "bash",
+        "sh",
+        "bash {0}",
+        "bash -e {0}",
+        "bash -eo pipefail {0}",
+        "bash --noprofile --norc -eo pipefail {0}",
+        "bash -o pipefail -eux {0}",
+        "sh -e {0}",
+        "sh -eu {0}"
+      ]
+    ) {
+      expect(isPosixShell(shell)).toBe(true)
+      expect(shellBlocker(shell)).toBeNull()
+    }
+    expect(shellBlocker("bash -eo pipefail {0}", "defaults")).toBeNull()
+  })
+
+  it("keeps PowerShell, cmd, Python, a shell named by path and any other option blocked", () => {
+    for (
+      const shell of [
+        "pwsh",
+        "powershell",
+        "cmd",
+        "python",
+        "zsh {0}",
+        "/bin/bash {0}",
+        "bash -c {0}",
+        "bash -e",
+        "bash - {0}",
+        "bash -o {0}",
+        "bash -o errexit {0}",
+        "bash -eo {0}",
+        "bash {0} -e",
+        "sh --norc {0}",
+        "bash -e {0} {0}"
+      ]
+    ) {
+      expect(isPosixShell(shell)).toBe(false)
+    }
+    expect(shellBlocker("pwsh")).toBe("shell:pwsh")
+    expect(shellBlocker("D:\\cygwin\\bin\\bash.exe '{0}'")).toBe("shell:D:\\cygwin\\bin\\bash.exe '{0}'")
+    expect(shellBlocker("pwsh", "defaults")).toBe("shell:pwsh")
+  })
+})
+
+describe("a repository with no push or pull request workflow is tested as its root manifest says (UR-11)", () => {
+  const manifests = {
+    "Cargo.toml": "[package]\nname = \"core\"\n",
+    "build.zig": "const std = @import(\"std\");\n",
+    "go.mod": "module example.com/app\n",
+    "pyproject.toml": "[project]\nname = \"p\"\n[tool.pytest.ini_options]\n"
+  }
+  const implied = (files: Record<string, string>, hostTools?: Record<string, string>) =>
+    checksOf(new Map(Object.entries(files)), hostTools).map((check) => [check.id, check.cwd, check.run, check.blocker])
+
+  it("implies go test, cargo test, zig build test and pytest from the root manifests, in path order", () => {
+    expect(implied({ ...manifests, "docs/package.json": JSON.stringify({ scripts: { test: "vitest" } }) })).toEqual([
+      ["Cargo.toml#test", ".", "cargo test", null],
+      ["build.zig#test", ".", "zig build test", null],
+      ["docs/package.json#test", "docs", "vitest", null],
+      ["go.mod#test", ".", "go test ./...", null],
+      ["pyproject.toml#test", ".", "pytest", null]
+    ])
+    const check = checksOf(new Map([["go.mod", manifests["go.mod"]]]))[0]!
+    expect(check).toMatchObject({ source: "go.mod", job: "test", step: "test", machine: "local", condition: "yes" })
+    expect(isRunnable(check)).toBe(true)
+    const inspection = inspectionOf(new Map([["go.mod", manifests["go.mod"]]]), "linux-x64")
+    expect(inspection.declarations).toEqual([["go-workspace_", "(cd '.' && go test ./...)"]])
+  })
+
+  it("blocks a command whose tool the host lacks, naming the command", () => {
+    expect(implied(manifests, { node: "22.0.0" }).map(([id, , , blocker]) => [id, blocker])).toEqual([
+      ["Cargo.toml#test", "missing_tool:cargo"],
+      ["build.zig#test", "missing_tool:zig"],
+      ["go.mod#test", "missing_tool:go"],
+      ["pyproject.toml#test", "missing_tool:pytest"]
+    ])
+    const tools = { go: "1.22.0", rust: "1.80.0", zig: "0.13.0", python: "3.12.0" }
+    expect(implied(manifests, tools).every(([, , , blocker]) => blocker === null)).toBe(true)
+  })
+
+  it("implies pytest only where pyproject.toml names it or a tests directory exists", () => {
+    const plain = { "pyproject.toml": "[project]\nname = \"p\"\n" }
+    expect(implied(plain)).toEqual([])
+    expect(implied({ ...plain, "tests/test_app.py": "blob:abc" })).toEqual([[
+      "pyproject.toml#test",
+      ".",
+      "pytest",
+      null
+    ]])
+    expect(implied({ ...plain, "src/tests/test_app.py": "blob:abc" })).toEqual([])
+  })
+
+  it("stands in for a workflow proven not to run, never beside one that may run, even blocked", () => {
+    expect(implied({ "go.mod": manifests["go.mod"], ".github/workflows/release.yml": release })).toEqual([
+      [".github/workflows/release.yml#publish#trigger", ".", "", null],
+      ["go.mod#test", ".", "go test ./...", null]
+    ])
+    const blocked =
+      "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    env:\n      T: ${{ secrets.T }}\n    steps:\n      - run: go test ./...\n"
+    expect(implied({ "go.mod": manifests["go.mod"], ".github/workflows/ci.yml": blocked })).toEqual([
+      [".github/workflows/ci.yml#x#0", ".", "go test ./...", "secret:T"]
+    ])
+    expect(implied({ "go.mod": manifests["go.mod"], ".github/workflows/ci.yml": "jobs: [unclosed" })).toEqual([
+      [".github/workflows/ci.yml#parse", ".", "", "malformed_workflow"]
+    ])
+  })
+
+  it("defers to a root package.json test and ignores manifests below the root", () => {
+    expect(implied({ ...manifests, "package.json": JSON.stringify({ scripts: { test: "node --test" } }) })).toEqual([
+      ["package.json#test", ".", "node --test", null]
+    ])
+    const placeholder = JSON.stringify({ scripts: { test: "echo \"Error: no test specified\" && exit 1" } })
+    expect(implied({ "go.mod": manifests["go.mod"], "package.json": placeholder })).toEqual([
+      ["go.mod#test", ".", "go test ./...", null]
+    ])
+    expect(implied({ "rust/Cargo.toml": manifests["Cargo.toml"], "go/go.mod": manifests["go.mod"] })).toEqual([])
   })
 })

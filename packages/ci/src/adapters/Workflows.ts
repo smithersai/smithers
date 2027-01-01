@@ -1,7 +1,8 @@
 /**
  * The checks a tree's CI declares, read without running anything: every
  * GitHub workflow job step and every `package.json` `test` script, each with
- * what decides whether it may run here.
+ * what decides whether it may run here; where no workflow runs on a push or
+ * a pull request, the test each root build manifest implies.
  *
  * A workflow applies only when it runs on `push` or `pull_request`; a
  * tag-only, release, schedule or dispatch workflow is proven inapplicable
@@ -10,10 +11,11 @@
  * local run cannot reproduce faithfully or safely is kept and blocked, never
  * dropped: a secret, write permissions, a deployment environment, a service
  * or container, a reusable workflow, an action with no local equivalent, a
- * publish or deploy step, an expression left for the runner, an untyped
- * matrix, a setup action that asks for a toolchain version the host's own
- * tools cannot be shown to be, a `needs:` on a job that is missing or
- * blocked, and a workflow or manifest that does not parse.
+ * publish or deploy step, an expression left for the runner, a matrix that
+ * is not literal (`Matrix`), a shell other than Bash or `sh`, a setup action
+ * that asks for a toolchain version the host's own tools cannot be shown to
+ * be, a `needs:` on a job that is missing or blocked, and a workflow or
+ * manifest that does not parse.
  *
  * Work proven not to run on a push or a pull request blocks nothing: a job
  * or step whose `if:` is proven `no`, and a job that needs one proven not to
@@ -27,11 +29,12 @@
 import * as Yaml from "yaml"
 import { canonicalDigest, compareText, sortedUnique } from "../chain/index.ts"
 import { calleeAt, expandSteps, MAX_EXPANSION_DEPTH } from "./LocalActions.ts"
+import { cellsOf } from "./Matrix.ts"
+import { rootManifestChecks } from "./RootManifests.ts"
 import { actionOf, isSetup, setupOf } from "./SetupActions.ts"
 import type { HostTools } from "./Toolchains.ts"
 import {
   both,
-  type Cell,
   type Condition,
   conditionOf,
   filled,
@@ -46,6 +49,7 @@ import {
   text
 } from "./WorkflowScope.ts"
 
+export { MAX_MATRIX_CELLS } from "./Matrix.ts"
 export { type HostTools } from "./Toolchains.ts"
 
 /**
@@ -77,14 +81,6 @@ export interface Check {
   readonly needs: ReadonlyArray<string>
 }
 
-/**
- * The most cells one job's matrix expands to before it is blocked.
- *
- * @category constants
- * @since 1.0.0
- */
-export const MAX_MATRIX_CELLS = 64
-
 const PUBLISH = new RegExp(
   [
     String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:npm\s+)?publish\b`,
@@ -107,7 +103,30 @@ const PUBLISH = new RegExp(
   ].join("|")
 )
 
-const SHELLS = new Set(["bash", "sh"])
+/**
+ * Whether a step's `shell:` is Bash or a POSIX `sh`, bare or as a GitHub template with only the options that leave a
+ * script's meaning to the script: `-e`, `-u`, `-x`, `-o pipefail` (or `-eo pipefail` and the like), and Bash's
+ * `--noprofile` and `--norc`, ending in `{0}`. PowerShell, `cmd`, Python and a shell named by path are not.
+ *
+ * @category inventory
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const isPosixShell = (shell: string): boolean => {
+  const [program, ...rest] = shell.trim().split(/\s+/)
+  if (program !== "bash" && program !== "sh") return false
+  if (rest.length === 0) return true
+  if (rest.pop() !== "{0}") return false
+  for (let index = 0; index < rest.length; index++) {
+    const option = rest[index]!
+    if (program === "bash" && (option === "--noprofile" || option === "--norc")) continue
+    const flags = /^-([eux]*)(o?)$/.exec(option)
+    if (flags === null || flags[0] === "-") return false
+    // `-o` takes the option it sets: only `pipefail` is read.
+    if (flags[2] === "o" && rest[++index] !== "pipefail") return false
+  }
+  return true
+}
 
 const NO_TEST = /no test specified/
 
@@ -148,26 +167,6 @@ const triggersOf = (
 const writes = (permissions: unknown): boolean =>
   permissions === "write-all" ||
   (isRecord(permissions) && Object.values(permissions).some((level) => level === "write"))
-
-/** The typed cells of a matrix, or `null` when it is not a plain product of literal values. */
-const cellsOf = (strategy: unknown): ReadonlyArray<Cell> | null => {
-  const matrix = record(strategy)["matrix"]
-  if (matrix === undefined) return [{}]
-  if (!isRecord(matrix)) return null
-  let cells: Array<Cell> = [{}]
-  for (const [axis, values] of Object.entries(matrix).sort(([a], [b]) => compareText(a, b))) {
-    if (axis === "include" || axis === "exclude" || !Array.isArray(values) || values.length === 0) return null
-    const literal = values.every((value) =>
-      typeof value === "number" || typeof value === "boolean" || (typeof value === "string" && !value.includes("${{"))
-    )
-    if (!literal) return null
-    cells = cells.flatMap((cell) =>
-      (values as ReadonlyArray<string | number | boolean>).map((value) => ({ ...cell, [axis]: value }))
-    )
-    if (cells.length > MAX_MATRIX_CELLS) return null
-  }
-  return cells
-}
 
 const osOf = (machine: string): string | null => {
   const systems = new Set(
@@ -436,7 +435,7 @@ const jobChecks = (
         "blocker" in command ? command.blocker : null,
         "blocker" in directory ? directory.blocker : null,
         "text" in command && PUBLISH.test(command.text) ? "publish_step" : null,
-        shell === null || SHELLS.has(shell) ? null : `shell:${shell}`
+        shell === null || isPosixShell(shell) ? null : `shell:${shell}`
       ]
       // Work proven not to run blocks nothing: its secrets, permissions and publishing never reach a push.
       const blockers = condition.condition === "no" ? [] : present([...shared, ...setup.blockers, ...own])
@@ -537,19 +536,24 @@ const workflowChecks = (
 }
 
 /**
- * The checks of a tree: every workflow job step and every `package.json` `test` script, in path order. A setup
- * action's version request is lifted only where `hostTools` (the host's tool versions, by tool) satisfies it; without
- * them every request blocks.
+ * The checks of a tree: every workflow job step and every `package.json` `test` script, in path order, with the test
+ * command each root build manifest implies where no workflow runs on a push or a pull request and no root
+ * `package.json` declares a test (`RootManifests`). A setup action's version request is lifted only where `hostTools`
+ * (the host's tool versions, by tool) satisfies it; without them every request blocks.
  *
  * @category inventory
  * @since 1.0.0
  * @throws {never}
  */
-export const checksOf = (tree: ReadonlyMap<string, string>, hostTools?: HostTools): ReadonlyArray<Check> =>
-  [...tree.keys()].sort(compareText).flatMap((path) =>
+export const checksOf = (tree: ReadonlyMap<string, string>, hostTools?: HostTools): ReadonlyArray<Check> => {
+  const declared = [...tree.keys()].sort(compareText).flatMap((path) =>
     baseOf(path) === "package.json"
       ? manifestChecks(path, tree.get(path)!)
       : isWorkflow(path)
       ? workflowChecks(path, tree.get(path)!, tree, hostTools)
       : []
   )
+  const implied = rootManifestChecks(tree, declared, hostTools)
+  // Each path's checks keep their order: the sort is stable.
+  return implied.length === 0 ? declared : [...declared, ...implied].sort((a, b) => compareText(a.source, b.source))
+}
