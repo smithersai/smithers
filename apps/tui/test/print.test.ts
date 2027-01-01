@@ -744,22 +744,37 @@ const copied: Saved = { _tag: "failed", message: "boom", headline: `${"\u{1F6AB}
 /** A failure whose copy is its message, in characters of two code units, whose last 1,000 begin inside one. */
 const paired: Saved = { _tag: "failed", message: `${"\u{1F6AB}".repeat(700)}!` }
 
-/** A conversation whose "Rename it", after "Find the cause" was answered, ran no step, was steered and stopped. */
-const unstepped = (outcome: Saved) => {
+/** A correction longer than a small seat's history, in wide characters, whose last words matter most. */
+const background = `${"\u6f22".repeat(550)}Do not write.`
+
+/** The ways a turn stops, each with what the next turn is told of it. */
+const stops: ReadonlyArray<readonly [Saved, string]> = [
+  [{ _tag: "failed", message: "boom" }, "Last error: boom"],
+  [paired, "Last error: \u{1F6AB}"],
+  [{ _tag: "cancelled" }, "stopped before it finished"]
+]
+
+/**
+ * A conversation whose "Rename it", after "Find the cause" was answered, ran no step, was steered
+ * with `first`, then given any `correction`, and stopped.
+ */
+const unstepped = (outcome: Saved, correction?: string, first = "Keep the public API") => {
   const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
   const { writer } = open(cwd, false)
   writer.append({ type: "user", at: 1, text: "Find the cause", by: "user" })
   writer.append({ type: "outcome", at: 2, prompt: "Find the cause", outcome: { _tag: "done", answer: "Found it" } })
   writer.append({ type: "user", at: 3, text: "Rename it", by: "user" })
-  writer.append({ type: "user", at: 4, text: "Keep the public API", steered: true })
+  writer.append({ type: "user", at: 4, text: first, steered: true })
+  if (correction !== undefined) writer.append({ type: "user", at: 5, text: correction, steered: true })
   writer.append({ type: "outcome", at: 5, prompt: "Rename it", outcome })
   return { cwd, writer }
 }
 
-/** `interrupted`'s conversation, its "Rename it" steered once more after its step, then stopped. */
-const stepped = (outcome: Saved) => {
+/** `interrupted`'s conversation, its "Rename it" steered after its step, given any `correction`, then stopped. */
+const stepped = (outcome: Saved, correction?: string) => {
   const { cwd, writer } = interrupted(flood)
   writer.append({ type: "user", at: Date.now(), text: "Keep the public API", steered: true })
+  if (correction !== undefined) writer.append({ type: "user", at: Date.now(), text: correction, steered: true })
   writer.append({ type: "outcome", at: Date.now(), prompt: "Rename it", outcome })
   return { cwd, writer }
 }
@@ -852,6 +867,68 @@ for (const plugin of ["code", "workspace"] as const) {
         expect(said).toContain(text)
       }
       expect(said.split("boom")).toHaveLength(2)
+    }
+  })
+
+  it(`keeps both ends of a stopped ${plugin} turn's long steering for a small seat, all of it for a large one`, () => {
+    for (const [outcome, ending] of stops) {
+      const histories = [
+        ...tellings(unstepped(outcome, background), plugin),
+        ...tellings(stepped(outcome, background), plugin)
+      ]
+      for (const history of histories) {
+        const small = shown(history, 2048)
+        expect(small.asked).toEqual(["Find the cause", "Rename it"])
+        for (const text of [" [middle left out] \u6f22", "\u6f22Do not write.", ending]) {
+          expect(small.said).toContain(text)
+        }
+        expect(halved(small.said)).toBe(false)
+        const large = shown(history, 1_000_000)
+        expect(large.said).toContain(`User: Keep the public API\nUser: ${background}`)
+        expect(large.said).not.toContain("[middle left out]")
+      }
+      // Each keeps its first correction: a stepped turn was given one before "Keep the public API".
+      for (const history of histories.slice(0, 2)) {
+        expect(shown(history, 2048).said).toContain("User: Keep the public API")
+      }
+      for (const history of histories.slice(2)) {
+        expect(shown(history, 2048).said).toContain("User: Keep the old export too")
+      }
+    }
+  })
+
+  it(`keeps the first and last words of one long steer to a stopped ${plugin} turn, for small and large seats`, () => {
+    const steer = `${"Do not modify migrations/".padEnd(1_187, "\u6f22")}Do not write.`
+    expect(steer).toHaveLength(1_200)
+    for (const history of tellings(unstepped(paired, undefined, steer), plugin)) {
+      // A small seat's steering has what the 199 code units of its last error leave of 300.
+      for (const [window, most] of [[2048, 101], [1_000_000, 1_000]] as const) {
+        const { asked, said } = shown(history, window)
+        expect(asked).toEqual(["Find the cause", "Rename it"])
+        const last = "Do not write."
+        const kept = said.slice(said.indexOf("User: Do not modify"), said.indexOf(last) + last.length)
+        expect(kept).toMatch(/^User: Do not modify migrations\/\u6f22+ \[middle left out\] \u6f22+Do not write\.$/)
+        expect(kept.length).toBeLessThanOrEqual(most)
+        expect(said).toContain("Last error: \u{1F6AB}")
+        expect(halved(said)).toBe(false)
+      }
+    }
+  })
+
+  it(`cuts a stopped ${plugin} turn's long steering between pairs for a small seat`, () => {
+    const correction = `!${"\u{1F6AB}".repeat(300)}Do not write.`
+    for (const history of tellings(unstepped({ _tag: "failed", message: "boom" }, correction), plugin)) {
+      const { asked, said } = shown(history, 2048)
+      expect(asked).toEqual(["Find the cause", "Rename it"])
+      // Both cuts that fit it to the 296 code units "boom" leaves fall inside a pair.
+      expect(said).toContain("User: Keep the public API\nUser: !\u{1F6AB}")
+      expect(said).toContain("\u{1F6AB} [middle left out] \u{1F6AB}")
+      expect(said).toContain("\u{1F6AB}Do not write.")
+      expect(said).toContain("Last error: boom")
+      expect(halved(said)).toBe(false)
+      const wide = shown(history, 8192)
+      expect(wide.said).toContain(`User: Keep the public API\nUser: ${correction}`)
+      expect(wide.said).not.toContain("[middle left out]")
     }
   })
 

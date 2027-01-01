@@ -104,7 +104,7 @@ const stepsLeftOut = "This run stopped before it finished. Its steps are left ou
  * A stopped turn as the turns after it are told it, from its records (its prompt's `text` first) and
  * its outcome's `message`, placed `at`. Once an answer followed it (`outdated`), a code or workspace
  * turn keeps its task, steering and errors; until then, that is its `stale` telling. Either has a
- * brief for a context window it does not fit: its task, its steering and the end of its last error.
+ * brief for a context window it does not fit: its task and the ends of its steering and last error.
  */
 const stop = (
   turn: ReadonlyArray<Session.Record>,
@@ -123,9 +123,12 @@ const stop = (
   const failure = message ?? transcript.items.flatMap((item) => item.kind === "error" ? [item.text] : []).at(-1)
   // The end of it, never from inside a surrogate pair.
   const ending = failure === undefined ? undefined : tail(failure, 200)
+  // Steering keeps what that leaves of 300 code units: with a short task, both fit a 2048-token
+  // seat's history even when every character is wide.
+  const steeringMost = 300 - (ending?.length ?? 0)
   const say = (steps: typeof transcript, lead: string, brief: string) => ({
     ...unfinished(text, steps, lead, message, plugin),
-    brief: unfinished(text, steered, brief, ending, plugin).answer
+    brief: unfinished(text, steered, brief, ending, plugin, steeringMost).answer
   })
   const stopped = "This run stopped before it finished."
   const stale = say(stepless, stopped, stopped)
