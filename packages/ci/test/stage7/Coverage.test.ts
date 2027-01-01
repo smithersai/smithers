@@ -525,60 +525,69 @@ describe("P03 coverage: attaching real Git repositories", () => {
     }
   })
 
-  it("P03 attaches a repository of every unusual shape and lists each blocked obligation with its source and reason", async () => {
-    const root = repository({
-      ".github/workflows/broken.yml": "jobs: [unclosed",
-      ".github/workflows/ci.yml": [
-        "on: push",
-        "jobs:",
-        "  reuse:",
-        "    uses: acme/shared/.github/workflows/test.yml@v1",
-        "  action:",
-        `    runs-on: ${hostRunner}`,
-        "    steps:",
-        "      - uses: acme/custom-action@v2",
-        "  never:",
-        "    if: false",
-        `    runs-on: ${hostRunner}`,
-        "    steps:",
-        "      - run: echo never",
-        ""
-      ].join("\n"),
-      "rust/Cargo.toml": "[package]\nname = \"core\"\n",
-      "meson/meson.build": "project('m')\n"
-    })
-    const head = git(root, "rev-parse", "HEAD")
-    const { client, settle } = await attachHere(root)
-    try {
-      expect(await settle(client.attach({ key: "a1", rev: 0 }))).toMatchObject({ state: "done", oid: head })
-      const revision = await client.inspect({ oid: head })
-      // The proven-inapplicable `never` job is not required, so it is not a check; every other one is blocked.
-      expect(revision.checks.items.map((c) => [c.source, c.job, c.status, c.reason])).toEqual([
-        [".github/workflows/broken.yml", "workflow", "blocked", "malformed_workflow"],
-        [".github/workflows/ci.yml", "action", "blocked", "unsupported_action:acme/custom-action"],
-        [".github/workflows/ci.yml", "reuse", "blocked", "reusable_workflow:acme/shared/.github/workflows/test.yml@v1"]
-      ])
-      // Each blocker kind names its own remedy.
-      const blockers = [
-        { code: "blocked_check", message: "malformed_workflow", remedy: "Fix the workflow's YAML." },
-        {
-          code: "blocked_check",
+  it.each(["ubuntu-latest", "macos-latest"])(
+    "P03 attaches a repository of every unusual shape and lists each blocked obligation with its source and reason (%s)",
+    async (runner) => {
+      const root = repository({
+        ".github/workflows/broken.yml": "jobs: [unclosed",
+        ".github/workflows/ci.yml": [
+          "on: push",
+          "jobs:",
+          "  reuse:",
+          "    uses: acme/shared/.github/workflows/test.yml@v1",
+          "  action:",
+          `    runs-on: ${runner}`,
+          "    steps:",
+          "      - uses: acme/custom-action@v2",
+          "  never:",
+          "    if: false",
+          `    runs-on: ${runner}`,
+          "    steps:",
+          "      - run: echo never",
+          ""
+        ].join("\n"),
+        "rust/Cargo.toml": "[package]\nname = \"core\"\n",
+        "meson/meson.build": "project('m')\n"
+      })
+      const head = git(root, "rev-parse", "HEAD")
+      const { client, settle } = await attachHere(root)
+      try {
+        expect(await settle(client.attach({ key: "a1", rev: 0 }))).toMatchObject({ state: "done", oid: head })
+        const revision = await client.inspect({ oid: head })
+        // Obligations are ordered by id. The machine is part of the origin
+        // hashed into that id, so both orders must hold on every host.
+        const workflow = {
+          source: ".github/workflows/broken.yml",
+          job: "workflow",
+          message: "malformed_workflow",
+          remedy: "Fix the workflow's YAML."
+        }
+        const action = {
+          source: ".github/workflows/ci.yml",
+          job: "action",
           message: "unsupported_action:acme/custom-action",
           remedy: "Replace acme/custom-action with a run step."
-        },
-        {
-          code: "blocked_check",
+        }
+        const reuse = {
+          source: ".github/workflows/ci.yml",
+          job: "reuse",
           message: "reusable_workflow:acme/shared/.github/workflows/test.yml@v1",
           remedy: "Inline the reusable workflow's steps."
         }
-      ]
-      expect(revision.blockers).toEqual(blockers)
-      // Obligations exist, so the line is not reported as having no checks; status lists every blocked check.
-      expect((await client.status({})).blockers).toEqual(blockers)
-    } finally {
-      await client.close()
+        // The proven-inapplicable `never` job is absent. Check the exact order
+        // in the paged checks, the revision's remedies and the line's status.
+        const expected = runner === "ubuntu-latest" ? [action, workflow, reuse] : [workflow, action, reuse]
+        expect(revision.checks.items.map((c) => [c.source, c.job, c.status, c.reason])).toEqual(
+          expected.map(({ source, job, message }) => [source, job, "blocked", message])
+        )
+        const blockers = expected.map(({ message, remedy }) => ({ code: "blocked_check", message, remedy }))
+        expect(revision.blockers).toEqual(blockers)
+        expect((await client.status({})).blockers).toEqual(blockers)
+      } finally {
+        await client.close()
+      }
     }
-  })
+  )
 
   it("P03 attaches an empty repository that waits for its first commit, then reports a repository with no tests", async () => {
     const root = repository({}, false)
