@@ -112,6 +112,7 @@ export const isolate = (
       "--no-tags",
       "--quiet",
       "--no-write-fetch-head",
+      "--update-shallow",
       source,
       `+refs/heads/*:refs/smithers/mirror/${name}/heads/*`,
       `+HEAD:refs/smithers/mirror/${name}/HEAD`

@@ -9,7 +9,9 @@ import { fileGenerations, makeCacheAuthority } from "../../src/adapters/Cache.ts
 import {
   certifiedBase,
   commitInfo,
+  firstParents,
   git,
+  isolate,
   materialize,
   patchOf,
   readBlob,
@@ -616,5 +618,29 @@ describe("adapter edges", () => {
         facts: []
       }))
       expect(refused.reason).toBe("unavailable")
+    }))
+
+  it.effect("isolates and reads a shallow repository without rejecting shallow roots", () =>
+    Effect.gen(function*() {
+      const origin = temp("shallow-origin")
+      yield* git(["init", "-q"], { cwd: origin })
+      yield* git(["config", "user.email", "t@example.invalid"], { cwd: origin })
+      yield* git(["config", "user.name", "t"], { cwd: origin })
+      Fs.writeFileSync(Path.join(origin, "a.txt"), "1\n")
+      yield* git(["add", "."], { cwd: origin })
+      yield* git(["commit", "-qm", "c1"], { cwd: origin })
+      Fs.writeFileSync(Path.join(origin, "a.txt"), "2\n")
+      yield* git(["add", "."], { cwd: origin })
+      yield* git(["commit", "-qm", "c2"], { cwd: origin })
+
+      const shallow = Path.join(temp("shallow-clone"), "repo")
+      yield* git(["clone", "--depth=1", `file://${origin}`, shallow, "-q"])
+      const bare = Path.join(temp("shallow-bare"), "mirror.git")
+      const head = yield* isolate(bare, shallow, "main")
+      const info = yield* commitInfo(bare, head)
+      const chain = yield* firstParents(bare, null, head)
+      expect(info.oid).toBe(head)
+      expect(info.parents).toEqual([])
+      expect(chain).toEqual([head])
     }))
 })
