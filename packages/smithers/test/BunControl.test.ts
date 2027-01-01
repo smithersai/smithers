@@ -122,17 +122,13 @@ it("discovers a real Bun flow descriptor without the guarded filesystem helper",
 
 // Source always runs; the ESM package build runs with its sibling vendor adapters
 // only when its public wrapper and internal implementation are each present and
-// at least as new as the source they were built from.
+// at least as new as the source they were built from, and is reported as skipped otherwise.
 const builtFile = (path: string) => new URL(`../dist/esm/${path}.js`, import.meta.url)
 const sourceFile = (path: string) => new URL(`../src/${path}.ts`, import.meta.url)
 const builtIsCurrent = ["BunControl", "internal/BunControl"].every((path) =>
   existsSync(builtFile(path)) && statSync(builtFile(path)).mtimeMs >= statSync(sourceFile(path)).mtimeMs
 )
-const controlModules: Array<[string, string]> = builtIsCurrent
-  ? [["source", module], ["built", builtFile("BunControl").href]]
-  : [["source", module]]
-
-it.each(controlModules)("builds and closes the %s Bun control layer for an empty root", async (_, href) => {
+const closesControlLayer = async (href: string) => {
   const root = await mkdtemp(join(tmpdir(), "bun-control-layer-"))
   try {
     const script = `
@@ -153,4 +149,12 @@ it.each(controlModules)("builds and closes the %s Bun control layer for an empty
   } finally {
     await rm(root, { recursive: true, force: true })
   }
-}, 125_000)
+}
+
+it("builds and closes the source Bun control layer for an empty root", () => closesControlLayer(module), 125_000)
+
+it.skipIf(!builtIsCurrent)(
+  "builds and closes the built Bun control layer for an empty root (skipped unless dist/esm BunControl and internal/BunControl exist and are no older than src)",
+  () => closesControlLayer(builtFile("BunControl").href),
+  125_000
+)
