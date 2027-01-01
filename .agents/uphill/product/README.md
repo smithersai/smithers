@@ -32,7 +32,7 @@ Read **Potential gain** as points on the named gauge. A metric score of 40 leave
 
 **Compare** shows the change in each gauge and counts improved, regressed, uncertain and unchanged measurements across the report. Expand a changed row to see both values at export precision. A high load warning applies to local timings only. SQL counts and transaction counts remain comparable under load. A gauge change is labeled uncertain only when a flagged measurement changes its score. **Clear** removes all changes and restores the previous metrics view.
 
-The viewer rejects duplicate entries, inconsistent category averages, mismatched warm-run medians and metric scores outside the range possible before export rounding. Reports store times to the nearest nanosecond and other values to six decimal places. A missed target that rounds to the target at export is marked with `>` or `<`. Different plausible scores for identical rounded values count as uncertain.
+The viewer rejects duplicate entries, inconsistent category averages, mismatched warm-run medians and implausible metric scores. Pass rates, counters and CI replays must match their scores exactly. Only sampled timings allow for rounding to the nearest nanosecond. A missed target that rounds to the target at export is marked with `>` or `<`. Different plausible scores for identical rounded values count as uncertain.
 
 During comparison, choose **Regressions** to isolate measurements that got worse, including those that still meet their target. Select a gauge to narrow the results while keeping the active filter. The regression filter excludes uncertain changes. **All metrics** shows those changes and the reason for each warning.
 

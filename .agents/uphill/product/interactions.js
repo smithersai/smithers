@@ -39,17 +39,16 @@ function requireMatch(ok, reason = "Choose an unedited Smithers JSON export.") {
   if (!ok) throw new Error("Incompatible report. " + reason)
 }
 
-// report.ts scores the original value before rounding it for export. Only
-// scores attainable within that last half-unit of precision are plausible.
-function plausibleScore({ value, unit, better, target, score }) {
-  const half = unit === "ns" ? 0.5 : 0.0000005
+function plausibleScore({ value, unit, better, target, score, samples }) {
   const points = n => {
     const ratio = better === "higher" ? n / target : target / n
     return ratio >= 1 ? 100 : Math.min(99, Math.round(100 * ratio))
   }
-  const low = points(Math.max(0, value - half))
-  const high = points(value + half)
-  return score >= Math.min(low, high) && score <= Math.max(low, high)
+  // The fixed case counts, 64-step counters and millisecond CI replay
+  // cannot cross a scoring boundary at export precision. Only sampled
+  // timings can lose a fraction of a nanosecond after scoring.
+  if (unit !== "ns" || !samples.length) return score === points(value)
+  return score >= points(value + 0.5) && score <= points(Math.max(0, value - 0.5))
 }
 
 function exactValue(metric) {

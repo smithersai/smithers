@@ -111,31 +111,39 @@ try {
     await compare(file(forged))
     await page.getByText(/metric score does not match/).waitFor()
     assert.equal(await page.locator(".gauge .change").count(), 0)
-    // Scores are computed before rounding to nanoseconds or six decimal places.
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    // No missed scripted case can round up to a 100% pass rate.
+    const impossible = structuredClone(data)
+    const agent = impossible.report.categories.find(c => c.name === "agent")
+    const output = agent.metrics.find(m => m.name === "output")
+    output.value = 100
+    output.score = 99
+    rescoreGroup(agent)
+    await compare(file(impossible))
+    await page.getByText(/metric score does not match/).waitFor()
+    assert.equal(await page.locator(".gauge .change").count(), 0)
+    // A 5.0000004 ms median really can score 99 and export as 5,000,000 ns.
     const boundary = structuredClone(data)
-    const boundaryCi = boundary.report.categories.find(c => c.name === "ci")
-    for (const m of boundaryCi.metrics) {
-      m.value = m.target
-      m.score = 99
-    }
-    rescoreGroup(boundaryCi)
+    const boundaryFlow = boundary.report.categories.find(c => c.name === "execution")
+    const serial = boundaryFlow.metrics.find(m => m.name === "serial")
+    serial.value = serial.target
+    serial.samples.fill(serial.target)
+    serial.variable = false
+    serial.score = 99
+    rescoreGroup(boundaryFlow)
     await compare(file(boundary))
     await page.getByText(/Measured values vs/).waitFor()
     const currentCi = data.report.categories.find(c => c.name === "ci")
-    if (currentCi.score === 100 && currentCi.metrics.every(m => m.value === m.target)) {
-      assert.equal(await ci.locator(".change").textContent(), "+1 pt · uncertain")
-      assert.equal(await row.locator(".delta").textContent(), "Below precision · uncertain")
-    }
     const close = structuredClone(data)
     const closeCi = close.report.categories.find(c => c.name === "ci")
     const near = closeCi.metrics.find(m => m.name === "restoreTime")
-    near.value += 1
+    near.value += 1e6
     rescoreCost(near)
     rescoreGroup(closeCi)
     await compare(file(close))
     await row.getByText(/<0.1% · improved/).waitFor()
     assert.equal(await row.locator(".comparison").textContent(),
-      "Previous " + near.value / 1e9 + " s · Current " + (near.value - 1) / 1e9 + " s")
+      "Previous " + near.value / 1e9 + " s · Current " + (near.value - 1e6) / 1e9 + " s")
     await compare(file(previous))
     await row.getByText("−50.0% · improved").waitFor()
     const gain = currentCi.score - ciGroup.score
