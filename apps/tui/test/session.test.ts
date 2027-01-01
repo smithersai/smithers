@@ -26,6 +26,7 @@ import * as Panels from "../src/panels.ts"
 import * as Session from "../src/session.ts"
 import * as Shell from "../src/shell.ts"
 import * as Summary from "../src/summary.ts"
+import * as Transcript from "../src/transcript.ts"
 
 let previousSessionDirectory: string | undefined
 beforeEach(() => {
@@ -1476,6 +1477,89 @@ describe("a shell command's launch", () => {
     ])
     expect(restored.prompts).toEqual(["fix add", "next task", "!npm test", "!npm run lint"])
     expect(JSON.stringify(restored.transcript.items)).not.toMatch(/orphan|secret|repeated|again output/)
+  })
+
+  const finished = (command: string) => ({ command, output: `${command} output`, exitCode: 0, cancelled: false })
+  const retried = { _tag: "model-retried", scope: "run", frame: 0, code: "overloaded" }
+  /** Restores one prompt and then `lines`, parsed as a session file's are. */
+  const restoreLines = (...lines: ReadonlyArray<object>) => {
+    const records: ReadonlyArray<Session.Record> = lines.map((line) => JSON.parse(JSON.stringify(line)))
+    return Session.restore([{ type: "user", at: 1, text: "fix add" }, ...records])
+  }
+  const outputs = (transcript: Transcript.Transcript) =>
+    transcript.items.flatMap((item) => item.kind === "shell" ? [item.output] : [])
+
+  it("keeps rows in launch order, and entries and prompts in completion order, when launches settle in reverse", () => {
+    const restored = restoreLines(
+      { type: "shell-start", at: 2, id: "a", excluded: false },
+      { type: "shell-start", at: 3, id: "b", excluded: true },
+      { type: "shell-start", at: 4, id: "lost", excluded: false },
+      { type: "shell-start", at: 5, id: "c", excluded: false },
+      { type: "shell", at: 6, id: "orphan", excluded: false, result: finished("orphan") },
+      { type: "shell", at: 7, id: "c", excluded: false, result: finished("c") },
+      { type: "shell", at: 8, excluded: false, result: finished("older") },
+      { type: "shell", at: 9, id: "b", excluded: true, result: finished("b") },
+      { type: "compact", at: 10, dropped: 1 },
+      { type: "shell", at: 11, id: "a", excluded: false, result: finished("a") }
+    )
+    const shells = restored.transcript.items.filter((item) => item.kind === "shell")
+    expect(shells.map((item) => [item.id, item.at, item.command, item.output, item.unconfirmed === true])).toEqual([
+      ["1", 2, "a", "a output", false],
+      ["2", 3, "b", "b output", false],
+      ["3", 4, "", "", true],
+      ["4", 5, "c", "c output", false],
+      ["5", 8, "older", "older output", false]
+    ])
+    expect(restored.transcript.nextId).toBe(6)
+    expect(restored.entries).toEqual([
+      { kind: "shell", text: Shell.contextText(finished("older")) },
+      { kind: "shell", text: Shell.contextText(finished("a")) }
+    ])
+    expect(restored.prompts).toEqual(["fix add", "!c", "!older", "!!b", "!a"])
+  })
+
+  it("settles each launch in its own row after a cell above them is removed", () => {
+    const { transcript } = restoreLines(
+      { type: "event", at: 2, event: { _tag: "model-delta", delta: { type: "text-delta", text: "Listing" } } },
+      { type: "shell-start", at: 3, id: "a", excluded: false },
+      { type: "shell-start", at: 4, id: "b", excluded: false },
+      { type: "event", at: 5, event: retried },
+      { type: "shell", at: 6, id: "a", excluded: false, result: finished("a") },
+      { type: "shell", at: 7, id: "b", excluded: false, result: finished("b") }
+    )
+    expect(transcript.items.map((item) => [item.id, item.kind])).toEqual([
+      ["0", "user"],
+      ["2", "shell"],
+      ["3", "shell"],
+      ["4", "note"]
+    ])
+    expect(outputs(transcript)).toEqual(["a output", "b output"])
+  })
+
+  it("shows each earlier step the results saved by then, and none that came later", () => {
+    const { transcript } = restoreLines(
+      { type: "shell-start", at: 2, id: "a", excluded: false },
+      { type: "shell-start", at: 3, id: "b", excluded: false },
+      { type: "event", at: 4, event: retried },
+      { type: "shell", at: 5, id: "b", excluded: false, result: finished("b") },
+      { type: "event", at: 6, event: retried },
+      { type: "shell", at: 7, id: "a", excluded: false, result: finished("a") }
+    )
+    const steps = transcript.activity?.records.map((step) => outputs(Transcript.inspect(transcript, step.sequence)))
+    expect(steps?.at(0)).toEqual(["", ""])
+    expect(steps?.at(-1)).toEqual(["", "b output"])
+    expect(outputs(transcript)).toEqual(["a output", "b output"])
+  })
+
+  it("restores shells alone without writing to the shared empty transcript", () => {
+    const records: ReadonlyArray<Session.Record> = [
+      { type: "shell-start", at: 1, id: "a", excluded: false },
+      { type: "shell", at: 2, id: "a", excluded: false, result: finished("a") }
+    ]
+    const first = Session.restore(records).transcript
+    expect(Session.restore(records).transcript).toEqual(first)
+    expect(outputs(first)).toEqual(["a output"])
+    expect(Transcript.empty.items).toEqual([])
   })
 })
 

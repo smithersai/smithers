@@ -1276,8 +1276,19 @@ export const restore = (records: ReadonlyArray<Record>): {
   const flowCommands = new Map<string, FlowCommand>()
   const monitors = new Map<string, Monitors.Monitor>()
   let transcript = Transcript.empty
-  /** Each launched `!cmd`'s row, by the id its result names. */
-  const launches = new Map<string, string>()
+  /** `transcript.items` while nothing else holds that array, so a run of shell records copies it once. */
+  let owned: Array<Transcript.Item> | undefined
+  /** Folds the shell row at `at`, or a new last one, with a live reducer that is given no other row. */
+  const foldShell = (at: number, fold: (one: Transcript.Transcript) => Transcript.Transcript): void => {
+    const items = owned ?? [...transcript.items]
+    const next = fold({ ...transcript, items: items.slice(at, at + 1) })
+    const row = next.items[0]
+    if (row !== undefined) items[at] = row
+    owned = items
+    transcript = { ...next, items }
+  }
+  /** Each launched `!cmd`'s row and the index it was placed at, by the id its result names. */
+  const launches = new Map<string, { readonly row: Transcript.Item; readonly at: number }>()
   /** Results that name a launch they cannot settle. */
   const refused = unpaired(records)
   const entries: Array<Context.Entry> = []
@@ -1285,6 +1296,8 @@ export const restore = (records: ReadonlyArray<Record>): {
   let queued: ReadonlyArray<Queued> = []
   let name: string | undefined
   for (const record of records) {
+    // Every other reducer may keep the rows it is given, as the snapshots behind `Transcript.inspect` do.
+    if (record.type !== "shell-start" && record.type !== "shell") owned = undefined
     switch (record.type) {
       case "caption":
         transcript = Transcript.caption(transcript, record.prose)
@@ -1383,11 +1396,13 @@ export const restore = (records: ReadonlyArray<Record>): {
       case "event":
         transcript = Transcript.apply(transcript, record.event, record.at)
         break
-      case "shell-start":
-        launches.set(record.id, Transcript.nextId(transcript))
+      case "shell-start": {
+        const at = transcript.items.length
         // A display name only: a result replaces it with its own command, and it is never a prompt or context.
-        transcript = Transcript.shellStart(transcript, launchLabel(record) ?? "", record.excluded, record.at)
+        foldShell(at, (one) => Transcript.shellStart(one, launchLabel(record) ?? "", record.excluded, record.at))
+        launches.set(record.id, { row: transcript.items[at]!, at })
         break
+      }
       case "shell": {
         // One naming a launch it cannot settle is neither shown nor told: placed at its completion, it would
         // read as covering edits its launch may precede. That launch's row, if any, reads unconfirmed.
@@ -1395,14 +1410,15 @@ export const restore = (records: ReadonlyArray<Record>): {
         // A result settles the row its launch placed, so the row keeps its launch time and turn.
         const started = record.id === undefined ? undefined : launches.get(record.id)
         if (started === undefined) {
-          transcript = Transcript.shell(transcript, record.result, record.excluded, record.at)
+          foldShell(transcript.items.length, (one) => Transcript.shell(one, record.result, record.excluded, record.at))
         } else {
           launches.delete(record.id!)
           const command = record.result.command
-          const items = transcript.items.map((item) =>
-            item.id === started && item.kind === "shell" ? { ...item, command } : item
-          )
-          transcript = Transcript.shellDone({ ...transcript, items }, started, record.result)
+          // A removed cell moves later rows up and nothing moves them down, so search back from the launch's index.
+          foldShell(transcript.items.lastIndexOf(started.row, started.at), (one) => {
+            const items = one.items.map((item) => item.kind === "shell" ? { ...item, command } : item)
+            return Transcript.shellDone({ ...one, items }, started.row.id, record.result)
+          })
         }
         prompts.push(`${record.excluded ? "!!" : "!"}${record.result.command}`)
         if (!record.excluded) entries.push({ kind: "shell", text: Shell.contextText(record.result) })
@@ -1442,10 +1458,10 @@ export const restore = (records: ReadonlyArray<Record>): {
   }
   // A launch with no result lost its process, perhaps before its command ran: its outcome reads unknown, never as
   // running, and nothing reruns it.
-  for (const item of transcript.items) {
+  for (const [at, item] of transcript.items.entries()) {
     if (item.kind !== "shell" || item.result !== undefined) continue
     const stopped: Shell.Result = { command: item.command, output: "", exitCode: null, cancelled: true }
-    transcript = Transcript.shellUnconfirmed(transcript, item.id, stopped)
+    foldShell(at, (one) => Transcript.shellUnconfirmed(one, item.id, stopped))
   }
   return {
     transcript,
