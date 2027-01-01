@@ -70,6 +70,12 @@ write is authorized.
 
 ## @vitest/coverage-v8@5.0.0
 
+When a subprocess report is still invalid after the bounded reads, Vitest fails with the report filename,
+read count and initial and final sizes in bytes. Match the process ID in `coverage-<pid>-<timestamp>-<thread>.json`
+to the child launch. A growing file suggests an unfinished write. A file stuck at zero bytes warrants checking
+the child's exit status. Inspect the original parse error in the cause. The provider keeps every input on failure,
+including valid siblings. Reproduce both cases with `node packages/repo-targets/test-utils/subprocess-coverage.mjs`.
+
 The existing native-loader patch keeps Vite offsets/maps limited to code Vite actually transformed. The provider
 also normalizes source-map open-ended **end** columns (`Infinity`) to the original line's UTF-16 length before
 Istanbul merges counters. Otherwise native Node subprocess ranges and transformed/zero-seed ranges can create two

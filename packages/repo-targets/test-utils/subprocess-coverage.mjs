@@ -11,7 +11,14 @@ import provider from "@vitest/coverage-v8"
 const root = mkdtempSync(join(tmpdir(), "coverage-child-"))
 const raw = join(root, "subprocess")
 const reports = join(root, "reports")
-const path = join(raw, "coverage-1.json")
+const filename = "coverage-12345-1798761600000-0.json"
+const path = join(raw, filename)
+const invalidReport = (reads, first, last) => (error) => {
+  assert.ok(error instanceof SyntaxError)
+  assert.ok(error.cause instanceof SyntaxError)
+  assert.equal(error.message, `Invalid V8 child coverage ${filename} after ${reads} reads (${first} to ${last} bytes)`)
+  return true
+}
 const other = join(raw, "coverage-2.json")
 const read = fs.readFile
 const take = () => provider.takeCoverage({ coverageFilesDirectory: reports })
@@ -75,7 +82,7 @@ try {
         assert.deepEqual(result.map((entry) => entry.functions[0].ranges[0].count).sort(), [1, 4])
         assert.deepEqual(readdirSync(raw), [])
       } else {
-        await assert.rejects(take, SyntaxError)
+        await assert.rejects(take, invalidReport(17, 11, 27))
         assert.equal(readFileSync(path, "utf8"), record(1).slice(0, 11 + reads))
         assert.equal(readFileSync(other, "utf8"), record(4))
         assert.equal(readdirSync(reports).length, 3)
@@ -92,8 +99,15 @@ try {
   syncBuiltinESMExports()
   writeFileSync(path, "")
   writeFileSync(other, record(3))
-  await assert.rejects(take, SyntaxError)
+  await assert.rejects(take, invalidReport(9, 0, 0))
   assert.equal(readFileSync(path, "utf8"), "")
+
+  // Count encoded bytes, even when the broken JSON contains multibyte text.
+  const partial = '{"result":["λ"'
+  writeFileSync(path, partial)
+  const bytes = Buffer.byteLength(partial)
+  await assert.rejects(take, invalidReport(9, bytes, bytes))
+  assert.equal(readFileSync(path, "utf8"), partial)
   assert.equal(readFileSync(other, "utf8"), record(3))
   assert.equal(readdirSync(reports).length, 3)
 } finally {
