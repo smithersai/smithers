@@ -193,13 +193,26 @@ replaced and never fails over. Chat keeps its **--model** or **/model** choice.
 The worker environment override sets a default, which may be replaced after a
 quota refusal. Every surface names a model as the picker does.
 Print mode (`-p`) runs the prompt as one
-worker on the worker seat, or `--model`: it can delegate and wait like any
-worker, and an ask that reaches the person fails, since nobody is at the
+worker on the worker seat, or `--model`. Only the supervised plugin lets it
+delegate and wait for other workers. An ask that reaches the person fails, since nobody is at the
 terminal. It has no screen, so its workers are not offered `ui.publish`. A failure prints its headline and what to do, such as the key to set,
 which the interactive card keeps under Ctrl+O. When Smithers cannot name the
 cause, it also prints the path of `tui.log`, which holds the full error.
 A run that uses all 40 frames without completing its task fails and exits 1; it
 does not print a partial answer as if it had finished.
+
+A frame is one model reply and the code it runs.
+
+| Turn | Frame limit | Delegates |
+| --- | --- | --- |
+| Print mode | 40 | Only with the supervised plugin |
+| Interactive, Code Mode (no plugin) | 8 | No |
+| Interactive, workspace plugin | 40 | No |
+| Interactive, supervised coordinator | 8 | Yes, to workers limited to 40 frames each |
+
+Turns end when they finish, fail or stop. An interactive Code Mode or workspace turn that
+reaches its limit without completing fails. A supervised coordinator that reaches
+its limit reports the work it delegated.
 
 Print mode saves its conversation like an interactive one. `-c -p "…"` continues
 the latest conversation in the directory, whether it was printed or interactive,

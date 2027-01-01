@@ -1307,7 +1307,8 @@ describe("Host.run completion over a failed request", () => {
 })
 
 describe("Host.run frame budget", () => {
-  for (const plugin of ["code", "workspace"] as const) {
+  // Literal budgets, so a change to either mode's default fails here.
+  for (const [plugin, frames] of [["code", 8], ["workspace", 40]] as const) {
     /** A foreground turn as the terminal starts one: `role: "coordinator"`, unsupervised. */
     const foreground = async (replay: (cwd: string) => string) => {
       const cwd = mkdtempSync(join(tmpdir(), "tui-foreground-frames-"))
@@ -1341,18 +1342,18 @@ describe("Host.run frame budget", () => {
         doneReplay(cwd, "console.log('still working')")
       )
       // The harness still resolves the run, with its frame budget notice.
-      expect(requests).toBe(8)
+      expect(requests).toBe(frames)
       expect(completions).toBe(0)
       expect(resolved).toHaveLength(1)
-      expect(JSON.stringify(resolved[0])).toContain("The frame budget of 8 is exhausted")
+      expect(JSON.stringify(resolved[0])).toContain(`The frame budget of ${frames} is exhausted`)
       // That notice is no answer: the turn fails, so the terminal never keeps it as a done exchange.
       if (outcome._tag !== "failed") throw new Error(`Expected a failure, got ${JSON.stringify(outcome)}`)
-      expect(outcome.message).toBe("This turn used all 8 frames without completing the request")
+      expect(outcome.message).toBe(`This turn used all ${frames} frames without completing the request`)
       // No model call failed: the turn left its work unfinished, and says how many frames it spent.
       expect(outcome.error).toMatchObject({
         _tag: "/harness/HarnessError",
         code: "completion_incomplete",
-        cause: { _tag: "TurnFramesExhausted", frames: 8 }
+        cause: { _tag: "TurnFramesExhausted", frames }
       })
       // The person's own turn is not a worker, and its terminal copy does not call it one.
       const copy = FailureCopy.describe(outcome.error)
@@ -1371,14 +1372,14 @@ describe("Host.run frame budget", () => {
         doneReplay(
           cwd,
           "console.log('frame 1')",
-          ...Array.from({ length: 6 }, (_, index) => `console.log('frame ${index + 2}')`),
-          "ctx.done('finished on frame 8')"
+          ...Array.from({ length: frames - 2 }, (_, index) => `console.log('frame ${index + 2}')`),
+          `ctx.done('finished on frame ${frames}')`
         )
       )
-      expect(requests).toBe(8)
+      expect(requests).toBe(frames)
       expect(completions).toBe(1)
-      expect(resolved).toEqual([[{ type: "text", text: "finished on frame 8" }]])
-      expect(outcome).toEqual({ _tag: "done", answer: "finished on frame 8" })
+      expect(resolved).toEqual([[{ type: "text", text: `finished on frame ${frames}` }]])
+      expect(outcome).toEqual({ _tag: "done", answer: `finished on frame ${frames}` })
     }, 60_000)
 
     test(`a ${plugin} foreground answer on its first frame is done`, async () => {

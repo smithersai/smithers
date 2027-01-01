@@ -686,7 +686,9 @@ export const make = (options: {
       // still carries the answer it handed back; one that ends it before has no answer.
       let completed = false
       let spentFrames: number | undefined
-      const maxFrames = input.role === "coordinator" ? 8 : 40
+      // An upper bound, not a target. A workspace turn has no team to hand work to, so it
+      // gets a worker's budget; a bare turn and a supervised coordinator stay short.
+      const maxFrames = input.role === "coordinator" && (supervised || !workspace) ? 8 : 40
       // Only the coordinator: its completion demands are all disarmed, so a
       // budget ending never carries a bounced answer this would drop.
       const receipts = supervised && input.role === "coordinator"

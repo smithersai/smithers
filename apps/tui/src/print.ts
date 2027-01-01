@@ -1,8 +1,9 @@
 /**
- * Print mode: the prompt runs as one top-level worker, the same worker an
- * interactive session delegates. It can split work with `agent.delegate`,
- * wait for its children, fail over and park on capacity, and a delegate
- * model this machine cannot reach is refused before any child starts.
+ * Print mode: the prompt runs as one top-level worker, for at most 40 frames.
+ * In Code Mode and with the workspace plugin it works alone: it has no
+ * `agent.delegate`. With the supervised plugin it can split work, wait for its
+ * children, fail over and park on capacity, and a delegate model this machine
+ * cannot reach is refused before any child starts.
  * Nobody is at the terminal, so an ask that reaches the person fails at once
  * with {@link unattended}. Once the root settles, unfinished children stop.
  * A failure prints in full, setup instructions included: there is no card.
