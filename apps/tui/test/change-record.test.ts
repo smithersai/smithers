@@ -528,3 +528,130 @@ test("only the workspace's own Chat Summary says how to check again, in one boun
   expect(wide.startsWith("1 file · checks not run · exit 0 · historical · deep/deep/")).toBe(true)
   expect(wide.endsWith(`… ${recheck}`)).toBe(true)
 })
+
+const cellOf = (id: string, calls: ReadonlyArray<Transcript.Call>): Transcript.Item => ({
+  kind: "cell",
+  id,
+  index: 1,
+  source: "",
+  printed: "",
+  prose: "",
+  status: "done",
+  startedAt: 1,
+  calls: [...calls]
+})
+const plain = `exit 0 · historical · inputs unverified. ${recheck}`
+const flag = (row: number, exit = 1, files = "") =>
+  `${files}Earlier exit ${exit} on row ${row} · latest exit 0 · historical · inputs unverified. ${recheck}`
+
+test("a later exit 0 flags the latest turn's earlier nonzero exit by its row, never by its command", () => {
+  const transcript = replayed([
+    shelled("REVISION=1 node --test import.test.mjs", 1, 1),
+    shelled("node --test import.test.mjs", 2, 0),
+    shelled("node --test import.test.mjs", 3, 0)
+  ])
+  const { summary, rows } = chat(transcript)
+  expect(summary).toBe(flag(1))
+  expect(summary).not.toMatch(/REVISION|node|import/)
+  expect(Summary.panel(transcript).summary)
+    .toBe("Earlier exit 1 on row 1 · latest exit 0 · historical · inputs unverified")
+  expect(rows.map((row) => row.label)).toEqual([
+    "Ran REVISION=1 node --test import.test.mjs (exit 1)",
+    "Ran node --test import.test.mjs (exit 0)",
+    "Ran node --test import.test.mjs (exit 0)"
+  ])
+  // The record, its headline and details stay as they were, and the row locator is never serialized.
+  const turn = Change.record(transcript.items).turns[0]!
+  expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+  expect(Change.details(turn).split("\n")).toEqual([
+    "shell script exit 1 · historical · inputs unverified",
+    "node … exit 0 · historical · inputs unverified",
+    "node … exit 0 · historical · inputs unverified"
+  ])
+  expect(Change.itemOf(Change.earlierExit(turn)!)).toBe(rows[0]!.id)
+  const parsed: Change.Turn = JSON.parse(JSON.stringify(turn))
+  expect(Change.earlierExit(parsed)).toEqual(turn.commands[0]!)
+  expect(Change.itemOf(Change.earlierExit(parsed)!)).toBeUndefined()
+  for (const row of rows) expect(JSON.stringify(turn)).not.toContain(JSON.stringify(row.id))
+})
+
+test("the flagged row counts every rendered row and is the shell or cell holding that exit, not a duplicate", () => {
+  const shells = chat(replayed([
+    ...claimed,
+    shelled("npm test", 6, 0),
+    shelled("npm test", 7, 2),
+    shelled("npm test", 8, 0)
+  ]))
+  expect(shells.rows.at(-2)).toMatchObject({ label: "Ran npm test (exit 2)", status: "failed" })
+  expect(shells.summary).toBe(flag(shells.rows.length - 1, 2, "1 file · "))
+  expect(shells.rows[0]!.label).toBe("1 file · exit 0 · historical · inputs unverified · fix add")
+  // Calls sharing one timestamp keep journal order, and the row is the cell holding the exit.
+  const base = replayed(claimed)
+  const before = Summary.panel(base).rows.length
+  const cells = chat({
+    ...base,
+    items: [
+      ...base.items,
+      cellOf("later-a", [ran("npm test", 10, 0)]),
+      cellOf("later-b", [ran("npm test", 10, 0), ran("npm test", 10, 1)]),
+      cellOf("later-c", [ran("npm test", 10, 0), ran("git status", 10, 0)])
+    ]
+  })
+  expect(cells.rows[before + 1]).toMatchObject({ id: "later-b", label: "Ran npm test (exit 1)" })
+  expect(cells.summary).toBe(flag(before + 2, 1, "1 file · "))
+})
+
+test("stopped, denied, unfinished, missing and malformed exits, or a row id two rows share, are never flagged", () => {
+  expect(chat(replayed([shelled("npm test", 1, 1, true), shelled("npm test", 2, 0)])).summary).toBe(plain)
+  expect(chat(replayed([shelled("npm test", 1, null), shelled("npm test", 2, 0)])).summary).toBe(plain)
+  const quiet = turnOf([
+    { ...ran("npm test", 1, 1), status: "stopped" },
+    { ...ran("npm test", 2, 1), status: "running" },
+    { ...ran("npm test", 3, 1), status: "failed", denied: true },
+    { flow: "bash", subject: "npm test", startedAt: 4, status: "failed" },
+    ran("npm test", 5, Number.NaN),
+    ran("npm test", 6, 1.5),
+    ran("npm test", 7, -1),
+    ran("npm test", 8, 256),
+    ran("npm test", 9, Number.MAX_SAFE_INTEGER + 1),
+    ran("npm test", 10, 0)
+  ])
+  expect(Change.headline(quiet)).toBe("exit 0 · historical · inputs unverified")
+  expect(Change.earlierExit(quiet)).toBeUndefined()
+  const odd = [cellOf("odd", [ran("npm test", 1, Number.NaN), ran("npm test", 2, 0)])]
+  expect(chat({ ...Transcript.empty, items: odd }).summary).toBe(plain)
+  const twins = [cellOf("twin", [ran("npm test", 1, 1)]), cellOf("twin", [ran("npm test", 2, 0)])]
+  expect(chat({ ...Transcript.empty, items: twins }).summary).toBe(plain)
+  expect(chat({ ...Transcript.empty, items: [cellOf("first", [ran("npm test", 1, 1)]), twins[1]!] }).summary)
+    .toBe(flag(1))
+})
+
+test("only the latest turn's most recent earlier nonzero exit is flagged, under the existing precedence", () => {
+  const calls = [ran("npm test", 1, 3), ran("npm test", 2, 0), ran("npm test", 3, 2), ran("npm test", 4, 0)]
+  const recent = Change.earlierExit(turnOf(calls))!
+  expect(recent.exitCode).toBe(2)
+  expect(calls.findIndex((origin) => Change.belongsTo(recent, origin))).toBe(2)
+  expect(Change.itemOf(recent)).toBe("c")
+  expect(Change.earlierExit(turnOf([...calls, ran("npm test", 5, 1)]))).toBeUndefined()
+  const unrelated = chat(replayed([
+    asked("first", 1),
+    shelled("npm test", 2, 1),
+    asked("second", 3),
+    shelled("npm test", 4, 0)
+  ]))
+  expect(unrelated.summary).toBe(plain)
+  expect(unrelated.rows[0]!.label).toBe("exit 1 · historical · inputs unverified · first")
+  const flipped = [shelled("npm test", 1, 1), shelled("npm test", 2, 0)]
+  expect(chat(replayed([...flipped, asked("why?", 3), ...answered("why?", "It was flaky.", 4)])).summary)
+    .toBe("It was flaky.")
+  expect(chat(replayed([...flipped, shelled("npm test", 3, 1)])).summary).toBe("failed: Ran npm test (exit 1)")
+  expect(chat(replayed([...flipped, shelled("npm test", 3, 1, true)])).summary).toBe("Ran npm test (stopped)")
+  // A successful plain inspection neither flags nor hides the failure before it.
+  expect(chat(replayed([shelled("npm test", 1, 1), shelled("git status", 2, 0)])).summary)
+    .toBe(`exit 1 · historical · inputs unverified. ${recheck}`)
+  expect(chat(replayed([...flipped, shelled("git status", 3, 0)])).summary).toBe(flag(1))
+  // Counts and checks not run still lead.
+  const unchecked = [cellOf("work", [ran("npm test", 1, 1), ran("npm test", 3, 0), { ...edited, startedAt: 4 }])]
+  const line = "1 file · checks not run · Earlier exit 1 on row 1 · latest exit 0 · historical · math.js edited"
+  expect(chat({ ...Transcript.empty, items: unchecked }).summary).toBe(`${line} after command started. ${recheck}`)
+})

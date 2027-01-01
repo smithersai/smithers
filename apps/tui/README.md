@@ -500,7 +500,10 @@ exit and whether a file changed afterward. In Chat’s review, expand a prompt
 with **Enter** for that turn’s files, line counts and command history.
 **Checks not run** means no attempt was recorded after the last edit.
 An exit is historical when the command’s inputs are unverified. A stale
-input names a file that changed during or after the command.
+input names a file that changed during or after the command. When a later
+command in the latest turn exits zero after an earlier nonzero exit, the
+top of Summary also names the row holding that earlier exit. The row is
+only a locator and does not mean the failure still applies.
 
 When a reply claims the tests passed, compare it with the record at the top
 of Summary. Each manual command shows its exit, including zero. A stopped

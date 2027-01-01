@@ -50,10 +50,12 @@ export const commandName = (source: string): string => {
   return tool ? tool[0] + (tool[0] === text ? "" : " …") : "shell script"
 }
 
-// Link a displayed check to its exact call without serializing the call identity or source. Lookup only:
-// whether a command counted is recorded on the entry, so a parsed record keeps it.
-const origins = new WeakMap<Command, Transcript.Call>()
-export const belongsTo = (entry: Command, call: Transcript.Call): boolean => origins.get(entry) === call
+// Link a displayed check to its exact call and the id of the cell or shell holding it, without serializing either.
+// Lookup only: whether a command counted is recorded on the entry, so a parsed record keeps it.
+const origins = new WeakMap<Command, { readonly call: Transcript.Call; readonly item: string }>()
+export const belongsTo = (entry: Command, call: Transcript.Call): boolean => origins.get(entry)?.call === call
+/** The id of the cell or shell that ran a command, shared by its Summary row. A parsed record has none. */
+export const itemOf = (entry: Command): string | undefined => origins.get(entry)?.item
 
 /**
  * Whether a command can decide its turn's checks, by the worker cards' predicate: a denied command never ran,
@@ -103,7 +105,7 @@ export const review = (
     })
   }
   // Ordered by its start: a command cannot have checked an edit that finished after it began.
-  const command = (group: Group, call: Transcript.Call) => {
+  const command = (group: Group, call: Transcript.Call, item: string) => {
     events.push({
       at: call.startedAt,
       apply: (index) => {
@@ -142,7 +144,7 @@ export const review = (
           ...(outcome === "exited" && next !== undefined ? { editedAfter: next } : {}),
           ...(outcome === "exited" && staleInput !== undefined ? { staleInput } : {})
         }
-        origins.set(entry, call)
+        origins.set(entry, { call, item })
         if (decides(entry)) group.lastAttempt = Math.max(index, group.lastAttempt)
         group.commands.push(entry)
       }
@@ -169,7 +171,7 @@ export const review = (
       group.cells.push(item)
       for (const call of item.calls) {
         // The journal decides a tie: a command starts before the patches it produced.
-        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call)
+        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call, item.id)
         for (const patch of call.denied ? [] : call.patches ?? []) {
           for (const path of Changes.ends(patch)) edit(group, path, call.endedAt ?? call.startedAt)
         }
@@ -181,7 +183,7 @@ export const review = (
         status: item.result === undefined ? "running" : item.result.cancelled ? "stopped" : "ok",
         exit: item.result?.exitCode ?? undefined,
         startedAt: item.at ?? 0
-      })
+      }, item.id)
     } else if (item.kind === "note") {
       for (const path of item.undoPaths ?? []) edit(group, path, item.at ?? 0)
     }
@@ -232,12 +234,33 @@ export const evidence = (command: Command): string => {
   return "historical · inputs unverified"
 }
 
-/** The latest command that decides checks, else the latest denied one. Every command stays in `details`. */
-export const headline = (turn: Turn): string => {
+/**
+ * The latest command that decides checks, else the latest denied one. Every command stays in `details`. An `earlier`
+ * exit, with its 1-based rendered row, leads a deciding exit 0 as history only.
+ */
+export const headline = (turn: Turn, earlier?: { readonly exitCode: number; readonly row: number }): string => {
   const latest = turn.commands.findLast(decides) ?? turn.commands.findLast((entry) => entry.outcome === "denied")
   if (latest === undefined) return "checks not run"
-  const line = latest.exitCode === undefined ? evidence(latest) : `exit ${latest.exitCode} · ${evidence(latest)}`
+  const flag = earlier === undefined || latest.exitCode !== 0
+    ? ""
+    : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest `
+  const line = latest.exitCode === undefined ? evidence(latest) : `${flag}exit ${latest.exitCode} · ${evidence(latest)}`
   return turn.checks.status === "not-run" ? `checks not run · ${line}` : line
+}
+
+/**
+ * When the command deciding a turn's checks exited 0, the turn's most recent earlier confirmed exit 1 to 255. It is
+ * history only: nothing says it ran the same check, covered the same work or still applies.
+ */
+export const earlierExit = (turn: Turn): Command | undefined => {
+  const index = turn.commands.findLastIndex(decides)
+  if (turn.commands[index]?.exitCode !== 0) return undefined
+  for (let at = index - 1; at >= 0; at--) {
+    const entry = turn.commands[at]!
+    const code = entry.exitCode ?? 0
+    if (entry.outcome === "exited" && Number.isInteger(code) && code >= 1 && code <= 255) return entry
+  }
+  return undefined
 }
 
 export const details = (turn: Turn): string =>

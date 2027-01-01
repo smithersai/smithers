@@ -84,9 +84,9 @@ const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => 
   return cell.printed.trim() === "" ? "Finished the calculation" : "Collected the results"
 }
 /** A turn's edited file count and check headline, as its row leads with them. */
-const recorded = (turn: Change.Turn): string => {
+const recorded = (turn: Change.Turn, earlier?: Parameters<typeof Change.headline>[1]): string => {
   const count = turn.files.length === 0 ? "" : `${turn.files.length} ${turn.files.length === 1 ? "file" : "files"} · `
-  return `${count}${Change.headline(turn)}`
+  return `${count}${Change.headline(turn, earlier)}`
 }
 const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
 /**
@@ -94,10 +94,25 @@ const clip = (text: string, max: number): string => text.length > max ? `${head(
  * own `!cmd`, under their authority. Only the workspace's own Chat Summary says it.
  */
 const recheck = "To check again, type ! and your command in Chat."
+/**
+ * A turn's record, flagging its most recent earlier confirmed nonzero exit when the deciding command then exited 0,
+ * with the one rendered row holding it. The row is a locator, never a claim of the same check or a standing failure.
+ * The headline composes it before the deciding command's exit 0, after any counts and `checks not run`.
+ */
+const flagged = (turn: Change.Turn, rows: ReadonlyArray<Panels.Row>): string => {
+  const earlier = Change.earlierExit(turn)
+  const item = earlier === undefined ? undefined : Change.itemOf(earlier)
+  const at = item === undefined ? -1 : rows.findIndex((row) => row.id === item)
+  // An earlier exit is flagged only when exactly one rendered row holds it.
+  return earlier?.exitCode === undefined || at < 0 || at !== rows.findLastIndex((row) => row.id === item)
+    ? recorded(turn)
+    : recorded(turn, { exitCode: earlier.exitCode, row: at + 1 })
+}
 /** A header leading with a turn's evidence: one line within the panel's 240 characters. */
-const lead = (turn: Change.Turn, workspace: boolean): string => {
-  if (!workspace) return clip(recorded(turn), 240)
-  const line = clip(recorded(turn), 238 - recheck.length)
+const lead = (turn: Change.Turn, rows: ReadonlyArray<Panels.Row>, workspace: boolean): string => {
+  const text = flagged(turn, rows)
+  if (!workspace) return clip(text, 240)
+  const line = clip(text, 238 - recheck.length)
   return `${line}${line.endsWith("…") ? " " : ". "}${recheck}`
 }
 export interface Options {
@@ -216,7 +231,7 @@ export const panel = (
   const latest = reviewed.at(-1)
   const evidence = latest === undefined || (latest.files.length === 0 && latest.commands.length === 0) ?
     undefined :
-    lead(latest, options.workspace === true)
+    lead(latest, rows, options.workspace === true)
   const summary = transcript.items.at(-1)?.kind === "user"
     ? `Requested: ${sentence((transcript.items.at(-1) as Extract<Transcript.Item, { kind: "user" }>).text)}`
     : last?.status === "failed"
