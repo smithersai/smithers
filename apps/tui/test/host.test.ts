@@ -34,6 +34,7 @@ import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import * as Agents from "../src/agents.ts"
 import * as Approvals from "../src/approvals.ts"
+import * as Changes from "../src/changes.ts"
 import * as Context from "../src/context.ts"
 import * as FlowControl from "../src/flow-control.ts"
 import * as Host from "../src/host.ts"
@@ -441,6 +442,55 @@ test("the workspace plugin grants reads, enforces write policy, and leaves super
     await host.dispose()
   }
 })
+
+test("a workspace foreground turn reads each overwrite fresh and receipts both edits", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-workspace-live-"))
+  roots.push(cwd)
+  // The terminal's foreground turn: `role: "coordinator"`, unsupervised. No
+  // observer measures its tree, so every read must still see the latest write.
+  const host = Host.make({ cwd, environment: {}, plugin: "workspace", approvals: "all" })
+  const receipts: Array<Changes.Receipt> = []
+  try {
+    const outcome = await host.run({
+      prompt: "write, read, overwrite, read again",
+      role: "coordinator",
+      seat: `replay:${
+        doneReplay(
+          cwd,
+          "const w1 = await ctx.call('write', {path: 'note.txt', content: 'first version'}); console.log(w1.ok)",
+          "const r1 = await ctx.call('read', {path: 'note.txt'}); console.log(r1)",
+          "const w2 = await ctx.call('write', {path: 'note.txt', content: 'second version'}); console.log(w2.ok)",
+          "const r2 = await ctx.call('read', {path: 'note.txt'}); ctx.done(JSON.stringify([w1.ok, r1, w2.ok, r2]))"
+        )
+      }`,
+      history: [],
+      onPatch: (receipt) => receipts.push(receipt),
+      onEvent: () => {}
+    }).done
+    if (outcome._tag !== "done") throw new Error(`Expected an answer, got ${JSON.stringify(outcome)}`)
+    const answer: [boolean, unknown, boolean, unknown] = JSON.parse(outcome.answer)
+    const [wroteFirst, readFirst, wroteSecond, readSecond] = answer
+    expect([wroteFirst, wroteSecond]).toEqual([true, true])
+    expect(JSON.stringify(readFirst)).toContain("first version")
+    expect(JSON.stringify(readFirst)).not.toContain("second version")
+    expect(JSON.stringify(readSecond)).toContain("second version")
+    expect(JSON.stringify(readSecond)).not.toContain("first version")
+    expect(readFileSync(join(cwd, "note.txt"))).toEqual(Buffer.from("second version"))
+    // One receipt per write, each diffing the bytes that call replaced.
+    const firstPatch = Changes.patch("note.txt", null, "first version")
+    const secondPatch = Changes.patch("note.txt", "first version", "second version")
+    if (firstPatch === undefined || secondPatch === undefined) {
+      throw new Error("Expected both writes to produce a patch")
+    }
+    expect(receipts.map((receipt) => receipt.patches)).toEqual([
+      [firstPatch],
+      [secondPatch]
+    ])
+    expect(host.plugin).toBe("workspace")
+  } finally {
+    await host.dispose()
+  }
+}, 60_000)
 
 const turn = async (role: "coordinator" | "worker") => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-tui-host-"))

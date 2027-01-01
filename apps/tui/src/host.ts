@@ -872,7 +872,10 @@ export const make = (options: {
             if (event._tag === "cell-produced") input.onCaption?.(Transcript.split(reply).prose)
           })
         ),
-        // The coordinator only reads, so nothing it runs moves the tree.
+        // A coordinator turn is never measured. A supervised coordinator only reads,
+        // so nothing it runs moves the tree. An unsupervised one, the terminal's
+        // foreground turn, reads the live tree and its workspace edits land as
+        // patch receipts; under Code Mode it has no filesystem at all.
         // Measuring anyway walked the checkout twice a turn:
         // a one-line `ctx.done()` answer showed 8 s late in this repository.
         // A box's tree is not this one: measuring the local tree would call every placed edit a no-op.
