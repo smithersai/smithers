@@ -4,7 +4,7 @@ import * as Interpreter from "@smthrs/flow/Interpreter"
 import { Fuzz } from "@smthrs/fuzz"
 import { Destination } from "@smthrs/kernel/HttpClient"
 import * as Sandbox from "@smthrs/sandbox/Sandbox"
-import { Arbitrary, Duration, Effect, Exit, Layer, Logger, Schema, Scope, Stream } from "effect"
+import { Arbitrary, Cause, Duration, Effect, Exit, Layer, Logger, Schema, Scope, Stream } from "effect"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as ChildProcess from "effect/process/ChildProcess"
@@ -250,6 +250,14 @@ describe("Wave9 Final Boost — flows/platform-node deep coverage", () => {
                             kill: () => Effect.void
                           } as any
                         }
+                      } else if (env["SMITHERS_REVISION"] !== undefined) {
+                        stdoutText = "0".repeat(40) + "\n"
+                      } else if (env["SMITHERS_BASE"] !== undefined) {
+                        // The capture script also contains cleanup and rev-parse.
+                        // Its output is the patch, not the base commit.
+                        expect(env["SMITHERS_BASE"]).toBe("0".repeat(40))
+                        stdoutText = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+" +
+                          "A".repeat(200) + "\n"
                       } else if (cmd.includes("rm -f") || cmd.includes("rm -rf")) {
                         // remove previous result
                         for (const key of Array.from(files.keys())) {
@@ -264,19 +272,6 @@ describe("Wave9 Final Boost — flows/platform-node deep coverage", () => {
                           // Match linuxFileSystem stat output format: kind\tsize\tmtime\tmode
                           stdoutText = `f\t${hit[1].byteLength}\t1700000000\t644\n`
                         }
-                      } else if (cmd.includes("git rev-parse")) {
-                        stdoutText = "0".repeat(40) + "\n"
-                      } else if (cmd.includes("--quiet")) {
-                        code = 1
-                      } else if (cmd.includes("git status")) {
-                        stdoutText = " M a.txt\n"
-                      } else if (
-                        cmd.includes("git diff") || cmd.includes("git write-tree") || cmd.includes("git add")
-                      ) {
-                        stdoutText = cmd.includes("git write-tree")
-                          ? "1".repeat(40) + "\n"
-                          : "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+" +
-                            "A".repeat(200) + "\n"
                       }
 
                       return {
@@ -346,7 +341,10 @@ describe("Wave9 Final Boost — flows/platform-node deep coverage", () => {
             if (c.mode === "ok") {
               return Exit.isSuccess(ex) && ex.value.output.y === 8
             }
-            if (c.mode === "diff-overflow") return Exit.isFailure(ex) || Exit.isSuccess(ex)
+            if (c.mode === "diff-overflow") {
+              if (Exit.isSuccess(ex)) return false
+              expect(Cause.squash(ex.cause)).toMatchObject({ code: "diff_overflow" })
+            }
             return Exit.isFailure(ex)
           }),
         { executions: Math.min(executions, 15), seed: 9201 }

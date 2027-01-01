@@ -9,7 +9,7 @@ import * as Redacted from "effect/Redacted"
 import { once } from "node:events"
 import * as Fs from "node:fs"
 import * as Net from "node:net"
-import { parse } from "node:path"
+import { basename, dirname, isAbsolute, join, parse } from "node:path"
 import * as Tls from "node:tls"
 import * as Cleanup from "../src/internal/ProcessCleanup.ts"
 import * as Supervisor from "../src/internal/ProcessSupervisor.ts"
@@ -38,6 +38,7 @@ const bounded = async <A>(value: Promise<A>): Promise<A> => {
 
 interface Settings {
   readonly platform?: "darwin" | "win32"
+  readonly onSpawn?: (args: ReadonlyArray<string>) => void
   readonly job?: "held-ready" | "held-settlement" | "attach-failure" | "cleanup-failure"
   /** `unconnected`: a live owner too slow to connect before the bound. */
   readonly readiness?: "valid" | "malformed" | "wrong" | "silent" | "absent" | "unconnected"
@@ -140,6 +141,7 @@ const fixture = (settings: Settings = {}) => {
   const spawn = (command: ChildProcess.StandardCommand) =>
     Effect.gen(function*() {
       commands.push(command)
+      settings.onSpawn?.(command.args.map(plainWord))
       const path = command.args.map(plainWord).at(-2)!
       paths.push(path)
       yield* Effect.addFinalizer(() =>
@@ -422,6 +424,61 @@ describe("failed process preparation", () => {
       }
       expect(host.commands).toEqual([])
       expect(host.paths).toEqual([])
+      expect(result.live).toEqual([])
+    } finally {
+      host.dispose()
+    }
+  })
+
+  it("keeps the Windows Bun owner isolated with an empty configuration until it is ready", async () => {
+    let configuration: string | undefined
+    let contents: string | undefined
+    const host = fixture({
+      platform: "win32",
+      onSpawn: (args) => {
+        configuration = args[1]?.slice("--config=".length)
+        if (configuration !== undefined) contents = Fs.readFileSync(configuration, "utf8")
+      }
+    })
+    host.services.runtime = Effect.succeed({ bun: true, main: "", sea: false })
+    try {
+      const result = await run(host)
+      expect(Exit.isSuccess(result.outcome)).toBe(true)
+      expect(host.commands).toHaveLength(1)
+      expect(host.commands[0]!.args.slice(0, 3)).toEqual(["--no-env-file", `--config=${configuration}`, "-e"])
+      expect(contents).toBe("")
+      expect(isAbsolute(configuration!)).toBe(true)
+      expect(basename(configuration!)).toBe("bunfig.toml")
+      expect(Fs.existsSync(dirname(configuration!))).toBe(false)
+      expect(result.live).toEqual([])
+      expect(host.rawKills).toBe(0)
+    } finally {
+      host.dispose()
+    }
+  })
+
+  it("refuses a preexisting Bun configuration before starting a Windows owner", async () => {
+    const host = fixture({ platform: "win32" })
+    host.services.runtime = Effect.succeed({ bun: true, main: "", sea: false })
+    let directory: string | undefined
+    host.services.control = (transport, startup) => {
+      const control = new Supervisor.Control(transport, startup)
+      directory = control.directory
+      Fs.writeFileSync(join(directory, "bunfig.toml"), "preload = [\"./unexpected.ts\"]")
+      return control
+    }
+    try {
+      const result = await run(host)
+      expect(Exit.isFailure(result.outcome)).toBe(true)
+      if (Exit.isFailure(result.outcome)) {
+        expect(Cause.squash(result.outcome.cause)).toMatchObject({
+          _tag: "PlatformError",
+          reason: { _tag: "AlreadyExists", method: "spawn" }
+        })
+      }
+      expect(directory).toBeDefined()
+      expect(Fs.existsSync(directory!)).toBe(false)
+      expect(host.commands).toEqual([])
       expect(result.live).toEqual([])
     } finally {
       host.dispose()

@@ -16,7 +16,7 @@ import * as Redacted from "effect/Redacted"
 import * as Sink from "effect/Sink"
 import * as Stream from "effect/Stream"
 import { randomBytes } from "node:crypto"
-import { chmodSync, mkdtempSync, rmdirSync, rmSync } from "node:fs"
+import { chmodSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
 import { createConnection, createServer, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join, parse, resolve } from "node:path"
@@ -218,6 +218,8 @@ const bounded = <A, E, R>(
     Effect.provideService(Clock.Clock, processClock)
   )
 
+const bunArguments = (configuration: string) => ["--no-env-file", `--config=${configuration}`]
+
 /**
  * Standalone application executables do not implement the runtime's eval CLI.
  * Refuse them before spawning rather than recursively launching the application.
@@ -236,7 +238,7 @@ export const bootstrapArguments = (runtime: { readonly bun: boolean; readonly ma
         )
       )
     )
-    : Effect.succeed(runtime.bun ? ["--no-env-file", "--config=/dev/null"] : [])
+    : Effect.succeed(runtime.bun ? bunArguments("/dev/null") : [])
 
 const channelEnvironment = "SMITHERS_PROCESS_CHANNEL"
 const tlsOptions = { minVersion: "TLSv1.3", maxVersion: "TLSv1.3", ciphers: "TLS_AES_128_GCM_SHA256" } as const
@@ -660,7 +662,8 @@ export const prepare = (
     const activation = (yield* ActivationBudget) ?? startup
     const initial = yield* policy(command.options)
     const services = yield* Services
-    const bootstrap = yield* bootstrapArguments(yield* services.runtime)
+    const runtime = yield* services.runtime
+    const defaults = yield* bootstrapArguments(runtime)
     const windows = system.platform === "win32"
     const grouped = !windows && (command.options.detached ?? true)
     const jobExecutable = windows ?
@@ -677,8 +680,18 @@ export const prepare = (
       (control) => Effect.sync(() => control.dispose())
     )
     yield* bounded(wait(control.listening, "spawn", command.command), startup, "spawn", command.command)
+    // Bun requires an explicit, readable config to ignore ambient preloads.
+    // Windows has no /dev/null. Create the empty file exclusively inside this
+    // owner's private directory, which disposal removes on any startup error.
+    const configuration = windows && runtime.bun ? join(control.directory, "bunfig.toml") : undefined
+    if (configuration !== undefined) {
+      yield* Effect.try({
+        try: () => writeFileSync(configuration, "", { flag: "wx", mode: 0o600 }),
+        catch: (cause) => failure("spawn", command.command, cause)
+      })
+    }
     const raw = yield* spawn(ChildProcess.make(process.execPath, [
-      ...bootstrap,
+      ...(configuration === undefined ? defaults : bunArguments(configuration)),
       "-e",
       source,
       control.path,
@@ -865,7 +878,11 @@ export const prepare = (
     )
     yield* bounded(wait(control.requestsReady.promise, "spawn", command.command), startup, "spawn", command.command)
     yield* Effect.try({
-      try: () => control.withdraw(ready, raw.pid),
+      try: () => {
+        // Both channels are ready. The owner has finished reading its config.
+        if (configuration !== undefined) rmSync(configuration)
+        control.withdraw(ready, raw.pid)
+      },
       catch: (cause) => failure("spawn", command.command, cause)
     })
     if (windows) {
