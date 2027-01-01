@@ -99,6 +99,19 @@ const fileId = (path: string) => {
   }
 }
 
+/**
+ * True when the last ".." in a path leads the system somewhere other than resolve, or nowhere at all.
+ * The system follows a symlink before climbing out of it, while resolve only drops its name.
+ */
+const strays = (path: string): boolean => {
+  if (basename(path) === "..") {
+    const id = fileId(path)
+    return id === undefined || id !== fileId(resolve(path))
+  }
+  const parent = dirname(path)
+  return parent !== path && strays(parent)
+}
+
 /** The path with its symlinks resolved as far as it exists, so a missing input still has a real place. */
 const real = (path: string): string => {
   try {
@@ -125,6 +138,10 @@ const prepare = (scratch: string, files: ReadonlyArray<string>) =>
     try: () => {
       const root = resolve(scratch)
       const paths = files.map((file) => resolve(file))
+      const astray = [scratch, ...files].find((path) => strays(path))
+      if (astray !== undefined) {
+        throw new Error(`Pass the real path instead of ${astray}, whose ".." leaves a symlink or missing folder`)
+      }
       const within = (path: string) => path === root || path.startsWith(root + sep)
       if (paths.length === 0 || [process.cwd(), ...paths].some(within)) {
         throw new Error(APART)

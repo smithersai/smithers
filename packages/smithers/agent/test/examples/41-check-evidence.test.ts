@@ -160,6 +160,67 @@ it.live("refuses an input that reaches scratch through a symlink", () =>
     }
   }), 120_000)
 
+// The system follows a symlink before "..", while resolve only drops its name, so one path can mean two files.
+it.live(
+  "refuses a path whose .. leaves a symlink or missing folder, and keeps an ordinary ..",
+  () =>
+    Effect.gen(function*() {
+      if (process.platform !== "win32") {
+        const folder = join(directory, "climb")
+        const scratch = join(directory, "climb-state")
+        const input = join(folder, "a.json")
+        mkdirSync(join(folder, "src", "deep"), { recursive: true })
+        writeFileSync(input, "{}")
+        writeFileSync(join(folder, "src", "a.json"), "{\"name\":")
+        symlinkSync(join("src", "deep"), join(folder, "jump"))
+        symlinkSync(join("src", "absent"), join(folder, "dangling"))
+
+        // Opened as given, this path is the malformed src/a.json, not the valid a.json beside the symlink.
+        expect(readFileSync(`${folder}/jump/../a.json`, "utf8")).toBe("{\"name\":")
+        const refused = cli(folder, [scratch, "jump/../a.json"])
+        expect(refused.status).toBe(2)
+        expect(refused.stdout).toBe("")
+        expect(refused.stderr).toContain("Pass the real path instead of jump/../a.json")
+
+        const cases = [
+          [scratch, `${folder}/jump/../a.json`],
+          [scratch, `${folder}/dangling/../a.json`],
+          [scratch, `${folder}/absent/../a.json`],
+          [`${folder}/jump/../state`, input],
+          [`${folder}/jump/../new/state`, input],
+          [`${folder}/dangling/../state`, input]
+        ] as const
+        for (const [state, file] of cases) {
+          const error = yield* Effect.flip(main(state, [file]))
+          expect(String(error)).toContain("leaves a symlink or missing folder")
+        }
+        expect(existsSync(scratch)).toBe(false)
+        expect(readdirSync(folder).sort()).toEqual(["a.json", "dangling", "jump", "src"])
+        expect(readdirSync(join(folder, "src")).sort()).toEqual(["a.json", "deep"])
+
+        // Out of a real folder both readings agree, so the scratch, a present input and a missing one all still work.
+        const report = yield* main(`${folder}/src/../state`, [
+          `${folder}/src/../a.json`,
+          `${folder}/src/../absent.json`
+        ])
+        expect(report.checks.map(({ status, ran }) => [status, ran])).toEqual([["passed", 1], ["not-run", 0]])
+        expect(existsSync(join(folder, "state", "workspace"))).toBe(true)
+
+        // Vitest transforms the validator source that keys the cache, so its result is not reusable from plain Node.
+        // Store one from a plain Node process first, without assuming whether that run finds the cache cold.
+        const primed = cli(folder, [join(folder, "state"), input])
+        expect(primed.status).toBe(0)
+        expect(JSON.parse(primed.stdout)).toMatchObject({ verified: true })
+
+        // The same holds for relative paths, which reach the same state and reuse the plain Node result.
+        const below = cli(join(folder, "src"), ["../state", "../a.json"])
+        expect(below.status).toBe(0)
+        expect(JSON.parse(below.stdout)).toMatchObject({ verified: true, bodies: 0, checks: [{ status: "reused" }] })
+      }
+    }),
+  120_000
+)
+
 it.live("counts only its own bodies while another scratch directory runs concurrently", () =>
   Effect.gen(function*() {
     const files = [
