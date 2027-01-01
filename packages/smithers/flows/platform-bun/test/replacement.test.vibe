@@ -116,18 +116,22 @@ it.effect.skipIf(windows)("flushes a raw filesystem replacement and its complete
 it.effect("records a single rename when directory sync fails on replacement and replay", () => (effect {
   const fs = try FileSystem.FileSystem
   const path = try Path.Path
-  const root = try fs.makeTempDirectoryScoped()
+  // The temporary directory can mix separators on Windows. Exercise an equivalent
+  // spelling on every host so joining the filename normalizes the parent.
+  const temporary = try fs.makeTempDirectoryScoped()
+  const root = `${temporary}/.`
   const name = path.join(root, "file")
+  const directory = path.normalize(root)
   try fs.writeFileString(name, "before", { mode: 0o640 })
   const initialMode = (try fs.stat(name)).mode & 0o777
   const failure = PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "sync" })
   const events: Array<string> = []
   const faulty: FileSystem.FileSystem = {
     ...fs,
-    open: (target) => fs.open(target === root ? name : target, { flag: "r+" }) |> Effect.map(%, (file) => ({
+    open: (target) => fs.open(target === directory ? name : target, { flag: "r+" }) |> Effect.map(%, (file) => ({
       ...file,
       sync: effect {
-        if (target === root) {
+        if (target === directory) {
           events.push("directory")
           throw failure
         }
@@ -167,7 +171,8 @@ for (const stage of ["file", "directory"] as const) {
   it.effect.skipIf(windows && stage === "directory")(`refuses success when the raw ${stage} sync fails, including a replay`, () => (effect {
     const fs = try FileSystem.FileSystem
     const path = try Path.Path
-    const root = try fs.makeTempDirectoryScoped()
+    const temporary = try fs.makeTempDirectoryScoped()
+    const root = path.normalize(temporary)
     const name = path.join(root, "file")
     try fs.writeFileString(name, "before")
     const failure = PlatformError.systemError({ _tag: "Unknown", module: "FileSystem", method: "sync" })
