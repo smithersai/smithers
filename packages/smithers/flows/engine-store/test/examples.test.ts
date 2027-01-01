@@ -55,11 +55,10 @@ describe("examples", () => {
       mkdirSync(dirname(destination), { recursive: true })
       symlinkSync(dirname(require.resolve(`${name}/package.json`)), destination, "dir")
     }
-    const result = spawnSync(process.execPath, [
-      "--import",
-      createRequire(import.meta.url).resolve("vibelang/register"),
-      script
-    ], {
+    // Node interprets a drive letter in a bare --import path as a URL scheme.
+    const register = import.meta.resolve("vibelang/register")
+    expect(new URL(register).protocol).toBe("file:")
+    const result = spawnSync(process.execPath, ["--import", register, script], {
       cwd: directory,
       env: { PATH: process.env.PATH, SMITHERS_BACKEND: "sqlite" },
       encoding: "utf8",

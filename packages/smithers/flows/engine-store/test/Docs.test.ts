@@ -124,7 +124,8 @@ describe("documentation contracts", () => {
   it("assembled quickstart typechecks against public Jj", () => {
     const blocks = [...readDoc("quickstart.md").matchAll(/^```ts\n([\s\S]*?)^```/gm)]
     expect(blocks.length).toBeGreaterThan(1)
-    const filename = fileURLToPath(new URL("../docs/quickstart.mts", import.meta.url))
+    // TypeScript passes forward slashes to the host even for a Windows drive path.
+    const filename = fileURLToPath(new URL("../docs/quickstart.mts", import.meta.url)).replaceAll("\\", "/")
     const source = blocks.map((block) => block[1]).join("\n")
     const options: ts.CompilerOptions = {
       target: ts.ScriptTarget.ES2024,
@@ -144,7 +145,9 @@ describe("documentation contracts", () => {
     const program = ts.createProgram([filename], options, host)
     // The quickstart's own diagnostics: checking every dependency's source as well
     // repeats their typecheck targets and took over a minute on a CI runner.
-    const diagnostics = ts.getPreEmitDiagnostics(program, program.getSourceFile(filename))
+    const quickstart = program.getSourceFile(filename)
+    expect(quickstart?.text).toBe(source)
+    const diagnostics = ts.getPreEmitDiagnostics(program, quickstart)
     expect(
       diagnostics.map((diagnostic) =>
         ts.formatDiagnosticsWithColorAndContext([diagnostic], {
