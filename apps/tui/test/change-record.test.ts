@@ -157,6 +157,10 @@ test("command summaries omit opaque arguments and inline programs", () => {
   }
   expect(Change.commandName("pnpm test")).toBe("pnpm test")
   expect(Change.commandName("node check.mjs")).toBe("node check.mjs")
+  expect(Change.commandName("ls")).toBe("ls")
+  for (const source of ["ls private", "ls -la", "ls; private", "lsof", "./ls"]) {
+    expect(Change.commandName(source)).toBe("shell script")
+  }
 })
 
 test("worker check receipts refer to the actual multiline call", () => {
@@ -233,7 +237,7 @@ test("a successful plain inspection cannot hide an earlier failed check", () => 
   expect(turn.commands.map((entry) => entry.command)).toEqual(["npm test", "git …", "jj …"])
   const origins = turn.commands.map((entry) => calls.findIndex((origin) => Change.belongsTo(entry, origin)))
   expect(origins).toEqual([1, 2, 3])
-  expect(Change.headline(turn)).toBe("exit 1 · historical · inputs unverified")
+  expect(Change.headline(turn)).toBe("npm test exit 1 · historical · inputs unverified")
   expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
   expect(Change.details(turn).split("\n").slice(-3)).toEqual([
     "npm test exit 1 · historical · inputs unverified",
@@ -253,40 +257,40 @@ test("an edit followed only by plain inspections still has checks not run", () =
   const earlier = turnOf([ran("npm test", 1, 0), edited, ran("git diff", 3, 0)])
   expect(earlier.checks.status).toBe("not-run")
   expect(Change.headline(earlier))
-    .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
+    .toBe("no check since edit · npm test exit 0 · historical · math.js edited after command started")
 })
 
 test("real checks and commands with uncertain syntax still decide checks", () => {
   for (
-    const subject of [
-      "git diff --check",
-      "git diff --exit-code",
-      "git diff --no-index expected.txt actual.txt",
-      "git status | grep math",
-      "git status > status.txt",
-      "git diff \"a;b\"",
-      "git log --format='%h %s'",
-      "git show $REV",
-      "git status && npm test"
-    ]
+    const [subject, name] of [
+      ["git diff --check", "git …"],
+      ["git diff --exit-code", "git …"],
+      ["git diff --no-index expected.txt actual.txt", "git …"],
+      ["git status | grep math", "shell script"],
+      ["git status > status.txt", "shell script"],
+      ["git diff \"a;b\"", "shell script"],
+      ["git log --format='%h %s'", "git …"],
+      ["git show $REV", "shell script"],
+      ["git status && npm test", "shell script"]
+    ] as const
   ) {
     const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
-    expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+    expect(Change.headline(turn)).toBe(`${name} exit 0 · historical · inputs unverified`)
     expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
   }
   expect(Change.headline(turnOf([edited, ran("npm test", 3, 0), ran("git diff --check", 4, 2)])))
-    .toBe("exit 2 · historical · inputs unverified")
+    .toBe("git … exit 2 · historical · inputs unverified")
 })
 
 test("a single trailing ; still ends a plain inspection, so it cannot hide an earlier failed check", () => {
   for (const subject of ["git status;", "git status ;", "git log -3; git show HEAD;", "git diff && jj st;"]) {
     const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
-    expect(Change.headline(turn)).toBe("exit 1 · historical · inputs unverified")
+    expect(Change.headline(turn)).toBe("npm test exit 1 · historical · inputs unverified")
     expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
   }
   for (const subject of ["git status;;", "git status; ;", "; git status", "git diff --check;", "git show $REV;"]) {
     const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
-    expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+    expect(Change.headline(turn)).toBe("shell script exit 0 · historical · inputs unverified")
     expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
   }
 })
@@ -299,7 +303,7 @@ test("denied, unfinished, stopped and failed inspections stay distinct", () => {
     { flow: "bash", subject: "git status", startedAt: 4, status: "failed", denied: true }
   ])
   expect(denied.commands.map((entry) => entry.outcome)).toEqual(["exited", "denied"])
-  expect(Change.headline(denied)).toBe("exit 1 · historical · inputs unverified")
+  expect(Change.headline(denied)).toBe("npm test exit 1 · historical · inputs unverified")
   expect(denied.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
   for (const [status, outcome] of [["running", "unfinished"], ["stopped", "stopped"], ["failed", "failed"]] as const) {
     const turn = turnOf([edited, failed, { flow: "bash", subject: "git status", startedAt: 4, status }])
@@ -308,7 +312,7 @@ test("denied, unfinished, stopped and failed inspections stay distinct", () => {
     expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
   }
   expect(Change.headline(turnOf([edited, failed, ran("git status", 4, 128)])))
-    .toBe("exit 128 · historical · inputs unverified")
+    .toBe("git … exit 128 · historical · inputs unverified")
   const refused = turnOf([
     edited,
     { flow: "bash", subject: "npm test", startedAt: 3, status: "failed", denied: true },
@@ -326,18 +330,18 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
     staleInput: { path: "math.js", turn: 1, when: "during" }
   })
   expect(during.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
-  expect(Change.headline(during)).toBe("no check since edit · exit 0 · stale · math.js changed during command")
+  expect(Change.headline(during)).toBe("no check since edit · npm test exit 0 · stale · math.js changed during command")
   const after = turnOf([{ ...long, endedAt: 3 }, { ...edited, startedAt: 3, endedAt: 4 }])
   expect(after.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
   expect(after.checks.status).toBe("not-run")
   const before = turnOf([{ ...edited, startedAt: 1, endedAt: 2 }, long])
   expect(before.commands[0]).not.toHaveProperty("editedAfter")
   expect(before.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
-  expect(Change.headline(before)).toBe("exit 0 · historical · inputs unverified")
+  expect(Change.headline(before)).toBe("npm test exit 0 · historical · inputs unverified")
   const formatted = turnOf([edited, { ...ran("npm run fmt", 3, 0), patches: [patch] }])
   expect(formatted.checks.status).toBe("not-run")
   expect(Change.headline(formatted))
-    .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
+    .toBe("no check since edit · npm run fmt exit 0 · historical · math.js edited after command started")
 })
 
 test("a stopped, running or denied command with a spurious exit 0 has no confirmed exit", () => {
@@ -389,7 +393,7 @@ test("a parsed record still ignores the successful inspections its headline igno
   const turn = turnOf([edited, ran("npm test", 3, 1), ran("git status", 4, 0)])
   const parsed: Change.Turn = JSON.parse(JSON.stringify(turn))
   expect(parsed.commands.map((entry) => entry.inspection ?? false)).toEqual([false, true])
-  expect(Change.headline(parsed)).toBe("exit 1 · historical · inputs unverified")
+  expect(Change.headline(parsed)).toBe("npm test exit 1 · historical · inputs unverified")
   expect(Change.details(parsed)).toBe(Change.details(turn))
   expect(JSON.stringify(parsed)).not.toMatch(/git status/)
 })
@@ -406,7 +410,7 @@ test("./a and a are one input path, without joining unrelated paths or claiming 
     const turn = read(path)
     expect(turn.commands[0]).not.toHaveProperty("staleInput")
     expect(Change.headline(turn))
-      .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
+      .toBe("no check since edit · npm test exit 0 · historical · math.js edited after command started")
   }
 })
 
@@ -477,13 +481,32 @@ test("a cancelled !cmd reads as stopped with no exit, whatever code it reported"
 
 test("a !cmd's confirmed exit 0 leads the summary; a failed one or a plain inspection implies no success", () => {
   expect(chat(replayed([...claimed, shelled("npm test", 6, 0)])).summary)
-    .toBe(`1 file · exit 0 · historical · inputs unverified. ${recheck}`)
+    .toBe(`1 file · npm test exit 0 · historical · inputs unverified. ${recheck}`)
   expect(chat(replayed([shelled("npm test", 1, 0)])).summary).toBe(
-    `exit 0 · historical · inputs unverified. ${recheck}`
+    `npm test exit 0 · historical · inputs unverified. ${recheck}`
   )
   expect(chat(replayed([...claimed, shelled("npm test", 6, 1)])).summary)
     .toBe("failed: Ran npm test (exit 1) · historical · inputs unverified")
   expect(chat(replayed([...claimed, shelled("git status", 6, 0)])).summary).toBe(`1 file · checks not run. ${recheck}`)
+})
+
+test("a confirmed exit names its command, so an ls after an edit cannot pass for a check, and arguments stay private", () => {
+  for (
+    const [command, name] of [
+      ["ls", "ls"],
+      ["ls private-dir", "shell script"],
+      ["npm test -- --token private", "npm test …"],
+      ["login --password private", "shell script"]
+    ] as const
+  ) {
+    const { summary, rows } = chat(replayed([...claimed, shelled(command, 6, 0)]))
+    expect(summary).toBe(`1 file · ${name} exit 0 · historical · inputs unverified. ${recheck}`)
+    expect(rows[0]!.label).toBe(`1 file · ${name} exit 0 · historical · inputs unverified · fix add`)
+  }
+  // Naming a command changes no verdict, and an earlier failure keeps its own flag.
+  expect(turnOf([edited, ran("ls", 3, 0)]).checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(chat(replayed([shelled("npm test", 1, 1), shelled("ls", 2, 0)])).summary)
+    .toBe(`Earlier exit 1 on row 1 · latest exit 0 · historical · inputs unverified. ${recheck}`)
 })
 
 test("a !cmd row says exit 0 only when it exited 0, and long rows stay within 240 characters and whole characters", () => {
@@ -510,7 +533,7 @@ test("a !cmd row says exit 0 only when it exited 0, and long rows stay within 24
 test("only the workspace's own Chat Summary says how to check again, in one bounded line", () => {
   const transcript = replayed([...claimed, shelled("npm test", 6, 0)])
   for (const panel of [Summary.panel(transcript), Summary.panel(transcript, "tab:fix", "Fix")]) {
-    expect(panel.summary).toBe("1 file · exit 0 · historical · inputs unverified")
+    expect(panel.summary).toBe("1 file · npm test exit 0 · historical · inputs unverified")
   }
   expect(JSON.stringify(chat(transcript).rows)).not.toContain(recheck)
   expect(JSON.stringify(Change.record(transcript.items))).not.toContain(recheck)
@@ -532,7 +555,7 @@ test("only the workspace's own Chat Summary says how to check again, in one boun
   }).summary
   expect(wide.length).toBeLessThanOrEqual(240)
   expect(wide).toMatch(/^[^\r\n]+$/)
-  expect(wide.startsWith("1 file · no check since edit · exit 0 · historical · deep/deep/")).toBe(true)
+  expect(wide.startsWith("1 file · no check since edit · npm test exit 0 · historical · deep/deep/")).toBe(true)
   expect(wide.endsWith(`… ${recheck}`)).toBe(true)
 })
 
@@ -547,7 +570,7 @@ const cellOf = (id: string, calls: ReadonlyArray<Transcript.Call>): Transcript.I
   startedAt: 1,
   calls: [...calls]
 })
-const plain = `exit 0 · historical · inputs unverified. ${recheck}`
+const plain = `npm test exit 0 · historical · inputs unverified. ${recheck}`
 const flag = (row: number, exit = 1, files = "") =>
   `${files}Earlier exit ${exit} on row ${row} · latest exit 0 · historical · inputs unverified. ${recheck}`
 
@@ -569,7 +592,7 @@ test("a later exit 0 flags the latest turn's earlier nonzero exit by its row, ne
   ])
   // The record, its headline and details stay as they were, and the row locator is never serialized.
   const turn = Change.record(transcript.items).turns[0]!
-  expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+  expect(Change.headline(turn)).toBe("node … exit 0 · historical · inputs unverified")
   expect(Change.details(turn).split("\n")).toEqual([
     "shell script exit 1 · historical · inputs unverified",
     "node … exit 0 · historical · inputs unverified",
@@ -591,7 +614,7 @@ test("the flagged row counts every rendered row and is the shell or cell holding
   ]))
   expect(shells.rows.at(-2)).toMatchObject({ label: "Ran npm test (exit 2)", status: "failed" })
   expect(shells.summary).toBe(flag(shells.rows.length - 1, 2, "1 file · "))
-  expect(shells.rows[0]!.label).toBe("1 file · exit 0 · historical · inputs unverified · fix add")
+  expect(shells.rows[0]!.label).toBe("1 file · npm test exit 0 · historical · inputs unverified · fix add")
   // Calls sharing one timestamp keep journal order, and the row is the cell holding the exit.
   const base = replayed(claimed)
   const before = Summary.panel(base).rows.length
@@ -623,7 +646,7 @@ test("stopped, denied, unfinished, missing and malformed exits, or a row id two 
     ran("npm test", 9, Number.MAX_SAFE_INTEGER + 1),
     ran("npm test", 10, 0)
   ])
-  expect(Change.headline(quiet)).toBe("exit 0 · historical · inputs unverified")
+  expect(Change.headline(quiet)).toBe("npm test exit 0 · historical · inputs unverified")
   expect(Change.earlierExit(quiet)).toBeUndefined()
   const odd = [cellOf("odd", [ran("npm test", 1, Number.NaN), ran("npm test", 2, 0)])]
   expect(chat({ ...Transcript.empty, items: odd }).summary).toBe(plain)
@@ -647,7 +670,7 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
     shelled("npm test", 4, 0)
   ]))
   expect(unrelated.summary).toBe(plain)
-  expect(unrelated.rows[0]!.label).toBe("exit 1 · historical · inputs unverified · first")
+  expect(unrelated.rows[0]!.label).toBe("npm test exit 1 · historical · inputs unverified · first")
   const flipped = [shelled("npm test", 1, 1), shelled("npm test", 2, 0)]
   expect(chat(replayed([...flipped, asked("why?", 3), ...answered("why?", "It was flaky.", 4)])).summary)
     .toBe("It was flaky.")
@@ -656,7 +679,7 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
   expect(chat(replayed([...flipped, shelled("npm test", 3, 1, true)])).summary).toBe("Ran npm test (stopped)")
   // A successful plain inspection neither flags nor hides the failure before it.
   expect(chat(replayed([shelled("npm test", 1, 1), shelled("git status", 2, 0)])).summary)
-    .toBe(`exit 1 · historical · inputs unverified. ${recheck}`)
+    .toBe(`npm test exit 1 · historical · inputs unverified. ${recheck}`)
   expect(chat(replayed([...flipped, shelled("git status", 3, 0)])).summary).toBe(flag(1))
   // Counts and no check since edit still lead.
   const unchecked = [cellOf("work", [ran("npm test", 1, 1), ran("npm test", 3, 0), { ...edited, startedAt: 4 }])]
@@ -685,10 +708,10 @@ test("an old journal's change-only edit moves the edit clock and draws its diff,
     staleInput: { path: "math.js", turn: 1, when: "after" }
   })
   expect(turn.checks.status).toBe("not-run")
-  expect(Change.headline(turn)).toBe("no check since edit · exit 0 · stale · math.js changed after command")
+  expect(Change.headline(turn)).toBe("no check since edit · npm test exit 0 · stale · math.js changed after command")
   expect(JSON.stringify(turn)).not.toMatch(/private/)
   const { summary, rows } = chat({ ...Transcript.empty, items: [cellOf("old", [checked, requested])] })
-  expect(summary).toBe(`no check since edit · exit 0 · stale · math.js changed after command. ${recheck}`)
+  expect(summary).toBe(`no check since edit · npm test exit 0 · stale · math.js changed after command. ${recheck}`)
   expect(rows[0]).toMatchObject({ label: "Updated math.js", status: "done" })
   expect(diffsOf([checked, requested])).toEqual(["math.js"])
   // A failed, running, denied or no-op call moves nothing, and an empty receipt is authoritative.
@@ -731,8 +754,8 @@ test("a saved journal from before patch receipts still leaves its edit's checks 
     expect.objectContaining({ exitCode: 0, editedAfter: expect.objectContaining({ turn: 1 }) })
   ])
   const { summary, rows } = chat(legacy)
-  expect(summary.startsWith("no check since edit · exit 0 · historical · ")).toBe(true)
-  expect(rows[0]!.label.startsWith("no check since edit · exit 0 · historical · ")).toBe(true)
+  expect(summary.startsWith("no check since edit · npm test exit 0 · historical · ")).toBe(true)
+  expect(rows[0]!.label.startsWith("no check since edit · npm test exit 0 · historical · ")).toBe(true)
   expect(rows.some((row) => row.details.some((block) => block.kind === "diff"))).toBe(true)
   expect(rows.some((row) => row.label.startsWith("Undone"))).toBe(false)
 })
@@ -765,7 +788,7 @@ test("only a safe integer exit from 0 to 255 is confirmed, in cell and !cmd rows
   }
   const top = chat(replayed([...claimed, shelled("npm test", 6, 255)]))
   expect(top.rows.at(-1)).toMatchObject({ label: "Ran npm test (exit 255)", status: "failed" })
-  expect(top.rows[0]!.label).toBe("1 file · exit 255 · historical · inputs unverified · fix add")
+  expect(top.rows[0]!.label).toBe("1 file · npm test exit 255 · historical · inputs unverified · fix add")
   expect(chat({ ...Transcript.empty, items: [cellOf("top", [ran("npm test", 1, 255)])] }).rows[0]!.label)
     .toBe("Ran npm test (exit 255)")
   const flipped = turnOf([ran("npm test", 1, 255), ran("npm test", 2, 0)])

@@ -440,9 +440,11 @@ test("Ctrl+S on a resumed conversation leads with its saved !cmd exit, running n
   await waitFor(() => frame().includes("Resumed"))
   await key("s", { ctrl: true })
   await waitFor(() => frame().includes("Ran true (exit 0)"))
-  expect(frame()).toContain("exit 0 · historical · inputs unverified")
+  // The header wraps with the width, so its words are read across lines.
+  const words = frame().replace(/\s+/g, " ")
+  expect(words).toContain("shell script exit 0 · historical · inputs unverified")
   // Only the explicit workspace plugin's Chat Summary says how to check again; app.test.tsx covers that host.
-  expect(frame()).not.toContain("To check again")
+  expect(words).not.toContain("To check again")
   expect(turns).toHaveLength(0)
   expect(readFileSync(checked.file, "utf8")).toBe(before)
 })

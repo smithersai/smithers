@@ -499,11 +499,16 @@ Press **Ctrl+S** to review changes. A worker card shows the last command’s
 exit and whether a file changed afterward. In Chat’s review, expand a prompt
 with **Enter** for that turn’s files, line counts and command history.
 **Checks not run** means no attempt was recorded after the last edit.
+A confirmed exit follows a short command name, such as `npm test exit 0`
+or `ls exit 0`, so you can judge whether that command checked the edit.
+Arguments are left out, and a command without a familiar name reads
+**shell script**.
 An exit is historical when the command’s inputs are unverified. A stale
 input names a file that changed during or after the command. When a later
 command in the latest turn exits zero after an earlier nonzero exit, the
-top of Summary also names the row holding that earlier exit. The row is
-only a locator and does not mean the failure still applies.
+top of Summary names the row holding that earlier exit instead of the
+latest command. The row is only a locator and does not mean the failure
+still applies.
 
 When a reply claims the tests passed, compare it with the record at the top
 of Summary. Each manual command shows its exit, including zero. A stopped

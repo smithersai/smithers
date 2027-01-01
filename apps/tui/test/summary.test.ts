@@ -28,7 +28,7 @@ test.each(
   }])
   expect(result.summary).toBe(
     status === "done"
-      ? "exit 0 · historical · inputs unverified"
+      ? "check exit 0 · historical · inputs unverified"
       : status === "failed"
       ? `failed: ${label}${exitCode === null ? "" : " · historical · inputs unverified"}`
       : label

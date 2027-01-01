@@ -36,9 +36,10 @@ export interface Turn {
 const safe = (value: string): string =>
   String(Redaction.redactDiagnostic(value)).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "�")
 
-/** Publish familiar check names only. Arbitrary arguments can contain programs or private values. */
+/** Publish familiar check and tool names, and a bare `ls`. Arguments can contain programs or private values. */
 export const commandName = (source: string): string => {
   const text = source.trim()
+  if (text === "ls") return text
   if (!text || /[\r\n;&|<>`$]/.test(text)) return "shell script"
   if (/^(?:node|bun|deno) (?:[./\w-]+\/)?(?:check|test|verify|lint)\.[cm]?[jt]s$/.test(text)) {
     return text.replace(/ [^ ]*\//, " ")
@@ -248,16 +249,19 @@ export const evidence = (command: Command): string => {
 }
 
 /**
- * The latest command that decides checks, else the latest denied one. Every command stays in `details`. An `earlier`
- * exit, with its 1-based rendered row, leads a deciding exit 0 as history only.
+ * The latest command that decides checks, else the latest denied one. Every command stays in `details`. A confirmed
+ * exit follows its command's sanitized name. An `earlier` exit, with its 1-based rendered row, leads a deciding exit 0
+ * in place of that name, as history only.
  */
 export const headline = (turn: Turn, earlier?: { readonly exitCode: number; readonly row: number }): string => {
   const latest = turn.commands.findLast(decides) ?? turn.commands.findLast((entry) => entry.outcome === "denied")
   if (latest === undefined) return "checks not run"
-  const flag = earlier === undefined || latest.exitCode !== 0
-    ? ""
-    : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest `
-  const line = latest.exitCode === undefined ? evidence(latest) : `${flag}exit ${latest.exitCode} · ${evidence(latest)}`
+  const lead = earlier === undefined || latest.exitCode !== 0
+    ? latest.command
+    : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest`
+  const line = latest.exitCode === undefined
+    ? evidence(latest)
+    : `${lead} exit ${latest.exitCode} · ${evidence(latest)}`
   if (turn.checks.status !== "not-run") return line
   // A command with a confirmed exit did run, but it does not cover the latest edit.
   return `${latest.exitCode === undefined ? "checks not run" : "no check since edit"} · ${line}`

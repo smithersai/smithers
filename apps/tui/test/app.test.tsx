@@ -556,8 +556,9 @@ test("Ctrl+S on a resumed conversation under the workspace plugin leads with its
   await waitFor(() => setup!.captureCharFrame().includes("All tests passed."))
   await key("s", { ctrl: true })
   await waitFor(() => setup!.captureCharFrame().includes("Ran true (exit 0)"))
-  const frame = await draw()
-  expect(frame).toContain("exit 0 · historical · inputs unverified")
+  // The header wraps with the width, so its words are read across lines.
+  const frame = (await draw()).replace(/\s+/g, " ")
+  expect(frame).toContain("shell script exit 0 · historical · inputs unverified")
   // The default host adds no hint (app-session-controls.test.tsx); the explicit workspace plugin does.
   expect(frame).toContain("To check again")
   expect(turns).toHaveLength(0)

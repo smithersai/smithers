@@ -43,7 +43,7 @@ it("summarizes real cells, their code, failures and the answer without dumping s
   const transcript = fixture()
   const summary = Summary.panel(transcript)
   // The latest turn's evidence leads: its final compound git command exited 129 after `node check.mjs` exited 0.
-  expect(summary.summary).toBe("exit 129 · historical · inputs unverified")
+  expect(summary.summary).toBe("shell script exit 129 · historical · inputs unverified")
   const answer = transcript.items.findLast((item) => item.kind === "answer")
   const answered = summary.rows.find((row) => row.id === answer?.id)
   expect(answered?.label).toMatch(/^Fixed\b/)
