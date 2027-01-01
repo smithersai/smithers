@@ -209,6 +209,24 @@ answers and workers, and never restarts a print run that was killed.
 In Code Mode and with the workspace plugin, earlier requests and answers
 keep their user and assistant roles. Shell and undo records accompany the
 next request as data. Continuing a conversation does not execute saved code.
+
+For each turn, Smithers sets aside up to a quarter of the model's context
+window for the current request and earlier conversation. It caps this share
+at 32,000 estimated tokens, including message framing. The actual token
+count depends on the model. Your current request always goes through whole,
+even if it exceeds the share.
+
+Smithers keeps the newest requests, answers and undo records that fit.
+If a correction cannot fit, older instructions stay out too. If a revert
+falls just outside the retained context, a note asks the model to reread
+files. The newest shell output can use the remaining space. A long result
+keeps its ending with a notice about what was cut. Older shell results must
+fit in full.
+
+These limits leave the journal and screen intact. `/compact` drops the
+oldest entries from the conversation. It always keeps the newest entry,
+so it cannot shrink one oversized shell output.
+
 While another Smithers process has the conversation open, `-c -p` exits 1 and
 changes nothing. A terminal does not open one that a print run is still writing.
 

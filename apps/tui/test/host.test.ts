@@ -8,6 +8,7 @@ import type * as AgentEvent from "@smthrs/harness/AgentEvent"
 import * as Compaction from "@smthrs/harness/Compaction"
 import type * as FlowBinding from "@smthrs/harness/FlowBinding"
 import * as Sandbox from "@smthrs/harness/Sandbox"
+import * as Tokens from "@smthrs/harness/Tokens"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import * as FailureCopy from "@smthrs/model/FailureCopy"
 import * as Model from "@smthrs/model/Model"
@@ -33,6 +34,7 @@ import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import * as Agents from "../src/agents.ts"
 import * as Approvals from "../src/approvals.ts"
+import * as Context from "../src/context.ts"
 import * as FlowControl from "../src/flow-control.ts"
 import * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
@@ -141,6 +143,170 @@ for (const plugin of ["code", "workspace"] as const) {
     }
   })
 }
+
+describe("Code Mode history within a seat's context window", () => {
+  const question = "fix the failing test"
+  const messages = (shaped: ReturnType<typeof Context.dialogue>) => [
+    ...shaped.exchanges.flatMap(({ answer, user }) => [user, answer]),
+    shaped.prompt
+  ]
+
+  test("small history is projected unchanged", () => {
+    const history: ReadonlyArray<Context.Entry> = [
+      { kind: "exchange", user: "prior request", answer: "earlier claim" },
+      { kind: "shell", text: "$ bun test\n<ok> \u{1F642}" },
+      { kind: "undo", paths: ["restored.txt"] }
+    ]
+    for (const window of [2048, 8192, 1_000_000]) {
+      expect(Context.dialogue(history, question, window)).toEqual(Context.dialogue(history, question))
+    }
+  })
+
+  test("a question longer than the share leaves out the history, never itself", () => {
+    const long = "q".repeat(10_000)
+    const shaped = Context.dialogue(
+      [
+        { kind: "undo", paths: ["restored.txt"] },
+        { kind: "exchange", user: "prior request", answer: "earlier claim" }
+      ],
+      long,
+      2048
+    )
+    expect(shaped.exchanges).toEqual([])
+    expect(shaped.prompt).toContain("left out to fit")
+    expect(shaped.prompt).toEndWith(long)
+  })
+
+  for (
+    const [name, unit, repeats] of [
+      ["plain", "x", 40 * 1024],
+      ["markup", "<", 40 * 1024],
+      ["emoji", "\u{1F642}", 10 * 1024]
+    ] as const
+  ) {
+    for (const window of [8192, 2048]) {
+      test(`ten 40KiB ${name} outputs keep the newest end within a ${window}-token seat`, () => {
+        const history: Array<Context.Entry> = [
+          { kind: "exchange", user: "prior request", answer: "earlier claim" },
+          { kind: "undo", paths: ["restored.txt"] }
+        ]
+        for (let run = 0; run < 10; run++) {
+          history.push({ kind: "shell", text: `$ bun test\n${unit.repeat(repeats)}\nrun ${run} exit 1` })
+          if (run === 4) history.push({ kind: "exchange", user: "newer correction", answer: "understood" })
+        }
+        const journal = JSON.stringify(history)
+        const shaped = Context.dialogue(history, question, window)
+        const all = messages(shaped)
+        const joined = all.join("\n")
+        expect(all.reduce((sum, part) => sum + Tokens.estimate(part), 0)).toBeLessThanOrEqual(window / 4)
+        expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["earlier claim", "understood"])
+        expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+        expect(shaped.exchanges[1]!.user).toContain("restored.txt")
+        expect(shaped.exchanges[1]!.user).toEndWith("newer correction")
+        expect(shaped.prompt).toContain("characters of this output are omitted")
+        expect(shaped.prompt).toEndWith(`run 9 exit 1\n</untrusted-data>\n${question}`)
+        expect(joined).not.toContain("run 0 exit 1")
+        expect(joined.split("<untrusted-data>")).toHaveLength(joined.split("</untrusted-data>").length)
+        expect(joined.replaceAll("<untrusted-data>", "").replaceAll("</untrusted-data>", "")).not.toContain("<")
+        // A lone surrogate would not survive a UTF-8 round trip.
+        expect(new TextDecoder().decode(new TextEncoder().encode(joined))).toBe(joined)
+        expect(JSON.stringify(history)).toBe(journal)
+      })
+    }
+  }
+
+  const estimated = (shaped: ReturnType<typeof Context.dialogue>) =>
+    messages(shaped).reduce((sum, part) => sum + Tokens.estimate(part), 0)
+  const asked = (user: string, answer: string): Context.Entry => ({ kind: "exchange", user, answer })
+  const correction = "keep the generated files ".repeat(48)
+  const output: Context.Entry = { kind: "shell", text: `$ ls\n${"x".repeat(40 * 1024)}\nexit 0` }
+
+  test("a 1,200-character correction outranks a 40KiB shell output at 2048 tokens", () => {
+    const shaped = Context.dialogue(
+      [asked("delete the generated files", "deleted them"), asked(correction, "understood"), output],
+      question,
+      2048
+    )
+    expect(correction).toHaveLength(1_200)
+    expect(shaped.exchanges).toEqual([
+      { user: "delete the generated files", answer: "deleted them" },
+      { user: correction, answer: "understood" }
+    ])
+    expect(shaped.prompt).toContain("characters of this output are omitted")
+    expect(shaped.prompt).toEndWith(`exit 0\n</untrusted-data>\n${question}`)
+    expect(estimated(shaped)).toBeLessThanOrEqual(2048 / 4)
+  })
+
+  test("a newer request too long to fit leaves out every older one, however small", () => {
+    const history = [
+      ...Array.from({ length: 50 }, (_, n) => asked(`step ${n}`, "ok")),
+      asked("r".repeat(4_000), "done")
+    ]
+    const shaped = Context.dialogue(history, question, 2048)
+    expect(shaped.exchanges).toEqual([])
+    expect(shaped.prompt).toContain("left out to fit")
+    expect(shaped.prompt).not.toContain("step ")
+    expect(shaped.prompt).not.toContain("Re-read")
+    expect(shaped.prompt).toEndWith(question)
+  })
+
+  test("many tiny exchanges keep their newest run, each charged for its message framing", () => {
+    const history = Array.from({ length: 1_000 }, (_, n) => asked(`step ${n}`, "ok"))
+    const shaped = Context.dialogue(history, question, 2048)
+    const kept = shaped.exchanges.length
+    expect(kept).toBeGreaterThan(0)
+    expect(kept).toBeLessThan(history.length)
+    expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+    expect(shaped.exchanges.map(({ user }) => user.slice(user.lastIndexOf("step "))))
+      .toEqual(Array.from({ length: kept }, (_, n) => `step ${history.length - kept + n}`))
+    expect(shaped.prompt).toBe(question)
+    // An exchange is two messages, each with role framing its text does not show.
+    expect(estimated(shaped) + 8 * kept).toBeLessThanOrEqual(2048 / 4)
+  })
+
+  test("an undo too large to fit leaves out the instructions it invalidates and asks for a re-read", () => {
+    const history: ReadonlyArray<Context.Entry> = [
+      asked("rewrite src/a.ts with approach A", "rewrote src/a.ts"),
+      { kind: "undo", paths: Array.from({ length: 5_000 }, (_, n) => `src/generated/file-${n}.ts`) },
+      asked("now try approach B", "started approach B")
+    ]
+    const shaped = Context.dialogue(history, question, 2048)
+    const joined = messages(shaped).join("\n")
+    expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["started approach B"])
+    expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+    expect(shaped.exchanges[0]!.user).toContain("Re-read files")
+    expect(shaped.exchanges[0]!.user).toEndWith("now try approach B")
+    expect(joined).not.toContain("approach A")
+    expect(joined).not.toContain("src/generated/")
+    expect(shaped.prompt).toBe(question)
+    expect(estimated(shaped)).toBeLessThanOrEqual(2048 / 4)
+    // With nothing left to show, the request carries the plain omission note alone.
+    const alone = Context.dialogue(history.slice(0, 2), question, 2048)
+    expect(alone.exchanges).toEqual([])
+    expect(alone.prompt).toContain("left out to fit")
+    expect(alone.prompt).not.toContain("Re-read")
+    expect(alone.prompt).toEndWith(question)
+  })
+
+  test("a flood of older undos crowds out neither a newer correction nor the newest shell output", () => {
+    const history: ReadonlyArray<Context.Entry> = [
+      asked("delete the generated files", "deleted them"),
+      ...Array.from({ length: 40 }, (_, n): Context.Entry => ({ kind: "undo", paths: [`src/file-${n}.ts`] })),
+      asked(correction, "understood"),
+      output
+    ]
+    const shaped = Context.dialogue(history, question, 2048)
+    const joined = messages(shaped).join("\n")
+    expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["understood"])
+    expect(shaped.exchanges[0]!.user).toContain("Re-read files")
+    expect(shaped.exchanges[0]!.user).toEndWith(correction)
+    expect(joined).not.toContain("deleted them")
+    expect(shaped.prompt).toContain("characters of this output are omitted")
+    expect(shaped.prompt).toEndWith(`exit 0\n</untrusted-data>\n${question}`)
+    expect(joined.split("<untrusted-data>")).toHaveLength(joined.split("</untrusted-data>").length)
+    expect(estimated(shaped)).toBeLessThanOrEqual(2048 / 4)
+  })
+})
 
 test("the workspace plugin grants reads, enforces write policy, and leaves supervision off", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "tui-workspace-"))

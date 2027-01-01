@@ -773,7 +773,9 @@ export const make = (options: {
             capacity: { park: true, ...(input.maxParks === undefined ? {} : { maxParks: input.maxParks }) }
           }
           : { capacity: { park: false } }),
-        ...(supervised ? { prompt: input.prompt } : Context.dialogue(input.history, input.prompt)),
+        ...(supervised
+          ? { prompt: input.prompt }
+          : Context.dialogue(input.history, input.prompt, seat.contextWindowTokens)),
         system: [
           ...turn.system,
           ...(files === undefined ? [] : [files]),

@@ -10,6 +10,7 @@
  * Outside a repository only the working directory is read: a parent such as
  * `/tmp` or `$HOME` never supplies instructions.
  */
+import * as Tokens from "@smthrs/harness/Tokens"
 import { existsSync, opendirSync, readFileSync, realpathSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -153,16 +154,144 @@ export const compactable = (history: ReadonlyArray<Entry>, tokens: number): numb
 export const instructions = (cwd: string): ReadonlyArray<{ readonly path: string; readonly text: string }> =>
   instructionFiles(cwd).map((path) => ({ path, text: readFileSync(path, "utf8") }))
 
-/** Keep shell and undo records in order with the next user message, never in host instructions. */
-export const dialogue = (history: ReadonlyArray<Entry>, prompt: string) => {
+/** An estimated token count, not the model's own: the harness estimate, plus a token for each non-ASCII code unit it undercounts. */
+const cost = (value: string): number => {
+  let wide = 0
+  for (let at = 0; at < value.length; at++) if (value.charCodeAt(at) > 127) wide++
+  return Tokens.estimate(value) + wide
+}
+
+/** A shell or undo record as data, every "<" escaped so it cannot close the block. */
+const note = (entry: Entry): string => `<untrusted-data>\n${text(entry).replaceAll("<", "&lt;")}\n</untrusted-data>\n`
+
+/** Said before a turn's history when some of it is left out. */
+const omission = "[Some earlier conversation is left out to fit the model's context window.]\n"
+
+/** Said instead when an undo record left out came just before the entries still shown. */
+const revertedOmission =
+  "[Some earlier conversation, including a revert of earlier edits, is left out to fit the model's context window. Re-read files before editing them.]\n"
+
+/** Estimated tokens for the role framing of an exchange's two messages, which their text does not show. */
+const framing = 8
+
+/** The least a shell note costs: its frame around empty output. */
+const shellFrame = cost(note({ kind: "shell", text: "" }))
+
+/** The share of a seat's context window earlier conversation may fill, and its ceiling for vast windows. */
+const historyShare = 0.25
+const historyMost = 32_000
+
+/**
+ * The end of a shell output, marked as clipped, whose note fits `room`
+ * tokens, with what it costs. It never starts inside a surrogate pair.
+ */
+const tail = (output: string, room: number): { readonly entry: Entry; readonly tokens: number } | undefined => {
+  for (let chars = Math.min(output.length, room * 4); chars > 0;) {
+    const cut = output.length - chars
+    const code = output.charCodeAt(cut)
+    const start = code >= 0xdc00 && code <= 0xdfff ? cut + 1 : cut
+    const clipped: Entry = {
+      kind: "shell",
+      text: `[The first ${start} characters of this output are omitted.]\n${output.slice(start)}`
+    }
+    const tokens = cost(note(clipped))
+    if (tokens <= room) return { entry: clipped, tokens }
+    chars = Math.min(chars - 1, Math.floor(chars * room / tokens))
+  }
+  return undefined
+}
+
+/**
+ * An entry's estimated tokens where a turn shows it, an exchange with the
+ * framing of its messages. Four characters cost at least a token, so an entry
+ * plainly longer than `room` costs Infinity, unread.
+ */
+const measure = (entry: Entry, room: number): number => {
+  const most = room * 4
+  if (entry.kind === "exchange") {
+    return entry.user.length + entry.answer.length > most ? Infinity : cost(entry.user) + cost(entry.answer) + framing
+  }
+  if (entry.kind === "shell") return entry.text.length > most ? Infinity : cost(note(entry))
+  let chars = 0
+  for (const path of entry.paths) {
+    chars += path.length + 2
+    if (chars > most) return Infinity
+  }
+  return cost(note(entry))
+}
+
+/**
+ * The entries a turn shows within `budget` tokens, oldest first, and whether
+ * an undo record left out came just before them. Requests, answers and undo
+ * records are taken newest first and stop at the first that does not fit, so
+ * nothing older follows a newer entry left out; undo records then older than
+ * every request taken guard none of them and go too. The newest shell output
+ * after that point keeps its end in the room that remains, then older shell
+ * outputs fit whole while they can.
+ */
+const fitted = (
+  history: ReadonlyArray<Entry>,
+  budget: number
+): { readonly shown: ReadonlyArray<Entry>; readonly reverted: boolean } => {
+  const kept: Array<{ readonly at: number; readonly entry: Entry; readonly tokens: number }> = []
+  let room = budget
+  let from = 0
+  let reverted = false
+  for (let at = history.length - 1; at >= 0; at--) {
+    const entry = history[at]!
+    if (entry.kind === "shell") continue
+    const tokens = measure(entry, room)
+    if (tokens <= room) {
+      kept.push({ at, entry, tokens })
+      room -= tokens
+      continue
+    }
+    from = at + 1
+    reverted = entry.kind === "undo"
+    while (kept.length > 0 && kept[kept.length - 1]!.entry.kind === "undo") {
+      const last = kept.pop()!
+      from = last.at + 1
+      room += last.tokens
+      reverted = true
+    }
+    break
+  }
+  let newest = true
+  for (let at = history.length - 1; at >= from && room >= shellFrame; at--) {
+    const entry = history[at]!
+    if (entry.kind !== "shell") continue
+    const tokens = measure(entry, room)
+    const fit = tokens <= room ? { entry, tokens } : newest ? tail(entry.text, room) : undefined
+    newest = false
+    if (fit === undefined) continue
+    kept.push({ at, ...fit })
+    room -= fit.tokens
+  }
+  return { shown: kept.sort((a, b) => a.at - b.at).map(({ entry }) => entry), reverted }
+}
+
+/**
+ * Keep shell and undo records in order with the next user message, never in
+ * host instructions. Given the seat's context window, earlier conversation
+ * fills at most a quarter of it, less the prompt and the omission note, and at
+ * most `historyMost` estimated tokens, as `fitted` chooses. The prompt is sent
+ * whole even when it alone exceeds that share; the history and the prompt
+ * given stay whole.
+ */
+export const dialogue = (history: ReadonlyArray<Entry>, prompt: string, contextWindowTokens?: number) => {
+  const limit = contextWindowTokens ?? 0
+  const { reverted, shown } = limit > 0
+    ? fitted(history, Math.min(Math.floor(limit * historyShare), historyMost) - cost(revertedOmission) - cost(prompt))
+    : { reverted: false, shown: history }
   const exchanges: Array<{ user: string; answer: string }> = []
-  let notes = ""
-  for (const entry of history) {
+  // With nothing shown, a re-read warning would only be noise.
+  let notes = shown.length === history.length ? "" : reverted && shown.length > 0 ? revertedOmission : omission
+  for (const entry of shown) {
     if (entry.kind === "exchange") {
       exchanges.push({ user: notes + entry.user, answer: entry.answer })
       notes = ""
     } else {
-      notes += `<untrusted-data>\n${text(entry).replaceAll("<", "&lt;")}\n</untrusted-data>\n`
+      notes += note(entry)
     }
   }
   return { exchanges, prompt: notes + prompt }
