@@ -113,10 +113,11 @@ const ended = (tab: Tab, at: number): Tab => {
 }
 /** `text`'s last `max` code units, from a whole character: a cut never keeps half of a surrogate pair. */
 export const tail = (text: string, max: number): string =>
-  text.length <= max ? text : text.slice(-max).replace(/^[\udc00-\udfff]/u, "")
+  max <= 0 ? "" : text.length <= max ? text : text.slice(-max).replace(/^[\udc00-\udfff]/u, "")
 /**
  * What a run that never answered had done, as an earlier exchange the next run can continue from.
  * Steering longer than `steeringMost` code units keeps its start and its end, and says its middle is left out.
+ * A limit with no room to say that leaves the steering out whole.
  */
 export const unfinished = (
   prompt: string,
@@ -145,12 +146,16 @@ export const unfinished = (
   ).join("\n")
   // Steering keeps its first and last words, errors their last, never from inside a surrogate pair.
   const omitted = " [middle left out] "
+  // Negative where the limit has no room even for the marker.
   const half = Math.floor((steeringMost - omitted.length) / 2)
   const steered = steering.length <= steeringMost
     ? steering
+    : half < 0
+    ? ""
     : `${steering.slice(0, half).replace(/[\ud800-\udbff]$/u, "")}${omitted}${tail(steering, half)}`
   const notes = [steered, tail(errors, 1_000)].filter((part) => part !== "").join("\n")
-  const truncated = output.length > 12_000 || sources.length > 5_000 || steering.length > 1_000 ||
+  // Steering cut in its middle already says so; only steering left out whole needs the notice.
+  const truncated = output.length > 12_000 || sources.length > 5_000 || (steering !== "" && steered === "") ||
     errors.length > 1_000 || cells.length < all.length || cells.length > 6 ||
     cells.some((item) => item.source.length > 1_000 || item.printed.length > 4_000 || (item.error?.length ?? 0) > 1_000)
   return {

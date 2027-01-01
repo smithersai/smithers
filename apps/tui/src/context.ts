@@ -177,6 +177,9 @@ const omission = "[Some earlier conversation is left out to fit the model's cont
 const revertedOmission =
   "[Some earlier conversation, including a revert of earlier edits, is left out to fit the model's context window. Re-read files before editing them.]\n"
 
+/** Said in place of the newest completed answer where only its request fits. */
+const answerOmission = "[The answer to this request is left out to fit the model's context window.]"
+
 /** Estimated tokens for the role framing of an exchange's two messages, which their text does not show. */
 const framing = 8
 
@@ -255,7 +258,9 @@ const shape = (entry: Entry, room: number): { readonly entry: Entry; readonly to
  * records are taken newest first, an exchange with its brief where only that
  * fits, and stop at the first that does not fit, so nothing older follows a
  * newer entry left out; undo records then older than every request taken
- * guard none of them and go too. Those older than both the newest request
+ * guard none of them and go too. Where only its completed answer is too long,
+ * the newest request stays with `answerOmission` as its answer, and nothing
+ * older than it is shown. Entries older than both the newest request
  * and the newest shell output leave that output room, up to `shellShare` of
  * the budget. The newest shell output after that point keeps its end in the
  * room that remains, then older shell outputs fit whole until the first that
@@ -290,6 +295,16 @@ const fitted = (
     }
     from = at + 1
     reverted = entry.kind === "undo"
+    if (!asked && entry.kind === "exchange" && entry.brief === undefined) {
+      const request = shape({ ...entry, answer: answerOmission }, free)
+      if (request.tokens <= free) {
+        kept.push({ at, ...request })
+        room -= request.tokens
+        // Nothing older is shown, so a revert just before this request must still ask for a re-read.
+        reverted = history.findLast(({ kind }, index) => index < at && kind !== "shell")?.kind === "undo"
+        break
+      }
+    }
     while (kept.length > 0 && kept[kept.length - 1]!.entry.kind === "undo") {
       const last = kept.pop()!
       from = last.at + 1
@@ -349,5 +364,9 @@ export const system = (cwd: string, history: ReadonlyArray<Entry>): Array<string
   return [...parts, ...conversation(history)]
 }
 
-export const conversation = (history: ReadonlyArray<Entry>): Array<string> =>
-  history.length === 0 ? [] : ["The conversation so far, oldest first:\n\n" + history.map(text).join("\n\n")]
+/** The conversation as supervised system text, its shell and undo records marked as untrusted data. */
+export const conversation = (history: ReadonlyArray<Entry>): Array<string> => {
+  if (history.length === 0) return []
+  const parts = history.map((entry) => entry.kind === "exchange" ? text(entry) : note(entry).trimEnd())
+  return ["The conversation so far, oldest first:\n\n" + parts.join("\n\n")]
+}

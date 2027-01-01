@@ -12,9 +12,42 @@ import * as Print from "../src/print.ts"
 import * as Runtime from "../src/runtime.ts"
 import * as Session from "../src/session.ts"
 import * as Shell from "../src/shell.ts"
-import { unfinished, Workspace } from "../src/workspace.ts"
+import * as Transcript from "../src/transcript.ts"
+import { tail, unfinished, Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+it("keeps nothing of a text's end for a limit of zero or less, and never half a surrogate pair", () => {
+  for (const max of [0, -1, -1_000]) expect(tail("Do not write.", max)).toBe("")
+  expect(tail("", 0)).toBe("")
+  expect(tail("Do not write.", 6)).toBe("write.")
+  expect(tail("ok", 2)).toBe("ok")
+  expect(tail("a\u{1F6AB}", 1)).toBe("")
+  expect(tail("a\u{1F6AB}", 2)).toBe("\u{1F6AB}")
+})
+
+/** A transcript holding only what was steered into its turn. */
+const steeredBy = (...texts: ReadonlyArray<string>) =>
+  texts.reduce((transcript, text) => Transcript.user(transcript, text, true), Transcript.empty)
+
+it("keeps steering within a limit too small for its marker, and says once that some is left out", () => {
+  const notice = "Prior transcript truncated."
+  const steer = `Start ${"m".repeat(1_200)} end`
+  const told = (most?: number, ...texts: ReadonlyArray<string>) =>
+    unfinished("Rename it", steeredBy(...texts), "Go on.", undefined, undefined, most).answer
+  for (const most of [-5, 0, 1, 18]) {
+    expect(told(most, steer)).toBe(`Go on.\n\n\n\n${notice}`)
+    // With no steering, nothing is left out.
+    expect(told(most)).toBe("Go on.\n\n\n")
+  }
+  expect(told(19, steer)).toBe("Go on.\n\n\n [middle left out] ")
+  for (const most of [300, undefined]) {
+    const answer = told(most, steer)
+    expect(answer).toMatch(/^Go on\.\n\n\nUser: Start m+ \[middle left out\] m+ end$/)
+    expect(answer.length).toBeLessThanOrEqual("Go on.\n\n\n".length + (most ?? 1_000))
+    expect(answer).not.toContain(notice)
+  }
+})
 
 /** A host whose runs settle only when the test says so; it records every run's input. */
 const fake = (overrides: Partial<Host.Host> = {}) => {
