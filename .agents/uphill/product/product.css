@@ -103,7 +103,7 @@ details { border-top: 1px solid var(--edge) }
 [data-gap="false"] .gain { color: var(--sui-success); font-family: inherit; font-size: 13px }
 .gain .lucide { width: 15px; height: 15px; color: inherit }
 .target, summary .lucide { color: var(--sub) }
-.actual { font-weight: 550 }
+.actual { font-weight: 550; overflow-wrap: anywhere }
 .score { color: var(--tone); gap: 14px; font-weight: 600 }
 .score > div { width: 65%; height: 6px; border-radius: 10px; background: var(--soft); overflow: hidden }
 .score > div > div { height: 100%; border-radius: inherit; background: var(--arc) }

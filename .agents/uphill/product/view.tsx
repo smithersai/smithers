@@ -20,9 +20,14 @@ export interface Artifact {
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 const repo = "https://github.com/smithersai/smithers"
 const fixed = (n: number) => String(Number(n.toFixed(n < 1 ? 3 : 2)))
-const format = (value: number, unit: string) => unit !== "ns"
-  ? fixed(value) + (unit === "%" ? "%" : unit === "transactions/step" ? " tx/step" : " " + unit)
-  : value >= 1e9 ? fixed(value / 1e9) + " s" : fixed(value / 1e6) + " ms"
+function format(value: number, unit: string, target?: number) {
+  const scale = unit !== "ns" ? 1 : value >= 1e9 ? 1e9 : 1e6
+  const suffix = unit === "ns" ? (scale === 1e9 ? " s" : " ms")
+    : unit === "%" ? "%" : unit === "transactions/step" ? " tx/step" : " " + unit
+  const n = value / scale
+  const rounded = fixed(n)
+  return (target !== undefined && value !== target && rounded === fixed(target / scale) ? String(n) : rounded) + suffix
+}
 
 function WarmRuns({ metric }: { metric: Report["categories"][number]["metrics"][number] }) {
   const { samples, unit, target } = metric
@@ -36,7 +41,7 @@ function WarmRuns({ metric }: { metric: Report["categories"][number]["metrics"][
         <span style={{ width: 100 * value / scale + "%" }}/>
         <span className="tick" style={{ left: 100 * target / scale + "%" }}/>
       </span>
-      <span>{format(value, unit)}</span>
+      <span>{format(value, unit, target)}</span>
     </div>)}
   </div>
 }
@@ -108,7 +113,9 @@ function Page({ data }: { data: Artifact }) {
               <summary className="grid">
                 <div className="name"><i data-band={band}/><div><b>{m.title}</b><small>{c.title}{m.variable && <span className="spread">High spread</span>}</small></div></div>
                 <div className="actual">
-                  <span className="sr-only">Measured </span>{format(m.value, m.unit)}
+                  <span className="sr-only">Measured </span>
+                  {m.value === m.target && m.score < 100 && (m.better === "higher" ? "<" : ">")}
+                  {format(m.value, m.unit, m.target)}
                   <small className="delta"/>
                 </div>
                 <div className="target"><span className="targetLabel">Target </span>{format(m.target, m.unit)}</div>
@@ -139,7 +146,7 @@ function Page({ data }: { data: Artifact }) {
     </main>
     <dialog aria-labelledby="about">
       <div className="bar"><h2 id="about">How scoring works</h2><button aria-label="Close" id="close"><X aria-hidden="true"/></button></div>
-      <p>Each metric earns up to 100 points. Lower is better for time and SQL counts. Divide the target by the measured value. For pass rates, divide the measured value by the target. Multiply by 100.</p>
+      <p>Lower is better for time and SQL counts. Divide the target by the measured value. For pass rates, divide the measured value by the target. Multiply by 100 and round to the nearest point. Only metrics that meet their target earn 100. A miss earns at most 99, even if the displayed value rounds to the target.</p>
       <p>Each gauge averages its metric scores. Potential gain is the number of category points one metric could add by reaching its target, before rounding. The largest gains appear first.</p>
       <p>In the warm runs chart, the vertical line marks the target. Each row uses the same scale within that chart. Write transactions are shown as tx/step.</p>
       <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>

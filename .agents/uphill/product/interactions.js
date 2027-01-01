@@ -26,7 +26,6 @@ function filter() {
 }
 for (const button of gauges) button.onclick = () => {
   selected = selected === button.dataset.category ? null : button.dataset.category
-  if (selected && mode === "gaps") mode = "all"
   filter()
 }
 byId("reset").onclick = () => { selected = null; filter(); gauges[0].focus() }
@@ -40,12 +39,23 @@ function requireMatch(ok, reason = "Choose an unedited Smithers JSON export.") {
   if (!ok) throw new Error("Incompatible report. " + reason)
 }
 
-function previousValue(metric) {
+// report.ts scores the original value before rounding it for export. Only
+// scores attainable within that last half-unit of precision are plausible.
+function plausibleScore({ value, unit, better, target, score }) {
+  const half = unit === "ns" ? 0.5 : 0.0000005
+  const points = n => {
+    const ratio = better === "higher" ? n / target : target / n
+    return ratio >= 1 ? 100 : Math.min(99, Math.round(100 * ratio))
+  }
+  const low = points(Math.max(0, value - half))
+  const high = points(value + half)
+  return score >= Math.min(low, high) && score <= Math.max(low, high)
+}
+
+function exactValue(metric) {
   const { value, unit } = metric
-  const divisor = unit !== "ns" ? 1 : value >= 1e9 ? 1e9 : 1e6
-  const label = unit === "transactions/step" ? "tx/step" : unit !== "ns" ? unit : divisor === 1e9 ? "s" : "ms"
-  const n = value / divisor
-  return Number(n.toFixed(n < 1 ? 3 : 2)) + (label === "%" ? "%" : " " + label)
+  if (unit === "ns") return value >= 1e9 ? value / 1e9 + " s" : value / 1e6 + " ms"
+  return value + (unit === "%" ? "%" : unit === "transactions/step" ? " tx/step" : " " + unit)
 }
 
 function changes(previous) {
@@ -78,25 +88,29 @@ function changes(previous) {
         requireMatch(a.samples.every(n => Number.isFinite(n) && n > 0))
         requireMatch([...a.samples].sort((x, y) => x - y)[1] === a.value, "Warm runs do not match the measured value.")
       }
+      requireMatch(plausibleScore(a), "A metric score does not match its measurement.")
       const delta = b.value - a.value
       const percent = b.unit === "%" ? delta : delta * 100 / a.value
       requireMatch(Number.isFinite(percent))
       const spread = a.variable || b.variable || (a.samples.length && Math.max(...a.samples) > 1.5 * Math.min(...a.samples))
       const load = b.unit === "ns" && b.samples.length && (current.busy || previous.busy)
-      const reason = spread ? "High spread" : load ? "High host load" : ""
+      const roundedAway = delta === 0 && a.score !== b.score
+      const reason = roundedAway ? "Scores differ below export precision" : spread ? "High spread" : load ? "High host load" : ""
       const better = b.better === "higher" ? delta > 0 : delta < 0
-      const kind = delta === 0 ? "unchanged" : reason ? "uncertain" : better ? "improved" : "regressed"
+      const kind = delta === 0 && !roundedAway ? "unchanged" : reason ? "uncertain" : better ? "improved" : "regressed"
       counts[kind]++
-      if (reason) uncertain = true
+      if (reason && a.score !== b.score) uncertain = true
       const magnitude = Math.abs(percent)
       const label = (magnitude < 0.05 ? "<0.1" : magnitude.toFixed(1)) + (b.unit === "%" ? " pp" : "%")
-      const text = delta === 0 ? "Unchanged" : signed(percent, label) + " · " + kind
+      const text = roundedAway ? "Below precision · uncertain" : delta === 0 ? "Unchanged" : signed(percent, label) + " · " + kind
       const band = kind === "improved" ? "good" : kind === "regressed" ? "poor" : "same"
-      const note = "Previous " + previousValue(a) + (reason ? " · " + reason + ". Repeat before drawing conclusions." : "")
+      const note = "Previous " + exactValue(a) + (delta ? " · Current " + exactValue(b) : "") +
+        (reason ? " · " + reason + ". Repeat before drawing conclusions." : "")
       values.set(group.name + "/" + b.name, { text, band, note, kind })
     }
     scores.set(group.name, {
-      text: signed(change, Math.abs(change) + (Math.abs(change) === 1 ? " pt" : " pts")),
+      text: signed(change, Math.abs(change) + (Math.abs(change) === 1 ? " pt" : " pts")) +
+        (uncertain && change ? " · uncertain" : ""),
       band: uncertain || !change ? "same" : change > 0 ? "good" : "poor"
     })
   }

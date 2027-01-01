@@ -12,6 +12,7 @@ import baseline from "../../../.smithers/flows/bench/gate/baseline.json"
 import agentBaseline from "../../../packages/smithers/agent/regression/baseline.json"
 import replay from "../../../packages/ci/benchmarks/results/2026-12-25-history-portability/report.json"
 import { buildReport, busyHost, gatePath, points, type Gate } from "./report.ts"
+import { render } from "./view.tsx"
 
 const observations = agentBaseline.records.map(record => ({ ...record, kind: "score" }))
 // Exercise the arithmetic with the real roster and known distributions.
@@ -38,6 +39,19 @@ test("directions, saturation and a miss that would round to 100", () => {
   expect(points(100, 100, "higher")).toBe(100)
   for (const x of [-1, NaN, Infinity]) expect(() => points(x, 5, "lower")).toThrow()
   expect(() => points(1, 0, "higher")).toThrow()
+})
+
+test("the report distinguishes close misses from an exact target", () => {
+  for (const [ms, display] of [[5.004, "5.004 ms"], [5.0000004, "&gt;5 ms"]] as const) {
+    const gate = inputs()
+    for (const sample of gate.samples)
+      sample.results.find(row => row.id === "scheduler-chain-64")!.elapsedMs = ms * 64
+    const report = buildReport(gate, replay, observations)
+    expect(report.categories[0].metrics[0].score).toBe(99)
+    const html = render({ version: 2, commit: "a".repeat(40), run: "test", environment: "test",
+      updatedAt: "2026-12-31T00:00:00Z", workload: "test", busy: false, report })
+    expect(html).toContain("Measured </span>" + display + "<small")
+  }
 })
 
 test("medians do not pool runs, p95 uses nearest rank, and the Smithers feed decodes the report", () => {

@@ -9,6 +9,13 @@ const dir = process.argv[2]
 assert(dir, "Pass the directory containing product.html and product.json")
 const data = JSON.parse(readFileSync(join(dir, "product.json"), "utf8"))
 const total = data.report.categories.flatMap(c => c.metrics).length
+function rescoreGroup(group) {
+  const mean = group.metrics.reduce((sum, m) => sum + m.score, 0) / group.metrics.length
+  group.score = mean === 100 ? 100 : Math.min(99, Math.round(mean))
+}
+function rescoreCost(m) {
+  m.score = m.value <= m.target ? 100 : Math.min(99, Math.round(100 * m.target / m.value))
+}
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
   for (const [width, colorScheme] of [[1280, "light"], [768, "dark"], [390, "dark"], [320, "light"]]) {
@@ -30,6 +37,17 @@ try {
     assert.deepEqual(await gaps.evaluateAll(rows => rows.map(r => r.dataset.key)),
       data.report.opportunities.map(o => o.metric))
     const measured = page.locator('details[data-key="serial"]')
+    const flow = page.getByRole("button", { name: /Flow execution/ })
+    const ci = page.getByRole("button", { name: /CI feedback/ })
+    await page.locator("#gaps").click()
+    for (const [button, group] of [[flow, "execution"], [ci, "ci"]]) {
+      await button.click()
+      const count = data.report.opportunities.filter(o => o.category === group).length
+      assert.equal(await visible(), count)
+      assert.equal(await page.locator("#gaps").getAttribute("aria-pressed"), "true")
+      assert.equal(await page.locator("#empty").isVisible(), !count)
+    }
+    await page.locator("#reset").click()
     await page.getByRole("button", { name: /All metrics/ }).click()
     await measured.locator("summary").press("Space")
     assert.equal(await measured.locator(".runs .tick").count(), 3)
@@ -39,7 +57,6 @@ try {
     assert(await page.getByRole("dialog").isVisible())
     await page.keyboard.press("Escape")
     assert(await page.getByRole("dialog").isHidden())
-    const ci = page.getByRole("button", { name: /CI feedback/ })
     await ci.focus()
     await page.keyboard.press("Enter")
     assert.equal(await visible(), 3)
@@ -55,7 +72,7 @@ try {
     const { nodes } = await session.send("Accessibility.getFullAXTree")
     const names = nodes.filter(n => n.role.value === "DisclosureTriangle").map(n => n.name.value)
     assert.equal(names.length, total)
-    for (const name of names) assert.match(name, /Measured\s*[\d.]+.*Target\s*[\d.]+.*Score\s*\d+/, name)
+    for (const name of names) assert.match(name, /Measured\s*[<>]?[\d.]+.*Target\s*[\d.]+.*Score\s*\d+/, name)
     await session.detach()
     await page.getByRole("button", { name: /Opportunities/ }).click()
     assert.equal(await visible(), data.report.opportunities.length)
@@ -83,13 +100,45 @@ try {
     const ciGroup = previous.report.categories.find(c => c.name === "ci")
     const time = ciGroup.metrics.find(m => m.name === "restoreTime")
     time.value *= 2
-    time.score = time.target >= time.value ? 100 : Math.min(99, Math.round(time.target / time.value * 100))
-    const mean = ciGroup.metrics.reduce((sum, m) => sum + m.score, 0) / ciGroup.metrics.length
-    ciGroup.score = mean === 100 ? 100 : Math.min(99, Math.round(mean))
+    rescoreCost(time)
+    rescoreGroup(ciGroup)
     const file = value => ({ name: "test.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) })
+    // Forging both a metric score and the matching average must not create a gauge gain.
+    const forged = structuredClone(data)
+    const forgedCi = forged.report.categories.find(c => c.name === "ci")
+    forgedCi.metrics.find(m => m.name === "restoreTime").score = 0
+    rescoreGroup(forgedCi)
+    await compare(file(forged))
+    await page.getByText(/metric score does not match/).waitFor()
+    assert.equal(await page.locator(".gauge .change").count(), 0)
+    // Scores are computed before rounding to nanoseconds or six decimal places.
+    const boundary = structuredClone(data)
+    const boundaryCi = boundary.report.categories.find(c => c.name === "ci")
+    for (const m of boundaryCi.metrics) {
+      m.value = m.target
+      m.score = 99
+    }
+    rescoreGroup(boundaryCi)
+    await compare(file(boundary))
+    await page.getByText(/Measured values vs/).waitFor()
+    const currentCi = data.report.categories.find(c => c.name === "ci")
+    if (currentCi.score === 100 && currentCi.metrics.every(m => m.value === m.target)) {
+      assert.equal(await ci.locator(".change").textContent(), "+1 pt · uncertain")
+      assert.equal(await row.locator(".delta").textContent(), "Below precision · uncertain")
+    }
+    const close = structuredClone(data)
+    const closeCi = close.report.categories.find(c => c.name === "ci")
+    const near = closeCi.metrics.find(m => m.name === "restoreTime")
+    near.value += 1
+    rescoreCost(near)
+    rescoreGroup(closeCi)
+    await compare(file(close))
+    await row.getByText(/<0.1% · improved/).waitFor()
+    assert.equal(await row.locator(".comparison").textContent(),
+      "Previous " + near.value / 1e9 + " s · Current " + (near.value - 1) / 1e9 + " s")
     await compare(file(previous))
     await row.getByText("−50.0% · improved").waitFor()
-    const gain = data.report.categories.find(c => c.name === "ci").score - ciGroup.score
+    const gain = currentCi.score - ciGroup.score
     assert.equal(await ci.locator(".change").textContent(), (gain > 0 ? "+" : gain < 0 ? "−" : "") +
       Math.abs(gain) + (Math.abs(gain) === 1 ? " pt" : " pts"))
     assert.match(await row.locator(".comparison").textContent(), /Previous [\d.]+ s/)
@@ -100,8 +149,7 @@ try {
     const priorWarm = priorCi.metrics.find(m => m.name === "warm")
     priorWarm.value = Math.min(priorWarm.value, priorWarm.target) / 2
     priorWarm.score = 100
-    const priorMean = priorCi.metrics.reduce((sum, m) => sum + m.score, 0) / priorCi.metrics.length
-    priorCi.score = priorMean === 100 ? 100 : Math.min(99, Math.round(priorMean))
+    rescoreGroup(priorCi)
     await compare(file(faster))
     await page.getByText(/1 regressed/).waitFor()
     await regressions.click()
@@ -115,10 +163,18 @@ try {
     for (const m of busy.report.categories[0].metrics) {
       m.value *= 2
       m.samples = m.samples.map(n => n * 2)
+      rescoreCost(m)
     }
+    rescoreGroup(busy.report.categories[0])
     await compare(file(busy))
     await measured.getByText(/uncertain/).waitFor()
     assert.equal(await measured.locator(".delta").getAttribute("data-band"), "same")
+    const original = data.report.categories[0]
+    if (original.score !== busy.report.categories[0].score &&
+        original.metrics.some((m, i) => m.unit === "ns" && m.score !== busy.report.categories[0].metrics[i].score)) {
+      assert.match(await flow.locator(".change").textContent(), /uncertain/)
+      assert.equal(await flow.locator(".change").getAttribute("data-band"), "same")
+    }
     const writes = page.locator('[data-key="transactions"]')
     if (!busy.report.categories[0].metrics.find(m => m.name === "transactions").variable)
       assert.equal(await writes.locator(".delta").getAttribute("data-band"), "good")
@@ -126,6 +182,23 @@ try {
     await fits()
     await regressions.click()
     assert.equal(await visible(), 0)
+    // Busy timings with identical scores cannot hide changes in transaction cost.
+    const countsOnly = structuredClone(data)
+    countsOnly.busy = true
+    const countsGroup = countsOnly.report.categories[0]
+    const cost = countsGroup.metrics.find(m => m.name === "transactions")
+    cost.value = cost.score > 50 ? cost.target * 4 : cost.target
+    cost.samples.fill(cost.value)
+    cost.variable = false
+    rescoreCost(cost)
+    rescoreGroup(countsGroup)
+    await compare(file(countsOnly))
+    await writes.getByText(/improved|regressed|uncertain/).waitFor()
+    if (!original.metrics.find(m => m.name === "transactions").variable) {
+      assert.equal(await flow.locator(".change").getAttribute("data-band"),
+        original.score > countsGroup.score ? "good" : "poor")
+      assert.doesNotMatch(await flow.locator(".change").textContent(), /uncertain/)
+    }
     const invalid = structuredClone(previous)
     invalid.report.categories[0].metrics[0].value *= 2
     await compare(file(invalid))
@@ -146,6 +219,7 @@ try {
     await page.getByText(/Hardware, fixtures or scoring differ/).waitFor()
     assert.equal(await page.getByText("Unchanged").count(), 0)
     await page.getByRole("button", { name: "Clear", exact: true }).click()
+    await page.locator("#all").click()
     await ci.click()
     assert.equal(await visible(), 3)
     await compare(path)
