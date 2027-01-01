@@ -223,13 +223,14 @@ export const panel = (
     transcript.items.flatMap((item) => item.kind === "error" && item.background === true ? [item.id] : [])
   )
   const last = rows.findLast((row) => !background.has(row.id))
-  const answer = transcript.items.findLast((item) => item.kind === "answer")
   // The latest turn's requests nobody took lead the summary, whatever its
   // answer says: the answer can be a sentence written before the request failed.
   // A steer sent during the turn, queued or delivered, is part of it rather than a new request.
   const turn = transcript.items.slice(
     transcript.items.findLastIndex((item) => item.kind === "user" && item.queued === undefined) + 1
   )
+  // Only the latest turn's own answer speaks for it. An earlier turn's answer keeps its row.
+  const answer = turn.findLast((item) => item.kind === "answer")
   const refused = refusedRequests(turn.flatMap((item) => item.kind === "cell" ? item.calls : []))
   // After recorded edits or commands, the latest turn's evidence leads instead of its answer, which can claim
   // checks nobody ran. Only that turn speaks: a later request starts its own turn, with evidence or without.

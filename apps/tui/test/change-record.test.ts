@@ -260,6 +260,7 @@ test("real checks and commands with uncertain syntax still decide checks", () =>
     const subject of [
       "git diff --check",
       "git diff --exit-code",
+      "git diff --no-index expected.txt actual.txt",
       "git status | grep math",
       "git status > status.txt",
       "git diff \"a;b\"",

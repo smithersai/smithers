@@ -158,6 +158,34 @@ it("keeps a delegation refused before a steer sent during its turn, until a new 
   expect(Summary.panel(answered).summary).not.toContain("Not delegated")
 })
 
+it("never summarizes a new request with the previous request's answer", () => {
+  let index = 0
+  const replay = (transcript: Transcript.Transcript, events: ReadonlyArray<unknown>) =>
+    (events as ReadonlyArray<Parameters<typeof Transcript.apply>[1]>).reduce(
+      (state, event) => Transcript.apply(state, event, index++),
+      transcript
+    )
+  const answer = (text: string) => ({
+    _tag: "resolved",
+    message: { role: "assistant", content: [{ type: "text", text }] }
+  })
+  const fixed = replay(Transcript.user(Transcript.empty, "Fix A"), [answer("Fixed A.")])
+  expect(Summary.panel(fixed).summary).toBe("Fixed A.")
+
+  // The new request's cell finished without edits or commands, and nothing has answered it yet.
+  const settled = replay(Transcript.user(fixed, "Check B"), [
+    { _tag: "cell-produced", cell: { language: "javascript", text: "const total = 1 + 1" } },
+    { _tag: "cell-settled", cell: "c", outcome: { _tag: "settled", transition: { _tag: "complete", output: "x" } } }
+  ])
+  const working = Summary.panel(settled)
+  expect(working.rows.at(-1)?.status).toBe("done")
+  expect(working.summary).not.toContain("Fixed A")
+  // The cell's own label leads, and the previous answer keeps its row.
+  expect(working.rows.map((row) => row.label)).toEqual(["Asked: Fix A", "Fixed A.", "Asked: Check B", working.summary])
+
+  expect(Summary.panel(replay(settled, [answer("B is correct.")])).summary).toBe("B is correct.")
+})
+
 it("supports hjkl and arrows, per-row expansion and independent diff toggles", () => {
   const rows = [...panel.rows, { ...panel.rows[0]!, id: "second" }]
   let state = Panels.initial()

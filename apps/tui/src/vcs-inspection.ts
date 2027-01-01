@@ -1,7 +1,7 @@
 /** Whether a shell command checked the work: one leaf predicate for worker cards and change records. */
 
 const showsState =
-  /^(?:git|jj)[ \t]+(?:status|st|diff|log|show|blame)\b(?!.*[ \t]--(?:check|exit-code|quiet)\b)(?:[ \t]+[A-Za-z0-9_./:@%+=,-]+)*[ \t]*$/
+  /^(?:git|jj)[ \t]+(?:status|st|diff|log|show|blame)\b(?!.*[ \t]--(?:check|exit-code|no-index|quiet)\b)(?:[ \t]+[A-Za-z0-9_./:@%+=,-]+)*[ \t]*$/
 /**
  * Omit only successful plain VCS inspections, optionally separated by known command boundaries;
  * a single trailing `;` just ends the last one.
