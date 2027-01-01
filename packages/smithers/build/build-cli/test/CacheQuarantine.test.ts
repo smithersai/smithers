@@ -392,7 +392,9 @@ describe("CacheQuarantine.remoteDelete", () => {
       expect(await cleanup(key)).toBe(false)
       expect(server.seen[0]!.url).toBe(`/ac/${key}?quarantine=1`)
       expect(server.seen[0]!.headers.authorization).toBeUndefined()
-      await expect(cleanup(key)).rejects.toThrow(`the cache refused the quarantine of ${key}: HTTP 501`)
+      const refused = cleanup(key)
+      await expect(refused).rejects.toThrow(`the cache refused the quarantine of ${key}: HTTP 501`)
+      await expect(refused).rejects.toMatchObject({ _tag: "smithers-build/QuarantineRefused", key, status: 501 })
     } finally {
       await server.close()
     }

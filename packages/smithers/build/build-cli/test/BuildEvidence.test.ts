@@ -389,7 +389,7 @@ describe("structured cache lookup emission at execution time", () => {
     expect(await Fs.readFile(NodePath.join(root, "dist", "a.txt"), "utf8")).toBe("built")
     // No cold compile cache is left behind.
     const scratch = await Fs.readdir(NodePath.join(root, ".flows", "tmp")).catch(() => [])
-    expect(scratch.filter((name) => name.startsWith("go-build-cold-"))).toEqual([])
+    expect(scratch.filter((name) => name.startsWith("cold-go-cache-"))).toEqual([])
   }, 120_000)
 
   it("fences a quarantined key on read before cleanup, and a delayed writer cannot resurrect it", async () => {

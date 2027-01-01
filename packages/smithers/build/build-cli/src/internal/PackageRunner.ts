@@ -1105,7 +1105,7 @@ const executeWith = (
      * write, removed when the execution ends. A warm execution shares the
      * owned one.
      */
-    const coldGoName = readCache ? undefined : `go-build-cold-${randomUUID()}`
+    const coldGoName = readCache ? undefined : `cold-go-cache-${randomUUID()}`
     const coldGoCaches = new Set<string>()
     const coldGoCache = (workspaceRoot: string): string | undefined => {
       if (coldGoName === undefined) return undefined

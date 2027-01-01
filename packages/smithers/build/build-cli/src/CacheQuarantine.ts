@@ -410,6 +410,12 @@ export const removeLocalEntry = (cacheRoot: string) => async (key: string): Prom
   }
 }
 
+class QuarantineRefused extends Data.TaggedError("smithers-build/QuarantineRefused")<{
+  readonly key: string
+  readonly status: number
+  readonly message: string
+}> {}
+
 /**
  * The fenced remote delete a quarantine cleans a shared entry up with:
  * `DELETE /ac/{key}?recordedRunId=...&recordedEventSeq=...&quarantine=1`.
@@ -444,7 +450,11 @@ async (key: string): Promise<boolean> => {
   })
   const body = await response.text()
   if (response.status !== 200) {
-    throw new Error(`the cache refused the quarantine of ${key}: HTTP ${response.status}`)
+    throw new QuarantineRefused({
+      key,
+      status: response.status,
+      message: `the cache refused the quarantine of ${key}: HTTP ${response.status}`
+    })
   }
   return (JSON.parse(body) as { readonly deleted?: unknown }).deleted === true
 }
