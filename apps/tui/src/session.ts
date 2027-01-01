@@ -34,6 +34,7 @@ import { homedir, uptime } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type * as Activity from "./activity.ts"
+import * as Change from "./change-record.ts"
 import type * as Changes from "./changes.ts"
 import type * as Context from "./context.ts"
 import * as Debug from "./debug.ts"
@@ -155,7 +156,14 @@ export type Record =
    * A `!cmd` launched: its row's place, time and turn, with no command or output.
    * The `shell` record naming `id` settles it; a launch with none lost its process.
    */
-  | { readonly type: "shell-start"; readonly at: number; readonly id: string; readonly excluded: boolean }
+  | {
+    readonly type: "shell-start"
+    readonly at: number
+    readonly id: string
+    readonly excluded: boolean
+    /** `Change.commandName` of an included command, shown only while no result settles it; never its arguments. */
+    readonly label?: string
+  }
   | {
     readonly type: "shell"
     readonly at: number
@@ -298,6 +306,14 @@ const view = (panel: Panels.Panel): Panels.Panel => ({
   })
 })
 
+/**
+ * The name a launch may show, cut to a familiar check or program name whoever supplied it. Applied when a
+ * launch is written and again when it is read, so neither a caller nor an edited file can put other text there.
+ * An excluded launch, one with no label and one whose label is not text have none.
+ */
+const launchLabel = (record: Extract<Record, { readonly type: "shell-start" }>): string | undefined =>
+  record.excluded === false && typeof record.label === "string" ? Change.commandName(record.label) : undefined
+
 type Contributed = Extract<Record, { readonly type: "contribution" }>
 
 /**
@@ -344,6 +360,7 @@ const contributed = (record: Contributed): Contributed => {
  * runnable (`rowAction`, `contributed`); every other action keeps its bytes.
  * `session`, `undo` and `shell-start` hold ids and paths, which a rule could
  * mistake for a key (`~/sk-demo-project`); a `shell` result keeps its `id` too.
+ * A `shell-start` label is cut to a check name (`launchLabel`).
  */
 const line = (record: Record): string => {
   switch (record.type) {
@@ -354,8 +371,13 @@ const line = (record: Record): string => {
     }
     case "session":
     case "undo":
-    case "shell-start":
       return JSON.stringify(record) + "\n"
+    case "shell-start": {
+      // Written field by field, so no command or output can ride along; the id stays exact for pairing.
+      const { at, excluded, id, type } = record
+      const label = launchLabel(record)
+      return JSON.stringify({ type, at, id, excluded, ...(label === undefined ? {} : { label }) }) + "\n"
+    }
     case "shell": {
       // The id pairs a result with its launch: no rule may rewrite one side of the pair.
       const { id, ...rest } = record
@@ -1130,7 +1152,8 @@ export const restore = (records: ReadonlyArray<Record>): {
         break
       case "shell-start":
         launches.set(record.id, Transcript.nextId(transcript))
-        transcript = Transcript.shellStart(transcript, "", record.excluded, record.at)
+        // A display name only: a result replaces it with its own command, and it is never a prompt or context.
+        transcript = Transcript.shellStart(transcript, launchLabel(record) ?? "", record.excluded, record.at)
         break
       case "shell": {
         // One naming a launch it cannot settle is neither shown nor told: placed at its completion, it would

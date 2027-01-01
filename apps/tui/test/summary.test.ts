@@ -53,6 +53,98 @@ test.each(
   expect(result.rows[0]!.details[0]).toEqual({ kind: "code", code: command, language: "bash" })
 })
 
+type AgentCall = Omit<Transcript.Call, "startedAt">
+const agentCommand = "npm test --customer ACME-42"
+const agentCell = (
+  status: Transcript.CellStatus,
+  calls: ReadonlyArray<AgentCall>,
+  error?: string
+): Transcript.Transcript => ({
+  ...Transcript.empty,
+  items: [{
+    kind: "cell",
+    id: "0",
+    index: 1,
+    prose: "",
+    source: "",
+    status,
+    calls: calls.map((call) => ({ ...call, startedAt: 0 })),
+    printed: "",
+    startedAt: 0,
+    ...(error === undefined ? {} : { error })
+  }]
+})
+
+test.each(["bash", "test", "shell_command"])(
+  "an unfinished agent %s call keeps its arguments in its row and out of the header",
+  (flow) => {
+    const line = `Running ${flow}: ${agentCommand}`
+    const running = Summary.panel(agentCell("running", [{ flow, subject: agentCommand, status: "running" }]))
+    expect(running.summary).toBe(`Running ${flow}: npm test …`)
+    expect(running.rows).toEqual([{
+      id: "0",
+      label: line,
+      status: "running",
+      details: [{ kind: "text", text: line }]
+    }])
+    const stopped = Summary.panel(agentCell("stopped", [{ flow, subject: agentCommand, status: "stopped" }]))
+    expect(stopped.summary).toBe(`Stopped ${flow}: npm test …`)
+    expect(stopped.rows).toEqual([{
+      id: "0",
+      label: `Stopped ${flow}: ${agentCommand}`,
+      status: "cancelled",
+      details: [{ kind: "text", text: `Stopped ${flow}: ${agentCommand}` }]
+    }])
+  }
+)
+
+test.each(["bash", "test", "shell_command"])(
+  "a failed agent %s call keeps an error that quotes its arguments out of the header",
+  (flow) => {
+    const error = `Command failed: ${agentCommand}`
+    const call: AgentCall = { flow, subject: agentCommand, status: "failed", message: "No such customer" }
+    const result = Summary.panel(agentCell("failed", [call], error))
+    expect(result.summary).toBe(`failed: Failed to call ${flow}: npm test …`)
+    expect(result.rows).toEqual([{
+      id: "0",
+      label: error,
+      status: "failed",
+      details: [
+        { kind: "text", text: `Failed to call ${flow}: ${agentCommand}\nNo such customer` },
+        { kind: "text", text: error }
+      ]
+    }])
+  }
+)
+
+test("a mixed cell's header names its commands and keeps its other calls", () => {
+  const read: AgentCall = { flow: "read", subject: "src/a.ts", status: "ok" }
+  const running: AgentCall = { flow: "bash", subject: agentCommand, status: "running" }
+  expect(Summary.panel(agentCell("running", [read, running])).summary)
+    .toBe("Read src/a.ts; Running bash: npm test …")
+  // The line is cut before an emoji that straddles its limit, never through it.
+  const long: AgentCall = { ...read, subject: `${"x".repeat(213)}😀` }
+  expect(Summary.panel(agentCell("running", [long, running])).summary).toBe(`Read ${"x".repeat(213)}…`)
+})
+
+test("a failed mixed cell leads with what failed, and only a cell without commands leads with its error", () => {
+  const edit = (path: string): AgentCall => ({
+    flow: "edit",
+    subject: path,
+    status: "ok",
+    change: { path, removed: "old\n", added: "new\n" }
+  })
+  const ran = (exit: number): AgentCall => ({ flow: "bash", subject: agentCommand, status: "ok", exit })
+  const error = `${agentCommand} did not pass`
+  expect(Summary.panel(agentCell("failed", [edit("a.ts"), edit("b.ts"), ran(1)], error)).summary)
+    .toBe("failed: Ran npm test … (exit 1); Updated a.ts")
+  expect(Summary.panel(agentCell("failed", [ran(0)], "ACME-42 is not defined")).summary)
+    .toBe("failed: The cell failed. Ran npm test …")
+  const unread: AgentCall = { flow: "read", subject: "a.ts", status: "failed" }
+  expect(Summary.panel(agentCell("failed", [unread], "Could not read a.ts. More detail.")).summary)
+    .toBe("failed: Could not read a.ts.")
+})
+
 test("a live shell remains running with its accumulated output", () => {
   const transcript = Transcript.shellOutput(Transcript.shellStart(Transcript.empty, "check", true), "0", "started\n")
   expect(Summary.panel(transcript)).toEqual({

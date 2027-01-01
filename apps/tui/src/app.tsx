@@ -27,6 +27,7 @@ import * as Approvals from "./approvals.ts"
 import * as Asks from "./asks.ts"
 import * as Budget from "./budget.ts"
 import * as Catalog from "./catalog.ts"
+import * as Change from "./change-record.ts"
 import * as Clipboard from "./clipboard.ts"
 import * as Composer from "./composer.ts"
 import * as Context from "./context.ts"
@@ -1424,9 +1425,16 @@ export function App(props: AppProps) {
     const at = Date.now()
     // Saved before it runs, with no command or output. Its result names `launch` in the same file,
     // so a restore keeps this row where it is now: at its launch time, in its turn.
+    // An included command also saves its check name, which the row shows if no result is ever recorded.
     const journal = writer.current
     const launch = crypto.randomUUID()
-    journal.append({ type: "shell-start", at, id: launch, excluded })
+    journal.append({
+      type: "shell-start",
+      at,
+      id: launch,
+      excluded,
+      ...(excluded ? {} : { label: Change.commandName(command) })
+    })
     setTranscript((current) => {
       id = Transcript.nextId(current)
       return Transcript.shellStart(current, command, excluded, at)

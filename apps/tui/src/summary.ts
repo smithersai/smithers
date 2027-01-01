@@ -4,6 +4,7 @@ import type * as Panels from "./panels.ts"
 import * as Runtime from "./runtime.ts"
 import * as Transcript from "./transcript.ts"
 import * as Undo from "./undo.ts"
+import * as Inspection from "./vcs-inspection.ts"
 
 /** At most `end` UTF-16 units of `text`, never half a surrogate pair. */
 const head = (text: string, end: number): string =>
@@ -46,36 +47,47 @@ const refusedRequests = (cells: ReadonlyArray<Transcript.Call>): ReadonlyArray<T
       later.flow === call.flow && later.subject === call.subject && later.status === "ok"
     )
   )
-const callLabel = (call: Transcript.Call): string => {
+/** A call in one line. `named` gives a command its sanitized name, so its arguments stay in its row and details. */
+const callLabel = (call: Transcript.Call, named = false): string => {
   const refused = refusedRequest(call)
   if (refused !== undefined) return refused
+  const subject = named && Inspection.runsCommand(call.flow)
+    ? Change.commandName(call.subject)
+    : sentence(call.subject)
   if (call.status === "failed") {
     const failure = call.verb?.failure ?? `failed to call ${call.flow}`
-    return `${failure.charAt(0).toUpperCase()}${failure.slice(1)}: ${sentence(call.subject)}`
+    return `${failure.charAt(0).toUpperCase()}${failure.slice(1)}: ${subject}`
   }
-  if (call.status === "running" || call.status === "stopped") {
-    return `${call.verb?.pending ?? `Running ${call.flow}`}: ${sentence(call.subject)}`
+  if (call.status === "stopped") return `Stopped ${call.flow}: ${subject}`
+  if (call.status === "running") {
+    return `${call.verb?.pending ?? `Running ${call.flow}`}: ${subject}`
   }
   if (call.flow === "bash") {
     const exit = Change.confirmed(call.exit) && call.exit !== 0 ? ` (exit ${call.exit})` : ""
-    return `Ran ${sentence(call.subject)}${exit}`
+    return `Ran ${subject}${exit}`
   }
-  return `${verbs[call.flow] ?? call.verb?.success ?? `Called ${call.flow}`} ${sentence(call.subject)}`.trim()
+  return `${verbs[call.flow] ?? call.verb?.success ?? `Called ${call.flow}`} ${subject}`.trim()
 }
-const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => {
-  if (cell.status === "rejected") return `Rejected: ${cell.error ?? "cell"}`
-  if (cell.status === "failed") return sentence(cell.error ?? "The cell failed.")
+/**
+ * A cell in one line. `named` is for the heading of a cell that ran commands: it uses their sanitized names and never
+ * the cell's error, which can quote their arguments.
+ */
+const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>, named = false): string => {
+  if (cell.status === "rejected") return `Rejected: ${named ? "cell" : cell.error ?? "cell"}`
+  if (cell.status === "failed" && !named) return sentence(cell.error ?? "The cell failed.")
   if (cell.calls.length > 0) {
     const changed = cell.calls.filter((call) =>
       (call.patches?.length ?? 0) > 0 || Change.requestedChange(call) !== undefined
     )
     const failed = cell.calls.filter((call) => call.status === "failed" || (call.exit ?? 0) !== 0)
-    const important = [...new Set([...changed, ...failed])]
+    // A failed cell gets here only for its heading, which leads with the calls that failed.
+    const important = [...new Set(cell.status === "failed" ? [...failed, ...changed] : [...changed, ...failed])]
     const chosen = important.length > 0 ? important : cell.calls
     if (chosen.every((call) => call.flow === "read" && call.status === "ok") && chosen.length > 2) {
       return `Read ${chosen.length} files`
     }
-    return clip(chosen.slice(0, 2).map(callLabel).join("; "), 220)
+    const label = chosen.slice(0, 2).map((call) => callLabel(call, named)).join("; ")
+    return clip(cell.status === "failed" && failed.length === 0 ? `The cell failed. ${label}` : label, 220)
   }
   if (cell.prose.trim() !== "") return sentence(cell.prose)
   if (cell.status === "writing") return "Preparing the next step"
@@ -92,18 +104,23 @@ const recorded = (turn: Change.Turn, earlier?: Parameters<typeof Change.headline
 const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
 /**
  * A `!cmd`'s line under the given name. A stopped command has no confirmed exit, whatever code it reported, nor has
- * one without a code from 0 to 255.
+ * one without a code from 0 to 255. A lost launch with no saved name says only what is known.
  */
 const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: string): string => {
+  if (name === "" && item.result?.cancelled === true) return "Shell stopped · effects unknown"
   const code = item.result?.exitCode
   const ending = item.result?.cancelled ? " (stopped)" : Change.confirmed(code) ? ` (exit ${code})` : ""
   return clip(`Ran ${name}${ending}`, 240)
 }
 /**
  * The header's words for the last row. A `!cmd` leads by its sanitized name, so its arguments stay in its row, and a
- * confirmed nonzero exit is history rather than a standing failure.
+ * confirmed nonzero exit is history rather than a standing failure. An agent's commands lead by the same names.
  */
 const heading = (row: Panels.Row, item: Transcript.Item | undefined): string => {
+  if (item?.kind === "cell" && item.calls.some((call) => Inspection.runsCommand(call.flow))) {
+    const label = cellLabel(item, true)
+    return Undo.undone([item]) ? clip(`Undone: ${label}`, 240) : label
+  }
   if (item?.kind !== "shell") return row.label
   const label = shellLabel(item, Change.commandName(item.command))
   return row.status === "failed" && Change.confirmed(item.result?.exitCode)

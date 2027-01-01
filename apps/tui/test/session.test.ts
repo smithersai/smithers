@@ -23,6 +23,7 @@ import * as Dispatch from "../src/key-dispatch.ts"
 import * as Panels from "../src/panels.ts"
 import * as Session from "../src/session.ts"
 import * as Shell from "../src/shell.ts"
+import * as Summary from "../src/summary.ts"
 
 let previousSessionDirectory: string | undefined
 beforeEach(() => {
@@ -1028,6 +1029,65 @@ describe("a shell command's launch", () => {
     ])
     expect(restored.entries).toEqual([{ kind: "exchange", user: "fix add", answer: "fixed" }])
     expect(restored.queued).toEqual([])
+  })
+
+  it("names a lost launch by its check name alone, and leaves excluded and older launches unnamed", () => {
+    const writer = Session.create("/work/shell")
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    // The write boundary cuts an untrusted label down and keeps an id that looks like a key.
+    writer.append({
+      type: "shell-start",
+      at: 2,
+      id: "sk-demo-launch",
+      excluded: false,
+      label: "npm test -- --token=hunter2"
+    })
+    writer.append({ type: "shell-start", at: 3, id: "script", excluded: false, label: "KEY=hunter2 ./deploy.sh" })
+    writer.append({ type: "shell-start", at: 4, id: "hidden", excluded: true, label: "npm run lint" })
+    writer.append({ type: "shell-start", at: 5, id: "older", excluded: false })
+    const saved = readFileSync(writer.file, "utf8")
+    expect(saved).not.toMatch(/hunter2|token|deploy|lint/)
+    expect(saved.trimEnd().split("\n").slice(2).map((line) => JSON.parse(line))).toEqual([
+      { type: "shell-start", at: 2, id: "sk-demo-launch", excluded: false, label: "npm test …" },
+      { type: "shell-start", at: 3, id: "script", excluded: false, label: "shell script" },
+      { type: "shell-start", at: 4, id: "hidden", excluded: true },
+      { type: "shell-start", at: 5, id: "older", excluded: false }
+    ])
+    const restored = Session.restore(Session.load(writer.file))
+    const shells = restored.transcript.items.filter((item) => item.kind === "shell")
+    expect(shells.map((item) => item.command)).toEqual(["npm test …", "shell script", "", ""])
+    for (const item of shells) expect(item.result).toMatchObject({ output: "", exitCode: null, cancelled: true })
+    expect(Summary.panel(restored.transcript).rows.slice(1).map((row) => [row.label, row.status])).toEqual([
+      ["Ran npm test … (stopped)", "cancelled"],
+      ["Ran shell script (stopped)", "cancelled"],
+      ["Shell stopped · effects unknown", "cancelled"],
+      ["Shell stopped · effects unknown", "cancelled"]
+    ])
+    // The name is display only: nothing is told to the agent, queued or offered as a prompt.
+    expect(restored.entries).toEqual([])
+    expect(restored.prompts).toEqual(["fix add"])
+    expect(restored.queued).toEqual([])
+  })
+
+  it("never replays a damaged label, and shows a settled launch by its result's command", () => {
+    const writer = Session.create("/work/shell")
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    const damaged = [
+      { type: "shell-start", at: 2, id: "text", excluded: false, label: "curl -H hunter2" },
+      { type: "shell-start", at: 3, id: "shape", excluded: false, label: { text: "hunter2" } },
+      { type: "shell-start", at: 4, id: "hidden", excluded: true, label: "npm test" }
+    ]
+    appendFileSync(writer.file, damaged.map((record) => `${JSON.stringify(record)}\n`).join(""))
+    const passed = { command: "npm test -- add", output: "12 passed", exitCode: 0, cancelled: false }
+    writer.append({ type: "shell-start", at: 5, id: "passed", excluded: false, label: "npm test …" })
+    writer.append({ type: "shell", at: 6, id: "passed", excluded: false, result: passed })
+    const restored = Session.restore(Session.load(writer.file))
+    const shells = restored.transcript.items.filter((item) => item.kind === "shell")
+    expect(shells.map((item) => item.command)).toEqual(["shell script", "", "", "npm test -- add"])
+    expect(shells.at(-1)).toMatchObject({ at: 5, output: "12 passed", result: passed })
+    expect(JSON.stringify(restored.transcript)).not.toContain("hunter2")
+    expect(restored.entries).toEqual([{ kind: "shell", text: Shell.contextText(passed) }])
+    expect(restored.prompts).toEqual(["fix add", "!npm test -- add"])
   })
 
   it("never tells or settles a result that names no open launch or differs from it, and leaves its launch stopped", () => {
