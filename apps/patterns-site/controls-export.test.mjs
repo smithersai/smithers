@@ -55,17 +55,38 @@ const pause = (ms, signal) => new Promise((resolve, reject) => {
 })
 
 test("exported Map keeps order, bounds concurrency and refuses an oversized list", { concurrency: true }, async () => {
-  const { run } = await compile(flowOf(block("map", "Each", { limit: "4", concurrency: "2", lists: [[agent("Work")]] })))
+  const { run, source } = await compile(flowOf(block("map", "Each", { limit: "4", concurrency: "2", lists: [[agent("Work")]] })))
+  // Hold a until b finishes, even if b reaches the action first.
+  const aStarted = Promise.withResolvers(), bFinished = Promise.withResolvers()
+  const finished = []
   let active = 0, peak = 0
-  const act = async (_, { state }) => {
+  const act = async (_, { state: { value } }) => {
     peak = Math.max(peak, ++active)
-    await new Promise(resolve => setTimeout(resolve, state.value === "a" ? 30 : 5))
+    if (value === "a") {
+      aStarted.resolve()
+      await bFinished.promise
+    } else if (value === "b") await aStarted.promise
+    finished.push(value)
     active--
-    return state.value.toUpperCase()
+    if (value === "b") bFinished.resolve()
+    return value.toUpperCase()
   }
-  assert.deepEqual(JSON.parse((await run("a\nb\nc", act)).output), ["A", "B", "C"])
+  const stalled = Promise.withResolvers()
+  const timer = setTimeout(() => stalled.reject(new Error("Map workers did not overlap")), 10000)
+  try {
+    const { output } = await Promise.race([run("a\nb\nc", act), stalled.promise])
+    assert.deepEqual(JSON.parse(output), ["A", "B", "C"])
+  } finally {
+    clearTimeout(timer)
+    aStarted.resolve()
+    bFinished.resolve()
+  }
   assert.equal(peak, 2)
+  // An extra worker could start too late to show up in the observed peak.
+  assert.equal(source.match(/\bworker\d+:/g)?.length, 2, "export exactly two Map workers")
+  assert.deepEqual(finished, ["b", "a", "c"])
   assert.deepEqual(await run("1\n2\n3\n4\n5", act), { error: "Supply 1 to 4 items." })
+  assert.equal(finished.length, 3)
 })
 
 test("exported Race and Quorum accept successes, name paths and fail when too few remain", async () => {
