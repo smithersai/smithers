@@ -74,7 +74,9 @@ your bytes is an edit nobody inspected.
 `oldString` must occur exactly once. When it occurs more than once, the call
 fails with `invalid_input` naming every line the anchor sits on, so you can widen
 it without re-reading the file. Pass `replaceAll: true` to change all of them on
-purpose.
+purpose. Matches are consumed from left to right without overlap. Replacing
+`"aa"` in `"aaa"` changes only the first two characters. The result counts every
+replacement and shows the first changed region.
 
 When it occurs nowhere, the call fails with `no_match`, and the message carries
 the file's **actual** bytes at the nearest region, with that region's line range:

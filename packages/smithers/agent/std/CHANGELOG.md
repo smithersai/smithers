@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- `edit` with `replaceAll` now handles large match counts without exceeding the JavaScript argument limit.
+
 - A refused line edit reports mismatched line counts when no unique exact range exists for `expect`.
 
 - A rejected line edit now explains that callers must omit `replaceAll` even when its value is `false`.

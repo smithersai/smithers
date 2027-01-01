@@ -311,12 +311,17 @@ export const run = Effect.fn("Edit.run")(function*(
         })
     })
 
-    const targets: Array<{ readonly start: number; readonly end: number }> = []
+    let start: number
+    let replacements = 1
     let replacement = input.newString
+    let replaced: string
     if (input.oldString !== undefined) {
-      const located = Match.locate(content, input.oldString)
-      if (located.length === 0) return yield* Effect.fail(miss(input.path, content, input.oldString, "oldString"))
-      if (located.length > 1 && input.replaceAll !== true) {
+      // Split on the literal anchor. Three parts suffice to detect ambiguity.
+      const all = input.replaceAll === true
+      const parts = content.split(input.oldString, all ? undefined : 3)
+      if (parts.length === 1) return yield* Effect.fail(miss(input.path, content, input.oldString, "oldString"))
+      if (parts.length > 2 && !all) {
+        const located = Match.locate(content, input.oldString)
         const at = located.map((span) => span.startLine).join(", ")
         return yield* Effect.fail(
           invalid(
@@ -325,7 +330,9 @@ export const run = Effect.fn("Edit.run")(function*(
           )
         )
       }
-      targets.push(...(input.replaceAll === true ? located : [located[0]!]))
+      start = parts[0]!.length
+      replacements = parts.length - 1
+      replaced = parts.join(replacement)
     } else {
       const span = lineSpan(input.path, content, input.startLine!, input.endLine!)
       if (span instanceof StdError.StdError) return yield* Effect.fail(span)
@@ -340,17 +347,10 @@ export const run = Effect.fn("Edit.run")(function*(
           })
         )
       }
-      targets.push(span)
+      start = span.start
       if (span.carriageReturns) replacement = withCarriageReturns(input.newString)
+      replaced = content.slice(0, start) + replacement + content.slice(span.end)
     }
-
-    let replaced = ""
-    let cursor = 0
-    for (const span of targets) {
-      replaced += content.slice(cursor, span.start) + replacement
-      cursor = span.end
-    }
-    replaced += content.slice(cursor)
     const written = byteOrderMark(bytes) + replaced
     const writeFailure = (error: PlatformError.PlatformError): StdError.StdError =>
       error.reason.method === "chmod"
@@ -378,11 +378,10 @@ export const run = Effect.fn("Edit.run")(function*(
     // Synced under the file lock, so a later edit's text never reaches the
     // server before this one's.
     const server = yield* Diagnostics.sync(input.path, replaced)
-    const first = targets[0]!
-    const applied = Match.hunk(replaced, first.start, first.start + replacement.length)
+    const applied = Match.hunk(replaced, start, start + replacement.length)
     const output: typeof Output.Type = {
       path: input.path,
-      replacements: targets.length,
+      replacements,
       startLine: applied.startLine,
       endLine: applied.endLine,
       hunk: applied.text

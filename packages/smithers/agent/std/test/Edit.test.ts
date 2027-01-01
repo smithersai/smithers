@@ -138,6 +138,27 @@ describe("Edit anchoring", () => {
     expect(content).toBe("x = 2\nx = 2\n")
   })
 
+  it("replaces more matches than a function call can take as arguments", async () => {
+    const count = 150_000
+    const { content, result } = await editThenRead(
+      { "/many": "before\n" + "ab".repeat(count) + "\nafter\n" },
+      { path: "/many", oldString: "ab", newString: "x", replaceAll: true }
+    )
+    expect(result.replacements).toBe(count)
+    expect(content).toBe("before\n" + "x".repeat(count) + "\nafter\n")
+    expect(result.startLine).toBe(1)
+    expect(result.endLine).toBe(3)
+  })
+
+  it("keeps replacement metacharacters literal and returns the first changed hunk", async () => {
+    const { content, result } = await editThenRead(
+      { "/f": "a\nb\nc\nxx\nd\ne\nf\nxx\n" },
+      { path: "/f", oldString: "xx", newString: "$&\n$$", replaceAll: true }
+    )
+    expect(content).toBe("a\nb\nc\n$&\n$$\nd\ne\nf\n$&\n$$\n")
+    expect(result).toMatchObject({ replacements: 2, startLine: 2, endLine: 7, hunk: "b\nc\n$&\n$$\nd\ne" })
+  })
+
   // A self-overlapping anchor is the case that separates "find every occurrence"
   // from "find every occurrence a replacement can consume". Scanning forward one
   // character at a time reports "aa" twice in "aaa", and splicing both spans
