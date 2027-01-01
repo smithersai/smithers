@@ -1058,15 +1058,48 @@ describe("a shell command's launch", () => {
     expect(shells.map((item) => item.command)).toEqual(["npm test …", "shell script", "", ""])
     for (const item of shells) expect(item.result).toMatchObject({ output: "", exitCode: null, cancelled: true })
     expect(Summary.panel(restored.transcript).rows.slice(1).map((row) => [row.label, row.status])).toEqual([
-      ["Ran npm test … (stopped)", "cancelled"],
-      ["Ran shell script (stopped)", "cancelled"],
-      ["Shell stopped · effects unknown", "cancelled"],
-      ["Shell stopped · effects unknown", "cancelled"]
+      ["Launch recorded · outcome unknown: npm test …", "cancelled"],
+      ["Launch recorded · outcome unknown: shell script", "cancelled"],
+      ["Launch recorded · outcome unknown", "cancelled"],
+      ["Launch recorded · outcome unknown", "cancelled"]
     ])
     // The name is display only: nothing is told to the agent, queued or offered as a prompt.
     expect(restored.entries).toEqual([])
     expect(restored.prompts).toEqual(["fix add"])
     expect(restored.queued).toEqual([])
+  })
+
+  it.each(
+    [
+      ["npm test -- --token=hunter2", false, "Launch recorded · outcome unknown: npm test …"],
+      [undefined, false, "Launch recorded · outcome unknown"],
+      ["npm run lint", true, "Launch recorded · outcome unknown"]
+    ] as const
+  )("never claims a lost launch ran or stopped: label=%s excluded=%s", (label, excluded, expected) => {
+    const writer = Session.create("/work/shell")
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    writer.append({
+      type: "shell-start",
+      at: 2,
+      id: "lost",
+      excluded,
+      ...(label === undefined ? {} : { label })
+    })
+    const panel = Summary.panel(Session.restore(Session.load(writer.file)).transcript)
+    expect(panel.rows.at(-1)).toMatchObject({ label: expected, status: "cancelled" })
+    expect(panel.summary).toBe(expected)
+    expect(JSON.stringify(panel)).not.toMatch(/hunter2|token|lint/)
+  })
+
+  it("still says a launch settled by a cancelled result ran and stopped", () => {
+    const writer = Session.create("/work/shell")
+    const cancelled = { command: "npm test -- add", output: "", exitCode: null, cancelled: true }
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    writer.append({ type: "shell-start", at: 2, id: "stopped", excluded: false, label: "npm test …" })
+    writer.append({ type: "shell", at: 3, id: "stopped", excluded: false, result: cancelled })
+    const panel = Summary.panel(Session.restore(Session.load(writer.file)).transcript)
+    expect(panel.rows.at(-1)).toMatchObject({ label: "Ran npm test -- add (stopped)", status: "cancelled" })
+    expect(panel.summary).toBe("Ran npm test … (stopped)")
   })
 
   it("never replays a damaged label, and shows a settled launch by its result's command", () => {

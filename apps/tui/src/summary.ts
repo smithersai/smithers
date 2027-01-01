@@ -104,9 +104,13 @@ const recorded = (turn: Change.Turn, earlier?: Parameters<typeof Change.headline
 const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
 /**
  * A `!cmd`'s line under the given name. A stopped command has no confirmed exit, whatever code it reported, nor has
- * one without a code from 0 to 255. A lost launch with no saved name says only what is known.
+ * one without a code from 0 to 255. A launch that saved no result may never have run, so its
+ * line claims neither.
  */
 const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: string): string => {
+  if (item.unconfirmed === true) {
+    return clip(`Launch recorded · outcome unknown${item.command === "" ? "" : `: ${name}`}`, 240)
+  }
   if (name === "" && item.result?.cancelled === true) return "Shell stopped · effects unknown"
   const code = item.result?.exitCode
   const ending = item.result?.cancelled ? " (stopped)" : Change.confirmed(code) ? ` (exit ${code})` : ""

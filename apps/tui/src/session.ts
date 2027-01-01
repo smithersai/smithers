@@ -1157,7 +1157,7 @@ export const restore = (records: ReadonlyArray<Record>): {
         break
       case "shell": {
         // One naming a launch it cannot settle is neither shown nor told: placed at its completion, it would
-        // read as covering edits its launch may precede. That launch's row, if any, reads stopped.
+        // read as covering edits its launch may precede. That launch's row, if any, reads unconfirmed.
         if (refused.has(record)) break
         // A result settles the row its launch placed, so the row keeps its launch time and turn.
         const started = record.id === undefined ? undefined : launches.get(record.id)
@@ -1207,11 +1207,12 @@ export const restore = (records: ReadonlyArray<Record>): {
         break
     }
   }
-  // A launch with no result lost its process: it reads stopped with no exit, never as running, and nothing reruns it.
+  // A launch with no result lost its process, perhaps before its command ran: its outcome reads unknown, never as
+  // running, and nothing reruns it.
   for (const item of transcript.items) {
     if (item.kind !== "shell" || item.result !== undefined) continue
     const stopped: Shell.Result = { command: item.command, output: "", exitCode: null, cancelled: true }
-    transcript = Transcript.shellDone(transcript, item.id, stopped)
+    transcript = Transcript.shellUnconfirmed(transcript, item.id, stopped)
   }
   return {
     transcript,

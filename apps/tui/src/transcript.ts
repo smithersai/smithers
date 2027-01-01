@@ -67,6 +67,8 @@ export type Item =
       readonly excluded: boolean
       readonly output: string
       readonly result?: Shell.Result
+      /** Restored from a launch that saved no result, so nothing confirms the command ran. Never journaled. */
+      readonly unconfirmed?: true
     }
     | {
       readonly kind: "cell"
@@ -290,6 +292,10 @@ export const shellOutput = (transcript: Transcript, id: string, text: string): T
 
 export const shellDone = (transcript: Transcript, id: string, result: Shell.Result): Transcript =>
   updateItem(transcript, id, "shell", (item) => ({ ...item, output: result.output, result }))
+
+/** Settles a launch that saved no result, marked because nothing confirms its command ran. */
+export const shellUnconfirmed = (transcript: Transcript, id: string, result: Shell.Result): Transcript =>
+  updateItem(transcript, id, "shell", (item) => ({ ...item, output: result.output, result, unconfirmed: true }))
 
 /** A finished shell command, as a session file stores it. */
 export const shell = (transcript: Transcript, result: Shell.Result, excluded: boolean, at?: number): Transcript => {
