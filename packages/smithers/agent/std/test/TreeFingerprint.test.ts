@@ -8,7 +8,7 @@
  * test of the string.
  */
 import * as Effect from "effect/Effect"
-import { spawn, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import {
   accessSync,
   constants,
@@ -23,7 +23,7 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { basename, delimiter, dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as TreeFingerprint from "../src/TreeFingerprint.ts"
 import * as WorkspaceLists from "../src/TreeFingerprint.ts"
@@ -135,12 +135,39 @@ const hostCanBound = spawnSync("sh", ["-c", "command -v timeout >/dev/null 2>&1"
 /** The nonce every case here frames its trailer with, as `bash` frames each call with its own. */
 const nonce = "0123456789abcdef"
 
-/** Runs `program` under `around` in `cwd`, the way `bash` runs a containerised command. */
+/** Whether this host's POSIX tools are MSYS's, as Git for Windows ships them, rather than its own. */
+const windows = process.platform === "win32"
+
+/**
+ * The shell a container's `/bin/sh` stands for, as a file this host can start.
+ * On Windows it is the MSYS program itself: the `sh.exe` Git puts on PATH can
+ * be a launcher that adds its own directories to the PATH a case chose.
+ */
+const systemShell = windows
+  ? execFileSync("sh", ["-c", "cygpath -aw /usr/bin/sh.exe"], { encoding: "utf8" }).trimEnd()
+  : "/bin/sh"
+
+/**
+ * `args` as Node must be given them for a shell to receive them unchanged.
+ * An MSYS program splits its own command line, where a bare `'` or `*` is
+ * syntax, and Node leaves both bare. Inside double quotes only `"` and `\`
+ * need escaping.
+ */
+const shellArguments = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
+  windows ? args.map((arg) => `"${arg.replace(/["\\]/g, "\\$&")}"`) : args
+
+/** What keeps Node from quoting {@link shellArguments} a second time. */
+const shellOptions = windows ? { argv0: "sh", windowsVerbatimArguments: true } : {}
+
+/** Shell text that prints the program process `pid` runs. MSYS `ps` has no `-o`; its `/proc` has the name. */
+const programOf = (pid: string): string => windows ? `cat "/proc/${pid}/exename"` : `ps -o comm= -p "${pid}"`
+
 /** Shell text that signals its parent only when the parent's program is one of `names`, and otherwise says who it is. */
 const killParent = (names: string, signal: string): string =>
-  `p=$PPID; c=$(ps -o comm= -p "$p"); case "\${c##*/}" in ${names}) kill -${signal} "$p";; ` +
+  `p=$PPID; c=$(${programOf("$p")}); case "\${c##*/}" in ${names}) kill -${signal} "$p";; ` +
   `*) echo "the parent $p is \${c:-gone}, not ${names}: nothing is killed" >&2; exit 97;; esac`
 
+/** Runs `program` under `around` in `cwd`, the way `bash` runs a containerised command. */
 const bracketed = (
   cwd: string,
   program: ReadonlyArray<string>,
@@ -148,15 +175,19 @@ const bracketed = (
   options: { readonly shell?: string; readonly deadline?: number; readonly path?: string } = {}
 ) => {
   const result = spawnSync(
-    options.shell ?? "/bin/sh",
-    ["-c", TreeFingerprint.around(), "sh", nonce, String(options.deadline ?? 60), ...program],
+    // A case that chooses no PATH runs under the host's, through the same `sh` the probes here ask.
+    options.shell ?? (windows && options.path === undefined ? "sh" : systemShell),
+    shellArguments(["-c", TreeFingerprint.around(), "sh", nonce, String(options.deadline ?? 60), ...program]),
     {
       cwd,
       encoding: "utf8",
       input,
+      ...shellOptions,
       ...(options.path === undefined ? {} : { env: { ...process.env, PATH: options.path } })
     }
   )
+  // A shell that never started has no output to read, and says why here.
+  if (result.error !== undefined) throw result.error
   return {
     status: result.status,
     stdout: result.stdout,
@@ -165,9 +196,12 @@ const bracketed = (
   }
 }
 
-/** The file `name` runs from on this host's PATH, or nothing; a shell builtin is not one. */
+/** Where a shell's tools are. Windows has its own `find`, `sort` and `timeout` on PATH; only MSYS's count. */
+const toolDirectories = windows ? [dirname(systemShell)] : (process.env["PATH"] ?? "").split(delimiter)
+
+/** The file a shell here runs `name` from, or nothing; a shell builtin is not one. */
 const which = (name: string): string | undefined =>
-  (process.env["PATH"] ?? "").split(delimiter).map((directory) => join(directory, name)).find((file) => {
+  toolDirectories.map((directory) => join(directory, windows ? `${name}.exe` : name)).find((file) => {
     try {
       accessSync(file, constants.X_OK)
       return statSync(file).isFile()
@@ -186,23 +220,29 @@ const gnuEnv = spawnSync("sh", ["-c", "env --default-signal=INT true"]).status =
  * A directory to be a container's whole PATH: the host's own `name` for each
  * tool, so a case decides which of `timeout` and `setsid` the container has.
  * `stat` is a GNU one where the host has it under another name, and `setsid`
- * is a real one where the host has none (macOS): the same `setsid(2)` call
- * util-linux and busybox make, through Python.
+ * is a real one where the host has none (macOS, Git for Windows): the same
+ * `setsid(2)` call util-linux and busybox make, through Python, or through the
+ * Perl Git ships, since Windows' own Python has no such call.
  */
 const toolbox = (tools: ReadonlyArray<string>): string => {
   const bin = mkdtempSync(join(tmpdir(), "tree-toolbox-"))
+  const program = (tool: string, text: string) => writeFileSync(join(bin, tool), text, { mode: 0o755 })
   for (const tool of tools) {
     const host = tool === "stat" && !hostCanMeasure
       ? which("gstat")
       : tool === "env" && !gnuEnv
       ? which("genv") ?? which("env")
       : which(tool)
-    if (host !== undefined) symlinkSync(host, join(bin, tool))
+    // An MSYS program needs the runtime library beside it, and a link needs a
+    // privilege, so on Windows a script replaces itself with the program.
+    if (host !== undefined && windows) program(tool, `#!/bin/sh\nexec '/usr/bin/${basename(host, ".exe")}' "$@"\n`)
+    else if (host !== undefined) symlinkSync(host, join(bin, tool))
     else if (tool === "setsid") {
-      writeFileSync(
-        join(bin, tool),
-        `#!${which("python3")}\nimport os, sys\nos.setsid()\nos.execvp(sys.argv[1], sys.argv[1:])\n`,
-        { mode: 0o755 }
+      program(
+        tool,
+        windows
+          ? `#!/usr/bin/perl\nuse POSIX ();\ndefined(POSIX::setsid()) or die "setsid: $!";\nexec { $ARGV[0] } @ARGV or die "exec: $!";\n`
+          : `#!${which("python3")}\nimport os, sys\nos.setsid()\nos.execvp(sys.argv[1], sys.argv[1:])\n`
       )
     }
   }
@@ -227,14 +267,31 @@ const base = [
   "ps"
 ]
 
+/**
+ * Signals the process a shell here calls `pid`, and answers whether there was
+ * one. MSYS numbers its processes itself, so on Windows a shell sends it: to
+ * Node the same number is no process, or somebody else's.
+ */
+const sendSignal = (pid: number, signal: "0" | "TERM" | "KILL"): boolean => {
+  if (!Number.isInteger(pid) || pid <= 0) throw new Error(`not a process a shell reported: ${pid}`)
+  if (windows) {
+    const sent = spawnSync(systemShell, ["-c", `kill -${signal} "$1"`, "sh", String(pid)], { encoding: "utf8" })
+    if (sent.status !== 0 && sent.status !== 1) {
+      throw sent.error ?? new Error(`kill -${signal} ${pid} exited ${sent.status}: ${sent.stderr}`)
+    }
+    return sent.status === 0
+  }
+  try {
+    return process.kill(pid, signal === "0" ? 0 : `SIG${signal}`)
+  } catch {
+    return false
+  }
+}
+
 /** Whether `pid` is gone, allowing an orphan a moment to be reaped by init. */
 const gone = (pid: number): boolean => {
   for (let tries = 0; tries < 50; tries++) {
-    try {
-      process.kill(pid, 0)
-    } catch {
-      return true
-    }
+    if (!sendSignal(pid, "0")) return true
     spawnSync("sleep", ["0.1"])
   }
   return false
@@ -267,13 +324,29 @@ describe("TreeFingerprint.around", () => {
       }
 
       it("starts the command with the launcher the container offers", () => {
-        // `ps` names the command's parent: the launcher when it stays one, the
-        // script's own shell when the launcher exec'd the command.
-        const ran = run(["sh", "-c", `ps -o comm= -p "$PPID"`])
+        // The container has the launchers the case chose and not the host's others.
+        const offered = run([
+          "sh",
+          "-c",
+          `for t in timeout setsid; do command -v "$t" >/dev/null && echo "$t"; done; true`
+        ])
+        rmSync(offered.root, { recursive: true, force: true })
+        expect(offered.stdout).toBe(tools.map((tool) => `${tool}\n`).join(""))
+        // The command's parent is the launcher when it stays one, the script's
+        // own shell when the launcher exec'd the command.
+        const ran = run(["sh", "-c", programOf("$PPID")])
         rmSync(ran.root, { recursive: true, force: true })
         expect(ran.stdout.trim().split("/").at(-1)).toBe(
-          tools.includes("timeout") ? "timeout" : shell.split("/").at(-1)
+          tools.includes("timeout") ? "timeout" : basename(shell, ".exe")
         )
+      })
+
+      it("gives the command each argument exactly, whatever the host's command line makes of it", () => {
+        const args = ["it's", `say "hi"`, "back\\slash", "/*", "$HOME", "a b"]
+        const ran = run(["sh", "-c", `printf '%s\\n' "$@"`, "sh", ...args])
+        rmSync(ran.root, { recursive: true, force: true })
+        expect(ran.stdout).toBe(args.map((arg) => `${arg}\n`).join(""))
+        expect(ran.status).toBe(0)
       })
 
       it("runs the command as given: its arguments, standard input, both streams and exit status", () => {
@@ -314,7 +387,7 @@ describe("TreeFingerprint.around", () => {
         // Only a process group reaches a child the command started; the shell
         // alone reaches the command it ran.
         if (tools.length > 0) expect(gone(child!)).toBe(true)
-        else process.kill(child!, "SIGKILL")
+        else expect(sendSignal(child!, "KILL")).toBe(true)
         // The tree is measured after the stop exactly as after an exit, where
         // the container can measure at all.
         if (tools.includes("timeout") && (hostCanMeasure || which("gstat") !== undefined)) {
@@ -337,19 +410,25 @@ describe("TreeFingerprint.around", () => {
         const root = mkdtempSync(join(tmpdir(), "tree-around-"))
         const bin = toolbox([...base, ...tools])
         try {
+          // The script says its own number first, since Node's for it is not a shell's on Windows.
+          const around = `echo "$$" > script\n${TreeFingerprint.around()}`
           const script = spawn(
             shell,
-            ["-c", TreeFingerprint.around(), "sh", nonce, "60", "sh", "-c", `echo "$$" > pid; exec sleep 30`],
-            { cwd: root, env: { ...process.env, PATH: bin }, stdio: ["ignore", "ignore", "pipe"] }
+            shellArguments(["-c", around, "sh", nonce, "60", "sh", "-c", `echo "$$" > pid; exec sleep 30`]),
+            { cwd: root, env: { ...process.env, PATH: bin }, stdio: ["ignore", "ignore", "pipe"], ...shellOptions }
           )
           let stderr = ""
           script.stderr.on("data", (chunk: Buffer) => void (stderr += chunk.toString()))
           const closed = new Promise<number | null>((resolve) => script.on("close", resolve))
-          for (let tries = 0; tries < 100 && !existsSync(join(root, "pid")); tries++) {
+          // The shell creates the file before it writes the number in it.
+          const started = () => existsSync(join(root, "pid")) && readFileSync(join(root, "pid"), "utf8").endsWith("\n")
+          for (let tries = 0; tries < 100 && !started(); tries++) {
             await new Promise((resolve) => setTimeout(resolve, 50))
           }
           const pid = Number(readFileSync(join(root, "pid"), "utf8"))
-          script.kill("SIGTERM")
+          // Running until the script is told to stop, so `gone` below is the stop's doing.
+          expect(sendSignal(pid, "0")).toBe(true)
+          expect(sendSignal(Number(readFileSync(join(root, "script"), "utf8")), "TERM")).toBe(true)
           await closed
           expect(gone(pid)).toBe(true)
           // Stopped from outside, the deadline never fired.

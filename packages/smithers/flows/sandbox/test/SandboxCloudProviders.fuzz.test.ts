@@ -630,6 +630,7 @@ describe("@smthrs/sandbox VercelSandbox, DaytonaSandbox, ContainerSandbox & Kube
           Effect.scoped(
             Effect.gen(function*() {
               const work = freshDir("k8s")
+              const workspace = "/workspace"
               const pidDir = join(work, ".pids")
               mkdirSync(pidDir, { recursive: true })
               const pods = new Map<string, Record<string, unknown>>()
@@ -722,9 +723,13 @@ describe("@smthrs/sandbox VercelSandbox, DaytonaSandbox, ContainerSandbox & Kube
                   }
                   if (args[0] === "exec") {
                     const shIdx = args.indexOf("-c")
-                    const script = (shIdx >= 0 ? args[shIdx + 1]! : "true").replaceAll("/tmp/.smthrs-sbx", pidDir)
+                    const guestScript = shIdx >= 0 ? args[shIdx + 1]! : "true"
+                    // Run from the fixture directory so native paths never become shell source.
+                    const script = guestScript.replaceAll("/tmp/.smthrs-sbx", ".pids").replaceAll(workspace, ".")
+                    expect(script).not.toContain(work)
+                    // Windows has no /bin/sh to spawn; PATH finds the real shell on every host.
                     return yield* localSpawner.spawn(
-                      ChildProcess.make("/bin/sh", ["-c", script], {
+                      ChildProcess.make("sh", ["-c", script], {
                         cwd: work,
                         stdin: input.length > 0 ? Stream.make(encoder.encode(input)) : undefined
                       })
@@ -737,7 +742,7 @@ describe("@smthrs/sandbox VercelSandbox, DaytonaSandbox, ContainerSandbox & Kube
               const provider = KubernetesSandbox.make({
                 spawner,
                 image: "alpine:3",
-                workdir: work,
+                workdir: workspace,
                 ...(tc.withNamespace ? { namespace: "fuzz-ns", labels: { team: "qa" } } : {}),
                 ...(tc.withLimits ? { limits: { cpus: 1, memoryMib: 256, timeoutSecs: 60 } } : {})
               })
@@ -751,11 +756,15 @@ describe("@smthrs/sandbox VercelSandbox, DaytonaSandbox, ContainerSandbox & Kube
               if (Exit.isFailure(acqExit)) return false
               const session = acqExit.value
 
-              yield* session.writeFile(`${work}/k.txt`, encoder.encode("k8s-ok"))
-              expect(decoder.decode(yield* session.readFile(`${work}/k.txt`))).toBe("k8s-ok")
+              yield* session.writeFile(`${workspace}/k.txt`, encoder.encode("k8s-ok"))
+              expect(decoder.decode(yield* session.readFile(`${workspace}/k.txt`))).toBe("k8s-ok")
+              // The real shell wrote the guest path into this fixture's own directory.
+              expect(readFileSync(join(work, "k.txt"), "utf8")).toBe("k8s-ok")
               const child = yield* session.spawn("echo k8s-exec", {})
               expect(yield* Stream.mkString(Stream.decodeText(child.stdout))).toContain("k8s-exec")
               expect(yield* child.exitCode).toBe(0)
+              // The supervised shell recorded the pid a kill would signal.
+              expect(readFileSync(join(pidDir, "0.pid"), "utf8").trim()).toMatch(/^[1-9]\d*$/)
               return true
             })
           ).pipe(Effect.provide(silentLogger)),

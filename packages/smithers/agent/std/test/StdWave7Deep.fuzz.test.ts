@@ -1214,8 +1214,15 @@ describe("StdWave7Deep fuzz", () => {
                 const err = yield* Effect.flip(Edit.run({ path: file, oldString: "", newString: "b" }))
                 expect(err.code).toBe("invalid_input")
               } else if (variant === 4) {
-                const ok = yield* Edit.run({ path: file, oldString: "beta", newString: "beta" })
+                const before = fs.readFileSync(file)
+                const err = yield* Effect.flip(Edit.run({ path: file, oldString: "beta", newString: "beta" }))
+                expect(err.code).toBe("invalid_input")
+                expect(err.message).toContain("No change")
+                expect(err.path).toBe(file)
+                expect(fs.readFileSync(file)).toEqual(before)
+                const ok = yield* Edit.run({ path: file, oldString: "beta", newString: "delta" })
                 expect(ok.replacements).toBe(1)
+                expect(fs.readFileSync(file, "utf8")).toBe("alpha line\ndelta line\ngamma line\n")
               } else if (variant === 5) {
                 const err = yield* Effect.flip(Write.run({ path: dir, content: "nope" }))
                 expect(err.code).toBe("command_failed")
