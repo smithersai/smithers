@@ -148,9 +148,13 @@ const untrusted = (value: string): string => `<untrusted-data>\n${value.replaceA
 const userHalf = (entry: Extract<Entry, { kind: "exchange" }>): string =>
   (entry.steering ?? "") === "" ? entry.user : `${entry.user}\n${entry.steering}`
 
+/** What a turn is shown as an exchange's answer: a stopped run's own steps and errors as data, a completed answer as it is. */
+const answerHalf = (entry: Extract<Entry, { kind: "exchange" }>): string =>
+  entry.steering === undefined ? entry.answer : untrusted(entry.answer)
+
 const text = (entry: Entry): string =>
   entry.kind === "exchange"
-    ? `User: ${userHalf(entry)}\nYou answered: ${entry.steering === undefined ? entry.answer : untrusted(entry.answer)}`
+    ? `User: ${userHalf(entry)}\nYou answered: ${answerHalf(entry)}`
     : entry.kind === "undo"
     ? `User reverted earlier edits to: ${entry.paths.join(", ")}. Re-read them before editing.`
     : `User ran a shell command:\n${entry.text}`
@@ -245,7 +249,7 @@ const measure = (entry: Entry, room: number): number => {
   const most = room * 4
   if (entry.kind === "exchange") {
     const user = userHalf(entry)
-    return user.length + entry.answer.length > most ? Infinity : cost(user) + cost(entry.answer) + framing
+    return user.length + entry.answer.length > most ? Infinity : cost(user) + cost(answerHalf(entry)) + framing
   }
   if (entry.kind === "shell") return entry.text.length > most ? Infinity : cost(note(entry))
   let chars = 0
@@ -263,7 +267,12 @@ const measure = (entry: Entry, room: number): number => {
 const shape = (entry: Entry, room: number): { readonly entry: Entry; readonly tokens: number } => {
   const tokens = measure(entry, room)
   if (tokens <= room || entry.kind !== "exchange" || entry.brief === undefined) return { entry, tokens }
-  const brief: Entry = { ...entry, answer: entry.brief, steering: entry.briefSteering ?? "" }
+  const brief: Entry = {
+    ...entry,
+    answer: entry.brief,
+    // Steering marks a turn as stopped, so a completed one is given none.
+    ...(entry.steering === undefined ? {} : { steering: entry.briefSteering ?? "" })
+  }
   return { entry: brief, tokens: measure(brief, room) }
 }
 
@@ -350,7 +359,7 @@ const fitted = (
  * with its omission note fills what the prompt leaves of a quarter of it, and
  * at most `historyMost` estimated tokens, as `fitted` chooses. The prompt is
  * sent whole even when it alone exceeds that quarter; the history and the
- * prompt given stay whole.
+ * prompt given stay whole. A stopped turn's answer is marked as untrusted data.
  */
 export const dialogue = (history: ReadonlyArray<Entry>, prompt: string, contextWindowTokens?: number) => {
   const limit = contextWindowTokens ?? 0
@@ -362,7 +371,7 @@ export const dialogue = (history: ReadonlyArray<Entry>, prompt: string, contextW
   let notes = shown.length === history.length ? "" : reverted && shown.length > 0 ? revertedOmission : omission
   for (const entry of shown) {
     if (entry.kind === "exchange") {
-      exchanges.push({ user: notes + userHalf(entry), answer: entry.answer })
+      exchanges.push({ user: notes + userHalf(entry), answer: answerHalf(entry) })
       notes = ""
     } else {
       notes += note(entry)
