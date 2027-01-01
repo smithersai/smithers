@@ -103,7 +103,7 @@ it(
 )
 
 it(
-  "runs the targets in a new process when the coordinator dies before it is given them",
+  "runs the targets in a new process when the coordinator is ineligible or dies before dispatch",
   async ({ onTestFinished }) => {
     const root = makeSmallRepository([job("check", "sh a.sh")])
     onTestFinished(() => remove(root))
@@ -173,9 +173,16 @@ it(
         Effect.provide(NodeServices.layer)
       )
     )
-    expect(ready(), said.join("\n")).toBeGreaterThan(0)
+    if (process.platform === "darwin") {
+      // The target uses Seatbelt itself. With no outer jail, the replay cannot start a coordinator.
+      expect(coordinators).toHaveLength(0)
+      expect(ready(), said.join("\n")).toBe(0)
+      expect(cold).toHaveLength(1)
+    } else {
+      expect(ready(), said.join("\n")).toBeGreaterThan(0)
+      expect(cold).not.toEqual([])
+    }
     expect(stopped).toBe(ready())
-    expect(cold).not.toEqual([])
     expect(report.commits.map(({ normal }) => normal.ok)).toEqual([true])
   },
   540_000
