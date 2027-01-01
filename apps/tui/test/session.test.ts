@@ -973,6 +973,52 @@ describe("a shell command's launch", () => {
     expect(restored.entries).toEqual([{ kind: "exchange", user: "fix add", answer: "fixed" }])
     expect(restored.queued).toEqual([])
   })
+
+  it("never tells or settles a result that names no open launch or differs from it, and leaves its launch stopped", () => {
+    const writer = Session.create("/work/shell")
+    const ran = (command: string, output: string) => ({ command, output, exitCode: 0, cancelled: false })
+    const passed = ran("npm test", "12 passed")
+    const lint = ran("npm run lint", "clean")
+    writer.append({ type: "user", at: 1, text: "fix add" })
+    writer.append({ type: "user", at: 2, text: "next task" })
+    // Its launch was lost: placed at its completion, it would read as the next task's, after the edits.
+    writer.append({ type: "shell", at: 3, id: "lost", excluded: false, result: ran("npm run build", "orphan output") })
+    // An excluded launch never sends its output, whatever its result says.
+    writer.append({ type: "shell-start", at: 4, id: "hidden", excluded: true })
+    writer.append({ type: "shell", at: 5, id: "hidden", excluded: false, result: ran("cat .env", "TOKEN=secret") })
+    // A launch settles once, and a repeated launch settles neither row.
+    writer.append({ type: "shell-start", at: 6, id: "passed", excluded: false })
+    writer.append({ type: "shell", at: 7, id: "passed", excluded: false, result: passed })
+    writer.append({ type: "shell", at: 8, id: "passed", excluded: false, result: ran("npm test", "repeated output") })
+    writer.append({ type: "shell-start", at: 9, id: "again", excluded: false })
+    writer.append({ type: "shell-start", at: 10, id: "again", excluded: false })
+    writer.append({ type: "shell", at: 11, id: "again", excluded: false, result: ran("npm run e2e", "again output") })
+    writer.append({ type: "shell", at: 12, excluded: false, result: lint })
+    const restored = Session.restore(Session.load(writer.file))
+    expect(restored.transcript.items.map((item) => [item.kind, item.at])).toEqual([
+      ["user", 1],
+      ["user", 2],
+      ["shell", 4],
+      ["shell", 6],
+      ["shell", 9],
+      ["shell", 10],
+      ["shell", 12]
+    ])
+    const stopped = { command: "", output: "", exitCode: null, cancelled: true }
+    expect(restored.transcript.items.filter((item) => item.kind === "shell")).toEqual([
+      expect.objectContaining({ excluded: true, result: stopped }),
+      expect.objectContaining({ command: "npm test", result: passed }),
+      expect.objectContaining({ result: stopped }),
+      expect.objectContaining({ result: stopped }),
+      expect.objectContaining({ command: "npm run lint", result: lint })
+    ])
+    expect(restored.entries).toEqual([
+      { kind: "shell", text: Shell.contextText(passed) },
+      { kind: "shell", text: Shell.contextText(lint) }
+    ])
+    expect(restored.prompts).toEqual(["fix add", "next task", "!npm test", "!npm run lint"])
+    expect(JSON.stringify(restored.transcript.items)).not.toMatch(/orphan|secret|repeated|again output/)
+  })
 })
 
 describe("a conversation open in one process", () => {

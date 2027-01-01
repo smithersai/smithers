@@ -944,6 +944,30 @@ export const recover = (records: ReadonlyArray<Record>, at = Date.now()): {
   return { records: [...recovered, receipt], receipt }
 }
 
+/**
+ * The `!cmd` records every reader refuses, read without throwing from any parsed file: a launch that
+ * repeats an id, and a result naming a launch it cannot settle, as the one launch of its id, still open
+ * and alike in exclusion. That launch was lost, repeated or already settled, so the result has no known
+ * place and its output is never replayed. A result with no `id` predates launches and is kept.
+ */
+export const unpaired = (records: ReadonlyArray<Record>): ReadonlySet<Record> => {
+  /** Each launch's exclusion while it is open; `null` once a result names it or it repeats. */
+  const launches = new Map<string, boolean | null>()
+  const refused = new Set<Record>()
+  for (const record of records) {
+    if (record?.type === "shell-start") {
+      const repeated = launches.has(record.id)
+      if (repeated) refused.add(record)
+      launches.set(record.id, repeated ? null : record.excluded)
+    } else if (record?.type === "shell" && record.id !== undefined) {
+      // Exclusion must be a real boolean: a missing one equals an unknown launch, `null` a settled one.
+      if (typeof record.excluded !== "boolean" || launches.get(record.id) !== record.excluded) refused.add(record)
+      launches.set(record.id, null)
+    }
+  }
+  return refused
+}
+
 /** What a session file rebuilds: the screen, the agent's context, and the prompt history. */
 export const restore = (records: ReadonlyArray<Record>): {
   readonly transcript: Transcript.Transcript
@@ -969,6 +993,8 @@ export const restore = (records: ReadonlyArray<Record>): {
   let transcript = Transcript.empty
   /** Each launched `!cmd`'s row, by the id its result names. */
   const launches = new Map<string, string>()
+  /** Results that name a launch they cannot settle. */
+  const refused = unpaired(records)
   const entries: Array<Context.Entry> = []
   const prompts: Array<string> = []
   let queued: ReadonlyArray<Queued> = []
@@ -1077,6 +1103,9 @@ export const restore = (records: ReadonlyArray<Record>): {
         transcript = Transcript.shellStart(transcript, "", record.excluded, record.at)
         break
       case "shell": {
+        // One naming a launch it cannot settle is neither shown nor told: placed at its completion, it would
+        // read as covering edits its launch may precede. That launch's row, if any, reads stopped.
+        if (refused.has(record)) break
         // A result settles the row its launch placed, so the row keeps its launch time and turn.
         const started = record.id === undefined ? undefined : launches.get(record.id)
         if (started === undefined) {

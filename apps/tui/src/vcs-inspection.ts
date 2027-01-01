@@ -3,13 +3,14 @@
 const showsState =
   /^(?:git|jj)[ \t]+(?:status|st|diff|log|show|blame)\b(?!.*[ \t]--(?:check|exit-code|quiet)\b)(?:[ \t]+[A-Za-z0-9_./:@%+=,-]+)*[ \t]*$/
 /**
- * Omit only successful plain VCS inspections, optionally separated by known command boundaries.
+ * Omit only successful plain VCS inspections, optionally separated by known command boundaries;
+ * a single trailing `;` just ends the last one.
  * The whole segment must match: pipes, redirections, quotes, expansions and other uncertain syntax
  * stay receipts. In particular, operators inside quoted arguments cannot turn into command boundaries.
  */
 const inspects = (command: string, exit: number): boolean =>
   exit === 0 &&
-  command.trim().split(/[ \t]*(?:&&|\|\||;|\n)[ \t]*/).every((segment) => showsState.test(segment))
+  command.trim().replace(/;$/, "").split(/[ \t]*(?:&&|\|\||;|\n)[ \t]*/).every((segment) => showsState.test(segment))
 
 /** The recorded fields that decide whether a call checked the work. */
 export interface Attempt {

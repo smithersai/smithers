@@ -274,6 +274,19 @@ test("real checks and commands with uncertain syntax still decide checks", () =>
     .toBe("exit 2 · historical · inputs unverified")
 })
 
+test("a single trailing ; still ends a plain inspection, so it cannot hide an earlier failed check", () => {
+  for (const subject of ["git status;", "git status ;", "git log -3; git show HEAD;", "git diff && jj st;"]) {
+    const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
+    expect(Change.headline(turn)).toBe("exit 1 · historical · inputs unverified")
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
+  }
+  for (const subject of ["git status;;", "git status; ;", "; git status", "git diff --check;", "git show $REV;"]) {
+    const turn = turnOf([edited, ran("npm test", 3, 1), ran(subject, 4, 0)])
+    expect(Change.headline(turn)).toBe("exit 0 · historical · inputs unverified")
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  }
+})
+
 test("denied, unfinished, stopped and failed inspections stay distinct", () => {
   const failed = ran("npm test", 3, 1)
   const denied = turnOf([

@@ -119,9 +119,11 @@ const unanswered = (
   let outdated = false
   let outcome: Extract<Session.Record, { readonly type: "outcome" }>["outcome"] | undefined
   let end = records.length
+  // As in `Session.restore`, a `!cmd` result it refuses makes no entry.
+  const refused = Session.unpaired(records)
   for (let start = records.length - 1; start >= 0 && told.length < retold; start--) {
     const record = records[start]!
-    if (entered(record)) later++
+    if (entered(record) && !refused.has(record)) later++
     if (record.type === "outcome") {
       outcome = record.outcome
       if (outcome._tag === "done") outdated = true

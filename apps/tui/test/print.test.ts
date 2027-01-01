@@ -559,6 +559,40 @@ it("keeps a reopened terminal's stopped turns in place as it answers and compact
   }
 })
 
+it("places a reopened terminal's stopped turn among the entries restore made, past the !cmd results it refuses", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  const ran = (command: string, output: string) => ({ command, output, exitCode: 0, cancelled: false })
+  writer.append({ type: "user", at: 1, text: "one", by: "user" })
+  writer.append({ type: "outcome", at: 2, prompt: "one", outcome: { _tag: "done", answer: "1" } })
+  writer.append({ type: "user", at: 3, text: "stopped", by: "user" })
+  writer.append({ type: "outcome", at: 4, prompt: "stopped", outcome: { _tag: "cancelled" } })
+  // Only a settled and a legacy result enter: not an orphan, a mismatch, a repeat or a launch with no result.
+  writer.append({ type: "shell", at: 5, id: "lost", excluded: false, result: ran("npm run build", "orphan output") })
+  writer.append({ type: "shell-start", at: 6, id: "hidden", excluded: true })
+  writer.append({ type: "shell", at: 7, id: "hidden", excluded: false, result: ran("cat .env", "TOKEN=secret") })
+  writer.append({ type: "shell-start", at: 8, id: "passed", excluded: false })
+  writer.append({ type: "shell", at: 9, id: "passed", excluded: false, result: ran("npm test", "12 passed") })
+  writer.append({ type: "shell", at: 10, id: "passed", excluded: false, result: ran("npm test", "repeated output") })
+  writer.append({ type: "shell-start", at: 11, id: "ended", excluded: false })
+  writer.append({ type: "shell", at: 12, excluded: false, result: ran("npm run lint", "clean") })
+  writer.append({ type: "user", at: 13, text: "two", by: "user" })
+  writer.append({ type: "outcome", at: 14, prompt: "two", outcome: { _tag: "done", answer: "2" } })
+  // `/compact` drops "one": the stopped turn stays before the first entry that followed it.
+  writer.append({ type: "compact", at: 15, dropped: 1 })
+  const { entries, tell } = Print.reopened(Session.load(writer.file), "supervised")
+  const history = tell(entries)
+  expect(history.map((entry) => "user" in entry ? entry.user : entry.kind)).toEqual([
+    "stopped",
+    "shell",
+    "shell",
+    "two"
+  ])
+  const told = JSON.stringify(history)
+  for (const text of ["12 passed", "clean"]) expect(told).toContain(text)
+  for (const text of ["orphan output", "TOKEN=secret", "repeated output"]) expect(told).not.toContain(text)
+})
+
 /** A step's output longer than all the history a 2048-token seat is shown. */
 const flood = "x".repeat(4_000)
 
