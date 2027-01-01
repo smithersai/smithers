@@ -91,6 +91,32 @@ clock, a live service or randomness fresh.
 For a native `PACKAGE.ts` target, use `S.Shell.Build` with `cache: false`.
 For a single run without reuse, use `smithers-ci check --no-cache`.
 
+### Why did my job get slower even with cache hits?
+
+A hit saves the time of the step it replaces. Recording reads and saving a
+large dependency tree can cost more than the other hits save. Look at elapsed
+time for the whole job alongside the hit count.
+
+In a private [replay report](../getting-started/quickstart.md), check
+`commits[].normal.notReused` for a step that keeps running for the same
+reason. For example, a Makefile can read `.git/HEAD` even when it only installs
+frontend dependencies. A different commit can invalidate that result on every
+push. Keep the input check intact. Try running just that step fresh in the
+source workflow.
+
+```yaml
+- run: make deps-frontend
+  env:
+    SMITHERS_CI_CACHE: "false"
+```
+
+The command still runs. Downstream checks can reuse results if their inputs
+match. Compare the same commits with and without the setting, using separate
+caches and the same warm-up. Confirm the same jobs and steps passed, then
+repeat on a different stretch of history. Keep the change only if the job
+gets faster. A replay that covers only some jobs cannot establish the time
+saved across the whole workflow.
+
 ### How do I test a deadline?
 
 A certificate’s expiration date stays the same while its

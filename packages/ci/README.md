@@ -19,11 +19,11 @@
   <a href="https://ci.smithers.sh/status">Status</a>
 </p>
 
+> **Release status:** `attach` and the factory commands below are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today. Keep the version pin because npm’s `latest` tag is a bootstrap package with no executable.
+
 ## Overview
 
 Attach one Smithers factory to any Git repository, with **no checked-in configuration**. Smithers folds your Git history commit by commit into a private, progressively refined Bazel-style target graph. A real-time classifier orders its checks, and it pairs fast speculative feedback (`unsafe head`) with deterministic verification (`safe head`). Every check runs in a confined sandbox.
-
-> **Release status:** `attach` and the factory commands below are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today.
 
 ---
 
@@ -31,7 +31,7 @@ Attach one Smithers factory to any Git repository, with **no checked-in configur
 
 ## Quickstart
 
-> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on Node.js 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
+> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on Node.js 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted).
 
 Run the verified pinned command from [ci.smithers.sh/#attach](https://ci.smithers.sh/#attach), or with `smithers-ci` installed:
 
