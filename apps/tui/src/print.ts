@@ -101,6 +101,33 @@ const entered = (record: Session.Record): boolean => {
 const stepsLeftOut = "This run stopped before it finished. Its steps are left out to fit the model's context window."
 
 /**
+ * A stopped turn as the turns after it are told it, from its records (its prompt's `text` first) and
+ * its outcome's `message`, placed `at`. Once an answer followed it (`outdated`), a code or workspace
+ * turn keeps its task, steering and errors; until then, that is its `stale` telling.
+ */
+const stop = (
+  turn: ReadonlyArray<Session.Record>,
+  text: string,
+  message: string | undefined,
+  at: number,
+  outdated: boolean,
+  plugin: Host.Host["plugin"]
+): Stopped => {
+  // Keep steering and errors, but don't replay old code or output after a later answer.
+  const trims = plugin === "code" || plugin === "workspace"
+  const transcript = Session.restore(turn).transcript
+  const stepless = { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") }
+  const say = (steps: typeof transcript, lead: string) => unfinished(text, steps, lead, message, plugin)
+  const stale = say(stepless, "This run stopped before it finished.")
+  const whole = say(transcript, "This run stopped before it finished. Its steps so far:")
+  // Where its steps do not fit, it still says what was asked, steered and failed.
+  const entry = stepless.items.length === transcript.items.length
+    ? whole
+    : { ...whole, brief: say(stepless, stepsLeftOut).answer }
+  return { at, entry: trims && outdated ? stale : entry, stale: trims && !outdated ? stale : undefined }
+}
+
+/**
  * The last turns that were stopped, killed or failed, latest first, each told with its steps and
  * placed `at` the number of the `answered` entries `Session.restore` made of `records` before it.
  * Places count from the end: `/compact` drops the oldest entries, and a stopped turn older than
@@ -112,8 +139,6 @@ const unanswered = (
   plugin: Host.Host["plugin"],
   stepsOf: Steps
 ): Array<Stopped> => {
-  // Keep steering and errors, but don't replay old code or output after a later answer.
-  const trims = plugin === "code" || plugin === "workspace"
   const told: Array<Stopped> = []
   let later = 0
   let outdated = false
@@ -131,22 +156,8 @@ const unanswered = (
     if (record.type !== "user" || record.steered === true) continue
     if (outcome !== undefined && outcome._tag !== "done") {
       if (later > answered) break
-      const { text } = record
-      const { message } = outcome
-      const transcript = Session.restore(stepsOf(records.slice(start, end))).transcript
-      const stepless = { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") }
-      const say = (steps: typeof transcript, lead: string) => unfinished(text, steps, lead, message, plugin)
-      const stale = say(stepless, "This run stopped before it finished.")
-      const whole = say(transcript, "This run stopped before it finished. Its steps so far:")
-      // Where its steps do not fit, it still says what was asked, steered and failed.
-      const entry = stepless.items.length === transcript.items.length
-        ? whole
-        : { ...whole, brief: say(stepless, stepsLeftOut).answer }
-      told.push({
-        at: answered - later,
-        entry: trims && outdated ? stale : entry,
-        stale: trims && !outdated ? stale : undefined
-      })
+      const turn = stepsOf(records.slice(start, end))
+      told.push(stop(turn, record.text, outcome.message, answered - later, outdated, plugin))
     }
     outcome = undefined
     end = start
@@ -187,7 +198,20 @@ const retelling = (
     turns = turns.filter((turn) => turn.at >= dropped)
     for (const turn of turns) turn.at -= dropped
   }
-  return { tell, compacted }
+  /**
+   * A live turn that just stopped or failed, told from now on as a restart tells it: from its saved
+   * `turn`, its prompt first and its outcome the only one and last, before the entry `at`, the number
+   * of entries when it began. It is told as saved when it stopped; a restart also tells with it what
+   * was saved after its outcome, before the next prompt. Records of any other shape tell nothing.
+   */
+  const stopped = (turn: ReadonlyArray<Session.Record>, at: number): void => {
+    const prompt = turn[0]
+    const outcome = turn.find((record) => record.type === "outcome")
+    if (prompt?.type !== "user" || prompt.steered === true || outcome?.type !== "outcome") return
+    if (outcome !== turn.at(-1) || outcome.outcome._tag === "done") return
+    turns = [stop(stepsOf(turn), prompt.text, outcome.outcome.message, at, false, plugin), ...turns].slice(0, retold)
+  }
+  return { tell, compacted, stopped }
 }
 
 /**
@@ -209,14 +233,8 @@ export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Ho
   }
 }
 
-/**
- * `reopened`'s `tell` and `compacted` once a terminal's turn stops or fails, from the `records` its
- * conversation saved: the turns a restart would tell, in the same places, placed among the `answered`
- * entries the terminal holds, which a restart restores from the same records. Nothing else is
- * restored, and no worker's file is opened: a terminal's turn kept its steps in the conversation.
- */
-export const retell = (records: ReadonlyArray<Session.Record>, answered: number, plugin: Host.Host["plugin"]) =>
-  retelling(Session.recover(records).records, answered, plugin, (turn) => turn)
+/** `reopened`'s `tell`, `compacted` and `stopped` for a new conversation, with no turn to tell yet. */
+export const emptyRetelling = (plugin: Host.Host["plugin"]) => retelling([], 0, plugin, (turn) => turn)
 
 /** A new conversation, or with `continued` the latest one in `cwd`. */
 export const conversation = (

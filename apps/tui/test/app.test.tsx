@@ -375,6 +375,47 @@ test("live cancelled turns are told as a reopen tells them, the last three, past
   expect(turns[5]!.history).toEqual(reopenedHistory(turns[5]!.admittedRecords))
 })
 
+test("a live failed turn is read back from the end of a long multibyte conversation as a reopen tells it", async () => {
+  await mount()
+  await type("First stop")
+  await enter()
+  await settle(0, { _tag: "cancelled" })
+  // Multibyte answers carry the file past the first span read back from its end.
+  for (let index = 1; index <= 4; index++) {
+    await type(`Long ${index}`)
+    await enter()
+    await settle(index, { _tag: "done", answer: "Grüße 🙂 ".repeat(1500) })
+  }
+  await type("Run checks")
+  await enter()
+  await type("Queued later")
+  await key("RETURN", { meta: true })
+  await settle(5, { _tag: "failed", message: "Checks refused", detail: "Fixture failure" })
+  expect(turns.map((turn) => turn.input.prompt).slice(5)).toEqual(["Run checks", "Queued later"])
+  expect(Bun.file(Session.list(cwd)[0]!.file).size).toBeGreaterThan(64 * 1024)
+  expect(turns[6]!.history).toEqual(reopenedHistory(turns[6]!.admittedRecords))
+  expect(turns[6]!.history).toHaveLength(6)
+  expect(turns[6]!.history[0]).toMatchObject({ kind: "exchange", user: "First stop" })
+  expect(turns[6]!.history[5]).toMatchObject({
+    kind: "exchange",
+    user: "Run checks",
+    answer: expect.stringContaining("stopped before it finished")
+  })
+})
+
+test("a stopped turn that is not the last prompt saved retells nothing in its place", async () => {
+  await mount()
+  await type("Run checks")
+  await enter()
+  await type("Queued later")
+  await key("RETURN", { meta: true })
+  // Another terminal's prompt lands after this turn's own, so the file's last turn is not this one.
+  Session.reopen(Session.list(cwd)[0]!.file).append({ type: "user", at: 1, text: "Elsewhere", by: "user" })
+  await settle(0, { _tag: "failed", message: "Checks refused", detail: "Fixture failure" })
+  expect(turns.map((turn) => turn.input.prompt)).toEqual(["Run checks", "Queued later"])
+  expect(turns[1]!.history).toEqual([])
+})
+
 test("a failed turn that no longer reads back still starts its follow-up and retells nothing", async () => {
   await mount()
   await type("Run checks")

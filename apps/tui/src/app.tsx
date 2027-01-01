@@ -219,12 +219,11 @@ export function App(props: AppProps) {
   const entries = useRef<Array<Context.Entry>>(restored.current?.entries ?? [])
   /**
    * What a turn is told: `entries`, and in their places the turns that never answered, restored or
-   * stopped since (`Print.retell`), which `/compact` moves with the entries it drops.
+   * stopped since (`stopped`), which `/compact` moves with the entries it drops.
    */
-  const retold = useRef<Pick<ReturnType<typeof Print.reopened>, "tell" | "compacted">>({
-    tell: restored.current?.tell ?? ((current) => current),
-    compacted: restored.current?.compacted ?? (() => {})
-  })
+  const retold = useRef<Pick<ReturnType<typeof Print.reopened>, "tell" | "compacted" | "stopped">>(
+    restored.current ?? Print.emptyRetelling(props.host.plugin)
+  )
   // A record the disk refused never stops the screen: the row says what went unsaved.
   const unsaved = useCallback((failure: Session.WriteFailed) => {
     const text = Failures.line("session", failure)
@@ -1300,6 +1299,8 @@ export function App(props: AppProps) {
     const steering = Steering.make()
     const steered: Array<string> = []
     const startedAt = Date.now()
+    // Where a stop is told among the entries; `/compact` waits for the turn, so none before it move.
+    const anchor = entries.current.length
     writer.current.append({ type: "user", at: startedAt, text: prompt, ...(by === undefined ? {} : { by }) })
     setTranscript((current) => Transcript.user(current, prompt, false, startedAt))
     const handle = props.host.run({
@@ -1384,14 +1385,14 @@ export function App(props: AppProps) {
       if (outcome._tag === "done") entries.current.push({ kind: "exchange", user: said, answer: outcome.answer })
       else {
         // Stopped or failed: told from now on in its place, as a restart tells it, before any follow-up
-        // starts. Only records that end in this turn's own prompt and outcome are retold, so a write that
-        // failed or tore keeps the last retelling rather than telling another task in its place.
+        // starts. Only the file's last turn is read back, and only one that holds this turn's own prompt and
+        // outcome is retold, so a write that failed or tore keeps the last retelling rather than another task.
         try {
-          const saved = Session.load(writer.current.file)
+          const saved = Session.lastTurn(writer.current.file) ?? []
+          const own = saved[0]
           const last = saved.at(-1)
-          const own = saved.findLast((record) => record.type === "user" && record.steered !== true)
-          if (last?.type === "outcome" && last.at === at && own?.type === "user" && own.at === startedAt) {
-            retold.current = Print.retell(saved, entries.current.length, props.host.plugin)
+          if (own?.type === "user" && own.at === startedAt && last?.type === "outcome" && last.at === at) {
+            retold.current.stopped(saved, anchor)
           }
         } catch (error) {
           Log.write("session.retell", error)
@@ -1558,7 +1559,7 @@ export function App(props: AppProps) {
     hold(next.file)
     if (state.receipt !== undefined) writer.current.append(state.receipt)
     entries.current = state.entries
-    retold.current = { tell: state.tell, compacted: state.compacted }
+    retold.current = { tell: state.tell, compacted: state.compacted, stopped: state.stopped }
     if (records.length > 0) history.current = new Editor.History(state.prompts)
     const nextRuns = new FlowRuns({
       occupied: (id) => workspaceRef.current?.has(id) ?? false,

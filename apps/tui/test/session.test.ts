@@ -37,6 +37,62 @@ beforeEach(() => {
   process.env.SMITHERS_TUI_SESSION_DIR = mkdtempSync(join(tmpdir(), "tui-sessions-"))
 })
 
+describe("a session's last turn", () => {
+  /** Sixty answered turns in multibyte text, then a stopped one with a steer and a long step; `pad` shifts its bytes. */
+  const conversation = (pad: number): string =>
+    Session.create("/work/repo", "chat", {
+      seed: [
+        ...Array.from({ length: 60 }, (_, turn): Array<Session.Record> => [
+          { type: "user", at: turn, text: `Earlier ${turn} ${"ü".repeat(1500)}` },
+          { type: "outcome", at: turn, prompt: `Earlier ${turn}`, outcome: { _tag: "done", answer: "Done" } }
+        ]).flat(),
+        { type: "user", at: 100, text: `Last${" ".repeat(pad)}`, by: "user" },
+        { type: "user", at: 101, text: "Steer it", steered: true },
+        { type: "note", at: 102, text: "🙂".repeat(40_000) },
+        { type: "outcome", at: 103, prompt: "Last", outcome: { _tag: "cancelled" } }
+      ]
+    }).file
+  /** What `load` reads from the file's last prompt on. */
+  const loaded = (file: string) => {
+    const records = Session.load(file)
+    return records.slice(Session.turns(records)[0]!.index)
+  }
+
+  it("reads the last turn back from the end, past spans that start inside a character, as load reads it", () => {
+    for (const pad of [0, 1, 2, 3]) {
+      const file = conversation(pad)
+      expect(statSync(file).size).toBeGreaterThan(256 * 1024)
+      expect(Session.lastTurn(file)).toEqual(loaded(file))
+      expect(Session.lastTurn(file)?.map((record) => record.type)).toEqual(["user", "user", "note", "outcome"])
+    }
+  })
+
+  it("drops a final line torn inside a character, as load does", () => {
+    const file = conversation(0)
+    appendFileSync(file, Buffer.from(`{"type":"note","at":104,"text":"🙂🙂`).subarray(0, -2))
+    expect(loaded(file).at(-1)).toMatchObject({ type: "outcome", at: 103 })
+    expect(Session.lastTurn(file)).toEqual(loaded(file))
+  })
+
+  it("refuses a record damaged before the last line, as load does", () => {
+    const file = conversation(0)
+    appendFileSync(file, "{damaged\n")
+    appendFileSync(file, `${JSON.stringify({ type: "note", at: 104, text: "After" })}\n`)
+    expect(() => Session.load(file)).toThrow(Session.Corrupt)
+    expect(() => Session.lastTurn(file)).toThrow(Session.Corrupt)
+  })
+
+  it("finds no turn in a file with no prompt, and throws for a missing one", () => {
+    const writer = Session.create("/work/repo")
+    writer.append({ type: "note", at: 1, text: "A note" })
+    writer.append({ type: "user", at: 2, text: "A steer alone", steered: true })
+    expect(Session.lastTurn(writer.file)).toBeUndefined()
+    writeFileSync(writer.file, "")
+    expect(Session.lastTurn(writer.file)).toBeUndefined()
+    expect(() => Session.lastTurn(`${writer.file}.missing`)).toThrow()
+  })
+})
+
 describe("session files", () => {
   it("restores a person's flow run where it was started, as their line and one card, without opening a turn", () => {
     const writer = Session.create("/work/repo")

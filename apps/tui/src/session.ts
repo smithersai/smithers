@@ -716,6 +716,36 @@ export const load = (file: string): ReadonlyArray<Record> => {
   return records
 }
 
+/**
+ * The records from the file's last prompt (a `user` record that is not a steer) to its end, as `load`
+ * parses them, or undefined when it holds none. It reads back from the end in spans that double, so a
+ * long conversation's earlier turns are never read; a span's first line, likely cut, is not parsed.
+ */
+export const lastTurn = (file: string): ReadonlyArray<Record> | undefined => {
+  const fd = openSync(file, "r")
+  try {
+    const size = fstatSync(fd).size
+    for (let span = 64 * 1024;; span *= 2) {
+      const start = Math.max(0, size - span)
+      const bytes = Buffer.allocUnsafe(size - start)
+      for (let read = 0; read < bytes.length;) {
+        const count = readSync(fd, bytes, read, bytes.length - read, start + read)
+        if (count === 0) throw new Error("Session changed while reading its last turn")
+        read += count
+      }
+      // No UTF-8 character holds a newline byte, so the lines after the first one decode whole.
+      const from = start === 0 ? 0 : bytes.indexOf(10) + 1
+      if (from === 0 && start > 0) continue
+      const records = parse(file, bytes.toString("utf8", from))
+      const prompt = records.findLastIndex((record) => record.type === "user" && record.steered !== true)
+      if (prompt >= 0) return records.slice(prompt)
+      if (start === 0) return undefined
+    }
+  } finally {
+    closeSync(fd)
+  }
+}
+
 /** Moves a file that failed to load out of the listing, beside it as `.damaged`, and says so. */
 export const quarantine = (file: string, error: unknown): string => {
   const reason = Failures.present("resume", error).sentence

@@ -11,6 +11,7 @@ import * as Log from "../src/log.ts"
 import * as Print from "../src/print.ts"
 import * as Runtime from "../src/runtime.ts"
 import * as Session from "../src/session.ts"
+import * as Shell from "../src/shell.ts"
 import { Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -43,6 +44,73 @@ const flow = async (ports: Runtime.Ports, name: string) => {
   const bindings = await Effect.runPromise(Runtime.source(ports).bindings())
   return bindings.find((binding) => binding.descriptor.name === name)!
 }
+
+for (const plugin of ["supervised", "code"] as const) {
+  it(`tells a live ${plugin} terminal's stopped turns from the file's last turn as a restart tells them`, () => {
+    const writer = Session.reopen(join(mkdtempSync(join(tmpdir(), "tui-retell-")), "chat.jsonl"))
+    const live = Print.emptyRetelling(plugin)
+    const entries: Array<Context.Entry> = []
+    let at = 0
+    const same = () => {
+      const restarted = Print.reopened(Session.load(writer.file), plugin)
+      expect(restarted.receipt).toBeUndefined()
+      expect(restarted.entries).toEqual(entries)
+      expect(live.tell(entries)).toEqual(restarted.tell(restarted.entries))
+    }
+    /** A turn as a terminal saves it: a steer, a `!cmd` result the model sees, and a launch that lost its process. */
+    const turn = (text: string, outcome: Extract<Session.Record, { type: "outcome" }>["outcome"], id?: string) => {
+      const anchor = entries.length
+      const result: Shell.Result = { command: "ls", output: `Listed for ${text}`, exitCode: 0, cancelled: false }
+      writer.append({ type: "user", at: ++at, text, by: "user" })
+      writer.append({ type: "user", at: ++at, text: `Steer ${text}`, steered: true })
+      writer.append({ type: "shell", at: ++at, result, excluded: false, ...(id === undefined ? {} : { id }) })
+      entries.push({ kind: "shell", text: Shell.contextText(result) })
+      writer.append({ type: "shell-start", at: ++at, id: `lost ${text}`, excluded: false })
+      writer.append({ type: "outcome", at: ++at, prompt: text, outcome })
+      if (outcome._tag === "done") entries.push({ kind: "exchange", user: text, answer: outcome.answer ?? "" })
+      else live.stopped(Session.lastTurn(writer.file)!, anchor)
+      same()
+    }
+    const compact = (dropped: number) => {
+      live.compacted(entries.splice(0, dropped).length)
+      writer.append({ type: "compact", at: ++at, dropped })
+      same()
+    }
+    const told = () => live.tell(entries).flatMap((entry) => entry.kind === "exchange" ? [entry.user] : [])
+    // A `!cmd` launched before the first prompt settles during its turn: its entry follows that turn's place.
+    writer.append({ type: "shell-start", at: ++at, id: "early", excluded: false })
+    turn("First stop", { _tag: "cancelled" }, "early")
+    turn("Second stop", { _tag: "failed", message: "Checks refused" })
+    turn("Third stop", { _tag: "cancelled" })
+    turn("Fourth stop", { _tag: "failed", message: "Build broke" })
+    // The last three are told: the first goes.
+    expect(told()).toEqual(["Second stop", "Third stop", "Fourth stop"])
+    turn("Answered", { _tag: "done", answer: "Done" })
+    compact(1)
+    turn("Fifth stop", { _tag: "cancelled" })
+    // Dropping the entries that followed them lets the earlier stops go.
+    compact(3)
+    turn("Sixth stop", { _tag: "failed", message: "Still broken" })
+    expect(told()).toEqual(["Answered", "Fifth stop", "Sixth stop"])
+  })
+}
+
+it("tells nothing of a live turn whose saved records are not its own prompt and its one outcome", () => {
+  const live = Print.emptyRetelling("supervised")
+  const prompt = { type: "user" as const, at: 1, text: "Run checks" }
+  const cancelled: Session.Record = { type: "outcome", at: 2, prompt: "Run checks", outcome: { _tag: "cancelled" } }
+  const other: Session.Record = { type: "outcome", at: 3, prompt: "Other", outcome: { _tag: "done", answer: "Done" } }
+  live.stopped([], 0)
+  live.stopped([prompt], 0)
+  live.stopped([{ ...prompt, steered: true }, cancelled], 0)
+  live.stopped([prompt, other], 0)
+  // Another terminal's outcome before its own: whose steps these are is not known.
+  live.stopped([prompt, other, cancelled], 0)
+  live.stopped([prompt, cancelled, { type: "note", at: 4, text: "Saved after it" }], 0)
+  expect(live.tell([])).toEqual([])
+  live.stopped([prompt, cancelled], 0)
+  expect(live.tell([])).toMatchObject([{ kind: "exchange", user: "Run checks" }])
+})
 
 it("runs the prompt as a worker that delegates, waits for its children and prints their aggregate", async () => {
   const { host, controls, inputs } = fake()
