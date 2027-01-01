@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs"
 import * as ScoreGate from "@smthrs/scorers/ScoreGate"
 import * as Effect from "effect/Effect"
+import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 // For each case, three numeric scores in half points and one judge fault.

@@ -203,12 +203,12 @@ does not print a partial answer as if it had finished.
 
 A frame is one model reply and the code it runs.
 
-| Turn | Frame limit | Delegates |
-| --- | --- | --- |
-| Print mode | 40 | Only with the supervised plugin |
-| Interactive, Code Mode (no plugin) | 8 | No |
-| Interactive, workspace plugin | 40 | No |
-| Interactive, supervised coordinator | 8 | Yes, to workers limited to 40 frames each |
+| Turn                                | Frame limit | Delegates                                 |
+| ----------------------------------- | ----------- | ----------------------------------------- |
+| Print mode                          | 40          | Only with the supervised plugin           |
+| Interactive, Code Mode (no plugin)  | 8           | No                                        |
+| Interactive, workspace plugin       | 40          | No                                        |
+| Interactive, supervised coordinator | 8           | Yes, to workers limited to 40 frames each |
 
 Turns end when they finish, fail or stop. An interactive Code Mode or workspace turn that
 reaches its limit without completing fails. A supervised coordinator that reaches

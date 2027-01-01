@@ -1,5 +1,11 @@
 /** Standard package targets for the published target authoring surface. */
-import { CircularImports, ReviewDocsAgainstCode, ReviewJsdocAgainstCode, TestSources, WorkspaceSources } from "@smthrs/repo-targets"
+import {
+  CircularImports,
+  ReviewDocsAgainstCode,
+  ReviewJsdocAgainstCode,
+  TestSources,
+  WorkspaceSources
+} from "@smthrs/repo-targets"
 import { Smithers } from "@smthrs/targets"
 import { docsWriter, referenceStyle, rootInvariantsConfig, rootJSDocConfig } from "../../../../PACKAGE.ts"
 
