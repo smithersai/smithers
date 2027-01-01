@@ -1,5 +1,5 @@
 import { KeyEvent } from "@opentui/core"
-import { afterEach, beforeEach, describe, expect, it } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
@@ -1203,21 +1203,39 @@ describe("a shell command's launch", () => {
 
 describe("a conversation open in one process", () => {
   const beside = (file: string) => readdirSync(join(file, "..")).filter((name) => name !== basename(file)).sort()
-  const other = (file: string, mode: Session.Mode, pid = process.ppid) => {
+  const other = (file: string, mode: Session.Mode, pid = process.ppid, birth = "") => {
     mkdirSync(join(file, ".."), { recursive: true })
-    writeFileSync(`${file}.${mode}-${pid}`, "")
+    writeFileSync(`${file}.${mode}-${pid}`, birth)
     return () => rmSync(`${file}.${mode}-${pid}`)
   }
-  /** Runs `then` in a process of its own, where `held` is a real terminal's hold on the conversation. */
-  const elsewhere = (file: string, then: string): string =>
-    Bun.spawnSync([
-      process.execPath,
-      "-e",
-      `import * as Session from ${JSON.stringify(join(import.meta.dir, "../src/session.ts"))}
+  const linuxBirth = "linux 999999999999\n"
+  const darwinBirth = "darwin Thu Jan  1 00:00:00 1970\n"
+  /** A well-formed birth on this platform that no live process has. */
+  const stranger = process.platform === "linux" ? linuxBirth : darwinBirth
+  /** A well-formed birth from another platform. */
+  const foreign = process.platform === "linux" ? darwinBirth : linuxBirth
+  /** Whether this machine can tell a process's birth. */
+  const tellsBirths = process.platform === "linux"
+    ? existsSync(`/proc/${process.pid}/stat`)
+    : process.platform === "darwin" && existsSync("/bin/ps")
+  /** A program that runs `then`, where `held` is a real terminal's hold on the conversation. */
+  const script = (file: string, then: string): string =>
+    `import * as Session from ${JSON.stringify(join(import.meta.dir, "../src/session.ts"))}
       const file = ${JSON.stringify(file)}
       const held = Session.hold(file, "terminal")
       ${then}`
-    ]).stdout.toString()
+  /** Runs `then` in a process of its own, where `held` is a real terminal's hold on the conversation. */
+  const elsewhere = (file: string, then: string): string =>
+    Bun.spawnSync([process.execPath, "-e", script(file, then)]).stdout.toString()
+  /** A real terminal in a process of its own, which has the conversation open until it is killed. */
+  const liveTerminal = async (file: string, program = process.execPath) => {
+    const child = Bun.spawn([program, "-e", script(file, `console.log("held"); setInterval(() => {}, 1000)`)], {
+      stdout: "pipe"
+    })
+    // Its first output follows its hold.
+    await child.stdout.getReader().read()
+    return child
+  }
   /** Resumes the conversation in another terminal as the app does: `{ pid }` when refused, else `{}`. */
   const resumeElsewhere = (file: string): unknown =>
     JSON.parse(elsewhere(
@@ -1461,52 +1479,86 @@ describe("a conversation open in one process", () => {
     expect(beside(writer.file)).toEqual([])
   }, 30_000)
 
-  it("ignores and leaves a mark written before this boot whose process id a live process has now", () => {
-    const { file } = Session.create("/work/held-before-boot")
+  it("is held by a live terminal, whatever the time on its mark or on the clock", async () => {
+    const { file } = Session.create("/work/held-live")
+    const child = await liveTerminal(file)
+    const mark = `${file}.terminal-${child.pid}`
+    const now = Date.now()
+    const decade = 315_360_000_000
+    try {
+      // A mark aged to the epoch, then a clock that jumps forward, then one that jumps back.
+      for (const [written, clock] of [[0, now], [now, now + decade], [now, now - decade]] as const) {
+        utimesSync(mark, new Date(written), new Date(written))
+        setSystemTime(new Date(clock))
+        expect(Session.hold(file, "terminal")).toEqual({ pid: child.pid })
+        expect(beside(file)).toEqual([basename(mark)])
+      }
+    } finally {
+      setSystemTime()
+      child.kill("SIGKILL")
+    }
+  }, 30_000)
+
+  it("is held by a live process whose mark does not prove another wrote it, however old, and the mark stays", () => {
+    const { file } = Session.create("/work/held-uncertain")
     const mark = `${file}.print-${process.ppid}`
-    other(file, "print")
-    utimesSync(mark, 0, 0)
-    const held = Session.hold(file, "print")
-    if ("pid" in held) throw new Error("refused for a process from before this boot")
-    expect(beside(file)).toEqual([basename(mark), `${basename(file)}.print-${process.pid}`].sort())
-    held.release()
-    expect(beside(file)).toEqual([basename(mark)])
+    // An earlier version's mark, one cut short, one from another platform and one in no known form.
+    for (const birth of ["", stranger.trimEnd(), foreign, "unknown\n"]) {
+      other(file, "print", process.ppid, birth)
+      utimesSync(mark, 0, 0)
+      expect(Session.hold(file, "print")).toEqual({ pid: process.ppid })
+      expect(beside(file)).toEqual([basename(mark)])
+      expect(readFileSync(mark, "utf8")).toBe(birth)
+    }
   })
 
-  it.skipIf(!["darwin", "linux"].includes(process.platform) || !existsSync("/bin/ps"))(
+  it.skipIf(!tellsBirths)(
     "opens past a crashed owner's mark whose id a later live process has, and leaves that mark",
-    () => {
+    async () => {
       const { file } = Session.create("/work/held-reused")
-      const child = Bun.spawn(["/bin/sleep", "60"])
+      const child = await liveTerminal(file)
       const mark = `${file}.terminal-${child.pid}`
-      const written = (ago: number) => {
-        const at = new Date(Date.now() - ago)
-        utimesSync(mark, at, at)
-      }
       try {
-        other(file, "terminal", child.pid)
-        // The live process's own mark, then one too close to its start to tell.
-        for (const ago of [0, 30_000]) {
-          written(ago)
-          expect(Session.hold(file, "terminal")).toEqual({ pid: child.pid })
-          expect(beside(file)).toEqual([basename(mark)])
-        }
-        // Written since the boot, but well before the live process started.
-        written(90_000)
+        const birth = readFileSync(mark, "utf8")
+        // The mark as a crashed owner with the same id would have left it.
+        writeFileSync(mark, stranger)
         const held = Session.hold(file, "terminal")
         if ("pid" in held) throw new Error("refused for a process that never had it open")
         expect(beside(file)).toEqual([basename(mark), `${basename(file)}.terminal-${process.pid}`].sort())
         held.release()
         expect(beside(file)).toEqual([basename(mark)])
+        expect(readFileSync(mark, "utf8")).toBe(stranger)
+        // Once the live process has written its own birth there, the mark counts.
+        writeFileSync(mark, birth)
+        expect(Session.hold(file, "terminal")).toEqual({ pid: child.pid })
       } finally {
         child.kill("SIGKILL")
       }
-    }
+    },
+    30_000
+  )
+
+  it.skipIf(process.platform !== "linux" || !tellsBirths)(
+    "is marked with the kernel's start ticks when the program's name has spaces and parentheses",
+    async () => {
+      const { file } = Session.create("/work/held-named")
+      const program = join(mkdtempSync(join(tmpdir(), "tui-named-")), "a) S 1 (b")
+      symlinkSync(process.execPath, program)
+      const child = await liveTerminal(file, program)
+      try {
+        const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8")
+        const ticks = /^.*\) (?:\S+ ){19}(\d+) /s.exec(stat)![1]!
+        expect(readFileSync(`${file}.terminal-${child.pid}`, "utf8")).toBe(`linux ${ticks}\n`)
+      } finally {
+        child.kill("SIGKILL")
+      }
+    },
+    30_000
   )
 
   it("is held by a process that takes over a crashed owner's mark with its own id", () => {
     const { file } = Session.create("/work/held-restamped")
-    other(file, "terminal", process.pid)
+    other(file, "terminal", process.pid, stranger)
     utimesSync(`${file}.terminal-${process.pid}`, 0, 0)
     const held = Session.hold(file, "terminal")
     if ("pid" in held) throw new Error("refused its own conversation")

@@ -24,15 +24,15 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   readSync,
   renameSync,
   rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
   writeSync
 } from "node:fs"
-import { homedir, uptime } from "node:os"
+import { homedir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type * as Activity from "./activity.ts"
@@ -602,34 +602,60 @@ const running = (pid: number): boolean => {
   }
 }
 
-/** Whether a file is older than this boot, so the process that wrote it is gone whoever has its id now. */
-const beforeBoot = (file: string): boolean => {
-  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs
-  // A minute's grace, since the clock may have been set after the boot.
-  return written !== undefined && written < Date.now() - uptime() * 1000 - 60_000
+/** A whole birth in this platform's form, as in `darwin Fri Jan  1 12:34:56 2027`. One cut short lacks the newline. */
+const wholeBirth = process.platform === "linux"
+  ? /^linux \d+\n$/
+  : /^darwin \w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}\n$/
+
+/**
+ * The start the kernel recorded for process `pid`, which setting the clock does not change. It is only
+ * ever compared with another birth, never with a time. Undefined when it cannot be told: on another
+ * platform, or when the probe fails or answers in another form.
+ */
+const birth = (pid: number): string | undefined => {
+  let start = ""
+  try {
+    if (process.platform === "linux") {
+      // A `/proc` from another process namespace describes other processes under these ids.
+      if (readlinkSync("/proc/self") !== String(process.pid)) return undefined
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8")
+      // Field 22, counted from field 3: field 2 is the program's name, which may hold spaces and parentheses.
+      start = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19] ?? ""
+    } else if (process.platform === "darwin") {
+      const probe = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        timeout: 2000,
+        killSignal: "SIGKILL",
+        env: { LC_ALL: "C", TZ: "UTC", PATH: "/usr/bin:/bin" }
+      })
+      if (probe.status === 0) start = probe.stdout.trim()
+    }
+  } catch {
+    return undefined
+  }
+  const found = `${process.platform} ${start}\n`
+  return wholeBirth.test(found) ? found : undefined
 }
 
 /**
- * Whether the live process `pid` started after a mark was written, so it only has a crashed owner's id.
- * On another platform, or when `ps` fails or answers in another form, the mark still counts as its owner's.
+ * Whether the live process `pid` is proven not to have written a mark, so it only has a crashed owner's id.
+ * Without that proof, as with an earlier version's empty mark, the mark counts as the live process's.
+ * Throws when the disk refuses the look at the mark.
  */
-const reused = (file: string, pid: number): boolean => {
-  if (process.platform !== "darwin" && process.platform !== "linux") return false
-  const probe = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
-    encoding: "utf8",
-    timeout: 2000,
-    killSignal: "SIGKILL",
-    env: { LC_ALL: "C", TZ: "UTC", PATH: "/usr/bin:/bin" }
-  })
-  if (probe.error !== undefined || probe.status !== 0) return false
-  // As in `Fri Jan  1 12:34:56 2027`.
-  const start = /^\w{3} (\w{3} [ \d]\d) (\d\d:\d\d:\d\d) (\d{4})$/.exec(probe.stdout.trim())
-  if (start === null) return false
-  const started = Date.parse(`${start[1]!} ${start[3]!} ${start[2]!} UTC`)
-  // Read after the probe, so a mark the live process wrote meanwhile counts.
-  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs
-  // A minute's grace: `ps` drops fractions of a second, and Linux derives a start from a clock that may have been set.
-  return written !== undefined && written < started - 60_000
+const reused = (mark: string, pid: number): boolean => {
+  const live = birth(pid)
+  try {
+    // Looked at after the probe, so a mark the live process wrote meanwhile counts.
+    const info = statSync(mark)
+    // A birth is a short line in a regular file; anything else proves nothing and is not read.
+    if (live === undefined || !info.isFile() || info.size > 64) return false
+    const written = readFileSync(mark, "utf8")
+    return wholeBirth.test(written) && written !== live
+  } catch (error) {
+    // A mark removed since the scan proves nothing: its live process may be taking it again.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+    throw error
+  }
 }
 
 /** How a process has a conversation open: a print run appends one turn, a terminal any number. */
@@ -638,6 +664,8 @@ export type Held = { readonly release: () => void } | {
   /** The process that has it open, so this one may not. */
   readonly pid: number
 }
+/** This process's birth, looked up once at its first hold; empty when it cannot be told. */
+let ownBirth: string | undefined
 /** This process's marks, by how often each is held; the first one arranges to clear them at exit. */
 const marks = new Map<string, number>()
 const clearMarks = () => {
@@ -676,18 +704,17 @@ export const hold = (file: string, mode: Mode): Held => {
     rmSync(mark, { force: true })
   }
   try {
-    // A crashed owner with this id may have left the mark, and rewriting an empty file may keep its old time.
-    const now = new Date()
-    utimesSync(mark, now, now)
+    // Until its birth is written the mark is empty, which counts as held.
+    ownBirth ??= birth(process.pid) ?? ""
+    writeFileSync(mark, ownBirth)
     for (const name of readdirSync(folder)) {
       if (!name.startsWith(`${basename(file)}.`)) continue
       const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
       const pid = Number(other?.[2])
       if (other === null || pid === process.pid) continue
       if (!running(pid)) rmSync(join(folder, name), { force: true })
-      // A reused id's mark is passed over, never removed, even one from before this boot:
-      // its live process may be taking it right now, and not have restamped it yet.
-      else if (!beforeBoot(join(folder, name)) && !reused(join(folder, name), pid)) {
+      // A reused id's mark is passed over, never removed: its live process may be taking it right now.
+      else if (!reused(join(folder, name), pid)) {
         release()
         return { pid }
       }
