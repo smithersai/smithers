@@ -913,6 +913,86 @@ test("an edit during a command is named before one after it, whichever input is 
   }
 })
 
+/** One turn per journal, from its cells in journal order. */
+const turnsOf = (journals: Readonly<Record<string, ReadonlyArray<ReadonlyArray<Transcript.Call>>>>) => {
+  const owners = new Map<Transcript.Item, string>()
+  for (const [worker, cells] of Object.entries(journals)) {
+    for (const [index, calls] of cells.entries()) owners.set(cellOf(`${worker}-${index}`, calls), worker)
+  }
+  return Change.record([...owners.keys()], undefined, owners).turns
+}
+const checkAt = (at: number, endedAt = at + 20): Transcript.Call => ({
+  ...ran("npm test", at, 0),
+  endedAt,
+  inputs: [{ path: "math.js", changed: false }]
+})
+
+test("an edit in a later cell leaves checks not run when the clock goes back after the check's cell", () => {
+  // The clock goes back between the cells, or already during the check.
+  for (const endedAt of [1100, 700]) {
+    const turn = turnsOf({ fix: [[checkAt(1000, endedAt)], [editAt(700)]] })[0]!
+    expect(turn.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+    expect(turn.checks.status).toBe("not-run")
+    expect(turn.commands).toHaveLength(1)
+    expect(turn.commands[0]).toMatchObject({
+      command: "npm test",
+      outcome: "exited",
+      exitCode: 0,
+      editedAfter: { path: "math.js", turn: 1 }
+    })
+    expect(turn.commands[0]).not.toHaveProperty("staleInput")
+    expect(Change.headline(turn))
+      .toBe("no check since edit · npm test exit 0 · historical · math.js edited after command started")
+  }
+})
+
+test("a check in a later cell still covers an earlier edit when the clock goes back, and history keeps cell order", () => {
+  const turn = turnsOf({
+    fix: [[ran("npm test", 900, 1), editAt(1000)], [ran("npm test", 700, 0)], [ran("git status", 710, 0)]]
+  })[0]!
+  expect(turn.commands.map((entry) => entry.exitCode)).toEqual([1, 0, 0])
+  expect(turn.commands.map((entry) => entry.inspection ?? false)).toEqual([false, false, true])
+  expect(turn.commands[1]).not.toHaveProperty("editedAfter")
+  expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(Change.headline(turn)).toBe("npm test exit 0 · historical · inputs unverified")
+})
+
+test("calls in one cell keep their time order after the clock goes back", () => {
+  const earlier = [ran("ls", 1000, 0)]
+  const during = turnsOf({ fix: [earlier, [editAt(710), checkAt(700)]] })[0]!
+  expect(during.checks.status).toBe("not-run")
+  expect(during.commands.at(-1)!.staleInput).toEqual({ path: "math.js", turn: 1, when: "during" })
+  const before = turnsOf({ fix: [earlier, [checkAt(700), editAt(690)]] })[0]!
+  expect(before.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(before.commands.at(-1)).not.toHaveProperty("editedAfter")
+})
+
+test("a shell launched after the clock goes back keeps its time against the cell it can overlap", () => {
+  const statusOf = (at: number) =>
+    Change.record([
+      cellOf("first", [ran("ls", 1000, 0)]),
+      cellOf("second", [editAt(700)]),
+      Transcript.shellStart(Transcript.empty, "npm test", false, at).items[0]!
+    ]).turns[0]!.checks.status
+  expect(statusOf(690)).toBe("not-run")
+  expect(statusOf(710)).toBe("unknown")
+})
+
+test("a clock that goes back in one journal places nothing in another", () => {
+  const apart = turnsOf({ fix: [[checkAt(1000)]], docs: [[editAt(700)]] })[0]!
+  expect(apart.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(apart.commands[0]).not.toHaveProperty("editedAfter")
+  // The edit moves past its own journal's check, never past the other journal's.
+  const [fix, docs] = turnsOf({ fix: [[checkAt(1000)], [editAt(700)]], docs: [[checkAt(800)]] })
+  expect(fix!.checks.status).toBe("not-run")
+  expect(docs!.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(docs!.commands[0]).not.toHaveProperty("editedAfter")
+  expect(docs!.commands[0]).not.toHaveProperty("staleInput")
+  // Another journal's strictly later edit is still named.
+  const named = turnsOf({ fix: [[checkAt(1000)], [editAt(700)]], docs: [[editAt(1200)]] })[0]!
+  expect(named.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 2, when: "after" })
+})
+
 test("a long cell row is clipped to whole characters", () => {
   const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
   expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)

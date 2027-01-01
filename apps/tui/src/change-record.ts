@@ -79,6 +79,7 @@ interface Group {
   readonly worker: string | undefined
   readonly turn: number
   readonly anchor: string
+  readonly journal: Journal
   readonly cells: Array<Undo.Cell>
   readonly commands: Array<Command>
   lastEdit: number
@@ -101,11 +102,27 @@ interface Later {
   readonly further: Hit | undefined
 }
 
+/** Later edits keyed by path, with `undefined` for an edit to any path. */
+type Edits = Map<string | undefined, Later>
+
+/** One journal's clock. Its cells run in series, so a later cell never comes before an earlier one. */
+interface Journal {
+  /** The latest time in its cells so far. */
+  latest: number
+  /** How far its clock has gone back between cells, added to every time after that. */
+  behind: number
+  /** Edits with a moved time, which orders this journal only. */
+  readonly moved: Edits
+}
+
 /**
  * Commands are ordered by when they started and edits by when they ended, so a check that began before an edit
  * finished cannot cover it. When they share a millisecond, one journal supplies causal order. Two journals supply
  * none, so a tie between them claims neither a later edit nor a stale input. An edit in the millisecond a command
  * ended came after its start, but nothing proves it came during or after the command.
+ *
+ * Cells in one journal run in series. When its clock goes back between two, the rest of that journal moves forward by
+ * the gap, so the calls and shells after it keep their own order. Moved times place nothing in another journal.
  */
 export const review = (
   items: ReadonlyArray<Transcript.Item>,
@@ -122,11 +139,11 @@ export const review = (
     const name = cwd === undefined || isAbsolute(path) ? path : `${cwd}/${path}`
     return (name.startsWith("/") ? "/" : "") + name.split("/").filter((part) => part !== "" && part !== ".").join("/")
   }
-  // Keyed by path, with `undefined` for an edit to any path.
-  const later = new Map<string | undefined, Later>()
-  const mark = (hit: Hit, worker: string | undefined, path?: string) => {
-    const known = later.get(path)
-    later.set(
+  const journals = new Map<string | undefined, Journal>()
+  const later: Edits = new Map()
+  const mark = (edits: Edits, hit: Hit, worker: string | undefined, path?: string) => {
+    const known = edits.get(path)
+    edits.set(
       path,
       known?.first.at === hit.at
         ? { ...known, first: hit, tied: known.tied.set(worker, hit) }
@@ -134,25 +151,28 @@ export const review = (
     )
   }
   // In a shared millisecond only the command's own journal proves an edit came later, so a foreign one is skipped.
-  const firstAfter = (at: number, worker: string | undefined, path?: string): Hit | undefined => {
-    const known = later.get(path)
-    return known?.first.at === at ? known.tied.get(worker) ?? known.beyond : known?.first
-  }
-  const edit = (group: Group, path: string, at: number) => {
+  const firstAfter = (known: Later | undefined, at: number, worker: string | undefined): Hit | undefined =>
+    known?.first.at === at ? known.tied.get(worker) ?? known.beyond : known?.first
+  const edit = (group: Group, path: string, ended: number) => {
+    const { behind, moved } = group.journal
+    const at = ended + behind
     events.push({
       at,
       apply: (index) => {
         group.lastEdit = Math.max(index, group.lastEdit)
         const hit = { edit: { turn: group.turn, path: pathOf(path) }, at }
-        mark(hit, group.worker)
-        mark(hit, group.worker, same(path))
+        const edits = behind > 0 ? moved : later
+        mark(edits, hit, group.worker)
+        mark(edits, hit, group.worker, same(path))
       }
     })
   }
   // Ordered by its start: a command cannot have checked an edit that finished after it began.
   const command = (group: Group, call: Transcript.Call, item: string) => {
+    const { behind, moved } = group.journal
+    const at = call.startedAt + behind
     events.push({
-      at: call.startedAt,
+      at,
       apply: (index) => {
         const outcome = call.denied === true ?
           "denied"
@@ -171,18 +191,20 @@ export const review = (
         // its toolchain, inherited environment or dependencies opened at runtime.
         const verdict = ChangeRecord.evaluate(outcome === "denied" ? undefined : { exitCode }, undefined)
         const during = call.inputs?.find((input) => input.changed)
-        const end = call.endedAt ?? call.startedAt
+        // A clock that went back during the command cannot put its end before its start.
+        const end = Math.max(at, (call.endedAt ?? call.startedAt) + behind)
+        // A moved command is ordered only against its own journal's moved edits.
+        const laterEdits = (path?: string) => (behind > 0 ? undefined : later.get(path)) ?? moved.get(path)
         // A journaled edit to an input that finished before the command did changed it during the run. One that finished
         // in the same millisecond is skipped as unordered, without hiding a known later one. An edit during the run to
         // any input is named before one after it.
         const hits = call.inputs?.flatMap((input) => {
-          const path = same(input.path)
-          const known = later.get(path)
-          return [firstAfter(call.startedAt, group.worker, path), known?.beyond, known?.further]
+          const known = laterEdits(same(input.path))
+          return [firstAfter(known, at, group.worker), known?.beyond, known?.further]
         })
         const after = hits?.find((hit) => hit !== undefined && hit.at < end) ??
           hits?.find((hit) => hit !== undefined && hit.at > end)
-        const editedAfter = firstAfter(call.startedAt, group.worker)?.edit
+        const editedAfter = firstAfter(laterEdits(), at, group.worker)?.edit
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
           : after !== undefined
@@ -210,8 +232,11 @@ export const review = (
     if (!prompt && item.kind !== "cell" && item.kind !== "shell" && !(item.kind === "note" && item.undoPaths)) continue
     const worker = workers?.get(item)
     if (prompt || group === undefined || group.worker !== worker) {
+      const journal: Journal = journals.get(worker) ?? { latest: -Infinity, behind: 0, moved: new Map() }
+      journals.set(worker, journal)
       group = {
         worker,
+        journal,
         turn: groups.length + 1,
         anchor: item.id,
         cells: [],
@@ -223,6 +248,11 @@ export const review = (
     }
     if (item.kind === "cell") {
       group.cells.push(item)
+      // Only a cell is a boundary: a shell can overlap the cell before it.
+      const { journal } = group
+      const times = item.calls.flatMap((call) => [call.startedAt, call.endedAt ?? call.startedAt])
+      journal.behind = Math.max(journal.behind, journal.latest - Math.min(...times))
+      journal.latest = Math.max(journal.latest, Math.max(...times) + journal.behind)
       for (const call of item.calls) {
         // The journal decides a tie: a command starts before the patches it produced.
         if (Inspection.runsCommand(call.flow)) command(group, call, item.id)
