@@ -57,6 +57,17 @@ export const belongsTo = (entry: Command, call: Transcript.Call): boolean => ori
 /** The id of the cell or shell that ran a command, shared by its Summary row. A parsed record has none. */
 export const itemOf = (entry: Command): string | undefined => origins.get(entry)?.item
 
+/** A confirmed CLI exit, as `ChangeRecord.evaluate` takes one: a safe integer from 0 to 255. */
+export const confirmed = (exit: unknown): exit is number =>
+  typeof exit === "number" && Number.isSafeInteger(exit) && exit >= 0 && exit <= 255
+
+/**
+ * A successful, permitted edit or write saved before patch receipts: what it asked to change. It moves the edit clock
+ * and draws a diff, never counts or an undo record. Any `patches` field, even `[]`, is the authoritative receipt.
+ */
+export const requestedChange = (call: Transcript.Call): Transcript.Change | undefined =>
+  call.patches === undefined && call.status === "ok" && call.denied !== true ? call.change : undefined
+
 /**
  * Whether a command can decide its turn's checks, by the worker cards' predicate: a denied command never ran,
  * and a successful plain VCS inspection stays on record without checking the work. Unfinished, stopped and
@@ -115,7 +126,7 @@ export const review = (
           "stopped"
           : call.status === "running" ?
           "unfinished"
-          : call.exit !== undefined ?
+          : confirmed(call.exit) ?
           "exited"
           : call.status === "failed" ?
           "failed"
@@ -175,6 +186,9 @@ export const review = (
         for (const patch of call.denied ? [] : call.patches ?? []) {
           for (const path of Changes.ends(patch)) edit(group, path, call.endedAt ?? call.startedAt)
         }
+        // A journal from before patch receipts still records when its requested change ended.
+        const requested = requestedChange(call)
+        if (requested !== undefined) edit(group, requested.path, call.endedAt ?? call.startedAt)
       }
     } else if (item.kind === "shell") {
       command(group, {
@@ -257,8 +271,7 @@ export const earlierExit = (turn: Turn): Command | undefined => {
   if (turn.commands[index]?.exitCode !== 0) return undefined
   for (let at = index - 1; at >= 0; at--) {
     const entry = turn.commands[at]!
-    const code = entry.exitCode ?? 0
-    if (entry.outcome === "exited" && Number.isInteger(code) && code >= 1 && code <= 255) return entry
+    if (entry.outcome === "exited" && confirmed(entry.exitCode) && entry.exitCode !== 0) return entry
   }
   return undefined
 }

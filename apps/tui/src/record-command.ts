@@ -1,7 +1,7 @@
 /** Inspect persisted evidence without opening a writer, recovering runs or starting the host. */
 import { lstatSync, realpathSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { record } from "./change-record.ts"
+import { confirmed, record } from "./change-record.ts"
 import * as Session from "./session.ts"
 
 const restore = (file: string, cwd: string) => {
@@ -24,7 +24,7 @@ const restore = (file: string, cwd: string) => {
       (entry.type === "shell-start" && (!Number.isFinite(entry.at) || typeof entry.id !== "string" ||
         !entry.id || typeof entry.excluded !== "boolean")) ||
       (entry.type === "shell" && (typeof entry.result?.command !== "string" ||
-        (entry.result.exitCode !== null && !Number.isSafeInteger(entry.result.exitCode)))) ||
+        (entry.result.exitCode !== null && !confirmed(entry.result.exitCode)))) ||
       (entry.type === "event" && typeof entry.event?._tag !== "string")
     ) throw new Session.Corrupt(file, index + 1)
   }

@@ -304,3 +304,30 @@ it("refuses a !cmd result that names no open launch or differs from it, so it ne
   writeFileSync(writer.file, saved + start("a") + done("a"))
   expect(inspect(cwd)).toHaveProperty("json")
 })
+
+it("refuses a !cmd exit outside the safe integers 0 to 255, and keeps null, stopped and endpoint exits", () => {
+  const writer = Session.create(cwd)
+  writer.append({ type: "user", at: 1, text: "private" })
+  const saved = readFileSync(writer.file, "utf8")
+  const shell = (exitCode: unknown, cancelled = false) =>
+    JSON.stringify({
+      type: "shell",
+      at: 2,
+      excluded: false,
+      result: { command: "npm test", output: "", exitCode, cancelled }
+    }) + "\n"
+  for (const exitCode of [256, -1, 1.5, 2 ** 53, "0"]) {
+    for (const cancelled of [false, true]) {
+      const data = saved + shell(exitCode, cancelled)
+      writeFileSync(writer.file, data)
+      expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+      expect(readFileSync(writer.file, "utf8")).toBe(data)
+    }
+  }
+  writeFileSync(writer.file, saved + shell(0) + shell(255) + shell(null) + shell(130, true))
+  const result = inspect(cwd)
+  if ("error" in result) throw new Error(result.error)
+  const [turn] = JSON.parse(result.json).turns
+  expect(turn.commands.map((entry: { outcome: string; exitCode?: number }) => [entry.outcome, entry.exitCode]))
+    .toEqual([["exited", 0], ["exited", 255], ["unknown", undefined], ["stopped", undefined]])
+})

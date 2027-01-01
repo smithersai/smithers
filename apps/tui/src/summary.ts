@@ -57,7 +57,8 @@ const callLabel = (call: Transcript.Call): string => {
     return `${call.verb?.pending ?? `Running ${call.flow}`}: ${sentence(call.subject)}`
   }
   if (call.flow === "bash") {
-    return `Ran ${sentence(call.subject)}${call.exit === undefined || call.exit === 0 ? "" : ` (exit ${call.exit})`}`
+    const exit = Change.confirmed(call.exit) && call.exit !== 0 ? ` (exit ${call.exit})` : ""
+    return `Ran ${sentence(call.subject)}${exit}`
   }
   return `${verbs[call.flow] ?? call.verb?.success ?? `Called ${call.flow}`} ${sentence(call.subject)}`.trim()
 }
@@ -66,7 +67,7 @@ const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => 
   if (cell.status === "failed") return sentence(cell.error ?? "The cell failed.")
   if (cell.calls.length > 0) {
     const changed = cell.calls.filter((call) =>
-      (call.patches?.length ?? 0) > 0 || (call.status === "ok" && call.change !== undefined)
+      (call.patches?.length ?? 0) > 0 || Change.requestedChange(call) !== undefined
     )
     const failed = cell.calls.filter((call) => call.status === "failed" || (call.exit ?? 0) !== 0)
     const important = [...new Set([...changed, ...failed])]
@@ -130,13 +131,14 @@ export const panel = (
   const turns = new Map(reviewed.map((turn) => [turn.anchor, turn]))
   for (const item of transcript.items) {
     if (item.kind === "cell") {
-      const diffs = item.calls.flatMap((call): Array<Panels.Block> =>
-        call.patches !== undefined
-          ? call.patches.map((patch) => ({ kind: "diff", ...patch }))
-          : call.status !== "ok" || call.change === undefined
+      const diffs = item.calls.flatMap((call): Array<Panels.Block> => {
+        const change = Change.requestedChange(call)
+        return change !== undefined
+          ? [{ kind: "diff", path: change.path, patch: Transcript.unified(change) }]
+          : call.patches === undefined
           ? []
-          : [{ kind: "diff", path: call.change.path, patch: Transcript.unified(call.change) }]
-      )
+          : call.patches.map((patch) => ({ kind: "diff", ...patch }))
+      })
       const undone = Undo.undone([item])
       rows.push({
         id: item.id,
@@ -196,11 +198,11 @@ export const panel = (
         details: [{ kind: "text", text: item.text }]
       })
     } else if (item.kind === "shell") {
-      // A stopped command has no confirmed exit, whatever code it reported, nor has one without a code.
+      // A stopped command has no confirmed exit, whatever code it reported, nor has one without a code from 0 to 255.
       const code = item.result?.exitCode
       const ending = item.result?.cancelled ?
         " (stopped)" :
-        typeof code === "number" ?
+        Change.confirmed(code) ?
         ` (exit ${code})` :
         ""
       rows.push({

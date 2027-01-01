@@ -655,3 +655,109 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
   const line = "1 file · checks not run · Earlier exit 1 on row 1 · latest exit 0 · historical · math.js edited"
   expect(chat({ ...Transcript.empty, items: unchecked }).summary).toBe(`${line} after command started. ${recheck}`)
 })
+
+const requested: Transcript.Call = {
+  flow: "edit",
+  subject: "math.js",
+  startedAt: 3,
+  endedAt: 4,
+  status: "ok",
+  change: { path: "math.js", removed: "private before\n", added: "private after\n" }
+}
+const checked: Transcript.Call = { ...ran("npm test", 1, 0), endedAt: 2, inputs: [{ path: "math.js", changed: false }] }
+const diffsOf = (calls: ReadonlyArray<Transcript.Call>) =>
+  chat({ ...Transcript.empty, items: [cellOf("old", calls)] }).rows[0]!.details
+    .flatMap((block) => block.kind === "diff" ? [block.path] : [])
+
+test("an old journal's change-only edit moves the edit clock and draws its diff, without counts or undo", () => {
+  const turn = turnOf([checked, requested])
+  expect(turn.files).toEqual([])
+  expect(turn.commands[0]).toMatchObject({
+    editedAfter: { path: "math.js", turn: 1 },
+    staleInput: { path: "math.js", turn: 1, when: "after" }
+  })
+  expect(turn.checks.status).toBe("not-run")
+  expect(Change.headline(turn)).toBe("checks not run · exit 0 · stale · math.js changed after command")
+  expect(JSON.stringify(turn)).not.toMatch(/private/)
+  const { summary, rows } = chat({ ...Transcript.empty, items: [cellOf("old", [checked, requested])] })
+  expect(summary).toBe(`checks not run · exit 0 · stale · math.js changed after command. ${recheck}`)
+  expect(rows[0]).toMatchObject({ label: "Updated math.js", status: "done" })
+  expect(diffsOf([checked, requested])).toEqual(["math.js"])
+  // A failed, running, denied or no-op call moves nothing, and an empty receipt is authoritative.
+  const guards: ReadonlyArray<Transcript.Call> = [
+    { ...requested, status: "failed" },
+    { ...requested, status: "running" },
+    { ...requested, status: "failed", denied: true },
+    { ...requested, denied: true },
+    { ...requested, patches: [] }
+  ]
+  for (const guard of guards) {
+    const unmoved = turnOf([checked, guard])
+    expect(unmoved.commands[0]).not.toHaveProperty("editedAfter")
+    expect(unmoved.commands[0]).not.toHaveProperty("staleInput")
+    expect(unmoved.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+    expect(diffsOf([checked, guard])).toEqual([])
+  }
+  // A real receipt stays authoritative over the requested change.
+  const receipt = { ...requested, patches: [Changes.patch("lib/math.js", "a\n", "b\n")!] }
+  const patched = turnOf([checked, receipt])
+  expect(patched.files.map((file) => file.path)).toEqual(["lib/math.js"])
+  expect(patched.commands[0]).toMatchObject({ editedAfter: { path: "lib/math.js", turn: 1 } })
+  expect(patched.commands[0]).not.toHaveProperty("staleInput")
+  expect(diffsOf([checked, receipt])).toEqual(["lib/math.js"])
+})
+
+test("a saved journal from before patch receipts still leaves its edit's checks not run", () => {
+  const legacy = replayed([
+    asked("fix add", 1),
+    shelled("npm test", 2, 0),
+    { ...cell, at: 3 },
+    { ...edit.started, at: 4 },
+    { ...edit.settled, at: 5 },
+    ...answered("fix add", "All tests passed.", 6)
+  ])
+  const turn = Change.record(legacy.items).turns[0]!
+  expect(turn.files).toEqual([])
+  expect(turn.checks.status).toBe("not-run")
+  expect(turn.commands).toEqual([
+    expect.objectContaining({ exitCode: 0, editedAfter: expect.objectContaining({ turn: 1 }) })
+  ])
+  const { summary, rows } = chat(legacy)
+  expect(summary.startsWith("checks not run · exit 0 · historical · ")).toBe(true)
+  expect(rows[0]!.label.startsWith("checks not run · exit 0 · historical · ")).toBe(true)
+  expect(rows.some((row) => row.details.some((block) => block.kind === "diff"))).toBe(true)
+  expect(rows.some((row) => row.label.startsWith("Undone"))).toBe(false)
+})
+
+test("only a safe integer exit from 0 to 255 is confirmed, in cell and !cmd rows and records", () => {
+  for (const exit of [0, 255]) expect(Change.confirmed(exit)).toBe(true)
+  for (const exit of [-1, 256, Number.NaN, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1, null, undefined, "0"]) {
+    expect(Change.confirmed(exit)).toBe(false)
+  }
+  for (const exit of [256, -1, Number.NaN, 1.5]) {
+    const turn = turnOf([edited, ran("npm test", 3, exit)])
+    expect(turn.commands[0]).toMatchObject({ outcome: "unknown" })
+    expect(turn.commands[0]).not.toHaveProperty("exitCode")
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
+    expect(Change.details(turn).split("\n").at(-1)).toBe("npm test · unknown · no confirmed exit")
+    const cells = chat({ ...Transcript.empty, items: [cellOf("odd", [edited, ran("npm test", 3, exit)])] })
+    expect(cells.rows[0]!.label).toBe("Updated math.js; Ran npm test")
+    expect(cells.summary).toBe(`1 file · unknown · no confirmed exit. ${recheck}`)
+  }
+  for (const exit of [256, -1, 1.5]) {
+    const panel = chat(replayed([...claimed, shelled("npm test", 6, exit)]))
+    expect(panel.summary).toBe("failed: Ran npm test")
+    expect(panel.rows.at(-1)).toMatchObject({ label: "Ran npm test", status: "failed" })
+    expect(panel.rows[0]!.label).toBe("1 file · unknown · no confirmed exit · fix add")
+  }
+  const top = chat(replayed([...claimed, shelled("npm test", 6, 255)]))
+  expect(top.rows.at(-1)).toMatchObject({ label: "Ran npm test (exit 255)", status: "failed" })
+  expect(top.rows[0]!.label).toBe("1 file · exit 255 · historical · inputs unverified · fix add")
+  expect(chat({ ...Transcript.empty, items: [cellOf("top", [ran("npm test", 1, 255)])] }).rows[0]!.label)
+    .toBe("Ran npm test (exit 255)")
+  const flipped = turnOf([ran("npm test", 1, 255), ran("npm test", 2, 0)])
+  expect(Change.earlierExit(flipped)?.exitCode).toBe(255)
+  const [failed, passed] = flipped.commands
+  const parsed: Change.Turn = { ...flipped, commands: [{ ...failed!, exitCode: 256 }, passed!] }
+  expect(Change.earlierExit(parsed)).toBeUndefined()
+})
