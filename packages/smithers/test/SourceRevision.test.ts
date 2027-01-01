@@ -32,7 +32,7 @@ const scripted = (answers: Readonly<Record<string, string | undefined>>) => {
 const JJ = "jj log -r @ --no-graph --color=never -T commit_id"
 const FILES = `jj file list --ignore-working-copy -r ${ID} -T "1" -- .`
 const STATUS = "git --no-optional-locks status --porcelain --untracked-files=normal"
-const TREE = "git rev-parse --verify HEAD:./"
+const TREE = `git rev-parse --verify ${ID}:./`
 const HEAD = "git rev-parse HEAD"
 
 /** No jj, and a git commit that holds the directory. */
@@ -68,7 +68,7 @@ describe("which tool names the tree", async () => {
     const clean = scripted({ ...COMMITTED, [STATUS]: "" })
 
     expect(await Effect.runPromise(SourceRevision.read("/repo", clean.reader))).toBe(ID)
-    expect(clean.asked).toEqual([JJ, TREE, STATUS, HEAD])
+    expect(clean.asked).toEqual([JJ, HEAD, TREE, STATUS, HEAD])
   })
 
   it("names nothing for a git tree that has moved off its commit", async () => {
@@ -77,8 +77,8 @@ describe("which tool names the tree", async () => {
 
     expect(await Effect.runPromise(SourceRevision.read("/repo", edited.reader))).toBeUndefined()
     expect(await Effect.runPromise(SourceRevision.read("/repo", untracked.reader))).toBeUndefined()
-    /* HEAD is not even asked for: there is no answer it could make honest. */
-    expect(edited.asked).toEqual([JJ, TREE, STATUS])
+    /* HEAD is not asked for again: there is no answer it could make honest. */
+    expect(edited.asked).toEqual([JJ, HEAD, TREE, STATUS])
   })
 
   it("asks for no status where git's commit does not hold the directory", async () => {
@@ -86,7 +86,22 @@ describe("which tool names the tree", async () => {
     const absent = scripted({ ...COMMITTED, [TREE]: undefined, [STATUS]: "" })
 
     expect(await Effect.runPromise(SourceRevision.read("/repo/workspace", absent.reader))).toBeUndefined()
-    expect(absent.asked).toEqual([JJ, TREE])
+    expect(absent.asked).toEqual([JJ, HEAD, TREE])
+  })
+
+  it.each([
+    { change: "moves", later: `${"c".repeat(40)}\n` },
+    { change: "vanishes", later: undefined }
+  ])("names nothing where HEAD $change by the end of a clean status", async ({ later }) => {
+    const answers: Record<string, string | undefined> = { ...COMMITTED, [STATUS]: "" }
+    const { reader, asked } = scripted(answers)
+    const changing: SourceRevision.Reader = (file, args, cwd) => {
+      if (args.includes("status")) answers[HEAD] = later
+      return reader(file, args, cwd)
+    }
+
+    expect(await Effect.runPromise(SourceRevision.read("/repo", changing))).toBeUndefined()
+    expect(asked).toEqual([JJ, HEAD, TREE, STATUS, HEAD])
   })
 
   it("names nothing where neither tool answers", async () => {
@@ -178,6 +193,39 @@ describe("against a real repository", async () => {
       // The checkout itself is clean and has a revision. It does not hold the workspace's files.
       expect(await Effect.runPromise(SourceRevision.read(root))).toBe(git("rev-parse", "HEAD").trim())
       expect(await Effect.runPromise(SourceRevision.read(workspace))).toBeUndefined()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("names no revision where HEAD moves mid-read to a commit without the directory", async () => {
+    const { root, git } = await gitRepository()
+    try {
+      const workspace = join(root, "workspace")
+      await mkdir(workspace)
+      await writeFile(join(workspace, "flow.ts"), "export const flow = 1\n")
+      await writeFile(join(root, ".gitignore"), "/workspace/\n")
+      git("add", "--force", "-A")
+      git("commit", "--quiet", "-m", "hold the workspace")
+      const held = git("rev-parse", "HEAD").trim()
+      expect(await Effect.runPromise(SourceRevision.read(workspace))).toBe(held)
+
+      // Right after the directory is proved, a commit drops it and leaves its files on disk, ignored.
+      const moving: SourceRevision.Reader = (file, args, cwd) =>
+        SourceRevision.spawnReader(file, args, cwd).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (!args.includes("--verify")) return
+              git("rm", "-r", "--cached", "--quiet", "workspace")
+              git("commit", "--quiet", "-m", "drop the workspace")
+            })
+          )
+        )
+
+      expect(await Effect.runPromise(SourceRevision.read(workspace, moving))).toBeUndefined()
+      // The new commit is clean, so only the moved HEAD refuses it.
+      expect(git("rev-parse", "HEAD").trim()).not.toBe(held)
+      expect(git("status", "--porcelain")).toBe("")
     } finally {
       await rm(root, { recursive: true, force: true })
     }

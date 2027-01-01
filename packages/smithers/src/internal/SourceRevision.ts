@@ -142,14 +142,21 @@ export const read = (root: string, reader: Reader = spawnReader): Effect.Effect<
       return files !== undefined && /^1+$/.test(files) ? jj : undefined
     }
     /*
-     * A checkout that merely encloses `root` does not describe it: where
-     * `HEAD` holds no such directory, every file here is uncommitted or
-     * ignored, and ignored files leave the status below clean. `HEAD:./` is
-     * the tree of `root` itself, and only its presence is used, since a tree
-     * id is not a commit id. It is asked first because it reads a few objects,
-     * while a status walks the whole enclosing checkout.
+     * `HEAD` is resolved to one commit before anything is proved about it, so
+     * a checkout during this read cannot pair the directory proof of one
+     * commit with the id of another.
      */
-    const tree = objectId(yield* reader("git", ["rev-parse", "--verify", "HEAD:./"], root))
+    const head = objectId(yield* reader("git", ["rev-parse", "HEAD"], root))
+    if (head === undefined) return undefined
+    /*
+     * A checkout that merely encloses `root` does not describe it: where
+     * the commit holds no such directory, every file here is uncommitted or
+     * ignored, and ignored files leave the status below clean. `<head>:./` is
+     * the tree of `root` itself, and only its presence is used, since a tree
+     * id is not a commit id. It is asked before the status because it reads a
+     * few objects, while a status walks the whole enclosing checkout.
+     */
+    const tree = objectId(yield* reader("git", ["rev-parse", "--verify", `${head}:./`], root))
     if (tree === undefined) return undefined
     /*
      * git has no name for work that is not committed. `--porcelain` lists
@@ -167,5 +174,11 @@ export const read = (root: string, reader: Reader = spawnReader): Effect.Effect<
       root
     )
     if (status === undefined || status.trim() !== "") return undefined
-    return objectId(yield* reader("git", ["rev-parse", "HEAD"], root))
+    /*
+     * The status compared the tree with `HEAD` as it was then, so a `HEAD` that
+     * no longer names `head` leaves nothing proved. This is a check, not an
+     * atomic snapshot: a `HEAD` that moved and came back is not noticed.
+     */
+    const confirmed = objectId(yield* reader("git", ["rev-parse", "HEAD"], root))
+    return confirmed === head ? head : undefined
   })
