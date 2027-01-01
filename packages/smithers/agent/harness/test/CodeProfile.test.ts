@@ -276,6 +276,27 @@ describe("code profile", () => {
     expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
   })
 
+  it.each([
+    ["cell", ""],
+    ["cell", "\n"],
+    ["ts cell", ""],
+    ["js", ""],
+    ["js", "\n"]
+  ])("runs nothing when the reply ends on a %s opener followed by %j", async (info, ending) => {
+    const write = "await ctx.call(\"edit\", {path: \"a.txt\", oldString: \"a\", newString: \"b\"})"
+    const { failure, model, engine, events } = await code({
+      flows: [descriptor("edit")],
+      calls: [{ _tag: "Success", value: { hunk: "b" } }],
+      script: [prose(fence("cell", write) + "\n\n```" + info + ending), emits("ctx.done(\"fixed\")")]
+    })
+    expect(failure).toBeUndefined()
+    expect(engine.recorder.calls).toHaveLength(0)
+    expect(of(events, "cell-call-settled")).toHaveLength(0)
+    expect(model.recorder.requests).toHaveLength(2)
+    expect(JSON.stringify(model.recorder.requests[1]!.messages.at(-1))).toContain("unterminated cell fence")
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
+  })
+
   it("shows a silent frame, a rejected cell and a raised error in turn", async () => {
     const { failure, model, events } = await code({
       script: [

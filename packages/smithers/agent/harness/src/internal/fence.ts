@@ -6,7 +6,9 @@
  * @since 1.0.0-rc.16
  */
 
-const fenced = /^```(?<info>[^\n`]*)\r?\n(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/gm
+// An opener that ends the reply without a newline is still an open block.
+const fenced =
+  /^```(?<info>[^\n`]*)(?:\r?\n|(?![\s\S]))(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/gm
 
 const tokensOf = (info: string): ReadonlySet<string> =>
   new Set(info.trim().toLowerCase().split(/\s+/).filter((token) => token.length > 0))
