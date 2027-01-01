@@ -20,6 +20,9 @@ import {
 
 installTerminalHooks()
 
+const codingSummary = (screen: string) =>
+  screen.includes("1 file · node check.mjs exit 0 · historical · inputs unverified · node check.mjs fails.")
+
 describe("runtime views", () => {
   it(
     "navigates summary rows with hjkl/arrows, expands code, toggles the real diff, and returns focus to chat",
@@ -32,11 +35,7 @@ describe("runtime views", () => {
       await tui.type("/summary")
       await tui.press(key.enter)
       // A turn that changed files leads with its change record; only a turn that did not says "Asked:".
-      await tui.until(
-        (screen) => /1 file · exit 0 · .*node check\.mjs fails\./.test(screen),
-        5_000,
-        "summary"
-      )
+      await tui.until(codingSummary, 5_000, "summary")
       // Summary opens with the composer focused; Tab gives its rows the keys (#3682).
       await tui.press(key.tab)
       await tui.until((screen) => screen.includes("enter Expand row"), 5_000, "summary rows")
@@ -76,11 +75,7 @@ describe("runtime views", () => {
     await successfulAnswer(started)
     await started.tui.type("/summary")
     await started.tui.press(key.enter)
-    await started.tui.until(
-      (screen) => /1 file · exit 0 · .*node check\.mjs fails\./.test(screen),
-      5_000,
-      "summary"
-    )
+    await started.tui.until(codingSummary, 5_000, "summary")
     // Summary opens with the composer focused; Tab gives its rows the keys (#3682).
     await started.tui.press(key.tab)
     await started.tui.until((screen) => screen.includes("u Undo"), 5_000, "summary rows")
