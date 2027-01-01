@@ -64,7 +64,7 @@ const retained = [
   "git diff -- 'literal||path'",
   "git diff -- 'git status;git diff'",
   "git diff -- 'unterminated",
-  "git diff;",
+  "git diff;;",
   "git diff;;git status",
   "git diff &&",
   "git diff --check=true"
@@ -89,6 +89,7 @@ test.each([
   "jj st",
   "jj status",
   "jj diff",
+  "git diff;",
   "git status --porcelain; git diff",
   "git status&&jj diff",
   "git status || jj diff",
@@ -100,6 +101,20 @@ test.each([
     .toEqual(Subagents.result(before).check)
   expect(Subagents.result(history([[command, 3]])).check).toEqual({ command: Subagents.oneLine(command), exit: 3 })
   expect(Subagents.result(history([[command, 0]])).check).toBeUndefined()
+})
+
+test("a single trailing ; ends a plain inspection: exit 0 keeps the prior failed check, nonzero exits stay its receipt", () => {
+  const command = "git diff;"
+  const settled = (transcript: Transcript.Transcript) =>
+    RunCard.worker({ ...tab, status: "done", endedAt: 10 }, transcript, 99)
+  const inspected = history([["node prior-check.mjs", 2], [command, 0], ["jj st", 0]])
+  expect(Subagents.result(inspected).check).toEqual({ command: "node prior-check.mjs", exit: 2 })
+  expect(settled(inspected).receipts).toEqual(["node prior-check.mjs exit 2"])
+  for (const exit of [1, 7]) {
+    const transcript = history([["node prior-check.mjs", 2], [command, exit], ["jj st", 0]])
+    expect(Subagents.result(transcript).check).toEqual({ command: Subagents.oneLine(command), exit })
+    expect(settled(transcript).receipts).toEqual([`${Subagents.oneLine(command)} exit ${exit}`])
+  }
 })
 
 const multiline: ReadonlyArray<readonly [string, string]> = [
