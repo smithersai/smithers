@@ -12,6 +12,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync
 } from "node:fs"
@@ -123,6 +124,34 @@ describe("session files", () => {
     expect(restored.transcript.items[2]).not.toHaveProperty("request")
     expect(restored.flows).toEqual([run])
     expect(restored.entries).toEqual([{ kind: "exchange", user: "hello", answer: "hi" }])
+  })
+
+  it("keeps an existing worker file byte for byte when a seed would begin it", () => {
+    const { append, file } = Session.create("/work/repo", "worker")
+    append({ type: "user", at: 1, text: "kept 中文 🦉" })
+    const kept = readFileSync(file)
+    const seed: ReadonlyArray<Session.Record> = [{ type: "user", at: 2, text: "seeded" }]
+    expect(() => Session.create("/work/repo", "worker", { file, seed })).toThrow("EEXIST")
+    expect(readFileSync(file).equals(kept)).toBe(true)
+  })
+
+  it("keeps a worker file another writer began first byte for byte when a lazy first record collides", () => {
+    const { append, file } = Session.create("/work/repo", "worker")
+    const late = Session.create("/work/repo", "worker", { file })
+    append({ type: "user", at: 1, text: "kept 中文 🦉" })
+    const kept = readFileSync(file)
+    expect(() => late.append({ type: "user", at: 2, text: "late" })).toThrow("EEXIST")
+    expect(readFileSync(file).equals(kept)).toBe(true)
+  })
+
+  it("leaves no file when the first record is refused, and begins whole with the next one", () => {
+    const writer = Session.create("/work/repo")
+    // JSON holds no bigint, so this record cannot be written.
+    expect(() => writer.append({ type: "note", at: 1, text: 1n as never })).toThrow()
+    expect(existsSync(writer.file)).toBe(false)
+    expect(Session.latest("/work/repo")).toBeUndefined()
+    writer.append({ type: "user", at: 2, text: "saved" })
+    expect(Session.load(writer.file).map((record) => record.type)).toEqual(["session", "user"])
   })
 
   it("drops a torn last line instead of failing the load", () => {
@@ -1242,6 +1271,29 @@ describe("a conversation open in one process", () => {
     }
   })
 
+  it("takes back only its own hold when the look for others fails", () => {
+    const { append, file } = Session.create("/work/held-unscanned")
+    append({ type: "name", name: "Saved" })
+    const refuseScan = () => {
+      // A link to itself cannot be read, so the scan fails after the mark is written.
+      const loop = `${file}.print-${process.ppid}`
+      symlinkSync(loop, loop)
+      expect(() => Session.hold(file, "terminal")).toThrow("ELOOP")
+      rmSync(loop)
+    }
+    refuseScan()
+    expect(beside(file)).toEqual([])
+    expect(resumeElsewhere(file)).toEqual({})
+
+    const held = Session.hold(file, "terminal")
+    if ("pid" in held) throw new Error("refused its own conversation")
+    refuseScan()
+    expect(resumeElsewhere(file)).toEqual({ pid: process.pid })
+    held.release()
+    expect(beside(file)).toEqual([])
+    expect(resumeElsewhere(file)).toEqual({})
+  }, 30_000)
+
   it("is marked by a new conversation's first record, and not before", () => {
     const writer = Session.markedWriter(Session.create("/work/marked-new"), "terminal")
     expect(Session.list("/work/marked-new")).toEqual([])
@@ -1293,6 +1345,49 @@ describe("a conversation open in one process", () => {
     }
     expect(thrown).toBeInstanceOf(Session.Unsaved)
     expect((thrown as Session.Unsaved).cause).toBe(disk)
+  })
+
+  it("takes no record after its writer's release, whether unwritten, begun or resumed", () => {
+    const cwd = "/work/released"
+    const record: Session.Record = { type: "user", at: 1, text: "Saved" }
+    const unwritten = Session.markedWriter(Session.create(cwd), "terminal")
+    const begun = Session.markedWriter(Session.create(cwd), "terminal")
+    begun.append(record)
+    const { append, file } = Session.create(cwd)
+    append(record)
+    const [taken, other] = [Session.hold(file, "terminal"), Session.hold(file, "terminal")]
+    if ("pid" in taken || "pid" in other) throw new Error("refused its own conversation")
+    const resumed = Session.markedWriter(Session.reopen(file), "terminal", taken.release)
+    resumed.append(record)
+
+    const saved = (path: string) => existsSync(path) ? readFileSync(path, "utf8") : undefined
+    for (const writer of [unwritten, begun, resumed]) {
+      const before = saved(writer.file)
+      writer.release()
+      writer.release()
+      expect(() => writer.append({ type: "user", at: 2, text: "Late" })).toThrow(Session.Unsaved)
+      expect(saved(writer.file)).toBe(before)
+    }
+    // Releasing twice gave back one hold, and no late record took a mark.
+    const held = () => readdirSync(Session.directory(cwd)).filter((name) => !name.endsWith(".jsonl"))
+    expect(held()).toEqual([`${basename(file)}.terminal-${process.pid}`])
+    other.release()
+    expect(held()).toEqual([])
+  })
+
+  it("reports a record after its release once, and never repairs the file it gave up", () => {
+    const failures: Array<Session.WriteFailed> = []
+    const next = Session.markedWriter(Session.create("/work/released-guarded"), "terminal")
+    const writer = Session.guarded(next, (failure) => failures.push(failure))
+    writer.append({ type: "user", at: 1, text: "Saved" })
+    next.release()
+    // Another process is halfway through a record.
+    appendFileSync(next.file, `{"type":"user"`)
+    const torn = readFileSync(next.file, "utf8")
+    writer.append({ type: "user", at: 2, text: "Late" })
+    writer.append({ type: "user", at: 3, text: "Later" })
+    expect(readFileSync(next.file, "utf8")).toBe(torn)
+    expect(failures).toEqual([expect.objectContaining({ file: next.file, lost: true })])
   })
 
   it("belongs to one terminal while its turn runs, and that turn settles once", () => {

@@ -246,7 +246,7 @@ export const enginePath = (cwd: string): string => {
   return file
 }
 
-const append = (file: string, text: string): void => {
+const append = (file: string | number, text: string): void => {
   const began = Debug.enabled ? Debug.startTimer() : 0
   appendFileSync(file, text, { mode: 0o600 })
   if (Debug.enabled) Debug.endSync("session.append", began)
@@ -463,7 +463,8 @@ export interface Writer {
 
 /**
  * A new session file, written lazily so an empty session leaves nothing behind.
- * A `seed` (a fork's copied records) is written at once, or not at all.
+ * A `seed` (a fork's copied records) is written at once, or not at all. A first
+ * record joins its header the same way, and neither touches an existing file.
  */
 export const create = (
   cwd: string,
@@ -491,29 +492,27 @@ export const create = (
     ...(options.parent === undefined ? {} : { parent: options.parent })
   })
   let opened = false
-  if (options.seed !== undefined && options.seed.length > 0) {
+  /** Writes the header and `records` at once to a file it creates, and removes only that file on failure. */
+  const begin = (records: ReadonlyArray<Record>): void => {
+    const lines = [header(), ...records].map(line).join("")
+    prepare()
+    const fd = openSync(file, "wx", 0o600)
     try {
-      prepare()
-      writeFileSync(file, [header(), ...options.seed].map(line).join(""), {
-        flag: "wx",
-        mode: 0o600
-      })
+      try {
+        append(fd, lines)
+      } finally {
+        closeSync(fd)
+      }
     } catch (error) {
       rmSync(file, { force: true })
       throw error
     }
     opened = true
   }
+  if (options.seed !== undefined && options.seed.length > 0) begin(options.seed)
   return {
     file,
-    append: (record) => {
-      if (!opened) {
-        prepare()
-        append(file, line(header()))
-        opened = true
-      }
-      append(file, line(record))
-    }
+    append: (record) => opened ? append(file, line(record)) : begin([record])
   }
 }
 
@@ -626,8 +625,9 @@ const clearMarks = () => {
  * so of two that start together at least one sees the other. A mark whose
  * process is gone means nothing, so a crash needs no takeover.
  *
- * Throws when the disk refuses the mark. Nothing may be written then: once the
- * disk recovers, another process would find a live conversation unmarked.
+ * Throws, holding nothing new, when the disk refuses the mark or the look for
+ * others. Nothing may be written then: once the disk recovers, another process
+ * would find a live conversation unmarked.
  */
 export const hold = (file: string, mode: Mode): Held => {
   const folder = dirname(file)
@@ -646,16 +646,21 @@ export const hold = (file: string, mode: Mode): Held => {
     if (marks.size === 0) process.off("exit", clearMarks)
     rmSync(mark, { force: true })
   }
-  for (const name of readdirSync(folder)) {
-    if (!name.startsWith(`${basename(file)}.`)) continue
-    const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
-    const pid = Number(other?.[2])
-    if (other === null || pid === process.pid) continue
-    if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
-    else {
-      release()
-      return { pid }
+  try {
+    for (const name of readdirSync(folder)) {
+      if (!name.startsWith(`${basename(file)}.`)) continue
+      const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
+      const pid = Number(other?.[2])
+      if (other === null || pid === process.pid) continue
+      if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
+      else {
+        release()
+        return { pid }
+      }
     }
+  } catch (error) {
+    release()
+    throw error
   }
   return { release }
 }
@@ -664,7 +669,7 @@ export const hold = (file: string, mode: Mode): Held => {
 export const busy = (pid: number): string =>
   `That conversation is open in another Smithers process (pid ${pid}). Wait for it to finish`
 
-/** A new conversation's first record was refused, so none of the conversation is saved. */
+/** No later record is saved: a new conversation's first was refused, or this process released its mark. */
 export class Unsaved extends Data.TaggedError("SessionUnsaved")<{ readonly cause: unknown }> {}
 
 /** The writer of a conversation this process has open, with its mark. */
@@ -678,7 +683,8 @@ export interface Marked extends Writer {
  * marked just before its first record, since until then there is no file to open.
  *
  * When that mark or that first record is refused, every later record is too: a
- * file begun partway would pass for the whole conversation.
+ * file begun partway would pass for the whole conversation. So is every record
+ * after `release`, which never takes the mark again.
  */
 export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Marked => {
   let release = taken
@@ -699,7 +705,12 @@ export const markedWriter = (writer: Writer, mode: Mode, taken?: () => void): Ma
         throw lost
       }
     },
-    release: () => release?.()
+    release: () => {
+      const held = release
+      release = undefined
+      lost ??= new Unsaved({ cause: new Error("This conversation is closed.") })
+      held?.()
+    }
   }
 }
 
@@ -708,7 +719,7 @@ export interface WriteFailed {
   readonly _tag: "SessionWriteFailed"
   readonly file: string
   readonly message: string
-  /** Set when none of the conversation will be saved, not only this record. */
+  /** Set when no later record will be saved either, not only this one. */
   readonly lost?: boolean
 }
 
