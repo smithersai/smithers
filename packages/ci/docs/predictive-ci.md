@@ -108,6 +108,44 @@ apply. For in-process analysis use `Predictive.selectFileTests` with
 `jestSuites` set to the list of repository-relative suite paths. This keeps
 Playwright specs outside the candidate set when Jest excludes them.
 
+## Narrow typechecking and lint
+
+Use the opt-in planners from `smithers-ci` when one shared check still runs
+across the whole repository. They do not run commands or write cache entries.
+Use all changed paths since a verified base, including deletions and both
+sides of renames. Keep required checks and periodic full runs.
+
+```ts
+import { Predictive } from "smithers-ci"
+
+// files maps repository-relative paths to the current file contents.
+// Include every package.json, including the root manifest.
+const types = Predictive.selectWorkspaceChecks({ files, changed, script: "typecheck" })
+const lint = Predictive.selectCheckFiles({
+  files,
+  changed,
+  include: ["**/*.{js,cjs,mjs}"],
+  invalidate: ["**/eslint.config.*", "rules/**"],
+  exclude: ["docs/**/*.md"]
+})
+```
+
+For a Bun or npm workspace, `packages` lists owners and transitive consumers
+that declare the script. For Turbo, append one `--filter=<name>` argument per
+package to the usual command. Keep Turbo's prerequisite tasks. The planner
+reads the root `workspaces` array or `workspaces.packages` and follows declared
+dependencies, including peer, optional and development dependencies.
+
+For an independent lint rule, `files` lists individual paths. Replace the
+repository path with `--` and the returned paths as separate arguments. List
+all shared configuration inputs under `invalidate`. Only exclude files that
+cannot affect the check.
+
+For either planner, `all` keeps the original command and `skip` omits just
+that check. Never turn an empty selection into an unfiltered invocation.
+Undeclared imports, generated inputs and repository-wide lint rules can
+invalidate a prediction. Audit with the full command before relying on it.
+
 ## Rank Blood tests
 
 Put Blood 0.0.30 on your PATH and install the project's dependencies. From a
