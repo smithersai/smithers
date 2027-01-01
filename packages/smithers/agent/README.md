@@ -71,10 +71,15 @@ After any of the three values changes, use `.run` to reconnect, not
 Neither refusal asks the model or calls a tool. Finish open runs before you
 change a value, or choose a new id to run the prompt again.
 
-The guarantee covers only these three values. Smithers compares the `revision`
-string and does not inspect the configuration it names, so a change made without
-a new `revision` is not detected. Agents that omit `revision` keep matching the
+The guarantee covers only changes to `seat`, `system` and `revision`. Smithers
+compares the `revision` string and does not inspect the host, its tools, its
+grants or the model behind its seat, so a change to any of those without a new
+`revision` is not detected. Agents that omit `revision` keep matching the
 prompts they already stored. Adding one later counts as a change.
+
+Change `revision` before you reconnect with a different output schema. Otherwise
+an open run can end as refused with `plan_changed`, and restoring the original
+schema does not reopen it.
 
 **Upgrade note:** This release stores prompts in a new format. It refuses runs
 recorded by earlier releases in the same way, even when `seat` and `system` are

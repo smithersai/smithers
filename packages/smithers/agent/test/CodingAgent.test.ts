@@ -340,6 +340,47 @@ describe("CodingAgent", () => {
     }
   }, 60_000)
 
+  it("settles an open run as plan_changed when only the output changes after its host is released", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const { executionId, task } = midRun
+    const revised = CodingAgent.make("test/review", {
+      ...configuration,
+      output: Schema.Literals(["approve", "reject"])
+    })
+    const events: Array<string> = []
+    try {
+      const requests = await releaseBetweenCells(root)
+      const model = secondTurn(requests)
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          // The stored prompt does not cover the output, so the same id and prompt are admitted, not a conflict.
+          expect(yield* revised.start(task, { executionId }).pipe(Effect.timeout("20 seconds"))).toBe(executionId)
+          const exit = yield* settled(revised.flow.poll(executionId))
+          expect(Exit.isFailure(exit) && Interpreter.refusalCode(exit.cause)).toEqual(Option.some("plan_changed"))
+        }).pipe(Effect.provide(revised.layer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "after", model)),
+          Layer.provideMerge(EventSink.layer({ emit: (event) => Effect.sync(() => void events.push(event._tag)) }))
+        )))
+      )
+
+      // The refusal is terminal: a host with the original output reads it back instead of continuing the run.
+      const restored = await Effect.runPromise(
+        reviewer.run(task, { executionId }).pipe(
+          Effect.exit,
+          Effect.timeout("20 seconds"),
+          Effect.provide(sqliteHost(reviewer, root, "restored", model, events))
+        )
+      )
+      expect(Exit.isFailure(restored) && Interpreter.refusalCode(restored.cause)).toEqual(Option.some("plan_changed"))
+      // Only the first host's two requests exist, and neither later host reached a model or a tool.
+      expect(requests).toHaveLength(2)
+      expect(events.filter((tag) => /^(model|cell)-/.test(tag))).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it("refuses to run an open execution under another revision and leaves it for a matching host", async () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const { executionId, task } = midRun
