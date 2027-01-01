@@ -353,7 +353,10 @@ export class Workspace {
           record
         ) => boundary === undefined || record.at >= boundary)
         const outcome = receipt?.type === "outcome" ? receipt.outcome : undefined
-        settled = receipt === undefined || outcome === undefined
+        // Only `waitForReset` parks a tab that keeps its `failure`. The person already saw this failed receipt
+        // and chose to wait, so it must not settle the tab again. An automatic park carries no `failure`.
+        const chosenWait = outcome?._tag === "failed" && tab.status === "parked" && tab.failure !== undefined
+        settled = receipt === undefined || outcome === undefined || chosenWait
           ? tab
           : outcome._tag === "done"
           ? {
@@ -1820,7 +1823,8 @@ export class Workspace {
     const tab = this.tabs.get(id)
     if (tab?.status !== "failed") throw new TabError("not_failed", "Only a failed tab can wait", id)
     const wakeAt = Math.max(Date.now(), tab.wakeAt ?? Date.now() + 15 * 60_000)
-    // The user chose this wait, so the resumed run gets a fresh park budget.
+    // The user chose this wait, so the resumed run gets a fresh park budget. The kept `failure` tells a restart
+    // that the wait was chosen after the worker's failed receipt.
     const waiting = this.tabs.move({ ...tab, wakeAt, endedAt: undefined, parks: undefined }, "sleep")!
     Timer.after(wakeAt - Date.now(), () => {
       const current = this.tabs.get(id)

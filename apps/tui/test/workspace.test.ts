@@ -1,7 +1,7 @@
 /** Custom agents in worker tabs: the body is read at launch, never at request. */
 import * as Seat from "@smthrs/agent/Seat"
 import { ModelError } from "@smthrs/model/ModelError"
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, spyOn } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,6 +11,7 @@ import type * as Flows from "../src/flows.ts"
 import type * as Host from "../src/host.ts"
 import * as Models from "../src/models.ts"
 import * as Session from "../src/session.ts"
+import * as Timer from "../src/timer.ts"
 import { seats, Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -987,6 +988,101 @@ describe("custom agents", () => {
     expect(restored.inputs).toHaveLength(1)
     expect(restored.inputs[0]!.prompt).toBe("Apply the fix.")
     restored.workspace.dispose()
+  })
+
+  it("keeps a chosen wait for reset across a restart, then resumes once when it is due", async () => {
+    // The hour-long waits never arm a real timer, so none outlives the test.
+    const after = spyOn(Timer, "after").mockImplementation(() => () => {})
+    try {
+      for (const followUp of [undefined, "Apply the fix."]) {
+        const first = setup({ delegable: ["opus"] })
+        first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause.", model: "opus" })
+        await tick()
+        if (followUp !== undefined) {
+          first.finishes[0]!({ _tag: "done", answer: "Cause found." })
+          await tick()
+          first.workspace.continue("fix", followUp)
+          await tick()
+        }
+        first.finishes.at(-1)!({
+          _tag: "failed",
+          message: "usage limit",
+          detail: "stack",
+          error: new ModelError({
+            code: "rate_limited",
+            message: "usage limit",
+            resetAtEpochMillis: Date.now() + 3_600_000
+          })
+        })
+        await tick()
+        first.workspace.waitForReset("fix")
+        const parked = first.workspace.snapshot().tabs[0]!
+        expect(parked.status).toBe("parked")
+        expect(Session.load(parked.file).findLast((record) => record.type === "outcome")).toMatchObject({
+          type: "outcome",
+          outcome: { _tag: "failed" }
+        })
+        first.workspace.dispose()
+        await tick()
+
+        const restore = (tab: typeof parked) =>
+          setup({ cwd: first.host.cwd, delegable: ["opus"], restored: { tabs: [tab], panels: [] } })
+        const waiting = restore(parked)
+        await tick()
+        expect(waiting.workspace.read("fix").status).toBe("parked")
+        expect(waiting.inputs).toHaveLength(0)
+        waiting.workspace.dispose()
+
+        const due = restore({ ...parked, wakeAt: Date.now() - 1 })
+        await tick()
+        await tick()
+        expect(due.inputs).toHaveLength(1)
+        expect(due.inputs[0]).toMatchObject({ prompt: followUp ?? "Find the cause.", seat: "opus" })
+        expect(due.workspace.read("fix").status).toBe("running")
+        if (followUp !== undefined) expect(JSON.stringify(due.inputs[0]!.history)).toContain("Cause found.")
+        due.workspace.dispose()
+        await tick()
+      }
+    } finally {
+      after.mockRestore()
+    }
+  })
+
+  it("settles an automatic park from the receipt its worker saved before the exit", async () => {
+    const outcomes: ReadonlyArray<Host.Outcome> = [
+      { _tag: "done", answer: "Found the cause." },
+      { _tag: "failed", message: "usage limit", detail: "stack" },
+      { _tag: "cancelled" }
+    ]
+    for (const outcome of outcomes) {
+      const first = setup()
+      first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+      await tick()
+      first.inputs[0]!.onEvent(
+        {
+          _tag: "model-parked",
+          eventType: "flows.harness.model-parked.v1",
+          seat: "worker:test",
+          wakeAt: Date.now() + 3_600_000,
+          source: "reset",
+          code: "rate_limited"
+        } as never
+      )
+      // The parent's last save is the park; the worker's receipt lands after it.
+      const saved = first.workspace.snapshot()
+      expect(saved.tabs[0]).toMatchObject({ status: "parked", parks: 1 })
+      expect(saved.tabs[0]!.failure).toBeUndefined()
+      if (outcome._tag === "cancelled") first.workspace.cancel("fix")
+      else first.finishes[0]!(outcome)
+      await tick()
+      first.workspace.dispose()
+
+      const restored = setup({ cwd: first.host.cwd, restored: saved })
+      await tick()
+      expect(restored.workspace.read("fix").status).toBe(outcome._tag)
+      expect(restored.inputs).toHaveLength(0)
+      restored.workspace.dispose()
+    }
   })
 
   it("keeps the first successful answer through a failed follow-up, manual retry and next follow-up", async () => {
