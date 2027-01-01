@@ -894,6 +894,75 @@ describe("Host.run completion over a failed request", () => {
 })
 
 describe("Host.run frame budget", () => {
+  for (const plugin of ["code", "workspace"] as const) {
+    /** A foreground turn as the terminal starts one: `role: "coordinator"`, unsupervised. */
+    const foreground = async (replay: (cwd: string) => string) => {
+      const cwd = mkdtempSync(join(tmpdir(), "tui-foreground-frames-"))
+      roots.push(cwd)
+      const host = Host.make({ cwd, environment: {}, ...(plugin === "workspace" ? { plugin } : {}), approvals: "deny" })
+      const events: Array<AgentEvent.AgentEvent> = []
+      try {
+        const outcome = await host.run({
+          prompt: "finish the task",
+          role: "coordinator",
+          seat: `replay:${replay(cwd)}`,
+          history: [],
+          onEvent: (event) => events.push(event)
+        }).done
+        expect(host.plugin).toBe(plugin)
+        return {
+          outcome,
+          requests: events.filter((event) => event._tag === "model-requested").length,
+          completions: events.filter((event) =>
+            event._tag === "transition-applied" && event.transition._tag === "complete"
+          ).length,
+          resolved: events.flatMap((event) => (event._tag === "resolved" ? [event.message.content] : []))
+        }
+      } finally {
+        await host.dispose()
+      }
+    }
+
+    test(`a ${plugin} foreground turn that spends every frame without completing fails`, async () => {
+      const { outcome, requests, completions, resolved } = await foreground((cwd) =>
+        doneReplay(cwd, "console.log('still working')")
+      )
+      // The harness still resolves the run, with its frame budget notice.
+      expect(requests).toBe(8)
+      expect(completions).toBe(0)
+      expect(resolved).toHaveLength(1)
+      expect(JSON.stringify(resolved[0])).toContain("The frame budget of 8 is exhausted")
+      // That notice is no answer: the turn fails, so the terminal never keeps it as a done exchange.
+      if (outcome._tag !== "failed") throw new Error(`Expected a failure, got ${JSON.stringify(outcome)}`)
+      expect(outcome.message).toBe("This turn used all 8 frames without completing the request")
+      // The person's own turn is not a worker, and its terminal copy does not call it one.
+      const copy = FailureCopy.describe(outcome.error)
+      expect(`${copy.headline}\n${copy.line}`).not.toMatch(/worker/i)
+    }, 60_000)
+
+    test(`a ${plugin} foreground turn that completes on its last frame keeps its answer`, async () => {
+      const { outcome, requests, completions, resolved } = await foreground((cwd) =>
+        doneReplay(
+          cwd,
+          "console.log('frame 1')",
+          ...Array.from({ length: 6 }, (_, index) => `console.log('frame ${index + 2}')`),
+          "ctx.done('finished on frame 8')"
+        )
+      )
+      expect(requests).toBe(8)
+      expect(completions).toBe(1)
+      expect(resolved).toEqual([[{ type: "text", text: "finished on frame 8" }]])
+      expect(outcome).toEqual({ _tag: "done", answer: "finished on frame 8" })
+    }, 60_000)
+
+    test(`a ${plugin} foreground answer on its first frame is done`, async () => {
+      const { outcome, requests, completions } = await foreground((cwd) => doneReplay(cwd, "ctx.done('hello')"))
+      expect(requests).toBe(1)
+      expect(completions).toBe(1)
+      expect(outcome).toEqual({ _tag: "done", answer: "hello" })
+    }, 60_000)
+  }
+
   test("a coordinator that spends its frames polling a refused delegation says it was not delegated", async () => {
     const { answer, delegations, resolved } = await pollingTurn(() => {
       throw new Error("Three workers are active; wait for a completion")

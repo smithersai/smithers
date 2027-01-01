@@ -235,6 +235,16 @@ const framesExhausted = (frames: number): HarnessError =>
   })
 
 /**
+ * A code or workspace turn the person waits on that used every frame without completing. It is not a
+ * worker, so it carries no `FramesExhausted` cause, whose copy names a worker and offers to resume it.
+ */
+const turnFramesExhausted = (frames: number): HarnessError =>
+  new HarnessError({
+    code: "model_failed",
+    message: `This turn used all ${frames} frames without completing the request`
+  })
+
+/**
  * Bun's fetch is the transport. It honours `HTTPS_PROXY`/`NO_PROXY` itself;
  * the Undici client `smithers run` uses cannot run under Bun, which the
  * renderer requires.
@@ -847,7 +857,10 @@ export const make = (options: {
             if (event._tag === "transition-applied" && event.transition._tag === "complete") completed = true
             if (event._tag === "resolved") {
               answer = text(event.message.content)
-              if (input.role === "worker" && !completed) spentFrames = maxFrames
+              // Resolved without a completion, the frame budget ended the run and its text is only that notice.
+              // A supervised coordinator's notice is its delegation ledger; a worker and a code or workspace
+              // turn have no answer, so they fail rather than read as done.
+              if (!completed && (input.role === "worker" || !supervised)) spentFrames = maxFrames
             }
             if (event._tag === "model-requested" || event._tag === "model-retried") reply = ""
             if (event._tag === "model-delta" && event.delta.type === "text-delta") reply += event.delta.text
@@ -870,7 +883,9 @@ export const make = (options: {
               error
           ),
           Effect.flatMap(() =>
-            spentFrames === undefined ? Effect.succeed(answer) : Effect.fail(framesExhausted(spentFrames))
+            spentFrames === undefined
+              ? Effect.succeed(answer)
+              : Effect.fail(input.role === "worker" ? framesExhausted(spentFrames) : turnFramesExhausted(spentFrames))
           )
         ))
       return yield* engine.execute(flow, {
