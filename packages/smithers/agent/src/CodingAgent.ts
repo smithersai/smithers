@@ -25,6 +25,12 @@ export interface Options {
   readonly seat: string
   /** Instructions appended to the host's teaching. */
   readonly system?: ReadonlyArray<string> | undefined
+  /**
+   * Names configuration the agent cannot see, such as the model behind the seat,
+   * tools, grants or output contract. Runs recorded under another revision are
+   * refused. Omit it to keep matching runs recorded without one.
+   */
+  readonly revision?: string | undefined
   /** Wall-clock allowance from the first durable start, including parks. */
   readonly deadline?: Duration.Input | undefined
 }
@@ -41,13 +47,16 @@ export interface RunOptions {
 
 /**
  * A prompt, stored as `{ v2, declaration }`. The declaration is a digest of the
- * seat and system instructions, never their text, so a run recorded under other
- * values is refused instead of started over. Earlier releases stored `{ v1 }` or
- * a bare string, and each side refuses the other's runs. A later change that
- * recorded runs cannot resume under needs a new key.
+ * seat, the system instructions and any revision, never their text, so a run
+ * recorded under other values is refused instead of started over. Without a
+ * revision the digest covers only the first two, as runs already stored expect.
+ * Earlier releases stored `{ v1 }` or a bare string, and each side refuses the
+ * other's runs. A later change that recorded runs cannot resume under needs a
+ * new key.
  */
-const promptOf = (seat: string, system: ReadonlyArray<string> = []) => {
-  const declaration = Digest.digest(JSON.stringify([seat, system]))
+const promptOf = (seat: string, system: ReadonlyArray<string> = [], revision?: string) => {
+  const declared = revision === undefined ? [seat, system] : [seat, system, revision]
+  const declaration = Digest.digest(JSON.stringify(declared))
   return Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
     Schema.decodeTo(
       Schema.String.check(Schema.isPattern(/\S/)),
@@ -65,6 +74,9 @@ const define = <const Name extends string, Output extends Schema.Top>(
   output: Output
 ) => {
   if (!options.seat.trim()) throw new TypeError("CodingAgent requires a named seat")
+  if (options.revision !== undefined && !options.revision.trim()) {
+    throw new TypeError("CodingAgent revision must not be blank")
+  }
   // A private copy, so the instructions sent always match the digest stored with each prompt.
   const system = options.system && Object.freeze([...options.system])
   const flow = Flow.make(name, {
@@ -72,7 +84,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
     model: options.seat,
     system,
     deadline: options.deadline,
-    payload: { prompt: promptOf(options.seat, system) },
+    payload: { prompt: promptOf(options.seat, system, options.revision) },
     prompt: ({ prompt }) => prompt,
     // Each model turn and call inside the loop is its own durable step, so a new host may re-enter it.
     resumable: true,

@@ -63,7 +63,7 @@ const settled = (poll: ReturnType<typeof reviewer.flow.poll>) =>
   )
 
 /** Releases a host in this process while its second model request is open, and returns both requests. */
-const releaseBetweenCells = async (root: string) => {
+const releaseBetweenCells = async (root: string, agent = reviewer) => {
   const { executionId, task } = midRun
   const requests: Array<string> = []
   const events: Array<string> = []
@@ -72,11 +72,11 @@ const releaseBetweenCells = async (root: string) => {
     const model = firstTurnOnly(requests, Deferred.succeed(reached, undefined))
     // `start` leaves no waiter to interrupt: leaving this scope only releases the host.
     yield* Effect.gen(function*() {
-      yield* reviewer.start(task, { executionId })
+      yield* agent.start(task, { executionId })
       yield* Deferred.await(reached)
-      const polled = yield* reviewer.flow.poll(executionId)
+      const polled = yield* agent.flow.poll(executionId)
       expect(Option.exists(polled, (result) => result._tag === "Complete")).toBe(false)
-    }).pipe(Effect.provide(sqliteHost(reviewer, root, "before", model, events)))
+    }).pipe(Effect.provide(sqliteHost(agent, root, "before", model, events)))
   }))
   expect(requests).toHaveLength(2)
   expect(events).not.toContain("resolved")
@@ -141,6 +141,11 @@ describe("CodingAgent", () => {
   it("exports the same constructor and installs a bounded host without grants", async () => {
     expect(Entry.make).toBe(CodingAgent.make)
     expect(() => CodingAgent.make("test/bad", { seat: " " })).toThrow(TypeError)
+    for (const revision of ["", " "]) {
+      expect(() => CodingAgent.make("test/bad", { seat: "reviewer", revision })).toThrow(
+        "CodingAgent revision must not be blank"
+      )
+    }
     for (const maxFrames of [0, -1, 1.5, Infinity]) {
       expect(() => CodingAgent.layerHost({ maxFrames })).toThrow(RangeError)
     }
@@ -335,6 +340,41 @@ describe("CodingAgent", () => {
     }
   }, 60_000)
 
+  it("refuses to run an open execution under another revision and leaves it for a matching host", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const { executionId, task } = midRun
+    const recorded = CodingAgent.make("test/review", { ...configuration, revision: "1" })
+    const changed = CodingAgent.make("test/review", { ...configuration, revision: "2" })
+    const events: Array<string> = []
+    try {
+      const requests = await releaseBetweenCells(root, recorded)
+      const model = secondTurn(requests)
+      const refusal = await Effect.runPromise(
+        Effect.flip(changed.run(task, { executionId })).pipe(
+          Effect.timeout("20 seconds"),
+          Effect.provide(sqliteHost(changed, root, "changed", model, events))
+        )
+      )
+      expect(refusal).toMatchObject({ code: "execution_identity_conflict", field: "payload" })
+      // The refused host reached neither a model nor a tool.
+      expect(requests).toHaveLength(2)
+      expect(events.filter((tag) => /^(model|cell)-/.test(tag))).toEqual([])
+
+      const answer = await Effect.runPromise(
+        recorded.run(task, { executionId }).pipe(
+          Effect.timeout("60 seconds"),
+          Effect.provide(sqliteHost(recorded, root, "after", model))
+        )
+      )
+      expect(answer).toBe("ahpla/ateb")
+      // The matching host asked only for the turn that was cut off.
+      expect(requests).toHaveLength(3)
+      expect(requests[2]).toBe(requests[1])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 180_000)
+
   it("refuses an unresolved run recorded before prompts were resumable instead of starting it over", async () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const task = "Review once."
@@ -479,6 +519,28 @@ describe("CodingAgent", () => {
     ) {
       expect(() => Schema.decodeUnknownSync(codecOf(options))(stored)).toThrow()
     }
+  })
+
+  it("binds stored prompts to a supplied revision and keeps the stored bytes when it is omitted", () => {
+    const codecOf = (revision?: string) =>
+      Schema.toCodecJson(CodingAgent.make("test/review", { ...configuration, revision }).flow.payloadSchema)
+    const payload = { prompt: "Review once." }
+    const storedAs = (declared: ReadonlyArray<unknown>) => ({
+      prompt: { v2: payload.prompt, declaration: Digest.digest(JSON.stringify(declared)) }
+    })
+    const { seat, system } = configuration
+    const unrevised = storedAs([seat, system])
+    const first = storedAs([seat, system, "1"])
+
+    // Compare bytes, because runs recorded before `revision` existed must still match.
+    expect(JSON.stringify(Schema.encodeUnknownSync(codecOf())(payload))).toBe(JSON.stringify(unrevised))
+    expect(Schema.decodeUnknownSync(codecOf())(unrevised)).toEqual(payload)
+    expect(Schema.encodeUnknownSync(codecOf("1"))(payload)).toEqual(first)
+    expect(Schema.decodeUnknownSync(codecOf("1"))(first)).toEqual(payload)
+
+    expect(() => Schema.decodeUnknownSync(codecOf("1"))(unrevised)).toThrow()
+    expect(() => Schema.decodeUnknownSync(codecOf())(first)).toThrow()
+    expect(() => Schema.decodeUnknownSync(codecOf("2"))(first)).toThrow()
   })
 
   it("keeps the system it was declared with when the caller's array changes later", async () => {

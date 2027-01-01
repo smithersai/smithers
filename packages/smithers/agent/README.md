@@ -40,23 +40,48 @@ and calls replay, and a model turn that was cut off is asked again. The engine
 refuses to repeat an unkeyed irreversible call that was cut off, and the run
 gets one attempt with no automatic retry.
 
-A stored prompt belongs to the `seat` and `system` that recorded it. Only a
-digest of those values is stored with the prompt. After either one changes,
-reusing the execution id of an earlier run, finished or not, fails with
-`ExecutionIdentityConflict`. Calling `flow.resume` on an open run settles it as
-refused with `payload_changed`. Neither path asks the model or calls a tool.
-Finish open runs before you change either value, or choose a new id to run the
-prompt again.
+A stored prompt belongs to the `seat`, `system` and optional `revision` that
+recorded it. Only a digest of those values is stored with the prompt. Change
+`revision`, or give the agent a new name, when you change its host, its tools,
+its grants, the model behind its seat or its output schema:
 
-The digest covers nothing else. Give the agent a new name when you change its
-host, its tools, the model behind its seat or its output schema.
+```ts
+import { CodingAgent } from "@smthrs/agent"
+
+const reviewer = CodingAgent.make("app/review", {
+  seat: "reviewer",
+  system: ["Review the supplied code."],
+  revision: "model-b-read-only"
+})
+
+// Reconnect with the same prompt and execution id.
+const answer = reviewer.run("Check the return type.", { executionId: "review-1" })
+```
+
+After any of the three values changes, use `.run` to reconnect, not
+`.flow.resume`:
+
+- `.run(prompt, { executionId })` fails with `ExecutionIdentityConflict`, whether
+  the earlier run is finished or open. It leaves an open run unsettled, so a host
+  with the original values can still continue it.
+- `.flow.resume(executionId)` is a lower-level operation. It settles an open run
+  as refused with `payload_changed`. That outcome is terminal, and restoring the
+  original values does not reopen the run.
+
+Neither refusal asks the model or calls a tool. Finish open runs before you
+change a value, or choose a new id to run the prompt again.
+
+The guarantee covers only these three values. Smithers compares the `revision`
+string and does not inspect the configuration it names, so a change made without
+a new `revision` is not detected. Agents that omit `revision` keep matching the
+prompts they already stored. Adding one later counts as a change.
 
 **Upgrade note:** This release stores prompts in a new format. It refuses runs
 recorded by earlier releases in the same way, even when `seat` and `system` are
 unchanged, and earlier releases refuse its runs. Finish open runs before you
 upgrade or roll back. A flow of yours that calls the agent inline stores its own
 input, so also finish its open runs before you upgrade or change the agent's
-`seat` or `system`.
+`seat`, `system` or `revision`.
 
 A cell containing only `await ctx.call(name, input)` displays the result once
 through the usual bounded print channel. Use `const result = await ctx.call(name, input)`
