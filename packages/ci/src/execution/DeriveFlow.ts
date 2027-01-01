@@ -58,7 +58,7 @@ const observe = (need: Need): Effect.Effect<Answer, ObservationError, Observatio
   Effect.gen(function*() {
     const observation = yield* Observation
     return need.demand.kind === "inspect"
-      ? yield* observation.inspect(need.key, need.demand)
+      ? yield* observation.inspect(need.key, need.demand, need.resume.commit)
       : yield* observation.analyze(
         need.key,
         need.demand as Extract<Demand, { readonly kind: "analyze" }>,

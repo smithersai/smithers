@@ -68,6 +68,29 @@ describe("workflow applicability (P03)", () => {
     expect(iffy("github.ref == 'refs/heads/main'").condition).toBe("unknown")
     expect(iffy("vars.ENABLED")).toMatchObject({ condition: "unknown" })
     expect(iffy("secrets.TOKEN != ''")).toMatchObject({ condition: "unknown", blocker: "secret:TOKEN" })
+    // A number is neither text nor a boolean: nothing proves it either way.
+    expect(iffy("7").condition).toBe("unknown")
+    expect(
+      only("on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n        if: [1]\n")
+        .condition
+    )
+      .toBe("unknown")
+    // A matrix axis the cell lacks reads as empty, as a missing property does.
+    expect(
+      only("on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make ${{ matrix.nope }}x\n").run
+    )
+      .toBe("make x")
+    expect(machineBlocker("macos-latest", "macos-arm64")).toBeNull()
+    expect(
+      only(
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix: [1]\n    steps:\n      - run: make\n"
+      ).blocker
+    )
+      .toBe("matrix")
+    expect(only("on: push\njobs:\n  x:\n    runs-on: ${{ vars.R }}\n    steps:\n      - run: make\n")).toMatchObject({
+      machine: "unknown",
+      blocker: "expression"
+    })
     // A job-level if applies to each of its steps.
     const job = only(
       `on: push\njobs:\n  x:\n    if: github.repository_owner == 'acme'\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n`
@@ -478,5 +501,305 @@ jobs:
       ["c", "needs_blocked:b"]
     ])
     expect(inspectionOf(chain, "linux-x64").declarations).toEqual([])
+  })
+})
+
+describe("proven inapplicable work never blocks a push or a pull request (UR-02)", () => {
+  const ci = `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm test
+      - name: Publish
+        if: false
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: \${{ secrets.NPM_TOKEN }}
+`
+  const releasing = `on:
+  release:
+    types: [published]
+permissions: write-all
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm publish
+        env:
+          NODE_AUTH_TOKEN: \${{ secrets.NPM_TOKEN }}
+`
+  const repo = new Map([[".github/workflows/ci.yml", ci], [".github/workflows/release.yml", releasing]])
+
+  it("keeps a release workflow and an if: false publish step proven inapplicable, with no blocker", () => {
+    const checks = checksOf(repo)
+    expect(checks.map((check) => [check.id, check.condition, check.blocker])).toEqual([
+      [".github/workflows/ci.yml#test#1", "yes", null],
+      [".github/workflows/ci.yml#test#2", "no", null],
+      [".github/workflows/release.yml#publish#trigger", "no", null]
+    ])
+    const inspection = inspectionOf(repo, "linux-x64")
+    expect(inspection.workflows.map((w) => w.blocker)).toEqual([null, null, null])
+    expect(inspection.declarations.map(([, command]) => command)).toEqual(["(cd '.' && npm test)"])
+    const obligations = freeze(inspection, [])
+    expect(needsOf(obligations)).toEqual([])
+    expect(requiredOf(obligations)).toHaveLength(1)
+  })
+
+  const gated = (dependent: string) =>
+    at(`on: [push, pull_request]
+jobs:
+  release:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions: write-all
+    environment: production
+    steps:
+      - run: npm publish
+  notify:
+    needs: release
+    runs-on: ubuntu-latest
+${dependent}    steps:
+      - run: ./notify.sh \${{ secrets.HOOK }}
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+`)
+
+  it("proves a job inapplicable when its if: is no, and skips a job that needs it unless a status function runs it", () => {
+    const skipped = checksOf(gated(""))
+    expect(skipped.map((check) => [check.job, check.condition, check.blocker])).toEqual([
+      ["notify", "no", null],
+      ["release", "no", null],
+      ["test", "yes", null]
+    ])
+    expect(skipped.find((check) => check.job === "notify")!.conditionProof).not.toBeNull()
+    const inspection = inspectionOf(gated(""), "linux-x64")
+    expect(inspection.workflows.map((w) => w.blocker)).toEqual([null, null, null])
+    expect(needsOf(freeze(inspection, []))).toEqual([])
+    // `always()` runs the dependent after the skipped release: its own blockers decide, not the skipped job.
+    const always = inspectionOf(gated("    if: always()\n"), "linux-x64")
+    expect(always.workflows.map((w) => [w.origin.job, w.condition, w.blocker])).toEqual([
+      ["notify", "yes", "secret:HOOK"],
+      ["release", "no", null],
+      ["test", "yes", null]
+    ])
+    // `success()` still needs the skipped job to have succeeded.
+    expect(checksOf(gated("    if: success()\n"))[0]).toMatchObject({ job: "notify", condition: "no" })
+  })
+
+  it("skips transitively and keeps a dependent of a job with only skipped publish steps runnable", () => {
+    const chain = at(`on: push
+jobs:
+  a:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+  b:
+    needs: a
+    runs-on: ubuntu-latest
+    steps:
+      - run: make b
+  c:
+    needs: [b]
+    runs-on: ubuntu-latest
+    steps:
+      - run: make c
+  d:
+    needs: [c]
+    if: \${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: make d
+`)
+    expect(checksOf(chain).map((check) => [check.job, check.condition])).toEqual([
+      ["a", "no"],
+      ["b", "no"],
+      ["c", "no"],
+      ["d", "yes"]
+    ])
+    expect(inspectionOf(chain, "linux-x64").workflows.map((w) => w.blocker)).toEqual([null, null, null, null])
+    const partly = at(`on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: make
+      - if: false
+        run: npm publish
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: make test
+`)
+    expect(inspectionOf(partly, "linux-x64").workflows.map((w) => [w.origin.job, w.condition, w.blocker])).toEqual([
+      ["build", "yes", null],
+      ["build", "no", null],
+      ["test", "yes", null]
+    ])
+  })
+
+  it("proves a reusable, untyped-matrix or empty job inapplicable when its if: is no", () => {
+    const jobs = checksOf(at(`on: push
+jobs:
+  call:
+    if: false
+    uses: acme/shared/.github/workflows/release.yml@v1
+    secrets: inherit
+  wide:
+    if: false
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include: [{ a: 1 }]
+    steps:
+      - run: make
+  setup:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+`))
+    expect(jobs.map((check) => [check.job, check.condition, check.blocker])).toEqual([
+      ["call", "no", null],
+      ["setup", "no", null],
+      ["wide", "no", null]
+    ])
+    // The same jobs with an if: the run decides stay blocked.
+    expect(only("on: push\njobs:\n  call:\n    if: github.actor == 'me'\n    uses: a/b/.github/workflows/c.yml@v1\n"))
+      .toMatchObject({ condition: "unknown", blocker: "reusable_workflow:a/b/.github/workflows/c.yml@v1" })
+  })
+})
+
+describe("the host's own tools stand for a setup action's version request they satisfy (UR-03)", () => {
+  const host = { node: "24.22.2", pnpm: "11.25.0", go: "1.26.0", python: "3.11.2", rust: "1.83.0" }
+  const setupNode = (version: string, tree: ReadonlyArray<readonly [string, string]> = [], tools = host) =>
+    checksOf(
+      new Map([
+        [
+          ".github/workflows/ci.yml",
+          `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          ${version}\n      - run: node test.js\n`
+        ],
+        ...tree
+      ]),
+      tools
+    )[0]!
+
+  it("lifts a request a Node 24 host satisfies and keeps the toolchain it establishes", () => {
+    for (const version of ["node-version: 24", "node-version: 24.x", "node-version: '>=20'", "node-version: lts/*"]) {
+      expect(setupNode(version)).toMatchObject({ blocker: null })
+    }
+    expect(setupNode("node-version-file: .nvmrc", [[".nvmrc", "24\n"]])).toMatchObject({
+      blocker: null,
+      toolchains: ["actions/setup-node:node-version-file=.nvmrc"]
+    })
+    expect(
+      setupNode("node-version-file: package.json", [["package.json", JSON.stringify({ engines: { node: "^24" } })]])
+    )
+      .toMatchObject({ blocker: null })
+  })
+
+  it("still blocks a version the host does not satisfy, a tool it lacks, and every request without host tools", () => {
+    expect(setupNode("node-version: 22").blocker).toBe("setup_toolchain_required:actions/setup-node:node-version=22")
+    expect(setupNode("node-version-file: .nvmrc", [[".nvmrc", "22\n"]]).blocker).toBe(
+      "setup_toolchain_required:actions/setup-node:node-version-file=.nvmrc"
+    )
+    expect(setupNode("node-version-file: .nvmrc").blocker).toBe(
+      "setup_toolchain_required:actions/setup-node:node-version-file=.nvmrc"
+    )
+    expect(setupNode("node-version: 24", [], {} as typeof host).blocker).toBe(
+      "setup_toolchain_required:actions/setup-node:node-version=24"
+    )
+    const java = checksOf(
+      at(
+        "on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-java@v4\n        with:\n          distribution: temurin\n          java-version: 21\n      - run: mvn test\n"
+      ),
+      host
+    )[0]!
+    expect(java.blocker).toBe(
+      "setup_toolchain_required:actions/setup-java:distribution=temurin,setup_toolchain_required:actions/setup-java:java-version=21"
+    )
+  })
+
+  const nodeMatrix = `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: \${{ matrix.node-version }}
+      - run: node selftest.js
+`
+
+  it("runs only the leg of a [22, 24] matrix a Node 24 host satisfies, and binds the host version it stands on", () => {
+    const checks = checksOf(at(nodeMatrix), host)
+    expect(checks.map((check) => check.blocker)).toEqual([
+      "setup_toolchain_required:actions/setup-node:node-version=22",
+      null
+    ])
+    const inspection = inspectionOf(at(nodeMatrix), "linux-x64", host)
+    expect(inspection.declarations.map(([, command]) => command)).toEqual(["(cd '.' && node selftest.js)"])
+    expect(needsOf(freeze(inspection, []))).toEqual([
+      "blocker:test:setup_toolchain_required:actions/setup-node:node-version=22"
+    ])
+    expect(inspection.env).toBe(canonicalDigest(["env", "isolated", ["node=24.22.2"]]))
+    // Without host tools both legs block, and the environment binds nothing.
+    expect(inspectionOf(at(nodeMatrix), "linux-x64").env).toBe(canonicalDigest(["env", "isolated"]))
+    expect(inspectionOf(at(nodeMatrix), "linux-x64", {}).env).toBe(canonicalDigest(["env", "isolated"]))
+  })
+
+  it("lifts a Go version file, a Rust stable ref and a pnpm version the host satisfies", () => {
+    const tree = (steps: string) =>
+      new Map([
+        [
+          ".github/workflows/ci.yml",
+          `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n${steps}      - run: make\n`
+        ],
+        ["go.mod", "module m\n\ngo 1.26\n"]
+      ])
+    const blocker = (steps: string) => checksOf(tree(steps), host)[0]!.blocker
+    expect(blocker("      - uses: actions/setup-go@v5\n        with:\n          go-version-file: go.mod\n")).toBeNull()
+    expect(blocker("      - uses: dtolnay/rust-toolchain@stable\n")).toBeNull()
+    // An empty version asks for the runner's default tool.
+    expect(checksOf(tree("      - uses: actions/setup-go@v5\n        with:\n          go-version: ''\n"), host)[0])
+      .toMatchObject({ toolchains: ["actions/setup-go"], blocker: null })
+    expect(blocker("      - uses: dtolnay/rust-toolchain@nightly\n")).toBe(
+      "setup_toolchain_required:dtolnay/rust-toolchain:toolchain=nightly"
+    )
+    expect(blocker("      - uses: pnpm/action-setup@v4\n        with:\n          version: 11\n")).toBeNull()
+    expect(blocker("      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.12'\n")).toBe(
+      "setup_toolchain_required:actions/setup-python:python-version=3.12"
+    )
+    expect(
+      blocker(
+        "      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n          architecture: x64\n"
+      )
+    ).toBe("setup_toolchain_required:actions/setup-node:architecture=x64")
+  })
+})
+
+describe("cache saves and artifact downloads only prepare the runner (UR-05)", () => {
+  it("records no toolchain and no blocker for them, and still blocks an unknown uploader", () => {
+    const prepared = (uses: string) =>
+      checksOf(
+        at(
+          `on: push\njobs:\n  x:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}\n        with:\n          path: dist\n      - run: make\n`
+        )
+      )[0]
+    expect(prepared("actions/cache/save@v4")).toMatchObject({ toolchains: [], blocker: null })
+    expect(prepared("actions/download-artifact@v4")).toMatchObject({ toolchains: [], blocker: null })
+    expect(prepared("codecov/codecov-action@v4")).toMatchObject({
+      blocker: "unsupported_action:codecov/codecov-action"
+    })
   })
 })

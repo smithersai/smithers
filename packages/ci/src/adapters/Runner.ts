@@ -42,7 +42,7 @@ import {
   runSynthesized
 } from "./Build.ts"
 import { git } from "./Git.ts"
-import { inspectionOf, readTree } from "./Observation.ts"
+import { type HostTools, inspectionOf, readTree } from "./Observation.ts"
 
 /**
  * What the build runner needs from its host.
@@ -57,6 +57,8 @@ export interface BuildRunnerOptions {
   readonly signer?: SigningKey | undefined
   /** The host's platform (`<os>-<arch>`, such as `darwin-arm64`) every checkout is inspected on. */
   readonly platform: string
+  /** The host's tool versions every checkout is inspected with, as the host's observation inspects it. */
+  readonly hostTools?: HostTools | undefined
   readonly hostStateDir: string
   readonly environment: Readonly<Record<string, string>>
   /** The line's latest committed state. */
@@ -94,13 +96,17 @@ export interface BuildRunnerOptions {
  * @since 1.0.0
  * @throws {never}
  */
-export const inspectCheckout = (checkout: string, platform: string): Effect.Effect<Inspection | null> =>
+export const inspectCheckout = (
+  checkout: string,
+  platform: string,
+  hostTools?: HostTools
+): Effect.Effect<Inspection | null> =>
   Effect.gen(function*() {
     const dirty = yield* git(["status", "--porcelain", "--untracked-files=all"], { cwd: checkout })
     if (dirty.length > 0) return null
     const tree = yield* git(["rev-parse", "HEAD^{tree}"], { cwd: checkout })
     const gitDir = yield* git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: checkout })
-    return inspectionOf(yield* readTree(gitDir, tree), platform)
+    return inspectionOf(yield* readTree(gitDir, tree), platform, hostTools)
   }).pipe(Effect.orElseSucceed(() => null))
 
 /**
@@ -141,7 +147,8 @@ export const graphFor = (
  * @throws {never}
  */
 export const makeBuildRunner = (options: BuildRunnerOptions): RunnerShape => {
-  const inspect = options.inspect ?? ((checkout: string) => inspectCheckout(checkout, options.platform))
+  const inspect = options.inspect ??
+    ((checkout: string) => inspectCheckout(checkout, options.platform, options.hostTools))
   const bundleFor = (state: State, graph: Graph, key: string) =>
     Effect.mapError(
       materializeBundle(graph, { hostStateDir: options.hostStateDir, tenant: state.tenant, repo: state.repo }),

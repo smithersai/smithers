@@ -15,15 +15,38 @@
  * tools cannot be shown to be, a `needs:` on a job that is missing or
  * blocked, and a workflow or manifest that does not parse.
  *
+ * Work proven not to run on a push or a pull request blocks nothing: a job
+ * or step whose `if:` is proven `no`, and a job that needs one proven not to
+ * run unless its own `if:` calls a status function, is kept as proven
+ * inapplicable. A local composite action and a local reusable workflow are
+ * expanded into the steps and jobs they stand for, under the same rules.
+ *
  * @since 1.0.0
  */
 
 import * as Yaml from "yaml"
-import type { Obligation } from "../chain/index.ts"
 import { canonicalDigest, compareText, sortedUnique } from "../chain/index.ts"
-import * as Expression from "../inventory/Expression.ts"
+import { calleeAt, expandSteps, MAX_EXPANSION_DEPTH } from "./LocalActions.ts"
+import { actionOf, isSetup, setupOf } from "./SetupActions.ts"
+import type { HostTools } from "./Toolchains.ts"
+import {
+  both,
+  type Cell,
+  type Condition,
+  conditionOf,
+  filled,
+  guardsStatus,
+  type Inputs,
+  inputsFrom,
+  isRecord,
+  type Proven,
+  record,
+  scopeOf,
+  secretIn,
+  text
+} from "./WorkflowScope.ts"
 
-type Condition = Obligation["condition"]
+export { type HostTools } from "./Toolchains.ts"
 
 /**
  * One check of the inventory, where it comes from and whether it may run.
@@ -62,40 +85,6 @@ export interface Check {
  */
 export const MAX_MATRIX_CELLS = 64
 
-/** Actions that only prepare the runner and change no tool: a local run already has the checkout. */
-const PREPARE_ACTION = /^(?:actions\/(?:checkout|cache|cache\/restore|upload-artifact)|swatinem\/rust-cache)$/
-
-/**
- * Actions that establish a toolchain. One that names a version, a version file, an architecture or
- * components asks for a runtime the host's own tools cannot be shown to be, so its job is blocked; one
- * that names none asks for the runner's default tool, which the host's stands for.
- */
-const TOOLCHAIN_ACTION = new RegExp(
-  `^(?:${
-    [
-      "actions/setup-(?:node|go|python|java|dotnet)",
-      "pnpm/action-setup",
-      "oven-sh/setup-bun",
-      "denoland/setup-deno",
-      "dtolnay/rust-toolchain",
-      "actions-rs/toolchain",
-      "(?:mlugg|goto-bus-stop)/setup-zig",
-      "ruby/setup-ruby",
-      "astral-sh/setup-uv"
-    ].join("|")
-  })$`
-)
-
-/** The `with:` inputs of a toolchain action that request a particular runtime. */
-const TOOLCHAIN_INPUT =
-  /^(?:[a-z]+-version(?:-file)?|distribution|global-json-file|toolchain|targets?|components|version|architecture)$/
-
-/** The `actions/checkout` inputs that fetch something other than the commit under test. */
-const CHECKOUT_INPUT = /^(?:repository|ref|path|submodules|lfs|sparse-checkout)$/
-
-/** The refs of `dtolnay/rust-toolchain` that name the action's release rather than a toolchain. */
-const ACTION_REF = /^(?:master|main|v\d+(?:\.\d+)*|[0-9a-f]{40})$/
-
 const PUBLISH = new RegExp(
   [
     String.raw`\b(?:npm|pnpm|yarn|bun)\s+(?:npm\s+)?publish\b`,
@@ -118,8 +107,6 @@ const PUBLISH = new RegExp(
   ].join("|")
 )
 
-const SECRET = /\bsecrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*'([^']+)'\s*\])/
-
 const SHELLS = new Set(["bash", "sh"])
 
 const NO_TEST = /no test specified/
@@ -136,15 +123,6 @@ const directoryOf = (path: string): string => path.replace(/^\.\//, "").replace(
  * @throws {never}
  */
 export const isWorkflow = (path: string): boolean => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-
-const record = (value: unknown): Readonly<Record<string, unknown>> => isRecord(value) ? value : {}
-
-const text = (value: unknown): string | null => (typeof value === "string" && value.trim().length > 0 ? value : null)
-
-type Cell = Readonly<Record<string, string | number | boolean>>
 
 /** Every push or pull request this workflow runs on, with the events it names; `null` when `on` is malformed. */
 const triggersOf = (
@@ -171,14 +149,6 @@ const writes = (permissions: unknown): boolean =>
   permissions === "write-all" ||
   (isRecord(permissions) && Object.values(permissions).some((level) => level === "write"))
 
-const secretIn = (value: unknown): string | null => {
-  if (value === undefined) return null
-  const json = JSON.stringify(value)
-  if (/"secrets"\s*:\s*"inherit"/.test(json)) return "secret:inherit"
-  const found = SECRET.exec(json)
-  return found === null ? null : `secret:${found[1] ?? found[2]}`
-}
-
 /** The typed cells of a matrix, or `null` when it is not a plain product of literal values. */
 const cellsOf = (strategy: unknown): ReadonlyArray<Cell> | null => {
   const matrix = record(strategy)["matrix"]
@@ -198,65 +168,6 @@ const cellsOf = (strategy: unknown): ReadonlyArray<Cell> | null => {
   }
   return cells
 }
-
-const scopeOf = (cell: Cell, event: string): Expression.Scope => {
-  const matrix = new Map(Object.entries(cell).map(([axis, value]) => [axis.toLowerCase(), value]))
-  return {
-    context: (name) =>
-      name === "matrix"
-        ? Expression.fields((axis) => matrix.has(axis) ? Expression.value(matrix.get(axis)!) : undefined)
-        : name === "github"
-        ? Expression.fields((field) =>
-          field === "event_name" ? Expression.value(event) : Expression.unknown(`github.${field}`)
-        )
-        : name === "secrets"
-        ? Expression.fields((secret) => ({ kind: "secret", name: secret }), true)
-        : Expression.unknown(name),
-    status: { success: true, always: true, cancelled: false, failure: false }
-  }
-}
-
-/** A text with every expression filled, or the blocker that keeps it from being known before the run. */
-const filled = (written: string, scope: Expression.Scope): { readonly text: string } | { readonly blocker: string } => {
-  const result = Expression.fill(written, scope)
-  if (result.kind === "secret") return { blocker: `secret:${result.name}` }
-  if (result.kind === "problem" || result.parts.some((part) => typeof part !== "string")) {
-    return { blocker: "expression" }
-  }
-  return { text: result.parts.join("") }
-}
-
-/** What an `if:` resolves to under both events a local run stands for. */
-const conditionOf = (
-  written: unknown,
-  cell: Cell,
-  events: ReadonlyArray<string>
-): { readonly condition: Condition; readonly proof: string | null; readonly blocker: string | null } => {
-  if (written === undefined || written === null) return { condition: "yes", proof: null, blocker: null }
-  const source = typeof written === "boolean" ? String(written) : typeof written === "string" ? written : null
-  const expression = source === null ? undefined : Expression.whole(source, true)
-  if (expression === undefined) return { condition: "unknown", proof: null, blocker: null }
-  const verdicts = events.map((event) => Expression.evaluate(expression, scopeOf(cell, event)))
-  const secret = verdicts.find((verdict) => verdict.kind === "secret")
-  if (secret !== undefined && secret.kind === "secret") {
-    return { condition: "unknown", proof: null, blocker: `secret:${secret.name}` }
-  }
-  const values = verdicts.map((verdict) =>
-    verdict.kind === "ok" && verdict.residual.kind === "literal" ? Expression.truthy(verdict.residual.value) : null
-  )
-  if (values.some((value) => value === null) || new Set(values).size !== 1) {
-    return { condition: "unknown", proof: null, blocker: null }
-  }
-  return values[0] === true
-    ? { condition: "yes", proof: null, blocker: null }
-    : { condition: "no", proof: canonicalDigest(["if", expression, events, cell]), blocker: null }
-}
-
-const both = (
-  a: { readonly condition: Condition; readonly proof: string | null },
-  b: { readonly condition: Condition; readonly proof: string | null }
-): { readonly condition: Condition; readonly proof: string | null } =>
-  a.condition === "no" ? a : b.condition === "no" ? b : a.condition === "unknown" ? a : b
 
 const osOf = (machine: string): string | null => {
   const systems = new Set(
@@ -349,66 +260,6 @@ const manifestChecks = (path: string, content: string): ReadonlyArray<Check> => 
   }]
 }
 
-const sortedEntries = (value: unknown): ReadonlyArray<readonly [string, unknown]> =>
-  Object.entries(record(value)).sort(([a], [b]) => compareText(a, b))
-
-/** The action a `uses:` names, lower-cased, and the ref after its `@`. */
-const actionOf = (uses: string): { readonly action: string; readonly ref: string | null } => {
-  const at = uses.indexOf("@")
-  return { action: (at < 0 ? uses : uses.slice(0, at)).toLowerCase(), ref: at < 0 ? null : uses.slice(at + 1) }
-}
-
-const isSetup = (action: string): boolean => PREPARE_ACTION.test(action) || TOOLCHAIN_ACTION.test(action)
-
-const chosen = (value: unknown): boolean =>
-  value !== undefined && value !== null && value !== false && value !== "" &&
-  value !== "false"
-
-/**
- * What a job's setup steps ask of the runner in one matrix cell: the toolchains they establish, and the
- * blockers that keep the host's own tools from standing for them. Two cells asking for Node 22 and Node 24
- * are each blocked with their own version, never lowered to the same host `node`.
- */
-const setupOf = (
-  steps: ReadonlyArray<unknown>,
-  cell: Cell,
-  events: ReadonlyArray<string>,
-  scope: Expression.Scope
-): { readonly toolchains: ReadonlyArray<string>; readonly blockers: ReadonlyArray<string> } => {
-  const toolchains: Array<string> = []
-  const blockers: Array<string> = []
-  for (const raw of steps) {
-    const step = record(raw)
-    const uses = text(step["uses"])
-    if (uses === null) continue
-    const { action, ref } = actionOf(uses)
-    if (!isSetup(action) || conditionOf(step["if"], cell, events).condition === "no") continue
-    const inputs = sortedEntries(step["with"])
-    if (PREPARE_ACTION.test(action)) {
-      if (action !== "actions/checkout") continue
-      for (const [input, value] of inputs) {
-        if (CHECKOUT_INPUT.test(input) && chosen(value)) blockers.push(`unsupported_setup:${action}:${input}`)
-      }
-      continue
-    }
-    const requested: Array<string> = []
-    if (action === "dtolnay/rust-toolchain" && ref !== null && !ACTION_REF.test(ref)) requested.push(`toolchain=${ref}`)
-    for (const [input, value] of inputs) {
-      if (!TOOLCHAIN_INPUT.test(input) || value === undefined || value === null) continue
-      if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
-        blockers.push(`unsupported_setup:${action}:${input}`)
-        continue
-      }
-      const written = filled(String(value), scope)
-      if ("blocker" in written) blockers.push(written.blocker)
-      else if (written.text.trim().length > 0) requested.push(`${input}=${written.text.trim()}`)
-    }
-    toolchains.push(...(requested.length === 0 ? [action] : requested.map((input) => `${action}:${input}`)))
-    blockers.push(...requested.map((input) => `setup_toolchain_required:${action}:${input}`))
-  }
-  return { toolchains, blockers }
-}
-
 /** The jobs a job `needs:`, sorted, or `null` when `needs:` is not a job name or a list of them. */
 const neededJobs = (value: unknown): ReadonlyArray<string> | null =>
   value === undefined
@@ -419,77 +270,167 @@ const neededJobs = (value: unknown): ReadonlyArray<string> | null =>
     ? sortedUnique(value)
     : null
 
+/** What every job of one workflow is read against: the tree, the host's tools and the jobs whose `if:` guards. */
+interface Reading {
+  readonly tree: ReadonlyMap<string, string>
+  readonly hostTools: HostTools | undefined
+  readonly events: ReadonlyArray<string>
+  /** The jobs that may run after a needed job was skipped, because their `if:` calls a status function. */
+  readonly guarded: Set<string>
+}
+
+/** Where a job is read: at the top of its workflow, or as a job of a local reusable workflow another job calls. */
+interface Frame {
+  /** The caller's job name and `/` before every job name, or nothing at the top. */
+  readonly prefix: string
+  readonly inputs: Inputs | undefined
+  /** What the callers' `if:`s resolve to, and what they block with: secrets, write permissions, needs. */
+  readonly condition: Proven
+  readonly blockers: ReadonlyArray<string>
+  readonly needs: ReadonlyArray<string>
+  readonly guarded: boolean
+  readonly depth: number
+  readonly seen: ReadonlySet<string>
+}
+
+const TOP: Frame = {
+  prefix: "",
+  inputs: undefined,
+  condition: { condition: "yes", proof: null },
+  blockers: [],
+  needs: [],
+  guarded: false,
+  depth: 0,
+  seen: new Set()
+}
+
+const present = (
+  blockers: ReadonlyArray<string | null>
+): ReadonlyArray<string> => [...new Set(blockers.filter((blocker) => blocker !== null))]
+
+/** One check that stands for a whole job, proven not to run when its condition is `no`. */
+const wholeJob = (
+  path: string,
+  job: string,
+  id: string,
+  condition: Proven,
+  blockers: ReadonlyArray<string>,
+  rest: Partial<Check>
+): Check =>
+  condition.condition === "no"
+    ? { ...blocked(path, job, "job", id, ""), ...rest, condition: "no", conditionProof: condition.proof, blocker: null }
+    : { ...blocked(path, job, "job", id, blockers.join(",")), ...rest, condition: condition.condition }
+
 const jobChecks = (
+  reading: Reading,
   path: string,
   workflow: Readonly<Record<string, unknown>>,
-  events: ReadonlyArray<string>,
+  frame: Frame,
   job: string,
   value: unknown
 ): ReadonlyArray<Check> => {
-  if (!isRecord(value)) return [blocked(path, job, "job", `${path}#${job}`, "malformed_job")]
+  const name = `${frame.prefix}${job}`
+  const id = `${path}#${name}`
+  const { events } = reading
+  if (!isRecord(value)) return [wholeJob(path, name, id, frame.condition, ["malformed_job"], { needs: frame.needs })]
   const body = value
+  if (frame.guarded || guardsStatus(body["if"])) reading.guarded.add(name)
   const needs = neededJobs(body["needs"])
-  const edges = needs ?? []
+  const edges = sortedUnique([...frame.needs, ...(needs ?? []).map((needed) => `${frame.prefix}${needed}`)])
+  const declared = Object.keys(record(workflow["jobs"]))
+  const checked = [
+    ...frame.blockers,
+    needs === null ? "malformed_needs" : null,
+    ...(needs ?? []).filter((needed) => !declared.includes(needed)).map((needed) => `needs_missing:${needed}`)
+  ]
+  // A job-level `if:` reads no matrix: it is decided before the matrix expands.
+  const whole = conditionOf(body["if"], {}, events, frame.inputs)
+  const overall = both(frame.condition, whole)
   const reusable = text(body["uses"])
   if (reusable !== null) {
-    return [{ ...blocked(path, job, "job", `${path}#${job}`, `reusable_workflow:${reusable}`), needs: edges }]
+    const callee = calleeAt(reusable.trim(), reading.tree)
+    const blockers = present([
+      ...checked,
+      whole.blocker,
+      writes(body["permissions"] ?? workflow["permissions"]) ? "write_permissions" : null,
+      secretIn(body) ?? secretIn(workflow["env"])
+    ])
+    const expandable = callee !== null && body["strategy"] === undefined && frame.depth < MAX_EXPANSION_DEPTH &&
+      !frame.seen.has(callee.path)
+    const expanded = !expandable ? [] : Object.entries(record(callee.workflow["jobs"]))
+      .sort(([a], [b]) => compareText(a, b))
+      .flatMap(([calleeJob, calleeBody]) =>
+        jobChecks(
+          reading,
+          path,
+          callee.workflow,
+          {
+            prefix: `${name}/`,
+            inputs: inputsFrom(callee.inputs, body["with"], scopeOf({}, events[0]!, frame.inputs)),
+            condition: overall,
+            blockers,
+            needs: edges,
+            guarded: frame.guarded || guardsStatus(body["if"]),
+            depth: frame.depth + 1,
+            seen: new Set([...frame.seen, callee.path])
+          },
+          calleeJob,
+          calleeBody
+        )
+      )
+    return expanded.length > 0
+      ? expanded
+      : [wholeJob(path, name, id, overall, present([`reusable_workflow:${reusable}`, ...blockers]), { needs: edges })]
   }
   const { steps: _steps, ...setting } = body
   const permissions = body["permissions"] ?? workflow["permissions"]
-  const shared: Array<string | null> = [
+  const shared = present([
+    ...checked,
     body["environment"] === undefined ? null : "deployment_environment",
     writes(permissions) ? "write_permissions" : null,
     body["services"] === undefined && body["container"] === undefined ? null : "container",
     secretIn(setting) ?? secretIn(workflow["env"])
-  ]
-  const declared = Object.keys(record(workflow["jobs"]))
-  shared.push(
-    needs === null ? "malformed_needs" : null,
-    ...edges.filter((needed) => !declared.includes(needed)).map((needed) => `needs_missing:${needed}`)
-  )
+  ])
   const cells = cellsOf(body["strategy"])
   if (cells === null) {
-    const reasons = [...shared, "matrix"].filter((b) => b !== null).join(",")
-    return [{ ...blocked(path, job, "job", `${path}#${job}`, reasons), needs: edges }]
+    return [wholeJob(path, name, id, overall, present([...shared, whole.blocker, "matrix"]), { needs: edges })]
   }
   const defaults = record(record(body["defaults"])["run"])
   const workflowDefaults = record(record(workflow["defaults"])["run"])
   const steps = Array.isArray(body["steps"]) ? body["steps"] : []
-  const names = steps.map((step, index) => text(record(step)["name"]) ?? `step ${index + 1}`)
   const out: Array<Check> = []
   cells.forEach((cell, cellIndex) => {
-    const scope = scopeOf(cell, events[0]!)
+    const scope = scopeOf(cell, events[0]!, frame.inputs)
     const runsOn = body["runs-on"]
     const machineText = text(runsOn) ??
       (Array.isArray(runsOn) ? runsOn.filter((label) => typeof label === "string").join(",") : "")
     const machineFilled = machineText.length === 0 ? { text: "unknown" } : filled(machineText, scope)
     const machine = "text" in machineFilled ? machineFilled.text : "unknown"
-    const jobCondition = conditionOf(body["if"], cell, events)
-    const setup = setupOf(steps, cell, events, scope)
+    const jobIf = conditionOf(body["if"], cell, events, frame.inputs)
+    const jobCondition = both(frame.condition, jobIf)
+    const expanded = expandSteps(steps, reading.tree, cell, events, frame.inputs)
+    const setup = setupOf(expanded, cell, events, reading.tree, reading.hostTools)
     const suffix = cells.length > 1 ? `#${cellIndex}` : ""
     const before = out.length
-    steps.forEach((raw, index) => {
-      const step = record(raw)
+    for (const { blockers: outer, composite, condition: via, inputs, key, label, step } of expanded) {
       const uses = text(step["uses"])
       const run = text(step["run"])
-      const label = names.indexOf(names[index]!) === index && names.lastIndexOf(names[index]!) === index
-        ? names[index]!
-        : `${names[index]!} (${index + 1})`
-      if (uses !== null && isSetup(actionOf(uses).action)) return
-      if (uses === null && run === null) return
-      const stepCondition = conditionOf(step["if"], cell, events)
-      const condition = both(jobCondition, stepCondition)
-      const shell = text(step["shell"]) ?? text(defaults["shell"]) ?? text(workflowDefaults["shell"])
-      const command = run === null ? { text: "" } : filled(run, scope)
-      const directory = filled(
-        text(step["working-directory"]) ?? text(defaults["working-directory"]) ??
-          text(workflowDefaults["working-directory"]) ?? ".",
-        scope
-      )
+      if (uses !== null && isSetup(actionOf(uses).action)) continue
+      if (uses === null && run === null) continue
+      const stepCondition = conditionOf(step["if"], cell, events, inputs)
+      const condition = both(jobCondition, both(via, stepCondition))
+      // A composite action's steps read no `defaults:` of the job or workflow that uses it.
+      const fallback = (field: string): string | null =>
+        composite ? null : text(defaults[field]) ?? text(workflowDefaults[field])
+      const shell = text(step["shell"]) ?? fallback("shell")
+      const stepScope = scopeOf(cell, events[0]!, inputs)
+      const command = run === null ? { text: "" } : filled(run, stepScope)
+      const directory = filled(text(step["working-directory"]) ?? fallback("working-directory") ?? ".", stepScope)
       const own = [
         uses === null ? null : `unsupported_action:${uses.replace(/@.*$/, "")}`,
         "blocker" in machineFilled ? machineFilled.blocker : null,
-        jobCondition.blocker,
+        jobIf.blocker,
+        ...outer,
         stepCondition.blocker,
         secretIn({ env: step["env"], with: step["with"] }),
         "blocker" in command ? command.blocker : null,
@@ -497,13 +438,14 @@ const jobChecks = (
         "text" in command && PUBLISH.test(command.text) ? "publish_step" : null,
         shell === null || SHELLS.has(shell) ? null : `shell:${shell}`
       ]
-      const blockers = [...new Set([...shared, ...setup.blockers, ...own].filter((blocker) => blocker !== null))]
+      // Work proven not to run blocks nothing: its secrets, permissions and publishing never reach a push.
+      const blockers = condition.condition === "no" ? [] : present([...shared, ...setup.blockers, ...own])
       out.push({
-        id: `${path}#${job}#${index}${suffix}`,
+        id: `${path}#${name}#${key}${suffix}`,
         cwd: "text" in directory ? directoryOf(directory.text) : ".",
         run: "text" in command ? command.text : run ?? "",
         source: path,
-        job,
+        job: name,
         step: label,
         machine: machine.length > 0 ? machine : "unknown",
         event: events[0]!,
@@ -514,22 +456,58 @@ const jobChecks = (
         toolchains: setup.toolchains,
         needs: edges
       })
-    })
+    }
     // A job that declares no step a local run can stand for is kept, blocked.
     if (out.length === before) {
-      const reasons = [...new Set(["no_runnable_steps", ...shared, ...setup.blockers].filter((b) => b !== null))]
-      out.push({
-        ...blocked(path, job, "job", `${path}#${job}${suffix}`, reasons.join(","), machine),
+      const reasons = present(["no_runnable_steps", ...shared, jobIf.blocker, ...setup.blockers])
+      out.push(wholeJob(path, name, `${id}${suffix}`, jobCondition, reasons, {
+        machine,
         matrix: canonicalDigest(["matrix", cell]),
         toolchains: setup.toolchains,
         needs: edges
-      })
+      }))
     }
   })
   return out
 }
 
-const workflowChecks = (path: string, content: string): ReadonlyArray<Check> => {
+/**
+ * The checks of a workflow's jobs with each `needs:` on a job expanded from a local reusable workflow standing for
+ * every job it expanded to, and each job that needs one proven not to run proven not to run itself, unless its
+ * `if:` calls a status function (GitHub skips it; `always()` runs it and its own `if:` decides). A reusable
+ * workflow's job is skipped only when every job it expanded to is: one skipped by its own `if:` fails nothing.
+ */
+const settled = (checks: ReadonlyArray<Check>, guarded: ReadonlySet<string>): ReadonlyArray<Check> => {
+  const names = new Set(checks.map((check) => check.job))
+  const expansion = (needed: string): ReadonlyArray<string> => {
+    if (names.has(needed)) return [needed]
+    const called = [...names].filter((job) => job.startsWith(`${needed}/`))
+    return called.length > 0 ? called : [needed]
+  }
+  const written = new Map(checks.map((check) => [check.job, check.needs]))
+  let out = checks.map((check): Check => ({ ...check, needs: sortedUnique(check.needs.flatMap(expansion)) }))
+  for (;;) {
+    const jobs = new Map<string, Array<Check>>()
+    for (const check of out) jobs.set(check.job, [...(jobs.get(check.job) ?? []), check])
+    const skipped = (job: string): boolean => jobs.get(job)?.every((check) => check.condition === "no") === true
+    const unmet = (job: string): string | undefined =>
+      written.get(job)!.find((needed) => expansion(needed).every(skipped))
+    const job = [...jobs.keys()].find((name) => !guarded.has(name) && !skipped(name) && unmet(name) !== undefined)
+    if (job === undefined) return out
+    const needed = unmet(job)!
+    const proof = canonicalDigest(["needs", job, needed, jobs.get(expansion(needed)[0]!)![0]!.conditionProof])
+    out = out.map((check) =>
+      check.job === job ? { ...check, condition: "no", conditionProof: proof, blocker: null } : check
+    )
+  }
+}
+
+const workflowChecks = (
+  path: string,
+  content: string,
+  tree: ReadonlyMap<string, string>,
+  hostTools: HostTools | undefined
+): ReadonlyArray<Check> => {
   let parsed: unknown
   try {
     parsed = Yaml.parse(content)
@@ -553,21 +531,25 @@ const workflowChecks = (path: string, content: string): ReadonlyArray<Check> => 
     }))
   }
   const workflow = parsed
-  return jobs.flatMap(([job, body]) => jobChecks(path, workflow, triggers.applicable, job, body))
+  const reading: Reading = { tree, hostTools, events: triggers.applicable, guarded: new Set() }
+  const checks = jobs.flatMap(([job, body]) => jobChecks(reading, path, workflow, TOP, job, body))
+  return settled(checks, reading.guarded)
 }
 
 /**
- * The checks of a tree: every workflow job step and every `package.json` `test` script, in path order.
+ * The checks of a tree: every workflow job step and every `package.json` `test` script, in path order. A setup
+ * action's version request is lifted only where `hostTools` (the host's tool versions, by tool) satisfies it; without
+ * them every request blocks.
  *
  * @category inventory
  * @since 1.0.0
  * @throws {never}
  */
-export const checksOf = (tree: ReadonlyMap<string, string>): ReadonlyArray<Check> =>
+export const checksOf = (tree: ReadonlyMap<string, string>, hostTools?: HostTools): ReadonlyArray<Check> =>
   [...tree.keys()].sort(compareText).flatMap((path) =>
     baseOf(path) === "package.json"
       ? manifestChecks(path, tree.get(path)!)
       : isWorkflow(path)
-      ? workflowChecks(path, tree.get(path)!)
+      ? workflowChecks(path, tree.get(path)!, tree, hostTools)
       : []
   )

@@ -4,7 +4,8 @@
  *
  * An inspection reads the tree's paths and blob ids (`git ls-tree`), and the
  * text of only the files the plugins and the inventory read: manifests,
- * build scripts, Go sources, `package.json` and GitHub workflow files, each
+ * build scripts, Go sources, `package.json`, GitHub workflow files, local
+ * action manifests and setup version files (`.nvmrc` and the like), each
  * up to 256 KiB. Its inventory is the tree's checks as they are today
  * (`Workflows.checksOf`): every step of every GitHub workflow job and every
  * `package.json` `test` script. Each check is one obligation, proven
@@ -18,6 +19,11 @@
  * changed paths, with its signals marked missing, so the model abstains or
  * prioritizes rather than guessing.
  *
+ * Given the host's tool versions, a setup action's version request they
+ * satisfy is lifted, and the inspection's environment binds the versions it
+ * stands on. Inspecting the commit being derived also witnesses each job its
+ * first parent declared and its own tree no longer does (`removalsOf`).
+ *
  * `proposeTools` composes the allowlisted plugins through `PluginFlow`, with a
  * proposer that offers each plugin whose manifest the redacted brief lists.
  *
@@ -26,15 +32,17 @@
 
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import type { Inspection, Unit } from "../chain/index.ts"
+import type { Commit, Inspection, Unit } from "../chain/index.ts"
 import { answer, canonicalDigest, compareText, HOST_FEATURE_COUNT, sortedUnique } from "../chain/index.ts"
 import { type Brief, type Inventory, proposeTools, REGISTRY, Toolbelt } from "../execution/PluginFlow.ts"
 import { Observation, ObservationError, type ObservationShape } from "../ports/index.ts"
-import { git } from "./Git.ts"
+import { commitInfo, git } from "./Git.ts"
 import { makeToolbelt, planUnits, type Tree } from "./Languages.ts"
-import { type Check, checksOf, isRunnable, isWorkflow, machineBlocker } from "./Workflows.ts"
+import { isActionManifest } from "./LocalActions.ts"
+import { toolOf } from "./Toolchains.ts"
+import { type Check, checksOf, type HostTools, isRunnable, isWorkflow, machineBlocker } from "./Workflows.ts"
 
-export { type Check, checksOf } from "./Workflows.ts"
+export { type Check, checksOf, type HostTools } from "./Workflows.ts"
 
 /**
  * The most bytes of one file an inspection reads.
@@ -46,11 +54,26 @@ export const MAX_READ_BYTES = 256 * 1024
 
 const MANIFESTS = new Set(REGISTRY.flatMap((plugin) => plugin.manifests))
 
+/** The files a setup action's version file input names. */
+const VERSION_FILES = new Set([
+  ".nvmrc",
+  ".node-version",
+  ".python-version",
+  ".tool-versions",
+  ".go-version",
+  ".ruby-version",
+  ".java-version",
+  ".bun-version",
+  "rust-toolchain",
+  "rust-toolchain.toml"
+])
+
 const baseOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".")
 
 /**
- * Whether an inspection reads a file's text: what a plugin or the inventory reads.
+ * Whether an inspection reads a file's text: what a plugin or the inventory reads, with the local action manifests and
+ * the version files the workflows' setup actions read.
  *
  * @category inspection
  * @since 1.0.0
@@ -59,7 +82,7 @@ const dirOf = (path: string): string => (path.includes("/") ? path.slice(0, path
 export const readsText = (path: string): boolean => {
   const base = baseOf(path)
   return MANIFESTS.has(base) || base === "package.json" || base === "build.rs" || path.endsWith(".go") ||
-    isWorkflow(path)
+    isWorkflow(path) || isActionManifest(path) || VERSION_FILES.has(base)
 }
 
 /**
@@ -69,9 +92,13 @@ export const readsText = (path: string): boolean => {
  * @since 1.0.0
  * @throws {never}
  */
-export const inventoryOf = (tree: Tree): Inventory => ({
+export const inventoryOf = (tree: Tree, hostTools?: HostTools): Inventory => ({
   files: [...tree.keys()].sort(compareText),
-  commands: checksOf(tree).filter(isRunnable).map((check) => ({ id: check.id, cwd: check.cwd, run: check.run })),
+  commands: checksOf(tree, hostTools).filter(isRunnable).map((check) => ({
+    id: check.id,
+    cwd: check.cwd,
+    run: check.run
+  })),
   notes: []
 })
 
@@ -89,10 +116,12 @@ const shellQuote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'
 const jobKey = (source: string, job: string): string => `${source}\u0000${job}`
 
 /**
- * Each check's blocker on `platform`, in the checks' order: its own blocker, else its runner's system
- * (a proven-inapplicable check needs no runner), then one `needs_blocked:<job>` per job its job `needs:`
- * that is blocked or may not run, directly or through another. A job in or behind a `needs:` cycle is
- * `needs_cycle`: GitHub runs neither.
+ * Each check's blocker on `platform`, in the checks' order: its own blocker, else its runner's system,
+ * then one `needs_blocked:<job>` per job its job `needs:` that is blocked or may not run, directly or
+ * through another. A check proven inapplicable blocks nothing, and a job it stands for blocks none that
+ * needs it: such a dependent is already proven inapplicable itself unless its `if:` calls a status
+ * function, and then its own condition decides. A job in or behind a `needs:` cycle is `needs_cycle`:
+ * GitHub runs neither.
  *
  * @category inspection
  * @since 1.0.0
@@ -100,8 +129,7 @@ const jobKey = (source: string, job: string): string => `${source}\u0000${job}`
  */
 export const blockersOn = (checks: ReadonlyArray<Check>, platform: string): ReadonlyArray<string | null> => {
   const own = (check: Check): string | null =>
-    check.blocker ??
-      (check.condition === "no" ? null : machineBlocker(check.machine, platform))
+    check.condition === "no" ? null : check.blocker ?? machineBlocker(check.machine, platform)
   const jobs = new Map<string, Array<Check>>()
   for (const check of checks) {
     const key = jobKey(check.source, check.job)
@@ -121,6 +149,7 @@ export const blockersOn = (checks: ReadonlyArray<Check>, platform: string): Read
       if (them === undefined) return []
       const theirs = upstream(jobKey(first!.source, needed))
       if (theirs.includes("needs_cycle")) return ["needs_cycle"]
+      if (them.every((check) => check.condition === "no")) return []
       const unsatisfied = theirs.length > 0 || them.some((check) => own(check) !== null) ||
         them.every((check) => check.condition !== "yes")
       return unsatisfied ? [`needs_blocked:${needed}`] : []
@@ -131,6 +160,7 @@ export const blockersOn = (checks: ReadonlyArray<Check>, platform: string): Read
     return result
   }
   return checks.map((check) => {
+    if (check.condition === "no") return null
     const reasons = [own(check), ...upstream(jobKey(check.source, check.job))].filter((reason) => reason !== null)
     return reasons.length === 0 ? null : reasons.join(",")
   })
@@ -151,14 +181,27 @@ const requiredByOf = (checks: ReadonlyArray<Check>): (check: Check) => ReadonlyA
 const under = (root: string, path: string): boolean => root === "." || path === root || path.startsWith(`${root}/`)
 
 /**
- * The inspection of a tree: its units, one required obligation per check and the digests of what it read.
+ * The host tools the runnable checks' setup actions stand on, as `<tool>=<version>`, sorted: the environment a proof
+ * of them binds. None without host tools.
+ */
+const toolchainEnv = (checks: ReadonlyArray<Check>, hostTools: HostTools | undefined): ReadonlyArray<string> => {
+  const used = new Set(checks.flatMap((check) => check.toolchains.map((toolchain) => toolOf(toolchain.split(":")[0]!))))
+  return sortedUnique(
+    Object.entries(hostTools ?? {}).filter(([tool]) => used.has(tool)).map(([tool, version]) => `${tool}=${version}`)
+  )
+}
+
+/**
+ * The inspection of a tree: its units, one required obligation per check and the digests of what it read. With the
+ * host's tool versions, a setup action's version request the host satisfies is lifted, and the environment binds the
+ * versions the runnable checks stand on.
  *
  * @category inspection
  * @since 1.0.0
  * @throws {never}
  */
-export const inspectionOf = (tree: Tree, platform: string): Inspection => {
-  const checks = checksOf(tree)
+export const inspectionOf = (tree: Tree, platform: string, hostTools?: HostTools): Inspection => {
+  const checks = checksOf(tree, hostTools)
   const blockers = blockersOn(checks, platform)
   // Only work that runs on this platform is lowered: a blocked check's command never reaches a unit.
   const runnable = checks.filter((check, index) => blockers[index] === null && check.condition !== "no")
@@ -215,16 +258,46 @@ export const inspectionOf = (tree: Tree, platform: string): Inspection => {
       blocker
     }
   })
+  const bound = toolchainEnv(runnable, hostTools)
   return {
-    inventory: canonicalDigest(["inventory", inventoryOf(tree)]),
+    inventory: canonicalDigest(["inventory", inventoryOf(tree, hostTools)]),
     labels: canonicalDigest(["labels", units.map((unit) => unit.id)]),
     platform: canonicalDigest(["platform", platform]),
-    env: canonicalDigest(["env", "isolated"]),
+    env: canonicalDigest(bound.length === 0 ? ["env", "isolated"] : ["env", "isolated", bound]),
     declarations,
     units,
     workflows,
     removals: []
   }
+}
+
+/**
+ * The jobs of a commit's first parent that the commit removes, each with a witness: every job whose checks the parent's
+ * tree declares and the commit's does not. A job's name is read from the files that declare it alone (its workflow or
+ * `package.json`, and the local reusable workflows it expands), so a job disappears here only when the commit changed
+ * or deleted one of them. A job of the trusted parent that this commit's own first parent did not declare is never
+ * witnessed, and stays an unexplained disappearance.
+ *
+ * @category inspection
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const removalsOf = (
+  parent: Tree,
+  tree: Tree,
+  commits: { readonly parent: string; readonly oid: string }
+): Inspection["removals"] => {
+  const kept = new Set(checksOf(tree).map((check) => jobKey(check.source, check.job)))
+  const removed = new Map<string, { readonly source: string; readonly job: string }>()
+  for (const { job, source } of checksOf(parent)) {
+    const key = jobKey(source, job)
+    if (!kept.has(key)) removed.set(key, { source, job })
+  }
+  return [...removed.entries()].sort(([a], [b]) => compareText(a, b)).map(([, { job, source }]) => ({
+    source,
+    job,
+    witness: canonicalDigest(["removal", commits.parent, commits.oid, source, job])
+  }))
 }
 
 /**
@@ -261,6 +334,8 @@ export interface LocalObservationOptions {
   readonly issuer: string
   /** The host's platform, such as `darwin-arm64`. */
   readonly platform: string
+  /** The host's tool versions, by tool; a setup action's version request is lifted only where they satisfy it. */
+  readonly hostTools?: HostTools | undefined
 }
 
 /**
@@ -299,23 +374,38 @@ export const proposeFromBrief = (brief: Brief): string =>
  * @throws {never}
  */
 export const makeLocalObservation = (options: LocalObservationOptions): ObservationShape => {
-  let lastTree: { readonly tree: string; readonly files: Tree } | null = null
+  // The two trees read last: a commit's and its first parent's, which an inspection compares.
+  let recent: ReadonlyArray<{ readonly tree: string; readonly files: Tree }> = []
   const toolbelt = makeToolbelt((brief) => Effect.succeed(proposeFromBrief(brief)))
+  const read = (tree: string) => {
+    const cached = recent.find((entry) => entry.tree === tree)
+    return cached !== undefined ?
+      Effect.succeed(cached.files) :
+      Effect.tap(readTree(options.gitDir, tree), (files) =>
+        Effect.sync(() => {
+          recent = [{ tree, files }, ...recent].slice(0, 2)
+        }))
+  }
   const filesOf = (key: string, tree: string) =>
-    lastTree !== null && lastTree.tree === tree
-      ? Effect.succeed(lastTree.files)
-      : Effect.mapError(
-        Effect.tap(readTree(options.gitDir, tree), (files) =>
-          Effect.sync(() => {
-            lastTree = { tree, files }
-          })),
-        () => new ObservationError({ reason: "missing_object", key })
-      )
-  const inspect: ObservationShape["inspect"] = (key, demand) =>
-    Effect.map(
-      filesOf(key, demand.tree),
-      (files) => answer(key, demand.tree, options.issuer, inspectionOf(files, options.platform))
+    Effect.mapError(read(tree), () => new ObservationError({ reason: "missing_object", key }))
+  // A parent that cannot be read witnesses no removal, so every disappearance stays unexplained.
+  const removed = (commit: Commit, files: Tree) =>
+    Effect.gen(function*() {
+      const parent = commit.parents[0]
+      if (parent === undefined) return []
+      const info = yield* commitInfo(options.gitDir, parent)
+      return removalsOf(yield* read(info.tree), files, { parent, oid: commit.oid })
+    }).pipe(
+      Effect.catch((error) => Effect.as(Effect.logWarning("parent tree unreadable; no removal witnessed", error), []))
     )
+  const inspect: ObservationShape["inspect"] = (key, demand, commit) =>
+    Effect.gen(function*() {
+      const files = yield* filesOf(key, demand.tree)
+      const inspection = inspectionOf(files, options.platform, options.hostTools)
+      // Only the commit whose tree this is has a parent to compare against.
+      const removals = commit === undefined || commit.tree !== demand.tree ? [] : yield* removed(commit, files)
+      return answer(key, demand.tree, options.issuer, { ...inspection, removals })
+    })
   const analyze: ObservationShape["analyze"] = (key, demand, commit) =>
     Effect.gen(function*() {
       const files = yield* filesOf(key, commit.tree)
@@ -325,7 +415,7 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
         }),
         () => new ObservationError({ reason: "missing_object", key })
       )
-      const units = inspectionOf(files, options.platform).units
+      const units = inspectionOf(files, options.platform, options.hostTools).units
       return answer(key, demand.graph, options.issuer, {
         diffKnown: true,
         changedFiles: changed.split("\0").filter((path) => path.length > 0),
@@ -339,7 +429,7 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
     })
   const propose: ObservationShape["proposeTools"] = (key, demand, commit) =>
     Effect.gen(function*() {
-      const inventory = inventoryOf(yield* filesOf(key, commit.tree))
+      const inventory = inventoryOf(yield* filesOf(key, commit.tree), options.hostTools)
       return yield* proposeTools(key, demand, inventory, options.issuer).pipe(
         Effect.provide(Layer.succeed(Toolbelt, toolbelt))
       )

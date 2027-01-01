@@ -28,10 +28,14 @@ export class ObservationError extends Data.TaggedError("ObservationError")<{
  * @since 1.0.0
  */
 export interface ObservationShape {
-  /** Read workflows, units and blockers of a tree without executing repository code. */
+  /**
+   * Read workflows, units and blockers of a tree without executing repository code. Given `commit`, the commit being
+   * derived whose tree it is, the inspection also witnesses the jobs it removes from its first parent.
+   */
   readonly inspect: (
     key: string,
-    demand: Extract<Demand, { readonly kind: "inspect" }>
+    demand: Extract<Demand, { readonly kind: "inspect" }>,
+    commit?: Commit
   ) => Effect.Effect<Answer, ObservationError>
   /** Propose allowlisted tool plugins for the inventory of `commit`, the commit being derived. */
   readonly proposeTools: (

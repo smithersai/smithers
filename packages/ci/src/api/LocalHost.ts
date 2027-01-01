@@ -254,12 +254,20 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
   // Status, settings and inspection read the journals without starting the build runtime.
   // Jobs run serially on this client and share one observation cache for its private Git tree.
   const loadWorker = async () => {
-    const [{ makeLocalObservation }, jobs] = await Promise.all([
+    const [{ makeLocalObservation }, { detectHostTools }, jobs] = await Promise.all([
       import("../adapters/Observation.ts"),
+      import("../adapters/HostTools.ts"),
       import("./LocalWork.ts")
     ])
-    const observation = makeLocalObservation({ gitDir: Path.join(stateDir, "git"), issuer: LOCAL_ISSUER, platform })
-    const context: JobContext = { ...base, observation }
+    // The tools the checks run with, asked once on the environment they run in.
+    const hostTools = await Effect.runPromise(detectHostTools(base.environment))
+    const observation = makeLocalObservation({
+      gitDir: Path.join(stateDir, "git"),
+      issuer: LOCAL_ISSUER,
+      platform,
+      hostTools
+    })
+    const context: JobContext = { ...base, observation, hostTools }
     return { jobs, context }
   }
   let worker: Awaited<ReturnType<typeof loadWorker>> | undefined

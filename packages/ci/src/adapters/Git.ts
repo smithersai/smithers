@@ -272,7 +272,7 @@ export const replay = (
         for (const oid of commits) {
           const merge = (yield* commitInfo(gitDir, oid)).parents.length > 1
           const picked = yield* Effect.result(
-            git(["cherry-pick", "--empty=keep", "--allow-empty", ...(merge ? ["-m", "1"] : []), oid], {
+            git(["cherry-pick", "--keep-redundant-commits", "--allow-empty", ...(merge ? ["-m", "1"] : []), oid], {
               cwd: worktree
             })
           )

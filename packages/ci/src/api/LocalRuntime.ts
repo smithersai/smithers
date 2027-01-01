@@ -27,6 +27,7 @@ import { commitInfo, git, materialize, readRef, removeWorktree } from "../adapte
 import { makeRefAuthority, type RefAuthority, refsOf } from "../adapters/RefAuthority.ts"
 import { makeBuildRunner } from "../adapters/Runner.ts"
 import type { StateStore } from "../adapters/State.ts"
+import type { HostTools } from "../adapters/Toolchains.ts"
 import type { LineInit, Proof as CoreProof, ProofSigning, SigningKey, State } from "../chain/index.ts"
 import {
   canonicalDigest,
@@ -69,6 +70,8 @@ export interface JobContext {
   readonly observation: ObservationShape
   /** The host's platform, such as `darwin-arm64`, every checkout is inspected and run on. */
   readonly platform: string
+  /** The versions of the host's tools, detected once when the jobs start; none when they were not detected. */
+  readonly hostTools?: HostTools | undefined
   readonly issuer: string
   readonly buildFrom: string
   readonly environment: Readonly<Record<string, string>>
@@ -295,6 +298,7 @@ export const runtimeOf = (
     environment: context.environment,
     quarantine: { ledger, scope: () => readScope(generationsOf(context), trustScopeOf(scope)) },
     platform: context.platform,
+    hostTools: context.hostTools,
     state: () =>
       Effect.mapError(loadState(context), (error) => new RunnerError({ reason: "unavailable", key: error.reason })),
     checkoutOf: (oid) => attemptCheckout(context, oid),

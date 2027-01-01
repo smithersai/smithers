@@ -4,6 +4,7 @@ import * as Fs from "node:fs"
 import * as Path from "node:path"
 import { isolate } from "../../src/adapters/Git.ts"
 import {
+  blockersOn,
   type Check,
   checksOf,
   inspectionOf,
@@ -14,9 +15,10 @@ import {
   proposeFromBrief,
   readsText,
   readTree,
+  removalsOf,
   unitId
 } from "../../src/adapters/Observation.ts"
-import { canonicalDigest, HOST_FEATURE_COUNT } from "../../src/chain/index.ts"
+import { canonicalDigest, freeze, HOST_FEATURE_COUNT, UNEXPLAINED_DISAPPEARANCE } from "../../src/chain/index.ts"
 import { briefOf, type ToolsetDecision } from "../../src/execution/PluginFlow.ts"
 import { Observation } from "../../src/ports/index.ts"
 import { gitIn, temp } from "../execution/host.ts"
@@ -214,5 +216,155 @@ describe("the local observation port", () => {
 
       const provided = yield* Effect.provide(Observation, layer(observation))
       expect(provided).toBe(observation)
+    }))
+})
+
+describe("the inspection reads what expansion and version matching need (UR-03, UR-04)", () => {
+  it("reads local action manifests and setup version files", () => {
+    expect(
+      [
+        ".github/actions/setup/action.yml",
+        "tools/act/action.yaml",
+        ".nvmrc",
+        "web/.node-version",
+        ".python-version",
+        ".tool-versions",
+        ".go-version",
+        "rust-toolchain",
+        "rust-toolchain.toml"
+      ].map(readsText)
+    ).toEqual(Array.from({ length: 9 }, () => true))
+    expect(["src/reaction.yml", ".nvmrc.bak"].map(readsText)).toEqual([false, false])
+  })
+})
+
+describe("proven inapplicable checks block nothing on any platform (UR-02)", () => {
+  const base = checksOf(
+    new Map([[
+      ".github/workflows/ci.yml",
+      "on: push\njobs:\n  a:\n    runs-on: macos-latest\n    steps:\n      - run: make\n"
+    ]])
+  )[0]!
+  const check = (job: string, patch: Partial<Check>): Check => ({ ...base, id: `${base.id}${job}`, job, ...patch })
+
+  it("never blocks a check proven no, whatever its own blocker or runner", () => {
+    const skipped = check("a", { condition: "no", conditionProof: "p", blocker: "publish_step,secret:NPM_TOKEN" })
+    expect(blockersOn([skipped], "linux-x64")).toEqual([null])
+    expect(blockersOn([check("a", { condition: "no", conditionProof: "p", blocker: null })], "linux-x64")).toEqual([
+      null
+    ])
+    expect(blockersOn([check("a", {})], "linux-x64")).toEqual(["runs_on:macos-latest"])
+  })
+
+  it("lets a job that runs after a skipped job be decided by its own condition", () => {
+    const skipped = check("a", { condition: "no", conditionProof: "p", blocker: "publish_step" })
+    const always = check("b", { machine: "ubuntu-latest", needs: ["a"] })
+    expect(blockersOn([skipped, always], "linux-x64")).toEqual([null, null])
+    // A needed job with any step that may run still has to run first.
+    const partly = check("a", { machine: "ubuntu-latest", blocker: "publish_step" })
+    expect(blockersOn([skipped, partly, always], "linux-x64")).toEqual([null, "publish_step", "needs_blocked:a"])
+    // A cycle stays a cycle, even through a skipped job.
+    const loop = check("a", { condition: "no", conditionProof: "p", needs: ["b"] })
+    expect(blockersOn([loop, always], "linux-x64")).toEqual([null, "needs_cycle"])
+  })
+})
+
+describe("a commit that edits its workflows witnesses the jobs it removes (UR-06)", () => {
+  const CI = ".github/workflows/ci.yml"
+  const jobs = (...names: ReadonlyArray<string>) =>
+    `on: push\njobs:\n${
+      names.map((job) => `  ${job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make ${job}\n`).join("")
+    }`
+  const commits = { parent: "a".repeat(40), oid: "b".repeat(40) }
+
+  it("witnesses a renamed job, a deleted workflow and a removed test script, and nothing else", () => {
+    const parent = new Map([
+      [CI, jobs("build", "lint")],
+      [".github/workflows/old.yml", jobs("x")],
+      ["pkg/package.json", JSON.stringify({ scripts: { test: "vitest" } })],
+      ["README.md", "blob:1"]
+    ])
+    const tree = new Map([
+      [CI, jobs("build", "check")],
+      ["pkg/package.json", JSON.stringify({ scripts: {} })],
+      ["README.md", "blob:2"]
+    ])
+    const removals = removalsOf(parent, tree, commits)
+    expect(removals.map(({ job, source }) => [source, job])).toEqual([
+      [CI, "lint"],
+      [".github/workflows/old.yml", "x"],
+      ["pkg/package.json", "test"]
+    ])
+    expect(removals[0]!.witness).toBe(canonicalDigest(["removal", commits.parent, commits.oid, CI, "lint"]))
+    expect(removalsOf(parent, parent, commits)).toEqual([])
+  })
+
+  it("witnesses a job expanded from a reusable workflow the commit edits", () => {
+    const caller = "on: push\njobs:\n  call:\n    uses: ./.github/workflows/shared.yml\n"
+    const shared = (job: string) =>
+      `on: workflow_call\njobs:\n  ${job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n`
+    const parent = new Map([[CI, caller], [".github/workflows/shared.yml", shared("test")]])
+    const tree = new Map([[CI, caller], [".github/workflows/shared.yml", shared("unit")]])
+    expect(removalsOf(parent, tree, commits).map(({ job, source }) => [source, job])).toEqual([
+      [CI, "call/test"],
+      [".github/workflows/shared.yml", "test"]
+    ])
+  })
+
+  it("keeps a disappearance unexplained when the file that declared the job did not change", () => {
+    const tree = new Map([[CI, jobs("build")], ["README.md", "blob:2"]])
+    const parent = new Map([[CI, jobs("build")], ["README.md", "blob:1"]])
+    expect(removalsOf(parent, tree, commits)).toEqual([])
+    // The trusted parent's obligations had a job this tree's unchanged workflow does not declare.
+    const trusted = freeze(inspectionOf(new Map([[CI, jobs("build", "ghost")]]), "linux-x64"), [])
+    const frozen = freeze({ ...inspectionOf(tree, "linux-x64"), removals: removalsOf(parent, tree, commits) }, trusted)
+    expect(frozen.filter((obligation) => obligation.blocker === UNEXPLAINED_DISAPPEARANCE).map((o) => o.origin.job))
+      .toEqual(["ghost"])
+  })
+
+  it.effect("inspects a commit against its first parent from the private repository", () =>
+    Effect.gen(function*() {
+      const checkout = temp("removal-checkout")
+      gitIn(checkout, "init", "-q", "-b", "main")
+      Fs.mkdirSync(Path.join(checkout, ".github", "workflows"), { recursive: true })
+      Fs.writeFileSync(Path.join(checkout, CI), jobs("build", "lint"))
+      gitIn(checkout, "add", ".")
+      gitIn(checkout, "commit", "-q", "-m", "one")
+      const first = gitIn(checkout, "rev-parse", "HEAD")
+      Fs.writeFileSync(Path.join(checkout, CI), jobs("build", "check"))
+      gitIn(checkout, "commit", "-q", "-am", "rename lint")
+      const gitDir = Path.join(temp("removal-state"), "git")
+      const second = yield* isolate(gitDir, checkout, "origin")
+      const trees = [first, second].map((oid) => gitIn(checkout, "rev-parse", `${oid}^{tree}`))
+      const observation = makeLocalObservation({ gitDir, issuer: "host", platform: "linux-x64", hostTools: {} })
+      const commitOf = (oid: string, tree: string, parents: ReadonlyArray<string>) => ({
+        oid,
+        tree,
+        parents: [...parents],
+        order: 0,
+        diff: null
+      })
+      const inspect = (tree: string, commit?: ReturnType<typeof commitOf>) =>
+        Effect.map(
+          observation.inspect("k", { kind: "inspect", tree, rules: "r" }, commit),
+          (answer) => answer.payload as ReturnType<typeof inspectionOf>
+        )
+      const parent = yield* inspect(trees[0]!, commitOf(first, trees[0]!, []))
+      expect(parent.removals).toEqual([])
+      const child = yield* inspect(trees[1]!, commitOf(second, trees[1]!, [first]))
+      expect(child.removals).toEqual([
+        { source: CI, job: "lint", witness: canonicalDigest(["removal", first, second, CI, "lint"]) }
+      ])
+      // Folding the rename against the parent's obligations holds nothing as an unexplained disappearance.
+      const frozen = freeze(child, freeze(parent, []))
+      expect(frozen.some((obligation) => obligation.blocker === UNEXPLAINED_DISAPPEARANCE)).toBe(false)
+      // Without its commit, or with another tree's, nothing is witnessed; a parent the repository lacks witnesses none.
+      expect((yield* inspect(trees[1]!)).removals).toEqual([])
+      expect((yield* inspect(trees[1]!, commitOf(second, trees[0]!, [first]))).removals).toEqual([])
+      expect((yield* inspect(trees[1]!, commitOf(second, trees[1]!, ["f".repeat(40)]))).removals).toEqual([])
+      const unexplained = freeze({ ...child, removals: [] }, freeze(parent, []))
+      expect(unexplained.filter((o) => o.blocker === UNEXPLAINED_DISAPPEARANCE).map((o) => o.origin.job)).toEqual([
+        "lint"
+      ])
     }))
 })

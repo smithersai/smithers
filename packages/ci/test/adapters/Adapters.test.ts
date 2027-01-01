@@ -357,6 +357,8 @@ describe("adapter edges", () => {
         orderOf: () => 1
       })
       yield* authority.advance(null, real[2]!.oid)
+      // The transaction must create this fence's recovery ref, which already exists: git refuses `create` of an
+      // existing ref for every user, root included, where file modes would not stop root.
       yield* git(["update-ref", refsOf("l").recovery(1), real[0]!.oid], { gitDir })
       const lock = yield* authority.acquire({
         intent: "i",
@@ -366,8 +368,11 @@ describe("adapter edges", () => {
         incident: "x",
         epoch: 0
       })
-      expect((yield* Effect.flip(authority.replace(lock, "i", [real[1]!.oid]))).reason).toBe("expected_mismatch")
+      // Dropping the tip replays nothing, so no cherry-pick (and no host Git's options or identity) is on the path:
+      // the refused transaction is the only failure.
+      expect((yield* Effect.flip(authority.replace(lock, "i", [real[2]!.oid]))).reason).toBe("expected_mismatch")
       expect(yield* readRef(gitDir, refsOf("l").managed)).toBe(real[2]!.oid)
+      expect(yield* readRef(gitDir, refsOf("l").recovery(1))).toBe(real[0]!.oid)
     }))
 
   it.effect("the cache authority treats a malformed recurrence answer as uncertain", () =>
