@@ -1432,6 +1432,48 @@ describe("a conversation open in one process", () => {
     if ("release" in held) held.release()
   })
 
+  it.skipIf(!["darwin", "linux"].includes(process.platform) || !existsSync("/bin/ps"))(
+    "opens past a crashed owner's mark whose id a later live process has, and leaves that mark",
+    () => {
+      const { file } = Session.create("/work/held-reused")
+      const child = Bun.spawn(["/bin/sleep", "60"])
+      const mark = `${file}.terminal-${child.pid}`
+      const written = (ago: number) => {
+        const at = new Date(Date.now() - ago)
+        utimesSync(mark, at, at)
+      }
+      try {
+        other(file, "terminal", child.pid)
+        // The live process's own mark, then one too close to its start to tell.
+        for (const ago of [0, 30_000]) {
+          written(ago)
+          expect(Session.hold(file, "terminal")).toEqual({ pid: child.pid })
+          expect(beside(file)).toEqual([basename(mark)])
+        }
+        // Written since the boot, but well before the live process started.
+        written(90_000)
+        const held = Session.hold(file, "terminal")
+        if ("pid" in held) throw new Error("refused for a process that never had it open")
+        expect(beside(file)).toEqual([basename(mark), `${basename(file)}.terminal-${process.pid}`].sort())
+        held.release()
+        expect(beside(file)).toEqual([basename(mark)])
+      } finally {
+        child.kill("SIGKILL")
+      }
+    }
+  )
+
+  it("is held by a process that takes over a crashed owner's mark with its own id", () => {
+    const { file } = Session.create("/work/held-restamped")
+    other(file, "terminal", process.pid)
+    utimesSync(`${file}.terminal-${process.pid}`, 0, 0)
+    const held = Session.hold(file, "terminal")
+    if ("pid" in held) throw new Error("refused its own conversation")
+    expect(resumeElsewhere(file)).toEqual({ pid: process.pid })
+    held.release()
+    expect(beside(file)).toEqual([])
+  }, 30_000)
+
   it("ignores and clears the mark of a process that is gone", () => {
     const { file } = Session.create("/work/held-by-none")
     const release = Session.hold(file, "print")

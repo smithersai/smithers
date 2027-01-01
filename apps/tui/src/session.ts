@@ -11,6 +11,7 @@ import * as Redaction from "@smthrs/journal/Redaction"
 import type * as FailureCopy from "@smthrs/model/FailureCopy"
 import * as PromptQueue from "@smthrs/rpc/PromptQueue"
 import { Data } from "effect"
+import { spawnSync } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import {
   appendFileSync,
@@ -27,6 +28,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
   writeSync
 } from "node:fs"
@@ -604,6 +606,29 @@ const beforeBoot = (file: string): boolean => {
   return written !== undefined && written < Date.now() - uptime() * 1000 - 60_000
 }
 
+/**
+ * Whether the live process `pid` started after a mark was written, so it only has a crashed owner's id.
+ * On another platform, or when `ps` fails or answers in another form, the mark still counts as its owner's.
+ */
+const reused = (file: string, pid: number): boolean => {
+  if (process.platform !== "darwin" && process.platform !== "linux") return false
+  const probe = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 2000,
+    killSignal: "SIGKILL",
+    env: { LC_ALL: "C", TZ: "UTC", PATH: "/usr/bin:/bin" }
+  })
+  if (probe.error !== undefined || probe.status !== 0) return false
+  // As in `Fri Jan  1 12:34:56 2027`.
+  const start = /^\w{3} (\w{3} [ \d]\d) (\d\d:\d\d:\d\d) (\d{4})$/.exec(probe.stdout.trim())
+  if (start === null) return false
+  const started = Date.parse(`${start[1]!} ${start[3]!} ${start[2]!} UTC`)
+  // Read after the probe, so a mark the live process wrote meanwhile counts.
+  const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs
+  // A minute's grace: `ps` drops fractions of a second, and Linux derives a start from a clock that may have been set.
+  return written !== undefined && written < started - 60_000
+}
+
 /** How a process has a conversation open: a print run appends one turn, a terminal any number. */
 export type Mode = "print" | "terminal"
 export type Held = { readonly release: () => void } | {
@@ -623,7 +648,8 @@ const clearMarks = () => {
  *
  * Each process has a mark of its own and writes it before it looks for others,
  * so of two that start together at least one sees the other. A mark whose
- * process is gone means nothing, so a crash needs no takeover.
+ * process is gone, or whose id a later process has now, means nothing, so a
+ * crash needs no takeover.
  *
  * Throws, holding nothing new, when the disk refuses the mark or the look for
  * others. Nothing may be written then: once the disk recovers, another process
@@ -647,13 +673,17 @@ export const hold = (file: string, mode: Mode): Held => {
     rmSync(mark, { force: true })
   }
   try {
+    // A crashed owner with this id may have left the mark, and rewriting an empty file may keep its old time.
+    const now = new Date()
+    utimesSync(mark, now, now)
     for (const name of readdirSync(folder)) {
       if (!name.startsWith(`${basename(file)}.`)) continue
       const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
       const pid = Number(other?.[2])
       if (other === null || pid === process.pid) continue
       if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
-      else {
+      // A reused id's mark is passed over, never removed: its live process may be taking it right now.
+      else if (!reused(join(folder, name), pid)) {
         release()
         return { pid }
       }
