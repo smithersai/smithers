@@ -1363,6 +1363,58 @@ for (const type of ["user", "outcome"] as const) {
   })
 }
 
+it("starts no worker when saving its request throws, and frees the conversation once", async () => {
+  const { host, inputs } = fake()
+  let released = 0
+  const conversation: Print.Conversation = {
+    writer: {
+      file: join(host.cwd, "chat.jsonl"),
+      append: () => {
+        throw new Error("refused")
+      }
+    },
+    history: [],
+    root: Print.rootId,
+    release: () => {
+      released++
+    }
+  }
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [], conversation })
+  await expect(printed).rejects.toThrow("refused")
+  await tick()
+  // Disposing a workspace that has no worker shows nothing here; a worker that started would.
+  expect(inputs.size).toBe(0)
+  expect(released).toBe(1)
+})
+
+it("stops an unfinished child once, before it saves the answer", async () => {
+  const { host, inputs, controls, cancelled } = fake()
+  const child = `${Print.rootId}/slow`
+  /** The workers already stopped at each outcome record. */
+  const stopped: Array<ReadonlyArray<string>> = []
+  const conversation: Print.Conversation = {
+    writer: {
+      file: join(host.cwd, "chat.jsonl"),
+      append: (record) => {
+        if (record.type === "outcome") stopped.push([...cancelled])
+      }
+    },
+    history: [],
+    root: Print.rootId
+  }
+  const printed = Print.run({ host, prompt: "Review", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  const delegate = await flow(inputs.get(Print.rootId)!.runtime!, "agent.delegate")
+  await Effect.runPromise(delegate.run({ input: { id: "slow", title: "Slow", prompt: "x" } } as never))
+  await tick()
+  expect(inputs.has(child)).toBe(true)
+  controls.get(Print.rootId)!({ _tag: "done", answer: "ok" })
+  expect(await printed).toEqual({ _tag: "done", answer: "ok" })
+  await tick()
+  expect(stopped).toEqual([[child]])
+  expect(cancelled).toEqual([child])
+})
+
 it("saves none of a new conversation it could not mark, and still answers", async () => {
   const { host, controls } = fake()
   const lost: Array<boolean | undefined> = []

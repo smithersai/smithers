@@ -1088,10 +1088,10 @@ describe("a shell command's launch", () => {
     expect(shells.map((item) => item.command)).toEqual(["npm test …", "shell script", "", ""])
     for (const item of shells) expect(item.result).toMatchObject({ output: "", exitCode: null, cancelled: true })
     expect(Summary.panel(restored.transcript).rows.slice(1).map((row) => [row.label, row.status])).toEqual([
-      ["Launch recorded · outcome unknown: npm test …", "cancelled"],
-      ["Launch recorded · outcome unknown: shell script", "cancelled"],
-      ["Launch recorded · outcome unknown", "cancelled"],
-      ["Launch recorded · outcome unknown", "cancelled"]
+      ["Launch recorded · outcome unknown: npm test …", undefined],
+      ["Launch recorded · outcome unknown: shell script", undefined],
+      ["Launch recorded · outcome unknown", undefined],
+      ["Launch recorded · outcome unknown", undefined]
     ])
     // The name is display only: nothing is told to the agent, queued or offered as a prompt.
     expect(restored.entries).toEqual([])
@@ -1116,7 +1116,8 @@ describe("a shell command's launch", () => {
       ...(label === undefined ? {} : { label })
     })
     const panel = Summary.panel(Session.restore(Session.load(writer.file)).transcript)
-    expect(panel.rows.at(-1)).toMatchObject({ label: expected, status: "cancelled" })
+    expect(panel.rows.at(-1)).toMatchObject({ label: expected })
+    expect(panel.rows.at(-1)).not.toHaveProperty("status")
     expect(panel.summary).toBe(expected)
     expect(JSON.stringify(panel)).not.toMatch(/hunter2|token|lint/)
   })

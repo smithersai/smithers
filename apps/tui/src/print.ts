@@ -369,7 +369,6 @@ const runTurn = (options: {
     delegable: options.delegable,
     cards: false
   })
-  save({ type: "user", at: Date.now(), text: options.prompt, by: "user" })
   /** The turn's outcome, and the answer a terminal shows when it opens this conversation. */
   const settle = (tab: Tab) => {
     const at = Date.now()
@@ -395,17 +394,30 @@ const runTurn = (options: {
     }
   }
   return new Promise((resolve, reject) => {
-    let finished = false
+    let closed = false
+    /** Stops the turn's workers, once: before its outcome is saved, or when the turn throws. */
+    const close = () => {
+      if (closed) return
+      closed = true
+      try {
+        unsubscribe()
+      } finally {
+        workspace.dispose()
+      }
+    }
+    const fail = (error: unknown) => {
+      // Rejects first, so the turn's own error stands even if closing throws too.
+      reject(error)
+      close()
+    }
     const check = () => {
-      if (finished) return
+      if (closed) return
       for (const ask of workspace.asks.list()) {
         if (ask.holder === Asks.person) workspace.asks.refuse(ask.id, unattended)
       }
       const tab = workspace.snapshot().tabs.find((each) => each.id === root)
-      if (finished || tab === undefined || !Lifecycle.settled(tab.status)) return
-      finished = true
-      unsubscribe()
-      workspace.dispose()
+      if (closed || tab === undefined || !Lifecycle.settled(tab.status)) return
+      close()
       settle(tab)
       if (tab.status === "done") return resolve({ _tag: "done", answer: tab.answer ?? "" })
       if (tab.status === "cancelled") return resolve({ _tag: "cancelled" })
@@ -422,11 +434,16 @@ const runTurn = (options: {
         check()
       } catch (error) {
         // Thrown into the workspace instead, it would leave the run and its mark open for good.
-        reject(error)
+        fail(error)
       }
     })
-    workspace.request({ id: root, title: "Print", prompt: options.prompt, by: "user" })
-    check()
+    try {
+      save({ type: "user", at: Date.now(), text: options.prompt, by: "user" })
+      workspace.request({ id: root, title: "Print", prompt: options.prompt, by: "user" })
+      check()
+    } catch (error) {
+      fail(error)
+    }
   })
 }
 
