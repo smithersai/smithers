@@ -118,7 +118,7 @@ const recheck = "To check again, type ! and your command in Chat."
 /**
  * A turn's record, flagging its most recent earlier confirmed nonzero exit when the deciding command then exited 0,
  * with the one rendered row holding it. The row is a locator, never a claim of the same check or a standing failure.
- * The headline composes it before the deciding command's exit 0, after any counts and `checks not run`.
+ * The headline composes it before the deciding command's exit 0, after any counts and `no check since edit`.
  */
 const flagged = (turn: Change.Turn, rows: ReadonlyArray<Panels.Row>): string => {
   const earlier = Change.earlierExit(turn)

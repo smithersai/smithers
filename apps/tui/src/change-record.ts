@@ -258,7 +258,9 @@ export const headline = (turn: Turn, earlier?: { readonly exitCode: number; read
     ? ""
     : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest `
   const line = latest.exitCode === undefined ? evidence(latest) : `${flag}exit ${latest.exitCode} · ${evidence(latest)}`
-  return turn.checks.status === "not-run" ? `checks not run · ${line}` : line
+  if (turn.checks.status !== "not-run") return line
+  // A command with a confirmed exit did run, but it does not cover the latest edit.
+  return `${latest.exitCode === undefined ? "checks not run" : "no check since edit"} · ${line}`
 }
 
 /**

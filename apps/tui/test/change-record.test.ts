@@ -252,7 +252,8 @@ test("an edit followed only by plain inspections still has checks not run", () =
   }
   const earlier = turnOf([ran("npm test", 1, 0), edited, ran("git diff", 3, 0)])
   expect(earlier.checks.status).toBe("not-run")
-  expect(Change.headline(earlier)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
+  expect(Change.headline(earlier))
+    .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
 })
 
 test("real checks and commands with uncertain syntax still decide checks", () => {
@@ -325,7 +326,7 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
     staleInput: { path: "math.js", turn: 1, when: "during" }
   })
   expect(during.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
-  expect(Change.headline(during)).toBe("checks not run · exit 0 · stale · math.js changed during command")
+  expect(Change.headline(during)).toBe("no check since edit · exit 0 · stale · math.js changed during command")
   const after = turnOf([{ ...long, endedAt: 3 }, { ...edited, startedAt: 3, endedAt: 4 }])
   expect(after.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
   expect(after.checks.status).toBe("not-run")
@@ -335,7 +336,8 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
   expect(Change.headline(before)).toBe("exit 0 · historical · inputs unverified")
   const formatted = turnOf([edited, { ...ran("npm run fmt", 3, 0), patches: [patch] }])
   expect(formatted.checks.status).toBe("not-run")
-  expect(Change.headline(formatted)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
+  expect(Change.headline(formatted))
+    .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
 })
 
 test("a stopped, running or denied command with a spurious exit 0 has no confirmed exit", () => {
@@ -346,6 +348,8 @@ test("a stopped, running or denied command with a spurious exit 0 has no confirm
     expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
     expect(Change.headline(turn)).toBe(`${outcome} · no confirmed exit`)
   }
+  const stopped = turnOf([{ ...ran("npm test", 1, 0), status: "stopped" }, edited])
+  expect(Change.headline(stopped)).toBe("checks not run · stopped · no confirmed exit")
   const denied = turnOf([edited, { ...ran("npm test", 3, 0), status: "failed", denied: true }])
   expect(denied.commands[0]).not.toHaveProperty("exitCode")
   expect(Change.headline(denied)).toBe("checks not run · denied")
@@ -401,7 +405,8 @@ test("./a and a are one input path, without joining unrelated paths or claiming 
   for (const path of ["lib/math.js", "/math.js", "../math.js", "math.js.map"]) {
     const turn = read(path)
     expect(turn.commands[0]).not.toHaveProperty("staleInput")
-    expect(Change.headline(turn)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
+    expect(Change.headline(turn))
+      .toBe("no check since edit · exit 0 · historical · math.js edited after command started")
   }
 })
 
@@ -527,7 +532,7 @@ test("only the workspace's own Chat Summary says how to check again, in one boun
   }).summary
   expect(wide.length).toBeLessThanOrEqual(240)
   expect(wide).toMatch(/^[^\r\n]+$/)
-  expect(wide.startsWith("1 file · checks not run · exit 0 · historical · deep/deep/")).toBe(true)
+  expect(wide.startsWith("1 file · no check since edit · exit 0 · historical · deep/deep/")).toBe(true)
   expect(wide.endsWith(`… ${recheck}`)).toBe(true)
 })
 
@@ -653,9 +658,9 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
   expect(chat(replayed([shelled("npm test", 1, 1), shelled("git status", 2, 0)])).summary)
     .toBe(`exit 1 · historical · inputs unverified. ${recheck}`)
   expect(chat(replayed([...flipped, shelled("git status", 3, 0)])).summary).toBe(flag(1))
-  // Counts and checks not run still lead.
+  // Counts and no check since edit still lead.
   const unchecked = [cellOf("work", [ran("npm test", 1, 1), ran("npm test", 3, 0), { ...edited, startedAt: 4 }])]
-  const line = "1 file · checks not run · Earlier exit 1 on row 1 · latest exit 0 · historical · math.js edited"
+  const line = "1 file · no check since edit · Earlier exit 1 on row 1 · latest exit 0 · historical · math.js edited"
   expect(chat({ ...Transcript.empty, items: unchecked }).summary).toBe(`${line} after command started. ${recheck}`)
 })
 
@@ -680,10 +685,10 @@ test("an old journal's change-only edit moves the edit clock and draws its diff,
     staleInput: { path: "math.js", turn: 1, when: "after" }
   })
   expect(turn.checks.status).toBe("not-run")
-  expect(Change.headline(turn)).toBe("checks not run · exit 0 · stale · math.js changed after command")
+  expect(Change.headline(turn)).toBe("no check since edit · exit 0 · stale · math.js changed after command")
   expect(JSON.stringify(turn)).not.toMatch(/private/)
   const { summary, rows } = chat({ ...Transcript.empty, items: [cellOf("old", [checked, requested])] })
-  expect(summary).toBe(`checks not run · exit 0 · stale · math.js changed after command. ${recheck}`)
+  expect(summary).toBe(`no check since edit · exit 0 · stale · math.js changed after command. ${recheck}`)
   expect(rows[0]).toMatchObject({ label: "Updated math.js", status: "done" })
   expect(diffsOf([checked, requested])).toEqual(["math.js"])
   // A failed, running, denied or no-op call moves nothing, and an empty receipt is authoritative.
@@ -726,8 +731,8 @@ test("a saved journal from before patch receipts still leaves its edit's checks 
     expect.objectContaining({ exitCode: 0, editedAfter: expect.objectContaining({ turn: 1 }) })
   ])
   const { summary, rows } = chat(legacy)
-  expect(summary.startsWith("checks not run · exit 0 · historical · ")).toBe(true)
-  expect(rows[0]!.label.startsWith("checks not run · exit 0 · historical · ")).toBe(true)
+  expect(summary.startsWith("no check since edit · exit 0 · historical · ")).toBe(true)
+  expect(rows[0]!.label.startsWith("no check since edit · exit 0 · historical · ")).toBe(true)
   expect(rows.some((row) => row.details.some((block) => block.kind === "diff"))).toBe(true)
   expect(rows.some((row) => row.label.startsWith("Undone"))).toBe(false)
 })
