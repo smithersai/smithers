@@ -3,13 +3,13 @@
  * sentence for. Since 4fe3f0724117 every unexpected failure carries a short
  * safe summary and a private diagnostic receipt, regardless of verbosity.
  */
-import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { unknownSentence } from "../src/internal/Failure.ts"
+import { spawnNodeSync } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const missingModule = fileURLToPath(new URL("./fixtures/missing-startup-module.ts", import.meta.url))
@@ -17,7 +17,7 @@ const missingModule = fileURLToPath(new URL("./fixtures/missing-startup-module.t
 const run = (args: ReadonlyArray<string>, redaction = false) => {
   const cwd = mkdtempSync(join(tmpdir(), "smithers-bin-startup-"))
   try {
-    const result = spawnSync(process.execPath, ["--no-warnings", "--import", missingModule, executable, ...args], {
+    const result = spawnNodeSync(["--no-warnings", "--import", missingModule, executable, ...args], {
       cwd,
       encoding: "utf8",
       timeout: 180_000,

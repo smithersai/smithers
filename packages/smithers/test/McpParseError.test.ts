@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 it.each([{ flags: [] }, { flags: ["--help"] }])("answers malformed stdio JSON and continues serving with $flags", {
   timeout: 60_000
@@ -17,7 +18,13 @@ it.each([{ flags: [] }, { flags: ["--help"] }])("answers malformed stdio JSON an
   ], {
     cwd: root,
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, SMITHERS_REMOTE: "" }
+    env: childEnvironment({
+      ...process.env,
+      HOME: root,
+      XDG_CONFIG_HOME: root,
+      XDG_DATA_HOME: root,
+      SMITHERS_REMOTE: ""
+    })
   })
   let stderr = "", buffer = ""
   const replies: Array<any> = []

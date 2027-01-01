@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { fieldValueLimit } from "../src/internal/Failure.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const scriptedHost = fileURLToPath(new URL("./fixtures/scripted-native-host.ts", import.meta.url))
@@ -72,12 +73,12 @@ describe("native body CLI refusal", () => {
           cwd,
           encoding: "utf8",
           timeout: 180_000,
-          env: {
+          env: childEnvironment({
             HOME: cwd,
             PATH: process.env.PATH,
             TMPDIR: process.env.TMPDIR,
             SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: missing
-          }
+          })
         })
         expect(result.error, result.stderr).toBeUndefined()
         expect(result.status, result.stdout + result.stderr).toBe(1)

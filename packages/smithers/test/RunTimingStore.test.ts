@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import type * as RunTiming from "../src/cli/RunTiming.ts"
 import * as NodeControl from "../src/NodeControl.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const directories: Array<string> = []
 afterAll(async () => {
@@ -27,7 +28,7 @@ const run = (args: ReadonlyArray<string>) =>
   new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(process.execPath, ["--no-warnings", executable, ...args], {
       cwd: tmpdir(),
-      env: { ...process.env, SMITHERS_REMOTE: "", SMITHERS_BACKEND: "sqlite" }
+      env: childEnvironment({ ...process.env, SMITHERS_REMOTE: "", SMITHERS_BACKEND: "sqlite" })
     })
     let stdout = ""
     let stderr = ""

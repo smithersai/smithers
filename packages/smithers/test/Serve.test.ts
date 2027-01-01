@@ -23,6 +23,7 @@ import * as Failure from "../src/internal/Failure.ts"
 import * as NodeControl from "../src/NodeControl.ts"
 import * as Serve from "../src/Serve.ts"
 import { invokeCanonical } from "./fixtures/invokeCanonical.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const staged: Array<string> = []
 
@@ -340,7 +341,7 @@ describe("the serve command", () => {
       String(port)
     ], {
       cwd: root,
-      env: { ...process.env, SMITHERS_TOKEN: credential, SMITHERS_REMOTE: "" },
+      env: childEnvironment({ ...process.env, SMITHERS_TOKEN: credential, SMITHERS_REMOTE: "" }),
       stdio: ["ignore", "ignore", "pipe"],
       timeout: 150_000,
       killSignal: "SIGKILL"

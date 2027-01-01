@@ -13,6 +13,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const scriptedHost = fileURLToPath(new URL("./fixtures/scripted-native-host.ts", import.meta.url))
@@ -46,13 +47,14 @@ beforeAll(async () => {
 })
 afterAll(() => new Promise<void>((resolve) => collector.close(() => resolve())))
 
-const environment = (cwd: string, otel: Record<string, string>): NodeJS.ProcessEnv => ({
-  HOME: cwd,
-  PATH: process.env.PATH,
-  CI: "1",
-  SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY,
-  ...otel
-})
+const environment = (cwd: string, otel: Record<string, string>): NodeJS.ProcessEnv =>
+  childEnvironment({
+    HOME: cwd,
+    PATH: process.env.PATH,
+    CI: "1",
+    SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY,
+    ...otel
+  })
 
 /** Runs the executable to completion without blocking the collector's loop. */
 const smthrs = (cwd: string, otel: Record<string, string>, ...args: ReadonlyArray<string>) =>

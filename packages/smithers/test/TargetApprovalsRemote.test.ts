@@ -12,6 +12,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
 import * as TargetApprovals from "../src/cli/TargetApprovals.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const scriptedHost = fileURLToPath(new URL("./fixtures/scripted-native-host.ts", import.meta.url))
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
@@ -49,7 +50,7 @@ const serve = async (cwd: string, port: number) => {
     String(port)
   ], {
     cwd,
-    env: { ...process.env, HOME: cwd, SMITHERS_REMOTE: "", SMITHERS_TOKEN: "" }
+    env: childEnvironment({ ...process.env, HOME: cwd, SMITHERS_REMOTE: "", SMITHERS_TOKEN: "" })
   })
   const exited = new Promise((resolve) => child.once("exit", resolve))
   let banner = ""
@@ -93,7 +94,7 @@ const approvals = (
       cwd,
       encoding: "utf8",
       timeout: 180_000,
-      env: { ...process.env, HOME: cwd, SMITHERS_TOKEN: remote.token }
+      env: childEnvironment({ ...process.env, HOME: cwd, SMITHERS_TOKEN: remote.token })
     }
   )
   return {

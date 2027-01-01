@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { makeCli } from "../src/Cli.ts"
 import { normalizeArguments } from "../src/cli/Arguments.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const document = async (argv: Array<string>) => {
   let output = "", code = 0
@@ -159,7 +160,7 @@ describe("supported nested command help", () => {
       const result = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
         const child = spawn(process.execPath, ["--no-warnings", executable, "runs", "--help"], {
           cwd: root,
-          env: { ...process.env, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }
+          env: childEnvironment({ ...process.env, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root })
         })
         let stdout = "", stderr = ""
         child.stdout.on("data", (chunk) => {

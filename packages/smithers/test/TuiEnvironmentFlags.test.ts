@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 import * as Environment from "../src/ExecutionEnvironment.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 it("forwards daily budgets and cloud workspace references through a saved environment", async () => {
   const root = mkdtempSync(join(tmpdir(), "tui-environment-flags-"))
@@ -36,7 +37,7 @@ it("forwards daily budgets and cloud workspace references through a saved enviro
         cwd: root,
         encoding: "utf8",
         timeout: 120_000,
-        env
+        env: childEnvironment(env)
       })
       expect(result.status).toBe(1)
       expect(result.stderr).toContain(message)

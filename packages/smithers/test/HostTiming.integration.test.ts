@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Application from "../src/Application.ts"
 import * as Telemetry from "../src/internal/Telemetry.ts"
 import * as NodeControl from "../src/NodeControl.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 /** A syntactically valid JWT whose payload carries only the given expiry. */
 const jwt = (marker: string, expiresInSeconds: number): string =>
@@ -393,7 +394,11 @@ describe("a process that sends no model request", { timeout: 240_000 }, () => {
           "plan",
           "survey"
         ],
-        { cwd: root, env: { HOME: root, PATH: hostPath, CI: "1" }, stdio: ["ignore", "pipe", "pipe"] }
+        {
+          cwd: root,
+          env: childEnvironment({ HOME: root, PATH: hostPath, CI: "1" }),
+          stdio: ["ignore", "pipe", "pipe"]
+        }
       )
       let output = ""
       child.stdout.on("data", (chunk) => output += chunk)

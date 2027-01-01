@@ -20,6 +20,7 @@ import * as Job from "../src/runner/Job.ts"
 import * as LocalJobs from "../src/runner/LocalJobs.ts"
 import type * as Session from "../src/runner/Session.ts"
 import * as HostFixture from "./fixtures/runner/host.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const AGENT = fileURLToPath(new URL("../agent/test/fixtures/acp-test-agent.mjs", import.meta.url))
 const BIN = fileURLToPath(new URL("../bin/smithers.mjs", import.meta.url))
@@ -53,6 +54,7 @@ const agentPids = () =>
 const runner = () => {
   const child = spawn(process.execPath, [BIN, "runner", "serve", "--config", configPath], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: childEnvironment(),
     detached: true
   })
   let log = ""

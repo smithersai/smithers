@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const scriptedHost = fileURLToPath(new URL("./fixtures/scripted-native-host.ts", import.meta.url))
@@ -73,13 +74,13 @@ describe("a durable flow loading code by a computed path", () => {
             encoding: "utf8",
             timeout: 300_000,
             maxBuffer: 16 * 1024 * 1024,
-            env: {
+            env: childEnvironment({
               ...process.env,
               HOME: cwd,
               XDG_CONFIG_HOME: join(cwd, "config"),
               NODE_OPTIONS: "",
               SMITHERS_REMOTE: ""
-            }
+            })
           }
         )
         expect(result.error, result.stderr).toBeUndefined()

@@ -13,6 +13,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const run = promisify(execFile)
 const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
@@ -67,14 +68,14 @@ const start = async (flow: "deny" | "spawn") => {
     execFileSync("jj", ["git", "init", root], { stdio: "ignore" })
     const marker = join(root, "spawned-marker")
     const written = join(root, "written.txt")
-    const environment = {
+    const environment = childEnvironment({
       ...process.env,
       XDG_CONFIG_HOME: join(root, "config"),
       AI_GATEWAY_API_KEY: "",
       SMITHERS_REMOTE: "",
       SMITHERS_BACKEND: "sqlite",
       NODE_OPTIONS: ""
-    }
+    })
     const command = (arguments_: ReadonlyArray<string>) =>
       run(process.execPath, ["--no-warnings", "--import", preload, bin, ...arguments_], {
         cwd: root,

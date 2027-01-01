@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const secret = "synthetic-sse-session-secret"
@@ -63,7 +64,7 @@ it.each(
       ], {
         cwd: home,
         timeout: 60_000,
-        env: {
+        env: childEnvironment({
           HOME: home,
           PATH: process.env.PATH,
           TMPDIR: process.env.TMPDIR,
@@ -72,7 +73,7 @@ it.each(
           SMITHERS_API_ORIGIN: `http://127.0.0.1:${address.port}`,
           SMITHERS_TOKEN: secret,
           SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
-        },
+        }),
         stdio: ["ignore", "pipe", "pipe"]
       })
       child.stdout!.on("data", (chunk) => output += chunk)

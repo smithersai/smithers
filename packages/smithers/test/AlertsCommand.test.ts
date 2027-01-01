@@ -14,6 +14,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { makeCli } from "../src/Cli.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const BOT_TOKEN = "123456:SYNTHETIC_BOT_TOKEN"
 const EMAIL_KEY = "re_SYNTHETIC_EMAIL_KEY"
@@ -408,14 +409,14 @@ describe("smthrs alerts", () => {
     ], {
       cwd: root,
       stdio: ["ignore", "pipe", "pipe"],
-      env: {
+      env: childEnvironment({
         ...process.env,
         HOME: root,
         XDG_CONFIG_HOME: root,
         XDG_DATA_HOME: root,
         SMITHERS_REMOTE: "",
         SMITHERS_ALERT_TELEGRAM_TOKEN: BOT_TOKEN
-      }
+      })
     })
     let stdout = ""
     let stderr = ""

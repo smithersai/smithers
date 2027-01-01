@@ -7,6 +7,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { makeCli } from "../src/Cli.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 
@@ -54,7 +55,7 @@ describe("common command verbosity", () => {
               const child = spawn(process.execPath, ["--no-warnings", executable, ...args], {
                 cwd: home,
                 timeout: 60_000,
-                env: {
+                env: childEnvironment({
                   HOME: home,
                   PATH: process.env.PATH,
                   TMPDIR: process.env.TMPDIR,
@@ -64,7 +65,7 @@ describe("common command verbosity", () => {
                   SMITHERS_AUTH_FILE: auth,
                   SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
                   SMITHERS_AUDIENCE: "human"
-                },
+                }),
                 stdio: ["ignore", "pipe", "pipe"]
               })
               let output = "", error = ""

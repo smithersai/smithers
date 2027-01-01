@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Client } from "../src/internal/backend/Client.ts"
 import { misc } from "../src/internal/backend/Misc.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const roots: Array<string> = []
 const stdin = Object.getOwnPropertyDescriptor(process, "stdin")!
@@ -117,7 +118,7 @@ describe("actual CLI JSON input over TCP HTTP", () => {
             ], {
               cwd: root,
               timeout: 60_000,
-              env: {
+              env: childEnvironment({
                 HOME: root,
                 PATH: process.env.PATH,
                 TMPDIR: process.env.TMPDIR,
@@ -125,7 +126,7 @@ describe("actual CLI JSON input over TCP HTTP", () => {
                 SMITHERS_API_ORIGIN: `http://127.0.0.1:${address.port}`,
                 SMITHERS_TOKEN: "input-secret",
                 SMITHERS_DISABLE_SYSTEM_KEYRING: "1"
-              },
+              }),
               stdio: ["pipe", "pipe", "pipe"]
             })
             let output = "", error = ""

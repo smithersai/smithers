@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 it("keeps eval JSON stdout parseable with silent and verbose logging", { timeout: 180_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "smthrs-eval-stdout-"))
@@ -42,13 +43,13 @@ export const executor = CaseExecutor.make(() => Effect.succeed({ output: 1, step
         cwd: root,
         encoding: "utf8",
         timeout: 75_000,
-        env: {
+        env: childEnvironment({
           ...process.env,
           HOME: root,
           XDG_CONFIG_HOME: root,
           XDG_DATA_HOME: root,
           SMITHERS_REMOTE: ""
-        }
+        })
       })
       expect(result.status, result.stderr + result.stdout).toBe(0)
       expect(JSON.parse(result.stdout)).toMatchObject({ runId: `stdout-${silent}`, suite: "exact" })

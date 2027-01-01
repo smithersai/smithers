@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { Client } from "../src/internal/backend/Client.ts"
 import * as Failure from "../src/internal/Failure.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const cleanup: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -93,7 +94,7 @@ describe("actual CLI backend availability", () => {
     const result = await new Promise<{ code: number | null; output: string; error: string }>((resolve, reject) => {
       const child = spawn(process.execPath, ["--no-warnings", executable, "repo", "list", "--format=json"], {
         cwd: fixture.home,
-        env: fixture.environment,
+        env: childEnvironment(fixture.environment),
         timeout: 60_000,
         stdio: ["ignore", "pipe", "pipe"]
       })
@@ -123,7 +124,7 @@ describe("actual CLI backend availability", () => {
       })
       const child = spawn(process.execPath, ["--no-warnings", executable, "repo", "list", "--format=json"], {
         cwd: fixture.home,
-        env: fixture.environment,
+        env: childEnvironment(fixture.environment),
         timeout: 60_000,
         stdio: ["ignore", "pipe", "pipe"]
       })

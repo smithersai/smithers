@@ -9,6 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const roots: Array<string> = []
 afterEach(async () => {
@@ -26,9 +27,10 @@ const execute = (root: string, command: string, input: string) =>
       "smthrs() { \"$MIGRATION_NODE\" --import \"$MIGRATION_JUDGE\" \"$MIGRATION_BIN\" \"$@\"; }\n" + command
     ], {
       cwd: root,
-      env: {
+      env: childEnvironment({
         // Deliberate allowlist: a developer's ambient model credentials,
         // NODE_OPTIONS or remote configuration must not enter this bin test.
+        // The helper adds only the run's scratch and cache fields.
         PATH: process.env.PATH,
         TMPDIR: process.env.TMPDIR,
         LANG: "C.UTF-8",
@@ -43,7 +45,7 @@ const execute = (root: string, command: string, input: string) =>
         SMITHERS_AUDIENCE: "human",
         SMITHERS_INSIDE_RUN: "",
         SMITHERS_LIVE_MODEL_TESTS: "0"
-      },
+      }),
       detached: true
     })
     let stdout = ""

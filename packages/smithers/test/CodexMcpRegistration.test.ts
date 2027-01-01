@@ -9,6 +9,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it } from "vitest"
 import * as Agents from "../src/Agents.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const entry = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const directories: string[] = []
@@ -64,7 +65,7 @@ describe("Codex MCP registration", () => {
       ["--no-warnings", entry, "mcp", "add", "--agent", "codex", "--json"],
       {
         cwd: home,
-        env: environment,
+        env: childEnvironment(environment),
         encoding: "utf8",
         timeout: 180_000
       }

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 type Reply = {
   id?: number
@@ -23,7 +24,7 @@ const serve = async (root: string, environment: Record<string, string> = {}) => 
   ], {
     cwd: root,
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, SMITHERS_REMOTE: "", ...environment }
+    env: childEnvironment({ ...process.env, SMITHERS_REMOTE: "", ...environment })
   })
   let stderr = ""
   let buffer = ""

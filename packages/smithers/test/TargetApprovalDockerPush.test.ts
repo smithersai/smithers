@@ -12,6 +12,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const registryImage = "registry:2"
@@ -44,7 +45,7 @@ const smthrs = (cwd: string, args: ReadonlyArray<string>) =>
       cwd,
       encoding: "utf8",
       timeout: 480_000,
-      env: { ...process.env, SMITHERS_REMOTE: "" }
+      env: childEnvironment({ ...process.env, SMITHERS_REMOTE: "" })
     }, (error, stdout, stderr) => {
       const code = (error as { readonly code?: unknown } | null)?.code
       resolve({ status: error === null ? 0 : typeof code === "number" ? code : 1, output: `${stdout}${stderr}` })

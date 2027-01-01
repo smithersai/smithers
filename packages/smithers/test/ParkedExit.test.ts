@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const run = promisify(execFile)
 const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
@@ -17,7 +18,7 @@ it("returns 3 for parked flow execute, then 0 after approval", async () => {
       return {
         ...await run(process.execPath, ["--no-warnings", "--import", preload, bin, ...args, "--json"], {
           cwd: root,
-          env: {
+          env: childEnvironment({
             PATH: process.env.PATH,
             TMPDIR: process.env.TMPDIR,
             HOME: root,
@@ -26,7 +27,7 @@ it("returns 3 for parked flow execute, then 0 after approval", async () => {
             SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY,
             OPENAI_API_KEY: "fixture-never-sent",
             SMITHERS_BACKEND: "sqlite"
-          },
+          }),
           timeout: 60_000
         }),
         code: 0

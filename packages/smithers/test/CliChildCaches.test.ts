@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { promisify } from "node:util"
+import ts from "typescript"
 import { expect, it } from "vitest"
 
 const execute = promisify(execFile)
@@ -17,6 +18,71 @@ type Coverage = {
     }>
   }>
 }
+
+// Follow the CLI path and options at each launch. A compliant sibling launch
+// or a helper name in a comment cannot vouch for the rest of the file.
+const unowned = (source: string): Array<number> => {
+  const file = ts.createSourceFile("test.ts", source, ts.ScriptTarget.Latest, true)
+  const names = new Map<string, ts.Expression>()
+  const findings: Array<number> = []
+  const contains = (node: ts.Node, match: (node: ts.Node) => boolean, seen = new Set<ts.Node>()): boolean => {
+    if (seen.has(node)) return false
+    seen.add(node)
+    if (match(node)) return true
+    if (
+      ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node.parent) &&
+      !(ts.isPropertyAssignment(node.parent) && node.parent.name === node)
+    ) {
+      const value = names.get(node.text)
+      if (value) return contains(value, match, seen)
+    }
+    return Boolean(ts.forEachChild(node, (child) => contains(child, match, seen) || undefined))
+  }
+  const cli = (node: ts.Node) =>
+    ts.isStringLiteralLike(node) && /^(?:\.\.\/)+(?:src\/bin\.ts|bin\/smithers\.mjs)$/.test(node.text)
+  const owned = (node: ts.Node) =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+    ["childEnvironment", "temporaryEnvironment"].includes(node.expression.text)
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+      names.set(node.name.text, node.initializer)
+    }
+    if (ts.isCallExpression(node)) {
+      const [runtime, args, options] = node.arguments
+      if (
+        runtime?.getText(file) === "process.execPath" && args && contains(args, cli) &&
+        !contains(options ?? node.expression, owned)
+      ) {
+        findings.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return findings
+}
+
+it("detects the second of two launches even when the first uses the cache helper", () => {
+  expect(unowned([
+    "const bin = fileURLToPath(new URL('../src/bin.ts', import.meta.url))",
+    "spawn(process.execPath, [bin], { env: childEnvironment() })",
+    "const args = ['--no-warnings', bin]",
+    "spawn(process.execPath, args, { env: process.env }) // childEnvironment()",
+    "spawn(process.execPath, ['../bin/smithers.mjs'])",
+    "spawnNodeSync([bin], { encoding: 'utf8' })"
+  ].join("\n"))).toEqual([4, 5])
+})
+
+it("keeps CLI launches in the test run's cache scope", async () => {
+  const bypassing: Array<string> = []
+  for (const name of (await readdir(import.meta.dirname)).filter((entry) => entry.endsWith(".test.ts")).sort()) {
+    const source = await readFile(join(import.meta.dirname, name), "utf8")
+    if (!source.includes("bin.ts") && !source.includes("smithers.mjs")) continue
+    if (unowned(source).length) bypassing.push(name)
+  }
+  // Both are opt-in live checks with an exact environment allowlist.
+  expect(bypassing).toEqual(["ClaudeCodeHost.test.ts", "SubscriptionHost.test.ts"])
+})
 
 it.each([
   { label: "uncounted CLI", disable: "", measured: false, cached: true },

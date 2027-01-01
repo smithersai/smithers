@@ -28,6 +28,7 @@ import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { afterAll, describe, expect, it } from "vitest"
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const judge = new URL("./fixtures/scripted-native-host.ts", import.meta.url).href
@@ -61,7 +62,7 @@ const smithers = (...args: ReadonlyArray<string>): Promise<Invocation> =>
     const started = Date.now()
     const child = spawn(process.execPath, ["--import", judge, "--no-warnings", executable, ...args, "--json"], {
       cwd: root,
-      env: { ...process.env, SMITHERS_HOME: home },
+      env: childEnvironment({ ...process.env, SMITHERS_HOME: home }),
       stdio: ["ignore", "pipe", "pipe"]
     })
     let stdout = ""

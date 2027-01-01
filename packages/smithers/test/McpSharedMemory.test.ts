@@ -14,6 +14,7 @@ import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 import { afterEach, expect, it } from "vitest"
 import { claudePath } from "./support/claude-cli.ts"
+import { childEnvironment } from "./support/node-child.ts"
 
 const bin = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 const children: Array<ChildProcessWithoutNullStreams> = []
@@ -42,7 +43,7 @@ const profile = async (root: string, name: string, launch: Launch) => {
   const child = spawn(launch.command, [...launch.args], {
     cwd: join(home, "work"),
     stdio: ["pipe", "pipe", "pipe"],
-    env: {
+    env: childEnvironment({
       PATH: process.env.PATH,
       HOME: home,
       XDG_CONFIG_HOME: home,
@@ -50,7 +51,7 @@ const profile = async (root: string, name: string, launch: Launch) => {
       SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
       NODE_NO_WARNINGS: "1",
       ...launch.env
-    }
+    })
   })
   children.push(child)
   const waiting = new Map<number, (result: ToolResult) => void>()
@@ -92,7 +93,7 @@ const register = (root: string, name: string, memory: string): Launch => {
     ["--no-warnings", bin, "mcp", "add", "--agent", "claude", "--memory-db", memory, "--json"],
     {
       cwd: root,
-      env: { PATH: claudePath(), HOME: join(root, name), CLAUDE_CONFIG_DIR: directory },
+      env: childEnvironment({ PATH: claudePath(), HOME: join(root, name), CLAUDE_CONFIG_DIR: directory }),
       encoding: "utf8",
       timeout: 100_000
     }

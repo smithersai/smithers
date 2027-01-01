@@ -10,6 +10,7 @@ import { makeCli } from "../src/Cli.ts"
 import { handlers } from "../src/internal/backend/Commands.ts"
 import { definitions } from "../src/internal/backend/Definitions.ts"
 import catalogFixture from "./CatalogCli.fixture.json" with { type: "json" }
+import { childEnvironment } from "./support/node-child.ts"
 
 const executable = fileURLToPath(new URL("../src/bin.ts", import.meta.url))
 
@@ -64,7 +65,7 @@ describe("backend command startup", () => {
             const child = spawn(process.execPath, ["--no-warnings", executable, ...args], {
               cwd: home,
               timeout: 60_000,
-              env: {
+              env: childEnvironment({
                 HOME: home,
                 PATH: process.env.PATH,
                 TMPDIR: process.env.TMPDIR,
@@ -74,7 +75,7 @@ describe("backend command startup", () => {
                 SMITHERS_AUTH_FILE: auth,
                 SMITHERS_DISABLE_SYSTEM_KEYRING: "1",
                 SMITHERS_AUDIENCE: "human"
-              },
+              }),
               stdio: ["ignore", "pipe", "pipe"]
             })
             let output = "", error = ""
