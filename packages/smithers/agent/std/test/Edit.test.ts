@@ -537,3 +537,172 @@ describe("Edit anchoring", () => {
     expect(Edit.effectsFor({ path: "/a.py", newString: "x", oldString: "y" }).writes).toEqual(["/a.py"])
   })
 })
+
+describe("Edit hunk", () => {
+  const before = Array.from({ length: 200 }, (_, index) => `line ${index + 1}`).join("\n")
+  const after = before.replace("line 100\n", "changed\n")
+
+  it.each([
+    { name: "oldString", anchor: { oldString: before } },
+    { name: "a line range with expect", anchor: { startLine: 1, endLine: 200, expect: before } },
+    { name: "a line range without expect", anchor: { startLine: 1, endLine: 200 } }
+  ])("returns one changed line when $name covers the whole file", async ({ anchor }) => {
+    const { content, result } = await editThenRead(
+      { "/f": before + "\n" },
+      { path: "/f", ...anchor, newString: after }
+    )
+    expect(content).toBe(after + "\n")
+    expect(result).toMatchObject({
+      replacements: 1,
+      startLine: 98,
+      endLine: 102,
+      hunk: "line 98\nline 99\nchanged\nline 101\nline 102"
+    })
+  })
+
+  const letters = "a\nb\nc\nd\ne\nf\ng\nh\n"
+
+  it.each([
+    {
+      name: "an inserted line",
+      file: letters,
+      oldString: letters,
+      newString: "a\nb\nc\nd\nNEW\ne\nf\ng\nh\n",
+      startLine: 3,
+      endLine: 7,
+      hunk: "c\nd\nNEW\ne\nf"
+    },
+    {
+      name: "a deleted line",
+      file: letters,
+      oldString: letters,
+      newString: "a\nb\nc\ne\nf\ng\nh\n",
+      startLine: 2,
+      endLine: 6,
+      hunk: "b\nc\ne\nf\ng"
+    },
+    {
+      name: "a line inserted at the start",
+      file: letters,
+      oldString: letters,
+      newString: "NEW\n" + letters,
+      startLine: 1,
+      endLine: 4,
+      hunk: "NEW\na\nb\nc"
+    },
+    {
+      name: "a line deleted at the start",
+      file: letters,
+      oldString: letters,
+      newString: "b\nc\nd\ne\nf\ng\nh\n",
+      startLine: 1,
+      endLine: 3,
+      hunk: "b\nc\nd"
+    },
+    {
+      name: "a line appended at the end",
+      file: letters,
+      oldString: letters,
+      newString: letters + "NEW\n",
+      startLine: 7,
+      endLine: 9,
+      hunk: "g\nh\nNEW"
+    },
+    {
+      name: "a line deleted at the end",
+      file: letters,
+      oldString: letters,
+      newString: "a\nb\nc\nd\ne\nf\ng\n",
+      startLine: 6,
+      endLine: 7,
+      hunk: "f\ng"
+    },
+    {
+      name: "a line added to a run of equal lines",
+      file: "x\n".repeat(8),
+      oldString: "x\n".repeat(8),
+      newString: "x\n".repeat(9),
+      startLine: 7,
+      endLine: 9,
+      hunk: "x\nx\nx"
+    },
+    {
+      name: "everything between two separate changes",
+      file: letters,
+      oldString: letters,
+      newString: "a\nB\nc\nd\ne\nf\nG\nh\n",
+      startLine: 1,
+      endLine: 8,
+      hunk: "a\nB\nc\nd\ne\nf\nG\nh"
+    },
+    {
+      name: "every line of a full rewrite",
+      file: letters,
+      oldString: letters,
+      newString: "1\n2\n3\n4\n5\n6\n7\n8\n",
+      startLine: 1,
+      endLine: 8,
+      hunk: "1\n2\n3\n4\n5\n6\n7\n8"
+    },
+    {
+      name: "a change inside a span that starts and ends mid-line",
+      file: "one\nlet x = a\nb\nc\nd\ne\nf()\ng\n",
+      oldString: "x = a\nb\nc\nd\ne\nf",
+      newString: "x = a\nb\nC\nd\ne\nf",
+      startLine: 2,
+      endLine: 6,
+      hunk: "let x = a\nb\nC\nd\ne"
+    },
+    {
+      name: "a change on the partial first line of a span",
+      file: "one\nlet x = a\nb\nc\nd\ne\nf()\ng\n",
+      oldString: "x = a\nb\nc\nd\ne\nf",
+      newString: "x = A\nb\nc\nd\ne\nf",
+      startLine: 1,
+      endLine: 4,
+      hunk: "one\nlet x = A\nb\nc"
+    },
+    {
+      name: "a changed CRLF line",
+      file: "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n",
+      oldString: "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n",
+      newString: "a\r\nb\r\nc\r\nD\r\ne\r\nf\r\ng\r\n",
+      startLine: 2,
+      endLine: 6,
+      hunk: "b\r\nc\r\nD\r\ne\r\nf\r"
+    },
+    {
+      name: "an emoji that shares half its code units with the old one",
+      file: "a\nb\nc\n😀\ne\nf\ng\n",
+      oldString: "a\nb\nc\n😀\ne\nf\ng\n",
+      newString: "a\nb\nc\n😁\ne\nf\ng\n",
+      startLine: 2,
+      endLine: 6,
+      hunk: "b\nc\n😁\ne\nf"
+    }
+  ])("shows $name", async ({ file, oldString, newString, startLine, endLine, hunk }) => {
+    const { content, result } = await editThenRead({ "/f": file }, { path: "/f", oldString, newString })
+    expect(content).toBe(file.replace(oldString, () => newString))
+    expect(result).toMatchObject({ replacements: 1, startLine, endLine, hunk })
+  })
+
+  it("compares a CRLF line range after its carriage returns are restored", async () => {
+    const { content, result } = await editThenRead(
+      { "/f": "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n" },
+      { path: "/f", startLine: 1, endLine: 7, newString: "a\nb\nc\nD\ne\nf\ng" }
+    )
+    expect(content).toBe("a\r\nb\r\nc\r\nD\r\ne\r\nf\r\ng\r\n")
+    expect(result).toMatchObject({ startLine: 2, endLine: 6, hunk: "b\r\nc\r\nD\r\ne\r\nf\r" })
+  })
+
+  it("shows the change in the first occurrence when replaceAll spans many lines", async () => {
+    const block = "a\nb\nc\nd\ne\nf\n"
+    const changed = "a\nb\nc\nD\ne\nf\n"
+    const { content, result } = await editThenRead(
+      { "/f": block + block },
+      { path: "/f", oldString: block, newString: changed, replaceAll: true }
+    )
+    expect(content).toBe(changed + changed)
+    expect(result).toMatchObject({ replacements: 2, startLine: 2, endLine: 6, hunk: "b\nc\nD\ne\nf" })
+  })
+})

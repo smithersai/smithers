@@ -261,6 +261,28 @@ const withCarriageReturns = (text: string): string => {
 }
 
 /**
+ * The offsets in `after` of the lines that differ from `before`.
+ *
+ * Only whole equal lines at either end are left out. A span can start or end
+ * mid-line, so equal text there stays unless a newline separates it from the
+ * change. Everything between the first and last difference stays.
+ */
+const changedSpan = (before: string, after: string): { readonly start: number; readonly end: number } => {
+  const shared = Math.min(before.length, after.length)
+  let start = 0
+  for (let index = 0; index < shared && before[index] === after[index]; index++) {
+    if (after[index] === "\n") start = index + 1
+  }
+  let end = after.length
+  // Stop at the newline before `start`, so both ends never claim the same line.
+  const limit = shared - Math.max(0, start - 1)
+  for (let back = 1; back <= limit && before[before.length - back] === after[after.length - back]; back++) {
+    if (after[after.length - back] === "\n") end = after.length - back
+  }
+  return { start, end: Math.max(start, end) }
+}
+
+/**
  * Applies one exact-anchored edit through the permission-aware kernel filesystem.
  *
  * Every refusal names what the file actually holds. A non-unique match is a
@@ -331,6 +353,7 @@ export const run = Effect.fn("Edit.run")(function*(
     let replacements = 1
     let replacement = input.newString
     let replaced: string
+    let matched: string
     if (input.oldString !== undefined) {
       // Split on the literal anchor. Three parts suffice to detect ambiguity.
       const all = input.replaceAll === true
@@ -347,6 +370,7 @@ export const run = Effect.fn("Edit.run")(function*(
         )
       }
       start = parts[0]!.length
+      matched = input.oldString
       replacements = parts.length - 1
       replaced = parts.join(replacement)
     } else {
@@ -364,6 +388,7 @@ export const run = Effect.fn("Edit.run")(function*(
         )
       }
       start = span.start
+      matched = content.slice(start, span.end)
       if (span.carriageReturns) replacement = withCarriageReturns(input.newString)
       replaced = content.slice(0, start) + replacement + content.slice(span.end)
     }
@@ -396,7 +421,8 @@ export const run = Effect.fn("Edit.run")(function*(
     // Synced under the file lock, so a later edit's text never reaches the
     // server before this one's.
     const server = yield* Diagnostics.sync(input.path, replaced)
-    const applied = Match.hunk(replaced, start, start + replacement.length)
+    const changed = changedSpan(matched, replacement)
+    const applied = Match.hunk(replaced, start + changed.start, start + changed.end)
     const output: typeof Output.Type = {
       path: input.path,
       replacements,
