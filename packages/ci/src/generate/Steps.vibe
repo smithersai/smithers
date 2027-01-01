@@ -646,7 +646,7 @@ const scriptOf = (command: string, directory: string): string =>
 const downloadTool = (step: Step): string | undefined => {
   const command = step.command.trim()
   if (command === "composer install") return "COMPOSER_CACHE_DIR"
-  if (/^mix deps\.get(?: --only [a-zA-Z0-9_]+)?$/.test(command)) return "HEX_CACHE_HOME"
+  if (/^mix deps\.get(?: --only [a-zA-Z0-9_]+)?$/.test(command)) return "HEX_HOME"
   // Only package a project. Never put the output of install or deploy into this repository.
   const packaging = /^(?:mvn|\.\/mvnw)(?: (?:-B|-U|-V|-e|-show-version|--batch-mode|--update-snapshots|--errors|--show-version|clean))* package(?: -DskipTests)?$/
   return packaging.test(command) ? "MAVEN_OPTS" : undefined
@@ -804,6 +804,7 @@ export const planSteps = (
       ? downloadTool(step)
       : undefined
     const downloads = tool !== undefined && !Object.hasOwn(env, tool) && !Object.hasOwn(env, "SMITHERS_CI_DOWNLOAD_DIR") &&
+      (tool !== "HEX_HOME" || (!Object.hasOwn(env, "MIX_XDG") && !Object.hasOwn(env, "HOME"))) &&
       !Object.hasOwn(env, "SMITHERS_CI_CACHE") && env["SMITHERS_CI_PORTABLE"] !== "true"
     if (downloads) {
       const key = sha256Text(JSON.stringify([inventory.repository, machine, step.id, directory, step.command, versions]))
@@ -913,6 +914,15 @@ export const planSteps = (
           `  *[!a-zA-Z0-9_./-]*) ;;`,
           `  /*) export MAVEN_OPTS="-Dmaven.repo.local=$SMITHERS_CI_DOWNLOAD_DIR";;`,
           `esac`
+        ] : tool === "HEX_HOME" ? [
+          // HEX_HOME would also carry hex.config. Only link the package store in
+          // a new default Hex home. Leave existing directories and links alone.
+          `if [ -n "$HOME" ] && [ -z "\${HEX_HOME+x}\${MIX_XDG+x}" ]; then`,
+          `  if [ ! -e "$HOME/.hex" ] && [ ! -L "$HOME/.hex" ]; then`,
+          `    mkdir -p -- "$SMITHERS_CI_DOWNLOAD_DIR" && mkdir -- "$HOME/.hex" &&`,
+          `      ln -s -- "$SMITHERS_CI_DOWNLOAD_DIR" "$HOME/.hex/packages" || :`,
+          `  fi`,
+          `fi`
         ] : [`export ${tool}="$SMITHERS_CI_DOWNLOAD_DIR"`]),
         "unset SMITHERS_CI_DOWNLOAD_DIR",
         command

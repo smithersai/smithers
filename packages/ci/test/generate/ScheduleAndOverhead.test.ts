@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 /**
  * Tests for measured-duration critical-path scheduling in `Render.ts`,
  * isolated-checkout concurrency in `Schedule.ts`, parallel post-install
@@ -434,8 +437,8 @@ describe("local download caches", () => {
     )).targets
 
   it.each([
-    ["mix deps.get", "HEX_CACHE_HOME"],
-    ["mix deps.get --only test", "HEX_CACHE_HOME"],
+    ["mix deps.get", "HEX_HOME"],
+    ["mix deps.get --only test", "HEX_HOME"],
     ["composer install", "COMPOSER_CACHE_DIR"],
     ["mvn --batch-mode --update-snapshots clean package", "MAVEN_OPTS"],
     ["./mvnw --batch-mode -show-version --update-snapshots --errors package -DskipTests", "MAVEN_OPTS"]
@@ -447,13 +450,45 @@ describe("local download caches", () => {
     for (const target of targets) {
       expect(target.keeps).toBe(true)
       expect(target.script).toContain(command)
-      expect(target.script).toContain(`export ${variable}=`)
+      expect(target.script).toContain(variable === "HEX_HOME" ? "$HOME/.hex/packages" : `export ${variable}=`)
       expect(target.env["SMITHERS_CI_DOWNLOAD_DIR"]).toMatch(
         /^\{smthrs:cache-directory\}\/downloads\/v1\/[a-f0-9]{64}$/
       )
     }
     expect(plan(command, {}, false).some((target) => target.keeps)).toBe(false)
     expect(plan(command, { [variable]: "own" }).some((target) => target.keeps)).toBe(false)
+  })
+
+  it("shares only Hex packages across fresh homes and preserves a failure", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ci hex "))
+    try {
+      const script = plan("mix deps.get")[0]!.script
+      const store = join(dir, "store")
+      const run = (home: string) => {
+        const command = "mkdir \"$HOME\" && " + script
+        return spawnSync("/bin/sh", ["-c", command], {
+          encoding: "utf8",
+          env: { PATH: dir + ":/usr/bin:/bin", HOME: join(dir, home), SMITHERS_CI_DOWNLOAD_DIR: store }
+        })
+      }
+      writeFileSync(
+        join(dir, "mix"),
+        [
+          "#!/bin/sh",
+          "test ! -e \"$HOME/.hex/hex.config\" || exit 2",
+          "echo private > \"$HOME/.hex/hex.config\" || exit 3",
+          "test ! -f \"$HOME/.hex/packages/release.tar\" || exit 4",
+          "echo data > \"$HOME/.hex/packages/release.tar\""
+        ].join("\n"),
+        { mode: 0o755 }
+      )
+      expect(run("one").status).toBe(0)
+      expect(readFileSync(join(store, "release.tar"), "utf8")).toBe("data\n")
+      expect(run("two").status).toBe(4)
+      expect(plan("mix deps.get", { MIX_XDG: "1" })[0]!.keeps).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it("leaves compound scripts, explicit settings and publishing alone", () => {

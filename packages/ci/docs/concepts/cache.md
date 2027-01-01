@@ -75,12 +75,16 @@ before running `smithers-ci apply`. The generator API also accepts
 `downloadCache: true`. The default leaves the tool cache alone.
 
 On a fresh job machine, Smithers directs a plain `composer install` to a
-Composer cache, `mix deps.get` (including `--only test`) to a Hex cache,
+Composer cache, `mix deps.get` (including `--only test`) to a Hex package store,
 and common Maven package commands to a local Maven repository. Each step,
 matrix variant and toolchain gets a separate directory under
 `downloads/v1` in the build cache. Every selected step runs, including
 snapshot update checks. Explicit cache settings and compound shell commands
 keep their original behavior.
+
+For Hex, Smithers links only `~/.hex/packages` on a new home. Existing
+Hex homes, custom `HEX_HOME` and `MIX_XDG` are left alone. The registry and
+`hex.config` stay in the job home.
 
 Use this only with a private, persistent cache for code you trust together.
 Package managers can store mutable metadata, private packages and executable

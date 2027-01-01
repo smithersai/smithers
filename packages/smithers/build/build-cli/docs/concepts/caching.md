@@ -175,7 +175,7 @@ keeps the most recent result independent of that variable on the same machine
 alongside the three newest run-specific results. Every candidate still goes
 through the same input and environment checks.
 
-After at least three distinct records all miss on changed workspace inputs,
+When all four distinct records miss on changed workspace inputs,
 a CI machine can run the command without recording another result. It still
 checks every candidate before deciding to run. A failure still fails the job.
 Every eighth workflow run, a rerun, or a run without a known number records

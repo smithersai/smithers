@@ -5178,14 +5178,15 @@ const executeWith = (
             ", when its reads were last recorded; they are recorded again a day after that run"
           )
         }
-        // All candidates were checked. If several distinct records missed on workspace
+        // All candidates were checked. If a full history of distinct records missed on workspace
         // inputs, run plainly for now. Keep looking up old results and periodically
         // record a fresh one so a step can start hitting again when edits settle.
         if (
-          machine !== undefined && inputChanges >= 3 && inputChanges === earlier.length && unread.length === 0 &&
+          machine !== undefined && earlier.length === ObservedReads.maximumRecords &&
+          inputChanges === earlier.length && unread.length === 0 &&
           !RunPinned.probe(observed.variables) && !keptForWorkflow(node) &&
           earlier.every((record) => record.id !== undefined && !record.running && !record.served?.length) &&
-          new Set(earlier.map((record) => record.id)).size >= 3
+          new Set(earlier.map((record) => record.id)).size === earlier.length
         ) {
           return yield* runObservedUnstored(node, "workspace inputs changed across recent runs, recording periodically")
         }

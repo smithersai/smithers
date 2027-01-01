@@ -6357,9 +6357,13 @@ export const changed = (
       if (other === absent && stored.made?.includes(path) === true && heldCreated(path) === true) {
         return `${path}, which the run made, is in the commit now`
       }
-      // Only a workspace input that this step did not itself write. Other kinds of
-      // misses (missing outputs, environment, producers) do not signal input churn.
-      if (other === undefined && state !== absent && !path.startsWith("/")) changedInput?.()
+      // Include a file opened for writing when its measured bytes did not change
+      // (for example a manifest opened by Bun). Never infer this from a missing
+      // or unmeasured preimage, or a file the step actually changed.
+      if (
+        !path.startsWith("/") && state !== absent &&
+        (other === undefined || (other === state && state.startsWith("f:") && state !== regularOnly))
+      ) changedInput?.()
       // A path absent both before and after the run is new. A removed input that reappears changed.
       return state === absent && (other ?? absent) === absent ? `${path} now exists` : `${path} changed`
     }

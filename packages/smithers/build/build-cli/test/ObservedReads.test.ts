@@ -2034,6 +2034,33 @@ describe("recording what a run read", () => {
     })
   })
 
+  it("counts a changed input opened for writing only with the same measured preimage", async () => {
+    const { root } = await setup()
+    const name = "src/a.txt"
+    const before = ObservedReads.measure(Path.join(root, name))
+    await Fs.writeFile(Path.join(root, name), "new contents")
+    let changes = 0
+    for (const prior of ["?", "-", "f:*", "f:other", before]) {
+      ObservedReads.changed(
+        { reads: [[name, before, prior]], lists: [] },
+        root,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          changes++
+        }
+      )
+      expect(changes).toBe(prior === before ? 1 : 0)
+    }
+  })
+
   it("holds a file the run found and changed as the run left it or as it found it", async () => {
     const { root } = await setup()
     // What mypy does with a cache a cache step put back: reads it, then writes it again.

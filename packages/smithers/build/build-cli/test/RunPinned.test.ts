@@ -174,16 +174,15 @@ describe("a step of a CI job whose records are all of other runs", () => {
   posixIt("runs changing inputs plainly, keeps old hits and probes for stability", async () => {
     const { ci, write } = await fixture()
     await write("print.sh", "test \"$(cat input.txt)\" != fail\n")
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2, 3, 4]) {
       await write("input.txt", String(n))
       expect(await ci("alone", run(n), String(n))).toMatchObject({ statuses: { alone: "ran" }, traced: 1 })
     }
     await write("input.txt", "fail")
-    expect(await ci("alone", run(4), "4")).toMatchObject({ statuses: { alone: "failed" }, traced: 0 })
+    expect(await ci("alone", run(5), "5")).toMatchObject({ statuses: { alone: "failed" }, traced: 0 })
     await write("input.txt", "2")
-    expect(await ci("alone", run(5), "5")).toMatchObject({ statuses: { alone: "hit" }, traced: 0 })
+    expect(await ci("alone", run(6), "6")).toMatchObject({ statuses: { alone: "hit" }, traced: 0 })
     await write("input.txt", "6")
-    expect(await ci("alone", run(6), "6")).toMatchObject({ statuses: { alone: "ran" }, traced: 0 })
     expect(await ci("alone", run(7), "7")).toMatchObject({ statuses: { alone: "ran" }, traced: 0 })
     expect(await ci("alone", run(8), "8")).toMatchObject({ statuses: { alone: "ran" }, traced: 1 })
     expect(await ci("alone", run(9), "9")).toMatchObject({ statuses: { alone: "hit" }, traced: 0 })
