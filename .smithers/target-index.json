@@ -63016,6 +63016,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/agent/src/internal/memory/repo.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/smithers/agent/docs/guides/change-record.md"
       }
     ],
     "outputs": [],
