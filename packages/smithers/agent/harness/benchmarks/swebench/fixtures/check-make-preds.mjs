@@ -22,14 +22,30 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { spawnScriptSync } from "./script-command.mjs"
+import { join, resolve, sep } from "node:path"
+import { shellPath, spawnBashSync, spawnScriptSync } from "./script-command.mjs"
 
 const rig = resolve(import.meta.dirname, "..")
 const makePreds = join(rig, "lib/make-preds.mjs")
 const evaluate = join(rig, "evaluate.sh")
-const scratch = mkdtempSync(join(tmpdir(), "swb-make-preds-"))
+const scratch = mkdtempSync(join(tmpdir(), "swb-make-preds [1]+-"))
 const runIds = []
+
+// Git Bash converts absolute arguments for native Node. The diagnostics
+// name native files, while run-paths.sh emits Bash paths quoted with %q.
+const missingFiles = (stderr) => {
+  const prefix = "make-preds: no patch file at "
+  return stderr.split(/\r?\n/u).filter((line) => line.startsWith(prefix)).map((line) =>
+    line.slice(prefix.length).replaceAll(sep, "/")
+  )
+}
+const assignment = (result, key, value) => {
+  assert.equal(result.status, 0, result.stderr)
+  const quoted = spawnBashSync(["-c", 'printf "%q" "$1"', "fixture", value], { encoding: "utf8" })
+  assert.equal(quoted.status, 0, quoted.stderr)
+  const lines = result.stdout.split(/\r?\n/u).filter((line) => line.startsWith(`${key}=`))
+  assert.deepEqual(lines, [`${key}=${quoted.stdout}`])
+}
 
 const PATCH = "diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n"
 
@@ -59,8 +75,9 @@ try {
   const missing = preds([dir, "m", "", "a__a-1", "b__b-1", "c__c-1"])
   assert.equal(missing.status, 1, "a missing patch file is a refusal")
   assert.equal(missing.stdout, "", "a refusal prints no predictions")
-  assert.match(missing.stderr, new RegExp(`no patch file at ${dir}/b__b-1\\.patch`, "u"))
-  assert.match(missing.stderr, new RegExp(`no patch file at ${dir}/c__c-1\\.patch`, "u"))
+  assert.deepEqual(missingFiles(missing.stderr), ["b__b-1", "c__c-1"].map((id) =>
+    join(dir, `${id}.patch`).replaceAll(sep, "/")
+  ))
   assert.doesNotMatch(missing.stderr, /a__a-1/u, "only the missing paths are named")
 
   const missingSuffix = preds([dir, "m", "-r2", "a__a-1"])
@@ -91,12 +108,13 @@ try {
   writeFileSync(join(artifacts, "patches", `${id}.patch`), PATCH)
   writeFileSync(join(artifacts, "patches-codex", `${id}.patch`), "")
 
-  const flows = evaluateRun([id], { SWB_ARTIFACT_ROOT: artifacts })
+  const shellArtifacts = shellPath(artifacts)
+  const flows = evaluateRun([id], { SWB_ARTIFACT_ROOT: shellArtifacts })
   assert.equal(flows.status, 0, flows.stdout + flows.stderr)
   assert.equal(flows.preds[id].model_patch, PATCH, "flows patches are read under SWB_ARTIFACT_ROOT")
   assert.equal(flows.preds[id].model_name_or_path, "flows-cell-harness")
 
-  const codex = evaluateRun([id], { SWB_ARTIFACT_ROOT: artifacts, HARNESS: "codex" })
+  const codex = evaluateRun([id], { SWB_ARTIFACT_ROOT: shellArtifacts, HARNESS: "codex" })
   assert.equal(codex.status, 0, codex.stdout + codex.stderr)
   assert.equal(codex.preds[id].model_patch, "", "codex patches are read under SWB_ARTIFACT_ROOT")
   assert.equal(codex.preds[id].model_name_or_path, "codex-cli")
@@ -104,15 +122,14 @@ try {
   // The roots evaluate.sh reads are the roots the run scripts write.
   const roots = spawnScriptSync(join(rig, "lib/run-paths.sh"), ["flows", "--roots"], {
     encoding: "utf8",
-    env: { ...process.env, SWB_ARTIFACT_ROOT: artifacts }
+    env: { ...process.env, SWB_ARTIFACT_ROOT: shellArtifacts }
   })
-  assert.equal(roots.status, 0, roots.stderr)
-  assert.match(roots.stdout, new RegExp(`^PATCH_ROOT=${artifacts}/patches$`, "mu"))
+  assignment(roots, "PATCH_ROOT", `${shellArtifacts}/patches`)
   const perRun = spawnScriptSync(join(rig, "lib/run-paths.sh"), ["flows", id], {
     encoding: "utf8",
-    env: { ...process.env, SWB_ARTIFACT_ROOT: artifacts }
+    env: { ...process.env, SWB_ARTIFACT_ROOT: shellArtifacts }
   })
-  assert.match(perRun.stdout, new RegExp(`^PATCH=${artifacts}/patches/${id}\\.patch$`, "mu"))
+  assignment(perRun, "PATCH", `${shellArtifacts}/patches/${id}.patch`)
   assert.equal(
     spawnScriptSync(join(rig, "lib/run-paths.sh"), ["flows", "--roots", "r1"], { encoding: "utf8" }).status,
     2,
@@ -125,16 +142,20 @@ try {
   const unrooted = evaluateRun([id], {})
   assert.equal(unrooted.status, 1, "a patch that is not where evaluate.sh looks is a refusal")
   assert.equal(unrooted.preds, undefined, "a refusal leaves no predictions file")
-  assert.match(unrooted.stdout + unrooted.stderr, new RegExp(`${rig}/patches`, "u"))
+  if (existsSync(join(rig, "patches"))) {
+    assert.deepEqual(missingFiles(unrooted.stderr), [join(rig, "patches", `${id}.patch`).replaceAll(sep, "/")])
+  } else {
+    assert.equal(unrooted.stdout.trimEnd(), `no patches directory at ${shellPath(rig)}/patches`)
+  }
 
   // A patches directory that exists but lacks the requested id: the refusal
   // names the exact file and writes no predictions.
   const other = join(scratch, "other")
   mkdirSync(join(other, "patches"), { recursive: true })
-  const absent = evaluateRun([id], { SWB_ARTIFACT_ROOT: other })
+  const absent = evaluateRun([id], { SWB_ARTIFACT_ROOT: shellPath(other) })
   assert.equal(absent.status, 1, absent.stdout + absent.stderr)
   assert.equal(absent.preds, undefined, "a refusal leaves no predictions file")
-  assert.match(absent.stderr, new RegExp(`no patch file at ${other}/patches/${id}\\.patch`, "u"))
+  assert.deepEqual(missingFiles(absent.stderr), [join(other, "patches", `${id}.patch`).replaceAll(sep, "/")])
 
   // An invalid root is refused by the same validation run-paths.sh applies.
   const relative = evaluateRun([id], { SWB_ARTIFACT_ROOT: "relative/root" })
@@ -142,7 +163,7 @@ try {
   assert.match(relative.stderr, /SWB_ARTIFACT_ROOT must be an absolute path/u)
 
   // SWB_PATCHES: absolute (an FB_DIR outside the rig) and relative to the rig.
-  const absolute = evaluateRun([id], { SWB_PATCHES: join(artifacts, "patches") })
+  const absolute = evaluateRun([id], { SWB_PATCHES: `${shellArtifacts}/patches` })
   assert.equal(absolute.status, 0, absolute.stdout + absolute.stderr)
   assert.equal(absolute.preds[id].model_patch, PATCH, "an absolute SWB_PATCHES is read as given")
 
@@ -150,7 +171,7 @@ try {
   mkdirSync(join(rig, relName))
   try {
     writeFileSync(join(rig, relName, `${id}.patch`), PATCH)
-    const rel = evaluateRun([id], { SWB_PATCHES: relName, SWB_ARTIFACT_ROOT: artifacts })
+    const rel = evaluateRun([id], { SWB_PATCHES: relName, SWB_ARTIFACT_ROOT: shellArtifacts })
     assert.equal(rel.status, 0, rel.stdout + rel.stderr)
     assert.equal(rel.preds[id].model_patch, PATCH, "a relative SWB_PATCHES resolves against the rig")
   } finally {
