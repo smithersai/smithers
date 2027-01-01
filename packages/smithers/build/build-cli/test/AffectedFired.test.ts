@@ -12,7 +12,7 @@ import { causes, reasons } from "./helpers/AffectedExplain.ts"
 import { serve } from "./helpers/ServeCli.ts"
 import { write } from "./helpers/WriteFile.ts"
 
-const workspace = async (targets: string) => {
+const workspace = async (targets: string, bins: ReadonlyArray<string> = []) => {
   const root = await Fs.realpath(await Fs.mkdtemp(Path.join(Os.tmpdir(), "smthrs-affected-fired-")))
   await write(root, "package.json", JSON.stringify({ name: "fired", private: true, packageManager: "pnpm@11.25.0" }))
   await write(root, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
@@ -26,6 +26,7 @@ export const Workspace = S.Workspace("fixture", {
   cache: S.Cache({ directory: ".flows" }),
   runtime: S.Runtime.Node({ version: ">=26.4.0" }),
   packageManager: S.PackageManager.Pnpm({ manifest: packageJson, lockfile: S.file("//pnpm-lock.yaml") }),
+  host: S.Host({ bins: ${JSON.stringify(bins)} }),
   nodeModules: S.Npm.NodeModules({ packageJson })
 })
 `
@@ -209,7 +210,7 @@ export const Package = S.Package({ targets: { test: S.Vitest({
 
 /** A known-path diff selects part of a wildcard and reaches an exclusive test. */
 const partialExclusiveWorkspace = async (modules = false) => {
-  const root = await workspace("export const Package = S.Package({ targets: {} })")
+  const root = await workspace("export const Package = S.Package({ targets: {} })", ["pnpm"])
   await write(root, ".gitignore", "node_modules/\n.flows/\n")
   await write(root, "pnpm-workspace.yaml", "packages:\n  - packages/dependency\nverifyDepsBeforeRun: false\n")
   await write(root, "packages/dependency/package.json", JSON.stringify({ name: "exclusive-fixture", private: true }))
@@ -221,6 +222,8 @@ const exclusive = S.Vitest({
   tests: [S.file("exclusive.test.ts")],
   sources: [S.file("//packages/affected/src/a.txt"), S.file("//pnpm-workspace.yaml")],
   config: S.file("vitest.config.ts"), environment: "node", passWithNoTests: false,
+  // The enclosing checkout's pnpm shim starts a program outside this fixture.
+  tools: [S.Host.bin("pnpm")],
   coverage: false, exclusive: true, cwd: "packages/dependency"
 })
 export const Package = S.Package({ targets: { exclusive } })
