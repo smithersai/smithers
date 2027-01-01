@@ -116,6 +116,13 @@ const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: str
   const ending = item.result?.cancelled ? " (stopped)" : Change.confirmed(code) ? ` (exit ${code})` : ""
   return clip(`Ran ${name}${ending}`, 240)
 }
+/** A `!cmd` row's status. An unconfirmed launch has none: its synthesized result is not evidence of an outcome. */
+const shellStatus = (item: Extract<Transcript.Item, { kind: "shell" }>): Pick<Panels.Row, "status"> => {
+  if (item.unconfirmed === true) return {}
+  if (item.result === undefined) return { status: "running" }
+  if (item.result.cancelled) return { status: "cancelled" }
+  return { status: item.result.exitCode === 0 ? "done" : "failed" }
+}
 /**
  * The header's words for the last row. A `!cmd` leads by its sanitized name, so its arguments stay in its row, and a
  * confirmed nonzero exit is history rather than a standing failure. An agent's commands lead by the same names.
@@ -183,7 +190,7 @@ export const panel = (
       const undone = Undo.undone([item])
       rows.push({
         id: item.id,
-        label: undone ? `Undone: ${cellLabel(item)}`.slice(0, 240) : cellLabel(item),
+        label: undone ? clip(`Undone: ${cellLabel(item)}`, 240) : cellLabel(item),
         status: undone
           ? "cancelled"
           : item.status === "rejected" || refusedRequests(item.calls).length > 0
@@ -242,13 +249,7 @@ export const panel = (
       rows.push({
         id: item.id,
         label: shellLabel(item, sentence(item.command)),
-        status: item.result === undefined
-          ? "running"
-          : item.result.cancelled
-          ? "cancelled"
-          : item.result.exitCode === 0
-          ? "done"
-          : "failed",
+        ...shellStatus(item),
         details: [{ kind: "code", code: item.command, language: "bash" }, { kind: "text", text: item.output }]
       })
     }
@@ -280,6 +281,8 @@ export const panel = (
     : last?.status === "cancelled"
     ? heading(last, lastItem)
     : last?.status === "running"
+    ? heading(last, lastItem)
+    : last !== undefined && lastItem?.kind === "shell" && lastItem.unconfirmed === true
     ? heading(last, lastItem)
     : refused.length > 0
     ? refused.map((call) => refusedRequest(call)!).join("; ")

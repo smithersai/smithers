@@ -786,6 +786,21 @@ test("an unconfirmed launch stays unknown whatever result it carries, and only a
   expect(Change.headline(stopped)).toBe("stopped · no confirmed exit")
 })
 
+test("an unconfirmed launch's row claims no status or exit, and its label and summary stay unknown", () => {
+  const launched = Transcript.shellStart(Transcript.empty, "npm test", false, 1)
+  const id = launched.items[0]!.id
+  const unknown = "Launch recorded · outcome unknown: npm test"
+  for (const cancelled of [true, false]) {
+    for (const exitCode of [null, 0, 1, 256]) {
+      const result = { command: "npm test", output: "", exitCode, cancelled }
+      const { summary, rows } = chat(Transcript.shellUnconfirmed(launched, id, result))
+      expect(rows[0]!.label).toBe(unknown)
+      expect(rows[0]).not.toHaveProperty("status")
+      expect(summary).toBe(unknown)
+    }
+  }
+})
+
 type Journal = readonly [worker: string | undefined, calls: ReadonlyArray<Transcript.Call>]
 const raced: Transcript.Call = { ...ran("npm test", 5, 0), endedAt: 6, inputs: [{ path: "math.js", changed: false }] }
 const editAt = (at: number, path = "math.js"): Transcript.Call => ({
@@ -830,9 +845,47 @@ test("a journal still orders its own ties when another journal edits in the same
   expect(claims([["fix", [editAt(5), raced]], ["docs", [editAt(5)]]])).toEqual([unclaimed, unclaimed])
 })
 
+test("an edit in the millisecond a command ended is after its start, but never called during or after it", () => {
+  const evidence = "historical · math.js edited after command started"
+  for (const [runner, editor] of [[undefined, "fix"], ["fix", undefined], ["fix", "docs"]] as const) {
+    const unordered = { edited: `${editor ?? "chat"}:math.js`, stale: undefined, evidence }
+    expect(claims([[runner, [raced]], [editor, [editAt(6)]]])).toEqual([unordered, unordered])
+  }
+  const own = turnOf([raced, editAt(6)]).commands[0]!
+  expect(own).not.toHaveProperty("staleInput")
+  expect(Change.evidence(own)).toBe(evidence)
+})
+
+test("an edit tied with a command's end hides neither a strictly later edit nor a measured input change", () => {
+  const later = { edited: "docs:math.js", stale: "chat:math.js", evidence: "stale · math.js changed after command" }
+  expect(claims([["fix", [raced]], ["docs", [editAt(6)]], [undefined, [editAt(7)]]])).toEqual([later, later])
+  const measured = { ...raced, inputs: [{ path: "math.js", changed: true }] }
+  const during = { edited: "docs:math.js", stale: "fix:math.js", evidence: "stale · math.js changed during command" }
+  expect(claims([["fix", [measured]], ["docs", [editAt(6)]]])).toEqual([during, during])
+})
+
 test("a long cell row is clipped to whole characters", () => {
   const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
   expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)
+})
+
+test("a long undone cell row is clipped to whole characters", () => {
+  const { rows } = chat({
+    ...Transcript.empty,
+    items: [{
+      kind: "cell",
+      id: "undone",
+      index: 1,
+      source: "",
+      printed: "",
+      prose: "",
+      status: "rejected",
+      error: `${"a".repeat(221)}😀`,
+      startedAt: 1,
+      calls: [{ ...edited, patches: [{ ...patch, undone: true }] }]
+    }]
+  })
+  expect(rows[0]).toMatchObject({ label: `Undone: Rejected: ${"a".repeat(221)}…`, status: "cancelled" })
 })
 
 test("only a safe integer exit from 0 to 255 is confirmed, in cell and !cmd rows and records", () => {

@@ -102,7 +102,8 @@ interface Later {
 /**
  * Commands are ordered by when they started and edits by when they ended, so a check that began before an edit
  * finished cannot cover it. When they share a millisecond, one journal supplies causal order. Two journals supply
- * none, so a tie between them claims neither a later edit nor a stale input.
+ * none, so a tie between them claims neither a later edit nor a stale input. An edit in the millisecond a command
+ * ended came after its start, but nothing proves it came during or after the command.
  */
 export const review = (
   items: ReadonlyArray<Transcript.Item>,
@@ -167,12 +168,16 @@ export const review = (
         // its toolchain, inherited environment or dependencies opened at runtime.
         const verdict = ChangeRecord.evaluate(outcome === "denied" ? undefined : { exitCode }, undefined)
         const during = call.inputs?.find((input) => input.changed)
-        // A journaled edit to an input that finished before the command did changed it during the run.
-        const after = call.inputs
-          ?.map((input) => firstAfter(call.startedAt, group.worker, same(input.path)))
-          .find((hit) => hit !== undefined)
-        const editedAfter = firstAfter(call.startedAt, group.worker)?.edit
         const end = call.endedAt ?? call.startedAt
+        // A journaled edit to an input that finished before the command did changed it during the run. One that finished
+        // in the same millisecond is skipped as unordered, without hiding a known later one.
+        const after = call.inputs
+          ?.flatMap((input) => {
+            const path = same(input.path)
+            return [firstAfter(call.startedAt, group.worker, path), later.get(path)?.beyond]
+          })
+          .find((hit) => hit !== undefined && hit.at !== end)
+        const editedAfter = firstAfter(call.startedAt, group.worker)?.edit
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
           : after !== undefined
