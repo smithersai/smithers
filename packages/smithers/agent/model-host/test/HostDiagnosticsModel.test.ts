@@ -24,9 +24,7 @@ const pairs = observations.flatMap((first) => observations.map((second) => [firs
 const orders = [[0, 1], [1, 0]] as const
 // At most five records (one instant and two begin/end pairs), plus one
 // larger budget so even the longest transcript can be observed uncapped.
-const budgets = [0, 1].flatMap((detailLimit) =>
-  Array.from({ length: 7 }, (_, limit) => ({ detailLimit, limit }))
-)
+const budgets = [0, 1].flatMap((detailLimit) => Array.from({ length: 7 }, (_, limit) => ({ detailLimit, limit })))
 const envelope = { diagnostic: HOST_DIAGNOSTIC_MARKER, turnId: "turn" }
 
 interface Scenario {

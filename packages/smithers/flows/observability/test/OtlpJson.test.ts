@@ -34,9 +34,7 @@ describe("OTLP streaming body reader", () => {
     const empty = new Uint8Array()
     const truncated = Stream.make(empty, bytes.subarray(0, 3), empty, bytes.subarray(3, 5), empty)
     let attempts = 0
-    const stream = Stream.suspend(() =>
-      ++attempts === 1 ? Stream.concat(truncated, Stream.fail("reset")) : truncated
-    )
+    const stream = Stream.suspend(() => ++attempts === 1 ? Stream.concat(truncated, Stream.fail("reset")) : truncated)
     const read = readText(stream, 5)
     expect(await result(read)).toBe(400)
     expect(await result(read)).toBe("ok\uFFFD")

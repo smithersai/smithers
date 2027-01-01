@@ -77,7 +77,7 @@ test.each(["-1", "NaN", "Infinity", String(limit + 1)])(
 )
 
 test("admits exactly two MiB including a split UTF-8 scalar and empty chunks", async () => {
-  const value = encode('"🍐"')
+  const value = encode("\"🍐\"")
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new Uint8Array(limit - value.length).fill(0x20))
@@ -93,7 +93,7 @@ test("admits exactly two MiB including a split UTF-8 scalar and empty chunks", a
 test("one extra byte cancels an understated body even when the complete prefix is valid JSON", async () => {
   // The quotes and é occupy four bytes. Even the extra space still fits
   // if the reader mistakenly counts decoded characters instead of bytes.
-  const prefix = encode('"é"' + " ".repeat(limit - 4))
+  const prefix = encode("\"é\"" + " ".repeat(limit - 4))
   let pulls = 0
   let cancellations = 0
   const body = new ReadableStream<Uint8Array>({
