@@ -842,6 +842,80 @@ theorem lastEffect_append (capability : Capability) (texts : List Text) (start :
       lastEffect capability texts (lastEffect capability texts start a) b := by
   unfold lastEffect; rw [List.foldl_append]
 
+/-- Searching backwards gives the same decision as the forward fold, for any incoming effect. -/
+theorem lastEffect_reverse_find (capability : Capability) (texts : List Text) (start : Effect) (rules : List Rule) :
+    lastEffect capability texts start rules =
+      ((rules.reverse.find? (applies capability texts)).map Rule.effect).getD start := by
+  induction rules generalizing start with
+  | nil => rfl
+  | cons rule rest ih =>
+    change lastEffect capability texts (if applies capability texts rule then rule.effect else start) rest = _
+    rw [ih, List.reverse_cons, List.find?_append]
+    cases rest.reverse.find? (applies capability texts) with
+    | some => rfl
+    | none => cases h : applies capability texts rule <;> simp [h]
+
+/--
+For schema-bounded rules and a readable request, only two matches matter. The last configured match
+supplies the default and can veto. Otherwise the last later match wins, even an explicit `ask`.
+The boundaries between later rulesets are irrelevant.
+-/
+theorem evaluate_reverse_find {configured : List Rule} {later : List (List Rule)}
+    {capability : Capability} {texts : List Text}
+    (hf : forms (.exact capability.action) capability.resource = some texts)
+    (hc : capability.resource.length ≤ maxResourceLength)
+    (hr : ∀ rule ∈ (configured :: later).flatten, rule.pattern.resource.length ≤ maxResourceLength) :
+    evaluate (configured :: later) capability =
+      let initial := ((configured.reverse.find? (applies capability texts)).map Rule.effect).getD .ask
+      if initial = .deny then .deny
+      else ((later.flatten.reverse.find? (applies capability texts)).map Rule.effect).getD initial := by
+  have fits : ((configured :: later).flatten.any fun rule => !withinMatchBudget rule.pattern capability) = false := by
+    apply List.any_eq_false.mpr
+    intro rule h
+    simp [withinMatchBudget, withinWork_of_length (hr rule h) hc]
+  unfold evaluate
+  rw [hf]
+  simp only [fits, Bool.false_eq_true, ↓reduceIte, List.headD_cons]
+  rw [List.flatten_cons, lastEffect_append]
+  simp only [lastEffect_reverse_find]
+
+/-- Check the independent applicability table in `PolicyReduction.test.ts` against the specification.
+Each row gives the result for allow, deny and ask, in that order. -/
+theorem policy_reduction_table :
+    let request : Capability := ⟨.fsRead, units "docs/./draft/../v1.txt"⟩
+    let texts := [request.resource, units "docs/v1.txt"]
+    forms (.exact request.action) request.resource = some texts ∧
+      ["docs/**", "docs/./**", "docs/v?.txt", "docs/v??.txt"].map (fun resource =>
+        [Effect.allow, .deny, .ask].map fun effect =>
+          applies request texts ⟨effect, ⟨.exact .fsRead, units resource⟩⟩) =
+        [[true, true, true], [false, true, true], [false, true, true], [false, false, false]] := by decide
+
+/-- A rule beyond the work budget decides the whole policy, even if it would otherwise be ignored. -/
+theorem evaluate_over_budget {rulesets : List (List Rule)} {capability : Capability} {rule : Rule}
+    (hm : rule ∈ rulesets.flatten) (hb : withinMatchBudget rule.pattern capability = false) :
+    evaluate rulesets capability = .deny := by
+  have veto : (rulesets.flatten.any fun r => !withinMatchBudget r.pattern capability) = true :=
+    List.any_eq_true.mpr ⟨rule, hm, by simp [hb]⟩
+  unfold evaluate
+  cases forms (.exact capability.action) capability.resource <;> simp [veto]
+
+/-- An inapplicable rule inserted between later rulesets has just one possible effect.
+It forces a denial if it exceeds the work budget. -/
+theorem evaluate_insert_inapplicable {configured : List Rule} {before after : List (List Rule)}
+    {capability : Capability} {texts : List Text} {rule : Rule}
+    (hf : forms (.exact capability.action) capability.resource = some texts)
+    (ha : applies capability texts rule = false) :
+    evaluate (configured :: (before ++ [rule] :: after)) capability =
+      if withinMatchBudget rule.pattern capability then evaluate (configured :: (before ++ after)) capability
+      else .deny := by
+  have unchanged (start : Effect) :
+      lastEffect capability texts start (rule :: after.flatten) = lastEffect capability texts start after.flatten := by
+    simp [lastEffect, ha]
+  unfold evaluate
+  rw [hf]
+  cases hb : withinMatchBudget rule.pattern capability <;>
+    simp [List.flatten_append, List.any_append, hb, lastEffect_append, unchanged]
+
 /-- The decision is the start or the effect of a rule that applies: no effect comes from nowhere. -/
 theorem lastEffect_cases (capability : Capability) (texts : List Text) : ∀ (rules : List Rule) (start : Effect),
     lastEffect capability texts start rules = start ∨
