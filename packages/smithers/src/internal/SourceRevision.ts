@@ -20,7 +20,7 @@
  *     than a commit that does not hold the bytes that were loaded.
  *
  * Nothing here invents a revision. A host with neither tool, a tool that
- * fails, a directory git's `HEAD` does not hold, or a git tree that has moved
+ * fails, a directory the named commit does not hold, or a git tree that has moved
  * answers `undefined`, which the readers downstream state as an absent Code
  * tab rather than a file they cannot bind.
  *
@@ -124,7 +124,23 @@ export const read = (root: string, reader: Reader = spawnReader): Effect.Effect<
      * and that id keeps resolving after the working copy has moved on.
      */
     const jj = objectId(yield* reader("jj", ["log", "-r", "@", "--no-graph", "--color=never", "-T", "commit_id"], root))
-    if (jj !== undefined) return jj
+    if (jj !== undefined) {
+      /*
+       * An ignored directory gets the enclosing checkout's id, so that commit
+       * must hold a file under `root` before it is claimed. The template prints
+       * one `1` per file and no names. Any other answer, including a failed or
+       * oversized read, is no proof, and git is not asked instead.
+       *
+       * This proves only that the commit holds the directory. An ignored file
+       * inside a tracked directory is still absent from the commit.
+       */
+      const files = yield* reader(
+        "jj",
+        ["file", "list", "--ignore-working-copy", "-r", jj, "-T", "\"1\"", "--", "."],
+        root
+      )
+      return files !== undefined && /^1+$/.test(files) ? jj : undefined
+    }
     /*
      * A checkout that merely encloses `root` does not describe it: where
      * `HEAD` holds no such directory, every file here is uncommitted or

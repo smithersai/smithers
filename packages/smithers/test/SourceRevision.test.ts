@@ -8,7 +8,7 @@
  * catch a wrong flag, and a wrong flag answers `undefined` forever.
  */
 import { Effect } from "effect"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -30,6 +30,7 @@ const scripted = (answers: Readonly<Record<string, string | undefined>>) => {
 }
 
 const JJ = "jj log -r @ --no-graph --color=never -T commit_id"
+const FILES = `jj file list --ignore-working-copy -r ${ID} -T "1" -- .`
 const STATUS = "git --no-optional-locks status --porcelain --untracked-files=normal"
 const TREE = "git rev-parse --verify HEAD:./"
 const HEAD = "git rev-parse HEAD"
@@ -39,11 +40,28 @@ const COMMITTED = { [JJ]: undefined, [TREE]: `${TREE_ID}\n`, [HEAD]: `${ID}\n` }
 
 describe("which tool names the tree", async () => {
   it("takes jj's working-copy commit, which holds uncommitted work", async () => {
-    const { reader, asked } = scripted({ [JJ]: `${ID}\n` })
+    const { reader, asked } = scripted({ [JJ]: `${ID}\n`, [FILES]: "111" })
 
     expect(await Effect.runPromise(SourceRevision.read("/repo", reader))).toBe(ID)
     /* git is never asked: jj already named the tree on disk. */
-    expect(asked).toEqual([JJ])
+    expect(asked).toEqual([JJ, FILES])
+  })
+
+  it("names nothing where jj's commit holds no file of the directory, and never asks git", async () => {
+    /* Git has a clean answer on offer, so a fall through would name a commit. */
+    const absent = scripted({ ...COMMITTED, [STATUS]: "", [JJ]: `${ID}\n`, [FILES]: "" })
+
+    expect(await Effect.runPromise(SourceRevision.read("/repo/private", absent.reader))).toBeUndefined()
+    expect(absent.asked).toEqual([JJ, FILES])
+  })
+
+  it("names nothing where jj's file list is inconclusive, and never asks git", async () => {
+    for (const answer of [undefined, "Error: no such revision\n", "1\nflow.ts\n"]) {
+      const unproved = scripted({ ...COMMITTED, [STATUS]: "", [JJ]: `${ID}\n`, [FILES]: answer })
+
+      expect(await Effect.runPromise(SourceRevision.read("/repo", unproved.reader))).toBeUndefined()
+      expect(unproved.asked).toEqual([JJ, FILES])
+    }
   })
 
   it("falls to git's HEAD only where the tree still matches it", async () => {
@@ -110,6 +128,8 @@ const gitRepository = async () => {
   git("commit", "--quiet", "-m", "one")
   return { root, git, head: git("rev-parse", "HEAD").trim() }
 }
+
+const hasJj = spawnSync("jj", ["--version"]).status === 0
 
 describe("against a real repository", async () => {
   it("reads git's HEAD, and stops naming it once the tree moves", async () => {
@@ -199,6 +219,34 @@ describe("against a real repository", async () => {
 
       expect(await Effect.runPromise(SourceRevision.read(flows))).toBeUndefined()
       expect(await Effect.runPromise(SourceRevision.read(root))).toBeUndefined()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it.skipIf(!hasJj)("names jj's commit for a directory it holds, and nothing for an ignored one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "smithers-source-revision-jj-"))
+    try {
+      const jj = (cwd: string, ...args: ReadonlyArray<string>) =>
+        execFileSync("jj", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      const commit = (cwd: string) => jj(cwd, "log", "-r", "@", "--no-graph", "--color=never", "-T", "commit_id").trim()
+      jj(root, "git", "init")
+      const flows = join(root, "flows")
+      const workspace = join(root, "private", "workspace")
+      await mkdir(flows)
+      await mkdir(workspace, { recursive: true })
+      await writeFile(join(root, ".gitignore"), "/private/\n")
+      await writeFile(join(flows, "flow.ts"), "export const flow = 1\n")
+      await writeFile(join(workspace, "flow.ts"), "export const flow = 1\n")
+
+      const id = commit(root)
+      expect(id).toMatch(/^[0-9a-f]{40}$/)
+      expect(await Effect.runPromise(SourceRevision.read(root))).toBe(id)
+      expect(await Effect.runPromise(SourceRevision.read(flows))).toBe(id)
+
+      // jj answers the enclosing checkout's id here too, but that commit holds none of these files.
+      expect(commit(workspace)).toBe(id)
+      expect(await Effect.runPromise(SourceRevision.read(workspace))).toBeUndefined()
     } finally {
       await rm(root, { recursive: true, force: true })
     }
