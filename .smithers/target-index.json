@@ -106425,10 +106425,6 @@
       },
       {
         "kind": "file",
-        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
-      },
-      {
-        "kind": "file",
         "path": "packages/repo-targets/test-utils/effect-property.d.mts"
       },
       {
@@ -106457,6 +106453,10 @@
       {
         "kind": "file",
         "path": "packages/smithers/agent/PACKAGE.ts"
+      },
+      {
+        "kind": "file",
+        "path": "packages/repo-targets/test-utils/windows-access.d.mts"
       },
       {
         "kind": "file",
