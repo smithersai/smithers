@@ -116,6 +116,7 @@ export const tail = (text: string, max: number): string =>
   max <= 0 ? "" : text.length <= max ? text : text.slice(-max).replace(/^[\udc00-\udfff]/u, "")
 /**
  * What a run that never answered had done, as an earlier exchange the next run can continue from.
+ * What the user steered is its `steering`, never part of its `answer`.
  * Steering longer than `steeringMost` code units keeps its start and its end, and says its middle is left out.
  * A limit with no room to say that leaves the steering out whole.
  */
@@ -153,7 +154,6 @@ export const unfinished = (
     : half < 0
     ? ""
     : `${steering.slice(0, half).replace(/[\ud800-\udbff]$/u, "")}${omitted}${tail(steering, half)}`
-  const notes = [steered, tail(errors, 1_000)].filter((part) => part !== "").join("\n")
   // Steering cut in its middle already says so; only steering left out whole needs the notice.
   const truncated = output.length > 12_000 || sources.length > 5_000 || (steering !== "" && steered === "") ||
     errors.length > 1_000 || cells.length < all.length || cells.length > 6 ||
@@ -161,7 +161,8 @@ export const unfinished = (
   return {
     kind: "exchange",
     user: prompt,
-    answer: `${lead}\n${tail(output, 12_000)}\n${tail(sources, 5_000)}\n${notes}${
+    steering: steered,
+    answer: `${lead}\n${tail(output, 12_000)}\n${tail(sources, 5_000)}\n${tail(errors, 1_000)}${
       lastError === undefined ? "" : `\nLast error: ${tail(lastError, 1_000)}`
     }${truncated ? "\nPrior transcript truncated." : ""}`
   }
@@ -689,7 +690,7 @@ export class Workspace {
       const completed = entries.findLastIndex((entry) => entry.kind === "exchange" && entry.user === tab.prompt)
       const entry = entries[completed]
       if (entry?.kind === "exchange") {
-        entries[completed] = { ...entry, answer: `${summary.answer}\n${entry.answer}` }
+        entries[completed] = { ...summary, answer: `${summary.answer}\n${entry.answer}` }
       } else entries.push(summary)
     }
     return this.boundedHistory([...(tab.history ?? this.options.history()), ...entries])

@@ -126,10 +126,14 @@ const stop = (
   // Steering keeps what that leaves of 300 code units: with a short task, both fit a 2048-token
   // seat's history even when every character is wide.
   const steeringMost = 300 - (ending?.length ?? 0)
-  const say = (steps: typeof transcript, lead: string, brief: string) => ({
-    ...unfinished(text, steps, lead, message, plugin),
-    brief: unfinished(text, steered, brief, ending, plugin, steeringMost).answer
-  })
+  const say = (steps: typeof transcript, lead: string, briefLead: string) => {
+    const brief = unfinished(text, steered, briefLead, ending, plugin, steeringMost)
+    return {
+      ...unfinished(text, steps, lead, message, plugin),
+      brief: brief.answer,
+      briefSteering: brief.steering ?? ""
+    }
+  }
   const stopped = "This run stopped before it finished."
   const stale = say(stepless, stopped, stopped)
   const entry = say(
