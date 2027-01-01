@@ -9,7 +9,7 @@ import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
 import * as Path from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { type LocalStoreOptions, openLocalStore } from "../src/internal/CobuildLocalStore.ts"
 import { cobuildKey, type CobuildOp, type CobuildStore } from "../src/internal/CobuildProtocol.ts"
 
@@ -563,6 +563,30 @@ describe("CobuildLocalStore file boundaries", () => {
       reason: expect.stringContaining("full disk")
     })
     expect(await entries(shard)).toEqual([])
+  })
+
+  it("cancels a sleeping renewal without leaving a timer or changing the lease", async () => {
+    const { lock, record, store } = await openFixture()
+    await Fs.writeFile(lock, "another worker")
+    await Fs.writeFile(record, liveText)
+    const controller = new AbortController()
+    const signal = controller.signal
+    const register = signal.addEventListener.bind(signal)
+    // Freeze only the retry clock. Cancel once the real listener is installed,
+    // so neither file system latency nor the first retry can win the race.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      vi.spyOn(signal, "addEventListener").mockImplementationOnce((type, listener, options) => {
+        register(type, listener, options)
+        controller.abort()
+      })
+      expect(await store.send(id, "renew", owner, signal)).toEqual(aborted)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(await Fs.readFile(lock, "utf8")).toBe("another worker")
+    expect(await Fs.readFile(record, "utf8")).toBe(liveText)
   })
 
   it("returns an abort when a renewal is cancelled during lock acquisition", async () => {
