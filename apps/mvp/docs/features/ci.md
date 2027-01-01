@@ -17,6 +17,12 @@ and [predict jest](../../../../packages/ci/docs/predictive-ci.md#select-individu
 score individual test files. The optional audit runs skipped files and reports
 a missed failure. Required checks and cache entries keep their existing meaning.
 
+## Predictive Blood tests
+
+[Rank individual Blood tests](../../../../packages/ci/docs/predictive-ci.md#rank-blood-tests)
+by compiler reachability and prior calls. Capture a VM trace for a named test
+to inspect its branches and calls. Required checks still run.
+
 ## Target dependencies
 
 In `PACKAGE.ts`, provide prerequisites to the check that needs them with

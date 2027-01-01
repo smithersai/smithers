@@ -26,6 +26,9 @@ export interface PredictCliOptions {
   readonly criticalTargets?: ReadonlyArray<string> | undefined
   readonly maxFastRepos?: number | undefined
   readonly maxFastRuns?: number | undefined
+  readonly changed?: ReadonlyArray<string> | undefined
+  readonly profile?: string | undefined
+  readonly trace?: ReadonlyArray<string> | undefined
   readonly testList?: string | undefined
   readonly model?: string | undefined
   readonly threshold?: number | undefined
@@ -87,6 +90,9 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
       "critical-targets": { type: "string" },
       "max-fast-repos": { type: "string" },
       "max-fast-runs": { type: "string" },
+      changed: { type: "string", multiple: true },
+      profile: { type: "string" },
+      trace: { type: "string", multiple: true },
       "test-list": { type: "string" },
       model: { type: "string" },
       threshold: { type: "string" },
@@ -148,6 +154,24 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
   ) {
     throw new Error("File selection flags require predict bun or predict jest.")
   }
+  if (subcommand !== "blood" && (values.changed || values.trace || values.profile !== undefined)) {
+    throw new Error("Use --changed, --profile and --trace with predict blood.")
+  }
+  if (subcommand === "blood") {
+    if (
+      values.data !== undefined &&
+      (values.trace || values.changed || values.commit !== undefined || values.baseline !== undefined ||
+        values.base !== undefined || values.profile !== undefined)
+    ) {
+      throw new Error("Use --data for a collected Blood report or supply live collection options.")
+    }
+    if (values.base !== undefined && (values.base.startsWith("-") || !values.base || values.changed)) {
+      throw new Error("Choose one Blood change source, --base REF or repeated --changed FILE.")
+    }
+    if (values.commit !== undefined && !values.changed) {
+      throw new Error("Use --commit with explicit --changed paths.")
+    }
+  }
   if (values["test-list"] !== undefined && subcommand !== "jest") throw new Error("Use --test-list with predict jest.")
   if (subcommand === "jest") {
     if (values["package-scripts"] || values.targets !== undefined) {
@@ -202,6 +226,7 @@ export const parsePredictArgs = (args: ReadonlyArray<string>): PredictCliOptions
         packageScripts: values["package-scripts"]
       } :
       {}),
+    ...(subcommand === "blood" ? { changed: values.changed, trace: values.trace, profile: values.profile } : {}),
     base: values.base,
     commit: values.commit,
     repoDir: values["repo-dir"],

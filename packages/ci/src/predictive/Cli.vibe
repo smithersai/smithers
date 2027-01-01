@@ -15,6 +15,8 @@ import { changedFilesFrom, diffArguments, selected } from "../live/Selection.vib
 import { gitArguments } from "../replay/Git.vibe"
 import { auditEvidence, evaluateColdStartCurve } from "./Audit.ts"
 import { compareBenchmarkReportFiles, convertGhRunsFile, runHistoricalCorpusBenchmark } from "./BenchmarkCli.ts"
+import { bloodProfile } from "./Blood.ts"
+import { bloodCommand } from "./BloodCommand.vibe"
 import { fileTestCommand } from "./FileTestCommand.ts"
 import { trainPredictiveModel } from "./Calibrate.ts"
 import { parsePredictArgs, type PredictCliOptions } from "./CliArgs.ts"
@@ -27,13 +29,14 @@ import { enrichObservationsFromGit, extractLiveSnapshot, extractSnapshotFromGit 
 import { layerFile, parseObservationsJsonl, PredictiveStore } from "./Store.vibe"
 
 const usage = [
-  "smithers-ci predict <train|evaluate|score|impact|bun|jest|enrich|compare|convert-gh|benchmark|compare-reports|status|enable|disable> [options]",
+  "smithers-ci predict <train|evaluate|score|impact|bun|jest|blood|enrich|compare|convert-gh|benchmark|compare-reports|status|enable|disable> [options]",
   "  train            Train and calibrate a local predictive model from recorded observations",
   "  evaluate         Run strict chronological unseen-holdout evaluation and evidence audit",
   "  score            Predict risk, priority order and counterfactual plan for the current change",
   "  impact           Extract causal graph, syntax, import and test-file impact for a commit or checkout",
   "  bun              Select Bun files [--base REF] [--model FILE] [--threshold 0..1] [--package-scripts] [--targets DIR,...] [--run [--audit]] [--json]",
   "  jest             Select Jest paths [--test-list FILE] [--base REF] [--model FILE] [--threshold 0..1] [--run [--audit]] [--json]",
+  "  blood            Score Blood tests [--base REF | --changed PATH ...] [--trace TEST ...] [--profile FILE] [--baseline FILE] [--json] or --data FILE",
   "  enrich           Causally enrich recorded historical observations from Git and target-index snapshots",
   "  compare          Run a paired chronological comparison of baseline and candidate observation datasets",
   "  convert-gh       Convert raw archived GitHub Actions runs JSONL into observations + exclusion accounting",
@@ -159,7 +162,7 @@ effect function dispatch(opts: PredictCliOptions, directory: string, environment
   const repoRoot = opts.repoDir !== undefined ? path.resolve(directory, opts.repoDir) : cwd
   const storeDir = opts.dir !== undefined
     ? path.resolve(directory, opts.dir)
-    : try defaultStoreDir(opts.subcommand === "bun" || opts.subcommand === "jest" ? repoRoot : cwd, env)
+    : try defaultStoreDir(opts.subcommand === "bun" || opts.subcommand === "jest" || opts.subcommand === "blood" ? repoRoot : cwd, env)
 
   provide layerFile(storeDir) {
     const store = try PredictiveStore
@@ -230,6 +233,25 @@ effect function dispatch(opts: PredictCliOptions, directory: string, environment
         if (opts.json) try Console.log(JSON.stringify(plan, null, 2))
         else try Console.log(renderChangePlan(plan))
         return 0
+      }
+
+      case "blood": {
+        const evidence = try mapCliError(bloodCommand(opts, repoRoot, directory, env))
+        const completedAt = try Clock.currentTimeMillis
+        const plan = try planFromStore(evidence.change, {
+          stage: resolveStage(inferEnvironmentStage(environment), opts.stage),
+          mode: opts.mode ?? "shadow",
+          env: environment
+        })
+        if (opts.json) {
+          try Console.log(JSON.stringify({ evidence, completedAt, profiles: bloodProfile(evidence), plan }))
+        } else {
+          try Console.log(renderChangePlan(plan))
+          for (const run of evidence.traces) {
+            try Console.log(run.target + " · " + run.stop + " · " + run.steps + " steps · " + run.events + " events")
+          }
+        }
+        return evidence.traces.some((run) => !run.passed) ? 1 : 0
       }
 
       case "jest":

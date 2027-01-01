@@ -1,0 +1,625 @@
+{
+  "commit": "demo",
+  "at": 100,
+  "changed": [
+    "src/limit.blood"
+  ],
+  "check": {
+    "ok": true,
+    "head": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+    "evaluated": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672"
+  },
+  "map": {
+    "skipped": 0,
+    "outline": [
+      {
+        "name": "bump",
+        "file": "src/counter.blood",
+        "module": "src",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn bump(mut n: u64)",
+        "exprs": 6,
+        "cc": 1,
+        "callers": 0,
+        "callees": 1,
+        "wrapper": true
+      },
+      {
+        "name": "clamp",
+        "file": "src/limit.blood",
+        "module": "src",
+        "kind": "fn",
+        "visibility": "pub",
+        "sig": "pub fn clamp(n: u64) -> u64 ensures { r => r <= 10 }",
+        "exprs": 12,
+        "cc": 2,
+        "callers": 1,
+        "callees": 0,
+        "wrapper": false
+      }
+    ]
+  },
+  "listing": {
+    "route": "query-v2",
+    "scope": "Workspace",
+    "head": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+    "evaluated": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+    "target": "aarch64-apple-darwin",
+    "compiler_hash": "7f0692fe01a5010631826541587d43e12eda1454ef70204292f6043d0bff264d",
+    "trace": false,
+    "listing": true,
+    "choices": [
+      {
+        "name": "clamped",
+        "id": "7:3",
+        "path": "src/tests.blood",
+        "depth": 0,
+        "reason": "Direct",
+        "cone": "",
+        "tier": "",
+        "engine": "",
+        "refusal": "",
+        "observation": null
+      },
+      {
+        "name": "unrelated",
+        "id": "7:4",
+        "path": "src/tests.blood",
+        "depth": 0,
+        "reason": "Direct",
+        "cone": "",
+        "tier": "",
+        "engine": "",
+        "refusal": "",
+        "observation": null
+      }
+    ],
+    "exclusions": [],
+    "refusals": [],
+    "listed": 2,
+    "picked": 2,
+    "executed": 0,
+    "cached": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0,
+    "omitted": 0,
+    "ok": true,
+    "exit_code": 0
+  },
+  "reaching": {
+    "route": "query-v2",
+    "scope": "Reaching",
+    "head": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+    "evaluated": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+    "target": "aarch64-apple-darwin",
+    "compiler_hash": "7f0692fe01a5010631826541587d43e12eda1454ef70204292f6043d0bff264d",
+    "trace": false,
+    "listing": true,
+    "choices": [
+      {
+        "name": "clamped",
+        "id": "7:3",
+        "path": "src/tests.blood",
+        "depth": 2,
+        "reason": "ForcedAll",
+        "cone": "",
+        "tier": "",
+        "engine": "",
+        "refusal": "",
+        "observation": null
+      }
+    ],
+    "exclusions": [],
+    "refusals": [],
+    "listed": 1,
+    "picked": 1,
+    "executed": 0,
+    "cached": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "refused": 0,
+    "omitted": 0,
+    "ok": true,
+    "exit_code": 0
+  },
+  "traces": [
+    {
+      "route": "query-v2",
+      "scope": "Reaching",
+      "head": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+      "evaluated": "432fca1448c4f823f4e3b7775d400a0a186759a695af2190497b28491f283672",
+      "target": "aarch64-apple-darwin",
+      "compiler_hash": "7f0692fe01a5010631826541587d43e12eda1454ef70204292f6043d0bff264d",
+      "trace": true,
+      "listing": false,
+      "choices": [
+        {
+          "name": "clamped",
+          "id": "7:3",
+          "path": "src/tests.blood",
+          "depth": 0,
+          "reason": "Direct",
+          "cone": "bd24d8fdedf7fb736499c30a51d19afd048ae9c5f74b78253336a437e6a0ce29",
+          "tier": "Pure",
+          "engine": "vm",
+          "refusal": "",
+          "observation": {
+            "engine": "vm",
+            "stop": "Complete",
+            "steps": 77,
+            "events": 82,
+            "history": [
+              {
+                "step": 0,
+                "kind": "Step",
+                "symbol": "entry.report"
+              },
+              {
+                "step": 2,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 1
+                  }
+                },
+                "symbol": "entry.report"
+              },
+              {
+                "step": 2,
+                "kind": "Step",
+                "symbol": "entry.report"
+              },
+              {
+                "step": 3,
+                "kind": "Call",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 3,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 4,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 5,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 6,
+                "kind": "Call",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 6,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 7,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 8,
+                "kind": "Call",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 8,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 9,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 10,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 12,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 3
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 13,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 1
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 13,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 14,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 16,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 5
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 16,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 17,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 18,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 20,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 4
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 20,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 21,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 22,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 23,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 24,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 26,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 6
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 26,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 27,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 29,
+                "kind": "Return",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 29,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 30,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 31,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 32,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 34,
+                "kind": "Return",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 34,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 35,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 36,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 37,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 38,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 39,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 40,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 41,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 42,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 43,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 44,
+                "kind": "Call",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 44,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 45,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 46,
+                "kind": "Call",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 46,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 47,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 48,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 50,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 2
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 50,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 51,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 53,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 4
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 53,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 54,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 55,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 56,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 57,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 59,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 6
+                  }
+                },
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 59,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 60,
+                "kind": "Step",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 62,
+                "kind": "Return",
+                "symbol": "fixture:clamp"
+              },
+              {
+                "step": 62,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 63,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 64,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 65,
+                "kind": "Step",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 67,
+                "kind": "Return",
+                "symbol": "fixture:bump"
+              },
+              {
+                "step": 67,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 68,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 69,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 70,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 71,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 72,
+                "kind": "Step",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 74,
+                "kind": "Return",
+                "symbol": "fixture:clamped"
+              },
+              {
+                "step": 75,
+                "kind": {
+                  "Branch": {
+                    "to_bb": 2
+                  }
+                },
+                "symbol": "entry.report"
+              },
+              {
+                "step": 75,
+                "kind": "Step",
+                "symbol": "entry.report"
+              },
+              {
+                "step": 77,
+                "kind": "Return",
+                "symbol": "entry.report"
+              }
+            ]
+          }
+        }
+      ],
+      "exclusions": [],
+      "refusals": [],
+      "listed": 0,
+      "picked": 1,
+      "executed": 1,
+      "cached": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "refused": 0,
+      "omitted": 0,
+      "ok": true,
+      "exit_code": 0
+    }
+  ]
+}

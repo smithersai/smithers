@@ -3,6 +3,12 @@
 Read the [rc.29 release notes](https://github.com/smithersai/smithers/blob/main/apps/site/src/content/docs/changelogs/1.0.0-rc.29.md) for examples, or browse the full commit history below.
 The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the move from 0.x.
 
+## Unreleased
+
+- [Rank Blood tests](packages/ci/docs/predictive-ci.md#rank-blood-tests) with
+  `smithers-ci predict blood`. Inspect per-test VM traces and reuse reports
+  collected by the native Blood plugin.
+
 ## 1.0.0-rc.31 (2026-12-29)
 
 <!-- commits:1.0.0-rc.31 -->

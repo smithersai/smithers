@@ -1,0 +1,152 @@
+/**
+ * Blood CLI adapter. Only explicitly requested traces execute tests.
+ * @since 1.0.0
+ */
+
+import * as ChildProcess from "effect/process/ChildProcess"
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
+import { capture } from "../live/Progress.vibe"
+import { changedFilesFrom, diffArguments } from "../live/Selection.vibe"
+import { gitArguments } from "../replay/Git.vibe"
+import { analyzeBlood, BloodEvidence, bloodRequest, bloodSource, bloodTraceTargets } from "./Blood.ts"
+import type { PredictCliOptions } from "./CliArgs.ts"
+
+error BloodError { message: string }
+
+const limit = 64 * 1024 * 1024
+const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+const status = Schema.is(Schema.Struct({ exit_code: Schema.Int }))
+
+effect function command(
+  cwd: string,
+  env: Record<string, string>,
+  budget: { remaining: number },
+  args: ReadonlyArray<string>,
+  trace = false
+) {
+  const spawner = try ChildProcessSpawner
+  return try timeout(scoped(effect {
+    const child = try spawner.spawn(ChildProcess.make("blood", [...args, "--json"], {
+      cwd, env, extendEnv: false, stdin: "ignore", stderr: "ignore", forceKillAfter: 2000
+    }))
+    let raw = ""
+    const available = Math.min(budget.remaining, 16 * 1024 * 1024)
+    let bytes = 0
+    const decoder = new TextDecoder()
+    for try (const chunk of child.stdout) {
+      bytes += chunk.byteLength
+      if (bytes > available) throw new BloodError({ message: "Blood report exceeded the collection limit." })
+      raw += decoder.decode(chunk, { stream: true })
+    }
+    const code = Number(try child.exitCode)
+    if (code !== 0 && !(trace && code === 1)) {
+      throw new BloodError({ message: "Blood " + args[0] + " failed. Check the workspace with Blood 0.0.30." })
+    }
+    const result = decode(raw + decoder.decode()) catch effect () => {
+      throw new BloodError({ message: "Invalid JSON from Blood." })
+    }
+    if (trace && (!status(result) || result.exit_code !== code)) {
+      throw new BloodError({ message: "Blood trace exit status mismatch." })
+    }
+    budget.remaining -= bytes
+    return result
+  }), 120000)
+}
+
+/**
+ * Inspect a workspace with an injected process spawner and a minimal environment.
+ * @category profiling
+ * @since 1.0.0
+ */
+export effect function collectBlood(options: {
+  readonly cwd: string
+  readonly env: Record<string, string>
+  readonly commit: string
+  readonly at: number
+  readonly changed: ReadonlyArray<string>
+  readonly trace?: ReadonlyArray<string> | undefined
+  readonly baseline?: unknown
+  readonly profile?: unknown
+  /** Combined compiler stdout limit. Can lower the default 64 MiB. */
+  readonly maxBytes?: number
+}) {
+  const { cwd, env, trace = [], baseline, profile } = options
+  const request = try Effect.try({
+    try: () => bloodRequest(options),
+    catch: () => new BloodError({ message: "Use a revision and repository-relative Blood input paths." })
+  })
+  if (baseline === null || profile === null) throw new BloodError({ message: "Expected a Blood report object." })
+  const budget = { remaining: Math.min(limit, options.maxBytes ?? limit) }
+  if (!(budget.remaining > 0)) throw new BloodError({ message: "Expected a positive Blood collection limit." })
+  const check = try command(cwd, env, budget, ["check"])
+  const outline = try command(cwd, env, budget, ["map", "--outline", "--sig", "--all"])
+  const listing = try command(cwd, env, budget, ["test", "--list"])
+  const targets = try Effect.try({
+    try: () => bloodTraceTargets(listing, trace),
+    catch: () => new BloodError({ message: "Expected a complete listing and unique test names from blood test --list." })
+  })
+  const changed = request.changed
+  const reaching = changed.length > 0 && changed.every(bloodSource)
+    ? (command(cwd, env, budget, ["test", "--list", "--all-reaching", ...changed]) catch () => undefined)
+    : undefined
+  const traces: Array<unknown> = []
+  for (const name of trace) {
+    const run = try command(cwd, env, budget, ["test", "--trace", name], true)
+    traces.push(run)
+  }
+  const evidence = try Effect.try({
+    try: () => analyzeBlood({
+      ...request, check, map: outline, listing,
+      reaching: reaching ?? null, traces, ...(profile === undefined ? {} : { profile }), ...(baseline === undefined ? {} : { baseline })
+    }),
+    catch: () => new BloodError({ message: "Inconsistent Blood evidence. Check the snapshot and baseline chronology." })
+  })
+  if (evidence.traces.some((run, index) => run.target !== targets[index])) {
+    throw new BloodError({ message: "Blood executed a different test from the one requested." })
+  }
+  return evidence
+}
+
+effect function readReport(file: string) {
+  const fs = try FileSystem.FileSystem
+  const info = try fs.stat(file)
+  if (info.type !== "File" || Number(info.size) > limit) throw new BloodError({ message: "Expected a regular Blood report of at most 64 MiB." })
+  return decode(try fs.readFileString(file)) catch effect () => {
+    throw new BloodError({ message: "Invalid Blood report JSON." })
+  }
+}
+
+/**
+ * Load a native report or collect evidence from the current checkout.
+ * @category commands
+ * @since 1.0.0
+ */
+export effect function bloodCommand(
+  opts: PredictCliOptions,
+  cwd: string,
+  directory: string,
+  env: Record<string, string>
+) {
+  const path = try Path.Path
+  if (opts.data !== undefined) {
+    const raw = try readReport(path.resolve(directory, opts.data))
+    const report = typeof raw === "object" && raw !== null && "evidence" in raw ? raw.evidence : raw
+    return Schema.decodeUnknownEffect(BloodEvidence)(report) catch effect () => {
+      throw new BloodError({ message: "Expected a smithers.blood.v1 evidence report." })
+    }
+  }
+  const git = effect (...args: Array<string>) =>
+    capture("git", gitArguments(args), cwd, env) catch effect () => {
+      throw new BloodError({ message: "Cannot determine Blood changes. Supply --changed PATH and --commit ID." })
+    }
+  const commit = opts.commit ?? (try git("rev-parse", "--verify", "HEAD")).trim()
+  let changed = opts.changed
+  if (!changed) {
+    const dirty = try git("status", "--porcelain=v1", "--no-renames", "-z", "-uall")
+    const base = opts.base !== undefined ? (try git("merge-base", commit, opts.base)).trim() : dirty ? commit : undefined
+    changed = changedFilesFrom(dirty, try git(...diffArguments(base)))
+  }
+  const baseline = opts.baseline === undefined ? undefined : try readReport(path.resolve(directory, opts.baseline))
+  const profile = opts.profile === undefined ? undefined : try readReport(path.resolve(directory, opts.profile))
+  return try collectBlood({ cwd, env, changed, commit, at: try Clock.currentTimeMillis, trace: opts.trace, baseline, profile })
+}

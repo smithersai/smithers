@@ -101,6 +101,51 @@ apply. For in-process analysis use `Predictive.selectFileTests` with
 `jestSuites` set to the list of repository-relative suite paths. This keeps
 Playwright specs outside the candidate set when Jest excludes them.
 
+## Rank Blood tests
+
+Put Blood 0.0.30 on your PATH and install the project's dependencies. From a
+trusted workspace, rank the tests affected by a change. Repeat `--changed` to
+list paths, including deletions, or use `--base REF` for a Git comparison.
+
+```sh
+smithers-ci predict blood --changed src/limit.blood --json
+blood test --list
+smithers-ci predict blood --changed src/limit.blood --trace clamped --json > ../prior.json
+```
+
+The first command checks the workspace and asks the compiler which tests
+reach a changed file. Two tests in one file can have different distances.
+An unavailable reachability result, manifest change or other non-source
+input keeps every test mandatory. Use the ranking to order work. Keep
+running all required checks.
+
+Only `--trace` executes tests. Repeat it with exact, unique names from the
+listing. Run it in an isolated checkout without credentials. A failing trace
+exits 1 and keeps the report. The VM can return just the last 256 events.
+When `truncated` is true, the call, return, step and branch counts in
+`profiles` are lower bounds. The symbol map also records complexity, callers,
+callees and declared contracts, effects and ownership markers.
+
+On a later commit, use the earlier report as coverage evidence. To score a
+report from the [native Blood plugin](https://github.com/smithersai/smithers-blood/tree/main/packages/blood)
+without invoking Blood, use `--data`.
+
+```sh
+smithers-ci predict blood --base HEAD^ --baseline ../prior.json --json
+smithers-ci predict blood --data ../native-report.json --json
+```
+
+The classifier uses the fraction of previously observed functions in changed
+files when their names and paths still match uniquely. The baseline must
+have completed before this prediction on a different revision with the same
+compiler and target. The current test outcomes and traces stay out of the
+score. Use `--profile FILE` to attach a matching Blood machine profile for
+inspection. Entry timing and allocation counts describe the whole entry.
+
+Both implementations emit `smithers.blood.v1` evidence. The TypeScript CLI
+scores it using the local predictive store in shadow mode by default. Store
+reports privately because they include test names, paths and symbols.
+
 ## What changes in a live check
 
 In trusted Smithers workspaces, Predictive CI changes the order of ready jobs. Dependencies still run first, and normal cache rules

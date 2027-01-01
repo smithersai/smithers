@@ -518,7 +518,8 @@ export class HistoryIndex {
     const label = candidate.target.toLowerCase()
     // A changed sibling test is a direct match for a suite, not for one test file.
     const directTestMatch =
-      (candidate.rule === "bun:test" || candidate.rule === "jest") && candidate.impact?.unitGranularity
+      (candidate.rule === "bun:test" || candidate.rule === "jest" || candidate.rule === "blood:test") &&
+        candidate.impact?.unitGranularity
         ? candidate.impact.importDistance === 0
         : hasTest || stems.some((stem) => label.includes(stem))
 
