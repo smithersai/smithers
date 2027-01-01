@@ -123,7 +123,9 @@ export const runCommand = (
       if (typeof code === "number") {
         return resume(Effect.succeed({ command, exitCode: code, stdout, stderr, durationMs }))
       }
-      if (code === null && error?.killed === true) {
+      // exec uses SIGTERM for its timeout. ChildProcess.kill also sets killed
+      // for other signals, which must retain their own diagnostic.
+      if (code === null && error?.killed === true && error.signal === "SIGTERM") {
         return resume(Effect.succeed({
           command,
           exitCode: timeoutExitCode,

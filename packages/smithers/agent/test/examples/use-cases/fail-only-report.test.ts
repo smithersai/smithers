@@ -1,8 +1,10 @@
 import { afterAll, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import { ChildProcess } from "node:child_process"
+import { channel } from "node:diagnostics_channel"
 import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { EOL, tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   Analyze,
@@ -17,7 +19,34 @@ import * as Kit from "../../../examples/use-cases/kit.ts"
 
 const directory = mkdtempSync(join(tmpdir(), "fail-only-report-"))
 
-afterAll(() => rmSync(directory, { recursive: true, force: true }))
+// Keep the shell itself waiting on stdin. A detached sleep would outlive its timeout.
+const waitForInput = process.platform === "win32" ? "set /p waiting=" : "read waiting"
+const badCommand = `node -e "process.stderr.write('boom\\n'); process.exitCode = 3"`
+const signalCommand =
+  `node -e "process.stdout.write('before\\n'); process.stderr.write('0'.repeat(3000))" && ${waitForInput}`
+
+// cmd.exe cannot signal itself. Kill the real exec shell through its own handle
+// after the last byte arrives, leaving Node to report its exit and captured output.
+const children = channel("child_process")
+const interrupt = (event: unknown) => {
+  if (typeof event !== "object" || event === null || !("process" in event)) return
+  const child = event.process
+  if (!(child instanceof ChildProcess)) return
+  child.once("spawn", () => {
+    const command = child.spawnargs.at(-1)
+    if (command !== signalCommand && command !== `"${signalCommand}"`) return
+    let received = 0
+    child.stderr!.on("data", (chunk: string) => {
+      received += chunk.length
+      if (received === 3_000) child.kill("SIGKILL")
+    })
+  })
+}
+children.subscribe(interrupt)
+afterAll(() => {
+  children.unsubscribe(interrupt)
+  rmSync(directory, { recursive: true, force: true })
+})
 
 interface Outcome {
   readonly exitCode: number
@@ -168,8 +197,8 @@ it.effect("runs real commands, reporting exit codes and timeouts as results", ()
     const sink = yield* Kit.run(FailOnlyReport, {
       commands: [
         { name: "ok", cmd: "echo ready" },
-        { name: "bad", cmd: "echo boom >&2; exit 3" },
-        { name: "slow", cmd: "sleep 5" }
+        { name: "bad", cmd: badCommand },
+        { name: "slow", cmd: waitForInput }
       ],
       directory,
       timeoutMs: 500
@@ -183,11 +212,11 @@ it.effect("runs real commands, reporting exit codes and timeouts as results", ()
     expect(analyzed).toHaveLength(1)
     const seen = analyzed[0]!.map(({ command, exitCode, stderr, stdout }) => ({ command, exitCode, stdout, stderr }))
     expect(seen).toEqual([
-      { command: "echo ready", exitCode: 0, stdout: "ready\n", stderr: "" },
-      { command: "echo boom >&2; exit 3", exitCode: 3, stdout: "", stderr: "boom\n" },
-      { command: "sleep 5", exitCode: 124, stdout: "", stderr: "Timed out after 500 ms" }
+      { command: "echo ready", exitCode: 0, stdout: `ready${EOL}`, stderr: "" },
+      { command: badCommand, exitCode: 3, stdout: "", stderr: "boom\n" },
+      { command: waitForInput, exitCode: 124, stdout: "", stderr: "Timed out after 500 ms" }
     ])
-    expect(reported).toEqual([["echo boom >&2; exit 3", "sleep 5"]])
+    expect(reported).toEqual([[badCommand, waitForInput]])
     expect(sink.status).toBe("reported")
   }))
 
@@ -244,17 +273,17 @@ for (
   const { name, cmd, diagnostic } of [
     {
       name: "signal",
-      cmd: "echo before; printf '%03000d' 0 >&2; kill -KILL $$",
+      cmd: process.platform === "win32" ? signalCommand : "echo before; printf '%03000d' 0 >&2; kill -KILL $$",
       diagnostic: "SIGKILL"
     },
     {
       name: "stdout-overflow",
-      cmd: `node -e 'process.stdout.write("x".repeat(2 * 1024 * 1024))'`,
+      cmd: `node -e "process.stdout.write('x'.repeat(2 * 1024 * 1024))"`,
       diagnostic: "maxBuffer"
     },
     {
       name: "stderr-overflow",
-      cmd: `node -e 'process.stderr.write("x".repeat(2 * 1024 * 1024))'`,
+      cmd: `node -e "process.stderr.write('x'.repeat(2 * 1024 * 1024))"`,
       diagnostic: "maxBuffer"
     }
   ]
@@ -377,9 +406,9 @@ it.effect("retains captured output and measured duration from a runner failure",
     expect(sink.status).toBe("reported")
   }))
 
-it.effect("records signal output once while keeping the diagnostic separate", () =>
+it.effect("records output once when the parent kills the shell before its timeout", () =>
   Effect.gen(function*() {
-    const command = "echo before; printf '%03000d' 0 >&2; kill -KILL $$"
+    const command = signalCommand
     const failure = yield* Effect.flip(runCommand({ command, directory, timeoutMs: 10_000 }))
 
     expect(failure.command).toBe(command)

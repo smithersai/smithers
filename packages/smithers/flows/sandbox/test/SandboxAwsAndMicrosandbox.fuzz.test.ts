@@ -11,6 +11,7 @@ import {
 } from "effect/process/ChildProcessSpawner"
 import * as Redacted from "effect/Redacted"
 import { spawn as nodeSpawn } from "node:child_process"
+import { once } from "node:events"
 import {
   existsSync,
   mkdirSync,
@@ -39,6 +40,10 @@ const root = realpathSync(mkdtempSync(join(tmpdir(), "smthrs-aws-msb-fuzz-")))
 afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
+
+// The guest speaks POSIX shell. Prefer Git for Windows over the WSL shim.
+const gitShell = join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "sh.exe")
+const shell = process.platform === "win32" ? (existsSync(gitShell) ? gitShell : "sh") : "/bin/sh"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -86,8 +91,7 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
           Effect.scoped(
             Effect.gen(function*() {
               const work = freshDir("aws")
-              const pidDir = join(work, ".pids")
-              mkdirSync(pidDir, { recursive: true })
+              const workspace = "/workspace"
 
               let taskNum = 0
               let describeCount = 0
@@ -180,9 +184,10 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
                     const args = command.args.map(plainWord)
                     const cmdIdx = args.indexOf("--command")
                     const rawCmd = cmdIdx >= 0 ? args[cmdIdx + 1]! : "true"
-                    const remapped = rawCmd.replaceAll("/tmp/.smthrs-sbx", pidDir)
+                    // Run from the fixture directory so native paths never become shell source.
+                    const remapped = rawCmd.replaceAll("/tmp/.smthrs-sbx", ".pids").replaceAll(workspace, ".")
                     const child = yield* localSpawner.spawn(
-                      ChildProcess.make("/bin/sh", ["-c", remapped], {
+                      ChildProcess.make(shell, ["-c", remapped], {
                         cwd: work,
                         stdin: command.options.stdin
                       })
@@ -219,7 +224,7 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
                 region: "us-east-1",
                 cluster: "fuzz-cluster",
                 subnets: ["subnet-1"],
-                workdir: work,
+                workdir: workspace,
                 pollInterval: "1 millis" as const,
                 exec: {
                   spawner: ssmSpawner,
@@ -252,7 +257,7 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
               const session = acqExit.value
 
               // Write & read file
-              const filePath = `${work}/aws.txt`
+              const filePath = `${workspace}/aws.txt`
               const writeExit = yield* session.writeFile(filePath, encoder.encode("aws-payload-data")).pipe(Effect.exit)
               if (!tc.withStreaming) {
                 expect(Exit.isFailure(writeExit)).toBe(true)
@@ -269,7 +274,9 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
               }).pipe(Effect.exit)
               if (tc.withStdin && !tc.withStreaming) {
                 expect(Exit.isFailure(spExit)).toBe(true)
-              } else if (Exit.isSuccess(spExit)) {
+              } else {
+                expect(Exit.isSuccess(spExit)).toBe(true)
+                if (Exit.isFailure(spExit)) return false
                 const out = yield* Stream.mkString(Stream.decodeText(spExit.value.stdout))
                 const code = yield* spExit.value.exitCode
                 expect(code).toBe(0)
@@ -398,12 +405,14 @@ describe("@smthrs/sandbox AwsSandbox & MicrosandboxSandbox (make, process, snaps
             else events.push(ev)
           }
 
-          const child = nodeSpawn(command, cmdArgs, {
+          const child = nodeSpawn(command === "/bin/sh" ? shell : command, cmdArgs, {
             cwd: cmdCwd,
             env: { ...process.env, ...cmdEnv },
             stdio: ["pipe", "pipe", "pipe"]
           })
-          push({ kind: "started", pid: child.pid ?? 1 })
+          await once(child, "spawn")
+          if (child.pid === undefined) throw new Error("Microsandbox command started without a pid")
+          push({ kind: "started", pid: child.pid })
           const joined = [command, ...cmdArgs].join(" ")
           if (loseOnEcho && joined.includes("LOSE_ME")) {
             child.kill("SIGKILL")
