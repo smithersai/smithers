@@ -4,6 +4,7 @@
  * target eligibility, and nonblocking scheduler deferral.
  */
 import * as Effect from "effect/Effect"
+import { getEventListeners } from "node:events"
 import * as Fs from "node:fs/promises"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import * as Os from "node:os"
@@ -437,9 +438,15 @@ describe("CobuildLocalStore", () => {
     const lockPath = Path.join(root, ".flows", "cobuild", id.slice(0, 2), `${id}.lock`)
     await Fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, at: Date.now() }))
     const controller = new AbortController()
-    setTimeout(() => controller.abort(new Error("stop mutex")), 20)
     const started = performance.now()
-    expect(await store.send(id, "renew", owner3, controller.signal)).toMatchObject({ ok: false, kind: "aborted" })
+    const renewal = store.send(id, "renew", owner3, controller.signal)
+    // Abort during the backoff itself. A fixed delay can expire while the lock is still being opened.
+    await vi.waitFor(() => {
+      expect(getEventListeners(controller.signal, "abort")).toHaveLength(1)
+      controller.abort(new Error("stop mutex"))
+    }, { interval: 1 })
+    expect(await renewal).toMatchObject({ ok: false, kind: "aborted" })
+    expect(getEventListeners(controller.signal, "abort")).toHaveLength(0)
     expect(performance.now() - started).toBeLessThan(1_000)
     await Fs.unlink(lockPath)
   })

@@ -29,7 +29,7 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import * as Application from "../src/Application.ts"
 import * as CliError from "../src/CliError.ts"
 import * as ExecutorOwnership from "../src/ExecutorOwnership.ts"
@@ -949,14 +949,17 @@ describe("NodeControl.layer", () => {
     }
   }, 120_000)
 
-  it("opens one control database connection for the complete local layer", async () => {
+  it("shares one control writer and opens one read-only activation connection", async () => {
     const project = await mkdtemp(join(tmpdir(), "flows-cli-single-control-db-"))
+    const filename = NodeControl.databasePath(project)
+    const writers = vi.spyOn(NodeControl.platform, "database")
+    const readers = vi.spyOn(NodeControl.platform, "observe")
     try {
       const handles = await Effect.runPromise(
         Effect.gen(function*() {
           yield* ControlService.Control
           yield* MemoryStore.MemoryStore
-          return openHandles(NodeControl.databasePath(project))
+          return process.platform === "win32" ? undefined : openHandles(filename)
         }).pipe(
           Effect.provide(NodeControl.layer({ root: project, evaluator: ScriptedJudge.layer })),
           Effect.scoped,
@@ -964,10 +967,18 @@ describe("NodeControl.layer", () => {
         )
       )
 
-      // A descriptor on the main SQLite file is a live connection. The WAL
-      // and SHM descriptors are separate inodes and are intentionally absent.
-      expect(handles).toBe(1)
+      // Activation reads committed ownership while cancellation can hold the
+      // writer. Control and memory must still share that single writer.
+      expect(writers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
+      expect(readers.mock.calls.filter(([file]) => file === filename)).toHaveLength(1)
+      // Also check the live SQLite handles where descriptors can be enumerated.
+      if (process.platform !== "win32") {
+        expect(handles).toBe(2)
+        expect(openHandles(filename)).toBe(0)
+      }
     } finally {
+      readers.mockRestore()
+      writers.mockRestore()
       await rm(project, { recursive: true, force: true })
     }
   }, 60_000)

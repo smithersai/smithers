@@ -11,7 +11,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import * as TestClock from "effect/testing/TestClock"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -236,5 +236,8 @@ it("reports a host startup failure on stderr and exits unsuccessfully", () => {
   expect(child.signal).toBeNull()
   expect(child.status).toBe(1)
   expect(child.stdout).toBe("")
-  expect(child.stderr).toContain("unable to open database file")
+  // The directory blocks publication after SQLite has closed the staged store.
+  expect(child.stderr).toContain("AlreadyExists: FileSystem.link")
+  expect(child.stderr).toContain(databaseDirectory)
+  expect(readdirSync(databaseDirectory)).toEqual([])
 })
