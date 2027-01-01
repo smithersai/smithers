@@ -100,6 +100,12 @@ project can record `mix deps.compile` separately. The original compiler still
 checks the project with its warnings policy. Changing a file read during
 dependency compilation invalidates the recorded output.
 
+For a locked Hex dependency declared as `{:ex_doc, "~> 0.40", only: :dev, runtime: false}`,
+Smithers can record ExDoc and its dependencies separately. A dependency that
+reads Git status during compilation, such as Credo, then runs with the project.
+The lockfile digest separates the recorded histories. Mix still checks all
+dependencies on every project compile that runs.
+
 For an isolated Ubuntu job using Node 22, 24 or 26, an `npm test` running a simple `node --test tests/*.test.js`
 suite with at least 16 files can use Node's native test shards.
 Each shard gets a fresh checkout, one worker and its own record of reads. Test hooks, custom npm settings

@@ -544,6 +544,22 @@ describe("native build and test parts", () => {
     expect(mixParts(job("ci", [compile]), compile, "example")).toBeUndefined()
   })
 
+  it("records locked ExDoc separately from dependencies reading Git status", () => {
+    const project = "  {:ex_doc, \"~> 0.40\", only: :dev, runtime: false},"
+    const lock = "  \"ex_doc\": {:hex, :ex_doc, \"0.40.3\"}"
+    const ci = job("ci", [install, compile])
+    const parts = mixParts(ci, compile, project, lock)
+    const command = parts?.[0]?.command
+    expect(command).toContain("mix deps.compile ex_doc --include-children")
+    expect(command).toContain("-f deps/ex_doc/mix.exs")
+    expect(parts?.[1]?.command).toBe(compile.command)
+    expect(mixParts(ci, compile, project, lock + " ")?.[0]?.command).not.toBe(command)
+    expect(mixParts(ci, compile, project, "")?.[0]?.command).toBe("mix deps.compile")
+    expect(mixParts(ci, compile, "# " + project, lock)?.[0]?.command).toBe("mix deps.compile")
+    const prod = { ...compile, env: { MIX_ENV: "prod" } }
+    expect(mixParts(job("ci", [install, prod]), prod, project, lock)?.[0]?.command).toBe("mix deps.compile")
+  })
+
   it("leaves hooks, options, small suites, configured shells and other versions intact", () => {
     expect(split({ ...suite, ...{ posttest: "cleanup" } })).toBeUndefined()
     expect(split({ test: "node --test tests/*.test.js && echo ok" })).toBeUndefined()

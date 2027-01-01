@@ -519,6 +519,7 @@ export const splitWith = <R = never>(
       steps.some((step) => step.command.trim() === "mix compile --warnings-as-errors")
       ? try text(tree, "mix.exs")
       : undefined
+    const lock = mix === undefined ? undefined : try text(tree, "mix.lock")
     // Vitest is split by default only where a step or the script it runs names it: the analysis reads every
     // TypeScript and Vitest configuration of the repository.
     const shards = options.vitestFileUnits === undefined && tree.files.size >= 16 &&
@@ -572,7 +573,7 @@ export const splitWith = <R = never>(
             links[0] === step && Native.writesSources(step, manifestAtRoot)) {
             replacedSteps.push([{ ...step, alwaysRun: true }])
           } else {
-            replacedSteps.push(units ?? node ?? Native.mixParts(job, step, mix) ?? links)
+            replacedSteps.push(units ?? node ?? Native.mixParts(job, step, mix, lock) ?? links)
           }
         } else if (made.length === 1 && made[0]!.command === step.command && options.vitestFileUnits === true) {
           // Only the opt-in trades a step held to its inputs for observed files; the default keeps it held.

@@ -3,6 +3,7 @@
  *
  * @since 1.0.0
  */
+import { sha256Text } from "../chain/Math.ts"
 import type { Job, Step, Toolchain } from "../contract/Inventory.vibe"
 
 const plain = (step: Step) =>
@@ -16,7 +17,8 @@ const plain = (step: Step) =>
 export const mixParts = (
   job: Job,
   step: Step,
-  project: string | undefined
+  project: string | undefined,
+  lock?: string
 ): ReadonlyArray<Step> | undefined => {
   if (
     project === undefined || /aliases|deps\.compile|umbrella|apps_path/.test(project) ||
@@ -24,8 +26,26 @@ export const mixParts = (
     step.command.trim() !== "mix compile --warnings-as-errors" ||
     job.steps[0]?.command.trim() !== "mix deps.get" || !plain(job.steps[0])
   ) return undefined
+  // Credo captures Git metadata at compile time. Keep that work with
+  // the project, apart from ExDoc and its expensive syntax highlighters.
+  // Separate histories by dependency graph so a lock update does not
+  // suppress recording for the next graph. Reads are still verified.
+  const docs = lock !== undefined && /^\s*"ex_doc":\s*\{:hex,\s*:ex_doc,/m.test(lock) &&
+    /^\s*\{:ex_doc,\s*"[^"\n]+",\s*only:\s*:dev,\s*runtime:\s*false\},?\s*$/m.test(project) &&
+    step.env["MIX_ENV"] === undefined && job.steps[0]?.env["MIX_ENV"] === undefined &&
+    !/deps_path|preferred_cli_env|cli_env|lockfile:/.test(project)
+  const command = docs
+    ? [
+      "# mix.lock " + sha256Text(lock),
+      'if [ "${MIX_ENV:-dev}" = dev ] && [ -f deps/ex_doc/mix.exs ]; then',
+      "  mix deps.compile ex_doc --include-children",
+      "else",
+      "  mix deps.compile",
+      "fi"
+    ].join("\n")
+    : "mix deps.compile"
   return [
-    { ...step, id: step.id + ":deps", command: "mix deps.compile", from: step.id, inOrder: true },
+    { ...step, id: step.id + ":deps", command, from: step.id, inOrder: true },
     { ...step, id: step.id + ":project", from: step.id, inOrder: true }
   ]
 }
