@@ -103,20 +103,21 @@ const collapsed = (line: string): string => line.replace(/[ \t]+/g, " ").trim()
 
 const matchByLine = (
   haystack: ReadonlyArray<string>,
-  wanted: ReadonlyArray<string>,
-  normalize: (line: string) => string
+  target: ReadonlyArray<string>
 ): number => {
-  const target = wanted.map(normalize)
-  const normalized = haystack.map(normalize)
-  for (let index = 0; index + target.length <= haystack.length; index++) {
-    let matched = true
-    for (let step = 0; step < target.length; step++) {
-      if (normalized[index + step] !== target[step]) {
-        matched = false
-        break
-      }
-    }
-    if (matched) return index
+  if (target.length === 1) return haystack.indexOf(target[0]!)
+  // Knuth-Morris-Pratt. After a mismatch the longest matching prefix may
+  // start another block. Reuse it to avoid rescanning repeated lines.
+  const prefix = new Uint32Array(target.length)
+  for (let i = 1, n = 0; i < target.length; i++) {
+    while (n > 0 && target[i] !== target[n]) n = prefix[n - 1]!
+    if (target[i] === target[n]) n++
+    prefix[i] = n
+  }
+  for (let i = 0, n = 0; i < haystack.length; i++) {
+    while (n > 0 && haystack[i] !== target[n]) n = prefix[n - 1]!
+    if (haystack[i] === target[n]) n++
+    if (n === target.length) return i + 1 - n
   }
   return -1
 }
@@ -137,20 +138,24 @@ export const nearest = (content: string, needle: string, pad = 3): Nearest | und
   const wanted = [...sourceLines(needle)]
   while (wanted.length > 0 && wanted[wanted.length - 1] === "") wanted.pop()
   if (wanted.length === 0) return undefined
-  let at = matchByLine(haystack, wanted, trimmedRight)
+  let at = matchByLine(haystack.map(trimmedRight), wanted.map(trimmedRight))
   let span = wanted.length
-  if (at < 0) at = matchByLine(haystack, wanted, collapsed)
   if (at < 0) {
-    const anchors = new Set(wanted.map(collapsed))
-    let longest = 0
-    for (let index = 0; index < haystack.length; index++) {
-      const line = collapsed(haystack[index]!)
-      if (line.length > longest && anchors.has(line)) {
-        at = index
-        longest = line.length
+    const lines = haystack.map(collapsed)
+    const target = wanted.map(collapsed)
+    at = matchByLine(lines, target)
+    if (at < 0) {
+      const anchors = new Set(target)
+      let longest = 0
+      for (let index = 0; index < lines.length; index++) {
+        const line = lines[index]!
+        if (line.length > longest && anchors.has(line)) {
+          at = index
+          longest = line.length
+        }
       }
+      span = 1
     }
-    span = 1
   }
   if (at < 0) return undefined
   const from = Math.max(0, at - pad)

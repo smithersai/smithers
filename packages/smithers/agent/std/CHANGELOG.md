@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Edit diagnostics reuse normalized lines and avoid rescanning repeated prefixes when the requested block is missing.
+
 - `edit` with `replaceAll` now handles large match counts without exceeding the JavaScript argument limit.
 
 - A refused line edit reports mismatched line counts when no unique exact range exists for `expect`.
