@@ -163,6 +163,9 @@ export const adapterProfiles = (entries) => {
     {
       name: "bun",
       dependencies: {
+        // Workspace aliases bypass the CLI's built vendor adapters. Only a packed
+        // install loads the ones its Bun control layer ships.
+        "@smthrs/cli": firstParty,
         "@smthrs/platform-bun": firstParty,
         "@smthrs/platform-node": firstParty,
         "@effect/platform-bun": effect,
@@ -573,6 +576,13 @@ export const runCliMcpConsumer = async (manager, registryUrl, cliVersion, { env 
   }
 }
 
+/** Exit 0 alone does not prove the Bun probe reached and closed the packed control layer. */
+export const assertBunControlClosed = (output) =>
+  assert.ok(
+    output.includes("Bun control layer closed"),
+    "bun: the probe exited before closing the packed Bun control layer\n" + output
+  )
+
 export const runConsumerProfile = async (profile, manager, registryUrl, { runtime = false } = {}) => {
   const consumer = await mkdtemp(join(tmpdir(), "smithers-k-consumer-" + manager + "-" + profile.name + "-"))
   try {
@@ -637,7 +647,10 @@ export const runConsumerProfile = async (profile, manager, registryUrl, { runtim
           }
         })
       }
-      if (probe === "bun" || profile.bun === true) await successful("bun", ["dependency-adapters.mjs", probe], consumer)
+      if (probe === "bun" || profile.bun === true) {
+        const { output } = await successful("bun", ["dependency-adapters.mjs", probe], consumer)
+        if (probe === "bun") assertBunControlClosed(output)
+      }
     }
     console.log(
       "consumer ok " + manager + " " + profile.name + ": " + tree.count + " packages; one Effect, " +

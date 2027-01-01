@@ -59,6 +59,20 @@ if (profile === "bun") {
     return yield* fs.readFileString("bun-smoke.txt")
   }).pipe(Effect.provide(BunFileSystem.layer)))
   assert.equal(value, "selected Bun host")
+  // Node runs this probe too, but only Bun can load the control layer's adapters.
+  if (process.versions.bun !== undefined) {
+    const root = resolve("bun-control")
+    mkdirSync(root)
+    // The empty root has no workspace helper, and none may be inherited.
+    process.env.SMITHERS_WORKSPACE_JJ_EXPORT_BINARY = join(root, "missing-helper")
+    const resolved = import.meta.resolve("@smthrs/cli/BunControl")
+    assert.ok(resolved.endsWith("/dist/esm/BunControl.js"), "BunControl must resolve to packed ESM: " + resolved)
+    const BunControl = await import("@smthrs/cli/BunControl")
+    process.chdir(root)
+    await Effect.runPromise(Effect.scoped(Layer.build(BunControl.layerControl({ root }))))
+    // release-consumers.mjs requires this line from the Bun run.
+    console.log("Bun control layer closed")
+  }
 }
 if (profile === "migrate-scan" || profile === "migrate-apply") {
   const Inventory = await import("@smthrs/migrate/Inventory")

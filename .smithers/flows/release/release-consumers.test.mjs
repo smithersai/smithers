@@ -14,6 +14,7 @@ import {
 import {
   adapterProfiles,
   databaseProfiles,
+  assertBunControlClosed,
   assertConsumerTree,
   candidateVersion,
   consumerCacheFlags,
@@ -287,6 +288,16 @@ test("profiles selecting the native Node host require its relocated runtime and 
   const scan = profiles.find((profile) => profile.name === "migrate-scan")
   assert.ok(scan.absent.includes("@smthrs/flows"))
   assert.ok(scan.absent.includes("@effect/sql-sqlite-node"))
+})
+
+test("the Bun profile installs the packed CLI and requires its control layer to close", () => {
+  const bun = adapterProfiles([{ version: "9.8.7" }]).find((profile) => profile.name === "bun")
+  assert.equal(bun.dependencies["@smthrs/cli"], "9.8.7")
+  const finished = "adapter and native Effect identity ok: bun\n"
+  // An early exit prints nothing. A skipped layer still prints the final line.
+  assert.throws(() => assertBunControlClosed(""), /before closing the packed Bun control layer/)
+  assert.throws(() => assertBunControlClosed(finished), /before closing the packed Bun control layer/)
+  assertBunControlClosed("Bun control layer closed\n" + finished)
 })
 
 test("a profile moved onto another Effect moves the application's Effect packages and nothing else", () => {
