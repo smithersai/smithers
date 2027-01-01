@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- Check `ReplayReport.differentTargetCounts` in `smithers-ci` to find
+  revisions where the baseline and normal runs covered different numbers
+  of targets. Cache hits count toward the total. A mismatch on any
+  revision withholds the speedup comparison.
 - [Follow a repository with the local CI factory](packages/ci/docs/concepts/heads.md)
   using `Factory.open` from `smithers-ci`. Use `verify` to request a proof for a
   revision and `verify --cold` when reuse would invalidate the result.

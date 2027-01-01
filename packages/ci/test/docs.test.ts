@@ -636,6 +636,26 @@ describe("onboarding prompt schema contract", () => {
     commits: Array.from({ length: 10 }, (_, index) => makeCommit(index))
   })
 
+  it("counts cache hits and rejects offsetting target differences across revisions", () => {
+    const report = pilotLikeReport()
+    const first = report.commits[0]!
+    first.normal.counts.ran = 7
+    first.normal.counts.hit = 1
+    const matched = decodeReport(report)
+    expect(ReplayReport.differentTargetCounts(matched.commits[0]!)).toBe(false)
+    expect(ReplayReport.comparisonOf(matched)?.commits).toBe(10)
+
+    // The aggregate is still 80 on each side, but two commits did different work.
+    report.commits[1]!.normal.counts.ran = 7
+    report.commits[2]!.normal.counts.ran = 9
+    const offset = decodeReport(report)
+    expect(offset.commits.filter(ReplayReport.differentTargetCounts).map((pair) => pair.commit)).toEqual([
+      report.commits[1]!.commit,
+      report.commits[2]!.commit
+    ])
+    expect(ReplayReport.comparisonOf(offset)).toBeNull()
+  })
+
   it("keeps comparison eligible when counts are zero and exclusion lists are empty", () => {
     const valid = decodeReport(pilotLikeReport())
     const comparison = ReplayReport.comparisonOf(valid)
