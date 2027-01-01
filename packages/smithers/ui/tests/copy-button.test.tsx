@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // CopyButton under happy-dom: the host's `onCopy` decides, and the button says what happened. Snippet's copy button
 // takes a name of its own (`copyLabel`).
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { act, Activity, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { CopyButton, Snippet } from "../src/index";
@@ -11,6 +11,10 @@ let container: HTMLElement | undefined;
 let root: Root | undefined;
 
 afterEach(async () => {
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
   if (root) {
     const mounted = root;
     await act(async () => mounted.unmount());
@@ -30,10 +34,17 @@ async function render(element: ReactElement): Promise<void> {
 
 const button = () => container!.querySelector("button")!;
 const click = () => act(async () => void button().dispatchEvent(new MouseEvent("click", { bubbles: true })));
-const settle = (ms = 0) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
+
+async function advanceTimersByTime(ms: number): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
 
 describe("CopyButton", () => {
   test("an earlier copied-label timer cannot unlock a pending copy", async () => {
+    jest.useFakeTimers();
     let calls = 0;
     let release = () => {};
     await render(<CopyButton copiedDurationMs={40} onCopy={() => {
@@ -43,17 +54,18 @@ describe("CopyButton", () => {
     await click();
     expect(button().textContent).toBe("Copied");
     await click();
-    await settle(80);
+    await advanceTimersByTime(80);
     expect(button().getAttribute("data-copying")).toBe("true");
     await click();
     expect(calls).toBe(2);
     await act(async () => release());
     expect(button().textContent).toBe("Copied");
-    await settle(80);
+    await advanceTimersByTime(80);
     expect(button().textContent).toBe("Copy");
   });
 
   test("says Copied once the host copied, then its label again", async () => {
+    jest.useFakeTimers();
     let copies = 0;
     await render(
       <CopyButton onCopy={() => void copies++} copiedDurationMs={20}>
@@ -66,7 +78,14 @@ describe("CopyButton", () => {
     expect(copies).toBe(1);
     expect(button().textContent).toBe("Copied");
     expect(button().getAttribute("data-copied")).toBe("true");
-    await settle(40);
+    await advanceTimersByTime(19);
+    expect(button().textContent).toBe("Copied");
+    expect(button().getAttribute("data-copied")).toBe("true");
+    await advanceTimersByTime(1);
+    expect(button().textContent).toBe("Copy path");
+    expect(button().getAttribute("data-copied")).toBe("false");
+    expect(copies).toBe(1);
+    await advanceTimersByTime(20);
     expect(button().textContent).toBe("Copy path");
   });
 
