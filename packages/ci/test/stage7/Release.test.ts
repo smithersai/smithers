@@ -238,7 +238,8 @@ describe("P39 release: the packed artifact and its npm README", () => {
       "project.json"
     )
     const terminal = record(record(project["install"], "install")["terminal"], "terminal")
-    expect(npmReadme).toContain(`walkthrough tested on ${String(terminal["node"])}`)
+    const nodeVersion = String(terminal["node"]).replace(/^Node\.js\s+/, "")
+    expect(npmReadme).toContain(`walkthrough tested on Node.js ${nodeVersion}`)
 
     // npm shows the README without the repository: every link is absolute, an anchor of this page, or a file the
     // tarball ships.

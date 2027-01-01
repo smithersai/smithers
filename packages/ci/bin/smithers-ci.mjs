@@ -532,8 +532,24 @@ const stdio = () => ({
 })
 
 const runFactoryCommand = async (args, environment) => {
-  const { runFactory } = await loadCommand("FactoryCli.ts", "FactoryCli.js")
   const version = readPackageManifest(packageJsonUrl)?.version ?? "0.0.0"
+  if (canUseBundle({ checkout, environment })) {
+    const { resolveHooks } = await import(bundleOrigin.href)
+    const hooks = Module.registerHooks(resolveHooks(bundle.href))
+    let mod
+    try {
+      mod = await import(bundle.href).catch((cause) => {
+        if (!isBundleMissingError(cause, bundle.href)) throw cause
+        return undefined
+      })
+      if (typeof mod?.runBundledFactory === "function") {
+        return await mod.runBundledFactory(args, process.cwd(), environment, stdio(), version)
+      }
+    } finally {
+      hooks.deregister()
+    }
+  }
+  const { runFactory } = await loadCommand("FactoryCli.ts", "FactoryCli.js")
   return await runFactory(args, process.cwd(), environment, stdio(), version)
 }
 

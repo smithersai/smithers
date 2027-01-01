@@ -278,6 +278,10 @@ const dispatcher = (entry) => [
   `  ])`,
   `  return await main(args, cwd, environment, listenTo(process))`,
   `}`,
+  `export const runBundledFactory = async (args, cwd, environment, io, version) => {`,
+  `  const { runFactory } = await import("${entry("cli/FactoryCli.ts")}")`,
+  `  return await runFactory(args, cwd, environment, io, version)`,
+  `}`,
   ""
 ].join("\n")
 
