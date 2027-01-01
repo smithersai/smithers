@@ -365,7 +365,7 @@ describe("Smithers Agent", () => {
     for (const [id, expected] of [
       ["start", "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --plugin workspace --approve ask"],
       ["add", "npm i @smthrs/agent@1.0.0-rc.31 effect@4.1.1"]
-    ]) {
+    ] as const) {
       expect(page).toContain(`<code id="${id}">${expected}</code>`)
       expect(text).toContain(expected)
     }
@@ -402,6 +402,54 @@ describe("Smithers Agent", () => {
     }
     expect(page).toContain('href="/guides/coding-agent/"')
     expect(page).toContain('href="/guides/change-record/"')
+  })
+
+  test("offers the pinned local check demo beside the CSV walkthrough with identical commands", async () => {
+    const get = async (path: string) => (await run(new Request("https://agent.smithers.sh" + path), OFF)).response.text()
+    const [page, text, css] = await Promise.all([get("/"), get("/llms.txt"), get("/agent.css")])
+    const commit = "cd0e0ffe4fa71dac1442037c2e5d7d1c4965e00a"
+    const file = "packages/smithers/agent/examples/41-check-evidence.ts"
+    const raw = `https://raw.githubusercontent.com/smithersai/smithers/${commit}/${file}`
+    const source = `https://github.com/smithersai/smithers/blob/${commit}/${file}`
+    const snippet = [
+      'dir="$(mktemp -d)" &&',
+      'cd "$dir" &&',
+      `curl -fsSL ${raw} -o check.mts &&`,
+      "npm install --prefix . --ignore-scripts --no-audit --no-fund --save-exact @smthrs/agent@1.0.0-rc.31 @smthrs/platform-node@1.0.0-rc.31 @smthrs/flow@1.0.0-rc.31 effect@4.1.1 &&",
+      "node check.mts --demo"
+    ].join("\n")
+    // Each step waits for the one before, in the new folder. Nothing pipes into a shell, uses sudo or installs globally.
+    for (const line of snippet.split("\n").slice(0, -1)) expect(line).toEndWith(" &&")
+    expect(snippet).not.toMatch(/\||;|sudo|\s-g\b|--global/)
+    // Only the markup escapes ampersands. Copying reads the decoded text, the same commands llms.txt lists.
+    expect(page).toContain(`<code id="evidence">${snippet.replace(/&/g, "&amp;")}</code>`)
+    expect(page).not.toContain("&&")
+    expect(text).toContain("\n" + snippet + "\n")
+    expect(page).toContain('aria-describedby="evidenceStatus" data-target="evidence"')
+    expect(page).toContain('<p id="evidenceStatus" role="status"></p>')
+    expect(page).toMatch(/Download the tests<\/a>[\s\S]*?<\/details>\s*<details class="walkthrough">\s*<summary>Run real checks on your machine<\/summary>/)
+    expect(page).toContain(`<a href="${source}">41-check-evidence.ts at commit cd0e0ff</a>`)
+    expect(text).toContain(`[41-check-evidence.ts at commit cd0e0ff](${source})`)
+    for (const copy of [page, text]) expect(copy.match(/https:\/\/raw\.githubusercontent\.com\S*/g)).toEqual([raw])
+    // One set of constants writes both explanations. Without markup they read the same, commands included.
+    const plain = (copy: string) => {
+      const start = copy.lastIndexOf("Run real checks on your machine")
+      const end = copy.indexOf("</details>", start)
+      return copy.slice(start, end < 0 ? undefined : end).replace(/<[^>]+>/g, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim()
+    }
+    const demo = plain(text)
+    expect(plain(page)).toBe(demo)
+    // The explanation marks where the browser replay ends and what the real run touches.
+    for (const fact of [
+      "replays preset edits in the browser", "runs real checks", "no network, model or keys",
+      "only that file as check.mts", "no install scripts", "POSIX shell", "Node 26.15.1", "temporary folder"
+    ]) expect(demo).toContain(fact)
+    expect(demo).not.toMatch(/;|: /)
+    // The copy script wraps each token in a span. Here the spans themselves wrap, so the pinned URL fits
+    // any width without counting tokens. scripts/agent-browser.mjs checks the rendering.
+    expect(css).toContain(".walkthrough .cmd code span{white-space:pre-wrap;overflow-wrap:anywhere}")
+    expect(css).not.toContain("#evidence span")
   })
 
   test("serves only the product paths on the configured agent host", async () => {

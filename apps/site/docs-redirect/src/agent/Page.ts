@@ -9,6 +9,23 @@ const record = "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --recor
 const setup = repo + "/blob/main/packages/smithers/docs/terminal-install.md"
 const task = "Run node --test repair.test.mjs. Fix only parse so empty fields and doubled quotes work. Rerun the tests and show the diff."
 const library = "npm i @smthrs/agent@1.0.0-rc.31 effect@4.1.1"
+// A local check demo, reviewed at one full commit and installed at the exact tested versions.
+const pinned = "cd0e0ffe4fa71dac1442037c2e5d7d1c4965e00a"
+const demoFile = "packages/smithers/agent/examples/41-check-evidence.ts"
+const demoSource = `${repo}/blob/${pinned}/${demoFile}`
+const demoRun = [
+  'dir="$(mktemp -d)" &&',
+  'cd "$dir" &&',
+  `curl -fsSL https://raw.githubusercontent.com/smithersai/smithers/${pinned}/${demoFile} -o check.mts &&`,
+  "npm install --prefix . --ignore-scripts --no-audit --no-fund --save-exact @smthrs/agent@1.0.0-rc.31 @smthrs/platform-node@1.0.0-rc.31 @smthrs/flow@1.0.0-rc.31 effect@4.1.1 &&",
+  "node check.mts --demo"
+].join("\n")
+// One explanation serves the page and llms.txt. It separates the browser replay from the real run.
+const demoLabel = `41-check-evidence.ts at commit ${pinned.slice(0, 7)}`
+const demoScope = "The CSV example replays preset edits in the browser. This demo runs real checks with the Smithers engine in Node. After setup it needs no network, model or keys."
+const demoSetup = "The commands create a private temporary folder and leave you in it. They download only that file as check.mts, then install four packages at exact versions, with their dependencies and no install scripts. Use a POSIX shell on macOS or Linux. Tested with Node 26.15.1."
+const demoResult = "The demo checks two JSON files, restarts and reuses both results, then edits one file and reruns only that check. Finally it writes invalid JSON on purpose, which blocks verification. It prints exact paths and a rerun command that works from the same folder. Generated JSON, SQLite state, check.mts and node_modules stay in the temporary folder. Delete it when you finish."
+const markup = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 const icon = (paths: string) =>
   `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
@@ -114,6 +131,14 @@ export const html = `<!doctype html>
     <p>The first patch keeps an empty field in place. Adding a test for doubled quotes changes the suite, so the old pass becomes stale. The header check depends only on column names and can be reused.</p>
     <p><a href="/import.test.mjs" download="import.test.mjs">Download the tests</a> and run <code>node --test import.test.mjs</code>. Set <code>REVISION=0</code> or <code>REVISION=1</code> to reproduce the earlier failures.</p>
   </details>
+  <details class="walkthrough">
+    <summary>Run real checks on your machine</summary>
+    <p>${demoScope}</p>
+    <p>Review <a href="${demoSource}">${demoLabel}</a> first. ${demoSetup}</p>
+    ${command("evidence", markup(demoRun), "demo commands", "evidenceStatus")}
+    <p id="evidenceStatus" role="status"></p>
+    <p>${demoResult}</p>
+  </details>
   <section id="guide" class="guide">
     <div class="practice">
       <h2>Try the repair locally.</h2>
@@ -169,4 +194,10 @@ ${library}
 - [Terminal reference](${repo}/tree/main/apps/tui)
 - [Offline example](https://agent.smithers.sh/quickstart/)
 - [CSV tests](https://agent.smithers.sh/import.test.mjs) Run node --test import.test.mjs. Set REVISION=0 or REVISION=1 to see the earlier failures.
+
+Run real checks on your machine
+${demoScope}
+Review [${demoLabel}](${demoSource}) first. ${demoSetup}
+${demoRun}
+${demoResult}
 `

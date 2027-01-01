@@ -30,7 +30,9 @@ try {
     return source
   }
   await checked("")
-  await checked("llms.txt")
+  // The demo commands exactly as llms.txt lists them, line breaks included.
+  const [demoRun] = (await checked("llms.txt")).match(/^dir=[\s\S]*?--demo$/m)
+  assert.match(demoRun, /&&\n/)
   const practice = await checked("repair.test.mjs")
   const source = await checked("import.test.mjs")
   for (const [width, height, colorScheme] of [[1366, 900, "light"], [390, 850, "dark"], [320, 740, "light"], [900, 900, "dark"]]) {
@@ -104,7 +106,18 @@ try {
     assert.equal(await page.isVisible("#terminalPanel"), true)
     await page.click("#theme")
     assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), colorScheme)
-    await page.click(".walkthrough summary")
+    await page.click('.walkthrough:has([download="import.test.mjs"]) summary')
+    await page.click(".walkthrough:has(#evidence) summary")
+    // With both sections open, the demo keeps its line breaks, fits its box and copies exactly what llms.txt lists.
+    assert.equal(await page.locator("#evidence").innerText(), demoRun)
+    assert.ok(await page.locator("#evidence").evaluate(code => {
+      const edge = code.getBoundingClientRect().right + 1
+      return Array.from(code.children).every(token => Array.from(token.getClientRects()).every(rect => rect.right <= edge))
+        && document.documentElement.scrollWidth <= innerWidth
+    }))
+    await page.click('[data-target="evidence"]')
+    await page.waitForSelector('[data-target="evidence"][data-copied]')
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), demoRun)
     for (const name of ["repair.test.mjs", "import.test.mjs"]) {
       const file = page.waitForEvent("download")
       await page.click('[download="' + name + '"]')

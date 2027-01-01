@@ -107,6 +107,12 @@ ins,del{text-decoration:none}
 .walkthrough summary{cursor:pointer;min-height:44px;font-weight:530;font-size:15px;padding:10px 0}
 .walkthrough p{max-width:680px;margin:12px 0;color:var(--muted)}
 .walkthrough code{font-size:.9em;overflow-wrap:anywhere}
+.walkthrough+.walkthrough{margin-top:-16px}
+.walkthrough .cmd{max-width:680px;align-items:flex-start}
+.walkthrough .cmd code{min-width:0;padding:10px 0;font-size:min(13px,3.4vw);line-height:1.7;white-space:pre-wrap;text-wrap:wrap}
+.walkthrough .cmd code span{white-space:pre-wrap;overflow-wrap:anywhere}
+#evidenceStatus{font-size:13px;color:var(--pass)}
+#evidenceStatus:empty{margin:0}
 .guide{border-top:1px solid var(--line);display:grid;grid-template-columns:1.03fr 1fr;gap:6%;padding:64px 0}
 #previewHint:not(.sr){font-size:12px;line-height:1.45;color:var(--muted);margin-bottom:10px}
 .starter{margin-top:22px;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;border-radius:6px;background:var(--ink);color:var(--surface);text-decoration:none;font-size:14px;font-weight:600}
