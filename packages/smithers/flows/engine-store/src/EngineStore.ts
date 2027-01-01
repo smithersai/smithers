@@ -523,8 +523,16 @@ type Instance = FlowRuntime.FlowInstance["Service"]
 type PlanProvenance = { readonly lineageId: string; readonly sourceRevision: string | undefined }
 /** A plan row this run already holds: its provenance and what it says. */
 type RecordedPlan = { readonly provenance: PlanProvenance; readonly payload: Readonly<Record<string, unknown>> }
-/** The producer whose row fills a plan slot, and its plan unless this run may not resume under that row. */
-type PlanSlot = { readonly producer: string; readonly plan: RecordedPlan | undefined }
+/**
+ * The producer whose row fills a plan slot, its plan unless this run may not resume under that row, and the later
+ * pages the journal held before this walk, by source id. `complete` says it held every one.
+ */
+type PlanSlot = {
+  readonly producer: string
+  readonly plan: RecordedPlan | undefined
+  readonly complete: boolean
+  readonly continuations: ReadonlyMap<string, RecordedPlan["payload"]>
+}
 /** What a node record is written under: the producer that names it and its provenance. */
 type NodeScope = PlanProvenance & { readonly sourceId: string }
 
@@ -669,12 +677,6 @@ const openStore = Effect.fnUntraced(function*(options: Options) {
     runStore,
     forkFacts: new WeakMap<Instance, ForkFacts>(),
     recordedPlans: new WeakMap<Instance, Map<string, Effect.Effect<PlanSlot | undefined>>>(),
-    /*
-     * Plans a resume found recorded by an earlier build: the same plan, read
-     * from other declaration sites. The first build's pages stand whole, so
-     * the rebuilt pages, whose sites and layout may differ, are not appended.
-     */
-    recordedByEarlierBuild: new WeakMap<Instance, Set<string>>(),
     stepBoundary,
     workspaceSandbox,
     stepSandbox,
@@ -832,9 +834,39 @@ const findRecordedPlan = (store: Store, instance: Instance, slot: string) =>
     if (recorded === undefined) return undefined
     return {
       producer: recorded.sourceId.slice(0, -slot.length - 1),
-      plan: inheritedPlan(instance, origins, recorded)
+      plan: inheritedPlan(instance, origins, recorded),
+      ...(yield* findContinuations(store, instance, recorded))
     }
   })
+
+/**
+ * The later pages the run holds of the plan `first` opens. Only a resume that
+ * meets a plan of several pages reads the journal for them.
+ */
+const findContinuations = Effect.fnUntraced(function*(store: Store, instance: Instance, first: JournalEvent.Entry) {
+  const continuations = new Map<string, RecordedPlan["payload"]>()
+  const pages = (first.payload as Readonly<Record<string, unknown>> | null)?.["pages"]
+  // A record that counts no pages is a whole plan in one row.
+  const expected = typeof pages === "number" ? pages - 1 : 0
+  const plan = planOf(first.sourceId)
+  let after: JournalEvent.Seq = first.seq
+  while (continuations.size < expected) {
+    const page = yield* store.journal.entries({
+      runId: instance.executionId as JournalEvent.RunId,
+      eventTypes: ["flows.engine.subgraph-appended"],
+      limit: 256,
+      after
+    }).pipe(Effect.orDie)
+    for (const entry of page.entries) {
+      if (entry.sourceSeq === 0 && planOf(entry.sourceId) === plan) {
+        continuations.set(entry.sourceId, entry.payload as RecordedPlan["payload"])
+      }
+    }
+    if (!page.hasMore) break
+    after = page.entries[page.entries.length - 1]!.seq
+  }
+  return { complete: continuations.size >= expected, continuations }
+})
 
 /**
  * A recorded plan row this run may resume under: its own lineage's, or one
@@ -889,11 +921,49 @@ const planProvenance = Effect.fnUntraced(function*(
   return { ...current, ...provenance, sourceId: held.producer }
 })
 
+/** Refuses a resume whose rebuilt plan is not the one the journal holds, or cannot finish it. */
+const planChanged = (record: FlowRuntime.PlanRecorded | FlowRuntime.SubgraphAppended) =>
+  Effect.fail(
+    new Interpreter.InterpreterError({
+      code: "plan_changed",
+      flow: record.flow,
+      node: "root",
+      message: "The rebuilt plan differs from the recorded plan; start a new execution"
+    })
+  )
+
+/**
+ * Whether the journal already holds `record`, a later page of its plan. A
+ * complete plan holds every page, whatever layout this build gives it. One a
+ * crash cut short is finished in the layout it was started in: each page it
+ * holds must match this build's, and precede every page it lacks, so nothing
+ * is appended to pages it does not continue.
+ */
+const holdsPage = Effect.fnUntraced(function*(
+  store: Store,
+  instance: Instance,
+  record: FlowRuntime.SubgraphAppended,
+  scope: NodeScope
+) {
+  const plan = planOf(record.sourceId)
+  const held = yield* recordedPlan(store, instance, `${plan}/0`)
+  if (held === undefined) return false
+  if (held.complete) return true
+  const page = held.continuations.get(`${held.producer}/${record.sourceId}`)
+  const continues = page === undefined
+    ? Number(record.sourceId.slice(plan.length + 1)) > held.continuations.size
+    : NodeJournal.samePage(page, nodeEntry(store, instance, record, scope).payload as RecordedPlan["payload"])
+  if (!continues) return yield* planChanged(record)
+  return page !== undefined
+})
+
 /*
  * The journal refused a plan record because its slot holds other bytes.
  * Only the plan's identity decides what that means (NodeJournal.planIdentity):
  * the same plan from a build whose declarations moved resumes under the
- * row already written, and anything else is a changed plan.
+ * row already written, and anything else is a changed plan. A plan whose
+ * pages are not all recorded must also keep its layout, or the pages it
+ * lacks could not continue the ones it holds.
  */
 const rebuiltPlan = (
   store: Store,
@@ -902,22 +972,13 @@ const rebuiltPlan = (
   rebuilt: Readonly<Record<string, unknown>>
 ) => {
   return Effect.flatMap(recordedPlan(store, instance, record.sourceId), (held) => {
-    if (held?.plan === undefined || !NodeJournal.samePlan(held.plan.payload, rebuilt)) {
-      return Effect.fail(
-        new Interpreter.InterpreterError({
-          code: "plan_changed",
-          flow: record.flow,
-          node: "root",
-          message: "The rebuilt plan differs from the recorded plan; start a new execution"
-        })
-      )
+    if (
+      held?.plan === undefined ||
+      !NodeJournal.samePlan(held.plan.payload, rebuilt) ||
+      !(held.complete || NodeJournal.samePage(held.plan.payload, rebuilt))
+    ) {
+      return planChanged(record)
     }
-    let plans = store.recordedByEarlierBuild.get(instance)
-    if (plans === undefined) {
-      plans = new Set()
-      store.recordedByEarlierBuild.set(instance, plans)
-    }
-    plans.add(planOf(record.sourceId))
     return Effect.logDebug("engine-store: resuming under a plan an earlier build recorded", {
       runId: instance.executionId,
       flow: record.flow,
@@ -1126,7 +1187,8 @@ const persistAction = (
  *
  * A plan record is the exception to byte equality: a resume compares it
  * by identity, without declaration sites or page layout, so a rebuilt
- * bundle resumes and a changed plan fails with `plan_changed`.
+ * bundle resumes and a changed plan fails with `plan_changed`. A plan a
+ * crash left without some of its pages resumes only in its own layout.
  *
  * On the durable, owner-fenced channel, like every other engine record:
  * a writer that lost the run self-interrupts rather than narrating a
@@ -1135,12 +1197,6 @@ const persistAction = (
 const recordNode = (store: Store, input: FlowRuntime.NodeRecord, flush: boolean) => {
   const record = observation(store, input)
   return Effect.flatMap(FlowRuntime.FlowInstance, (parent) => {
-    if (
-      record._tag === "SubgraphAppended" &&
-      store.recordedByEarlierBuild.get(parent)?.has(planOf(record.sourceId))
-    ) {
-      return Effect.void
-    }
     // The walk's first record reads the round's seed, so the journal knows
     // the run's entries before the records a resumed walk re-emits arrive.
     return seedOf(store, parent).pipe(
@@ -1150,7 +1206,14 @@ const recordNode = (store: Store, input: FlowRuntime.NodeRecord, flush: boolean)
           ? guardRetryPlan(store, parent, record, nodeEntry(store, parent, record, provenance).payload)
           : Effect.void
       ),
-      Effect.flatMap((provenance) => emitNode(store, parent, record, provenance, flush))
+      Effect.flatMap((provenance) =>
+        Effect.flatMap(
+          record._tag === "SubgraphAppended"
+            ? holdsPage(store, parent, record, provenance)
+            : Effect.succeed(false),
+          (held) => held ? Effect.void : emitNode(store, parent, record, provenance, flush)
+        )
+      )
     )
   })
 }
@@ -1196,14 +1259,22 @@ const emitNode = (
     : deferred(entry, store.owner)
   return write.pipe(
     Effect.tap(() =>
-      Effect.sync(() => {
-        if (record._tag === "PlanRecorded") {
+      record._tag === "PlanRecorded"
+        ? Effect.map(recordedPlan(store, parent, record.sourceId), (held) => {
+          // A first write replaces the cached absence. A row the journal
+          // already held keeps the pages the lookup found after it.
+          if (held !== undefined) return
           store.recordedPlans.get(parent)?.set(
             record.sourceId,
-            Effect.succeed({ producer: provenance.sourceId, plan: { provenance, payload } })
+            Effect.succeed({
+              producer: provenance.sourceId,
+              plan: { provenance, payload },
+              complete: false,
+              continuations: new Map<string, RecordedPlan["payload"]>()
+            })
           )
-        }
-      })
+        })
+        : Effect.void
     ),
     Effect.catch((error) =>
       error.code === "fence_lost" ?

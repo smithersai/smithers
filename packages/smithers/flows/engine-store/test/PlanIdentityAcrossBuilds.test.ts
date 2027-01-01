@@ -12,7 +12,12 @@
  * identified by its source with those names erased, so a rebuilt minified
  * bundle resumes too, while a real edit to a callback is refused.
  *
- * Every case parks a run on a durable deferred, reopens the store with a new
+ * A plan too large for one journal row is recorded page by page, so a crash
+ * can leave it without its last pages. The `cut` cases stop the first build
+ * there, before any step runs: a resume finishes the plan in the layout it was
+ * started in, or is refused before it dispatches.
+ *
+ * Every other case parks a run on a durable deferred, reopens the store with a new
  * engine, and resumes it. The moved cases resume it on another host, whose
  * journal source differs from the one that recorded the plan. The storage
  * matrix runs the file once on SQLite and once on PostgreSQL.
@@ -71,6 +76,19 @@ const Restructured = Flow.make("plan-sites/answer", {
   body: () => Ask.call({}).pipe(addOne)
 })
 
+const keep = Node.map(Node.capture({}, (value: number) => value))
+
+/** The same answer through enough steps that its plan takes several journal pages. */
+const Wide = Flow.make("plan-sites/answer", {
+  payload: {},
+  success: Schema.Number,
+  body: () => {
+    let node = Ask.call({}).pipe(then, addOne)
+    for (let step = 0; step < 200; step++) node = keep(node)
+    return node
+  }
+})
+
 const jj = Layer.succeed(
   Jj.Jj,
   Jj.make({
@@ -93,7 +111,12 @@ const planRows = Effect.gen(function*() {
     .filter((entry) =>
       entry.eventType === "flows.engine.plan-recorded" || entry.eventType === "flows.engine.subgraph-appended"
     )
-    .map((entry) => ({ eventType: entry.eventType, payload: entry.payload, meta: entry.meta }))
+    .map((entry) => ({
+      eventType: entry.eventType,
+      sourceId: entry.sourceId,
+      payload: entry.payload,
+      meta: entry.meta
+    }))
 })
 
 const sites = (flow: Flow.Any) => Graph.nodes(Graph.build(flow, {})).map((node) => node.declaredAt)
@@ -106,6 +129,25 @@ const bundleSites = (event: JournalEvent.Input): JournalEvent.Input => {
   })
   return { ...event, payload }
 }
+
+/** Which page of a plan `event` records, if it records one. */
+const pageIndex = (event: JournalEvent.Input): number | undefined =>
+  event.eventType === "flows.engine.plan-recorded" || event.eventType === "flows.engine.subgraph-appended"
+    ? Number(String(event.sourceId).split("/").at(-1))
+    : undefined
+
+/** A page of a build whose page boundary falls one node earlier. */
+const shortened = (event: JournalEvent.Input): JournalEvent.Input => {
+  const payload = structuredClone(event.payload) as { graph: { nodes: Array<Record<string, unknown>> } }
+  payload.graph.nodes.pop()
+  return { ...event, payload }
+}
+
+/** A page written under a source that is not the plan's, which leaves the plan without it. */
+const elsewhere = (event: JournalEvent.Input): JournalEvent.Input => ({
+  ...event,
+  sourceId: `elsewhere/${String(event.sourceId)}` as JournalEvent.Input["sourceId"]
+})
 
 /** Other plans whose sources end like the walk's plan slot: a verifier's observation and a scheduler's plan. */
 const lookalikes = (event: JournalEvent.Input): ReadonlyArray<JournalEvent.Input> => {
@@ -132,6 +174,8 @@ const minify = async (options?: Parameters<typeof Minified.build>[0]): Promise<B
   (await Minified.build(options)) as unknown as Build
 
 const testFile: Build = { Answer, Ask, Double }
+
+const wide: Build = { ...testFile, Answer: Wide }
 
 /**
  * The minified builds: the fixture alone, the fixture beside unrelated code,
@@ -161,6 +205,12 @@ interface Scenario {
   readonly moved?: boolean
   /** The journal holds {@link lookalikes} ahead of the first build's plan record. */
   readonly lookalikes?: boolean
+  /** What the first build writes for each page of its plan, by index; `undefined` stops it before the write. */
+  readonly page?: (event: JournalEvent.Input, index: number) => JournalEvent.Input | undefined
+  /** How many plan rows the first build leaves, when it does not record every page. */
+  readonly rows?: number
+  /** The resume writes the pages the first build did not. */
+  readonly recovered?: boolean
   /** How the resume ends: it completes, or the rebuilt plan is refused. */
   readonly outcome: "completed" | "plan_changed"
 }
@@ -184,6 +234,51 @@ const scenarios: Record<string, Scenario> = {
     moved: true,
     lookalikes: true,
     outcome: "completed"
+  },
+  "repaged-complete": {
+    first: () => wide,
+    resumed: () => wide,
+    moved: true,
+    page: shortened,
+    outcome: "completed"
+  },
+  "cut-unchanged": {
+    first: () => wide,
+    resumed: () => wide,
+    moved: true,
+    page: (event, index) => index < 2 ? event : undefined,
+    rows: 2,
+    recovered: true,
+    outcome: "completed"
+  },
+  "cut-relocated": {
+    first: () => wide,
+    resumed: () => wide,
+    page: (event, index) => index < 1 ? bundleSites(event) : undefined,
+    rows: 1,
+    recovered: true,
+    outcome: "completed"
+  },
+  "cut-repaged-header": {
+    first: () => wide,
+    resumed: () => wide,
+    page: (event, index) => index < 1 ? shortened(event) : undefined,
+    rows: 1,
+    outcome: "plan_changed"
+  },
+  "cut-repaged-continuation": {
+    first: () => wide,
+    resumed: () => wide,
+    page: (event, index) => index === 0 ? event : index === 1 ? shortened(event) : undefined,
+    rows: 2,
+    outcome: "plan_changed"
+  },
+  "cut-gapped": {
+    first: () => wide,
+    resumed: () => wide,
+    page: (event, index) => index === 1 ? elsewhere(event) : index < 3 ? event : undefined,
+    rows: 3,
+    outcome: "plan_changed"
   },
   "moved-restructured": {
     first: () => testFile,
@@ -221,6 +316,15 @@ it.each(Object.keys(scenarios))(
                 )
                 : journal.emitDurable(event, owner)
           }
+          : first && scenario.page !== undefined
+          ? {
+            ...journal,
+            emitDurable: (event, owner) => {
+              const index = pageIndex(event)
+              const written = index === undefined ? event : scenario.page!(event, index)
+              return written === undefined ? Effect.interrupt : journal.emitDurable(written, owner)
+            }
+          }
           : journal
         const host = !first && scenario.moved === true ? "plan-sites-moved" : "plan-sites"
         const engine = yield* EngineStore.make({
@@ -228,7 +332,8 @@ it.each(Object.keys(scenarios))(
           journalSource: host,
           isAlive: () => Effect.succeed(false),
           // A host that cannot place its sources under a root records no sites.
-          declarationRoot: !first && scenario.unrooted === true ? "/no/such/root" : process.cwd()
+          declarationRoot: !first && scenario.unrooted === true ? "/no/such/root" : process.cwd(),
+          sourceRevision: scenario.page === undefined ? undefined : first ? "tree-1" : "tree-2"
         }).pipe(Effect.provideService(Journal.Journal, recording))
         const build = first ? scenario.first() : scenario.resumed()
         const flow = build.Answer
@@ -280,7 +385,13 @@ it.each(Object.keys(scenarios))(
     try {
       const parked = await runPromise(drive(true))
       expect(parked.status).toBe("suspended")
-      expect(parked.plan).toHaveLength(scenario.lookalikes === true ? 3 : 1)
+      const header = parked.plan[0]!.payload as { readonly nodes: number; readonly pages: number }
+      if (scenario.page === undefined) {
+        expect(parked.plan).toHaveLength(scenario.lookalikes === true ? 3 : 1)
+      } else {
+        expect(header.pages).toBeGreaterThan(2)
+        expect(parked.plan).toHaveLength(scenario.rows ?? header.pages)
+      }
       if (scenario.first() === testFile) {
         // The parked record carries its sites inside the content a resume compares.
         const recorded = parked.plan[0]!.payload as { graph: { nodes: Array<{ declaredAt?: unknown }> } }
@@ -304,7 +415,23 @@ it.each(Object.keys(scenarios))(
 
       const resumed = await runPromise(drive(false))
       // The first build's record stands, unrewritten, whatever happened next.
-      expect(resumed.plan).toEqual(parked.plan)
+      expect(resumed.plan.slice(0, parked.plan.length)).toEqual(parked.plan)
+      expect(resumed.plan).toHaveLength(scenario.recovered === true ? header.pages : parked.plan.length)
+      if (scenario.recovered === true) {
+        // Every page is there once, under the producer that began the plan.
+        const first = String(parked.plan[0]!.sourceId)
+        expect(resumed.plan.map((row) => String(row.sourceId))).toEqual(
+          resumed.plan.map((_, index) => first.replace(/0$/, String(index)))
+        )
+        // Together they hold the whole graph, and each names the tree its own writer read.
+        const graphs = resumed.plan.map((row) =>
+          (row.payload as { graph: { nodes: Array<{ id: string }>; sourceRevision: string } }).graph
+        )
+        expect(new Set(graphs.flatMap((graph) => graph.nodes.map((node) => node.id))).size).toBe(header.nodes)
+        expect(graphs.map((graph) => graph.sourceRevision)).toEqual(
+          graphs.map((_, index) => index < parked.plan.length ? "tree-1" : "tree-2")
+        )
+      }
       if (scenario.outcome === "plan_changed") {
         expect(resumed.status).toBe("failed")
         expect(dispatched).toEqual({ ask: asked, double: 0 })

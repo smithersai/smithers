@@ -4280,7 +4280,7 @@
         "internal/FileEnumeration.d.ts": "aabd15907b4e86bd2ca892fbd1103f1db8d61ad2cc48af55c01218b87802642b",
         "internal/HostReflection.d.ts": "95bc70b42ffc8eb79dd1970daa75885735b995a7d2c1ba00e6af28959466b1eb",
         "internal/JournalRecords.d.ts": "0563dcb089f5f7832cf0492e9477bbc58f182929a7a9e4b94e86897fc84c2bfe",
-        "internal/NodeJournal.d.ts": "bd77bea13d6d40f541aa5831aa4455a746dc0300fcb5b5b25fc40c5f0c37f730",
+        "internal/NodeJournal.d.ts": "c6bc16148b0fd3ffacb374a1d93e1d878e73a9b813509185aebcdd6304ca1597",
         "internal/Ordering.d.ts": "f1130184206733d3872405a015f8966c1331bd1483372150e69aae89a283c727",
         "internal/PendingRunStatements.d.ts": "682e7c881e4fb9f9bb2f7f1429117ebe18948d466899ad0220084281109d2412",
         "internal/PlanInputs.d.ts": "0fac13eb3872a2518b77019d5f924e5f3f4d2dbd2c3c5507302f642762ab075c",

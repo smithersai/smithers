@@ -373,6 +373,25 @@ export const samePlan = (
   canonicalize(planIdentity(recorded), { loneSurrogates: "escape" }) ===
     canonicalize(planIdentity(rebuilt), { loneSurrogates: "escape" })
 
+/** A plan page without the whole graph's digest, so {@link planIdentity} reads the page itself. @private */
+const withoutDigest = ({ digest: _digest, ...page }: Readonly<Record<string, unknown>>) => page
+
+/**
+ * Whether two records of one plan page carry the same nodes and edges of the
+ * same number of pages, wherever their sites are.
+ *
+ * {@link samePlan} ignores page layout when a digest names the whole graph. A
+ * plan whose pages are not all recorded can only be finished in the layout it
+ * was started in, which is what this compares.
+ *
+ * @since 1.0.0
+ * @category accessors
+ */
+export const samePage = (
+  recorded: Readonly<Record<string, unknown>>,
+  rebuilt: Readonly<Record<string, unknown>>
+): boolean => samePlan(withoutDigest(recorded), withoutDigest(rebuilt))
+
 /**
  * UTF-8 upper bound for the durable entry, including allocated envelope fields.
  *
