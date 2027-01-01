@@ -88,6 +88,12 @@ through the usual bounded print channel. Use `const result = await ctx.call(name
 to keep it in the sandbox or `void await ctx.call(name, input)` to discard it.
 In longer cells use `console.log` to choose what to show the model.
 
+In Code Mode, the default profile, a reply can quote code beside the cell it
+runs. When any fence is tagged `cell`, including `ts cell` and `js cell`, only
+those fences run, in order. Without one, fences tagged `js`, `javascript`, `ts`
+or `typescript` run instead. If the last fence with any of these tags is
+unclosed, nothing in the reply runs.
+
 For file or shell access, supply `flows`, their `capabilityEnvelope` and the
 host's `authorize` callback. The `plugins` option installs hooks. These can be
 used without a judge. Opt into workspace accounting with `profile: "workspace"`

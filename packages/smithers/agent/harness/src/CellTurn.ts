@@ -42,6 +42,7 @@ import * as CodeMode from "./internal/codeMode.ts"
 import { compactable, defaultKeepRecent, defaultReserve } from "./internal/compactable.ts"
 import * as compactionMarks from "./internal/compactionMarks.ts"
 import * as elide from "./internal/elide.ts"
+import { preferExplicitCells } from "./internal/fence.ts"
 import * as Frame from "./internal/frame.ts"
 import { NonNegativeSafeInt } from "./internal/nonNegativeSafeInt.ts"
 import { paidTogether, paidUsage, readingCost } from "./internal/paidUsage.ts"
@@ -3276,7 +3277,7 @@ interface Produced {
  * The parse the realm used to do, done here instead: a cell that cannot run is
  * refused before the frame commits to it.
  */
-const parsed = (message: ModelRequest.AssistantMessage, echo: boolean): Result.Result<Produced, Cell.Rejected> => {
+const parsed = (message: ModelRequest.AssistantMessage, codeMode: boolean): Result.Result<Produced, Cell.Rejected> => {
   if (message.stopReason === "length") {
     return Result.fail(
       new Cell.Rejected({
@@ -3286,9 +3287,11 @@ const parsed = (message: ModelRequest.AssistantMessage, echo: boolean): Result.R
       })
     )
   }
-  const extracted = Cell.extract(assistantText(message))
+  const reply = assistantText(message)
+  // A Code Mode reply may quote code beside the cell it means to run.
+  const extracted = Cell.extract(codeMode ? preferExplicitCells(reply) : reply)
   if (extracted._tag === "Failure") return Result.fail(extracted.failure)
-  const validation = CellValidation.validate(extracted.success.source, undefined, echo)
+  const validation = CellValidation.validate(extracted.success.source, undefined, codeMode)
   return validation.rejected === undefined
     ? Result.succeed({
       source: extracted.success.source,

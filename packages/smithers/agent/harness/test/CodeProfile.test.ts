@@ -55,6 +55,8 @@ const followUp = (message: string) => {
   })
 }
 
+const fence = (info: string, body: string) => "```" + info + "\n" + body + "\n```"
+
 describe("code profile", () => {
   it("teaches only available calls and the environment the host measured", () => {
     const text = (window: ContextWindow.ContextWindow) =>
@@ -210,6 +212,68 @@ describe("code profile", () => {
         expect(JSON.stringify(note)).not.toContain("ctx.call")
       }
     }
+  })
+
+  it.each([
+    {
+      name: "before the cell",
+      blocks: [fence("javascript", "missing.total()"), fence("cell", "ctx.done(\"ran\")")]
+    },
+    {
+      name: "after the cell",
+      blocks: [fence("cell", "ctx.done(\"ran\")"), fence("js", "missing.total()")]
+    },
+    {
+      name: "with its own flow call and answer",
+      blocks: [
+        fence("js", "await ctx.call(\"fs/list\", {}); ctx.done(\"quoted\")"),
+        fence("cell", "ctx.done(\"ran\")")
+      ]
+    },
+    {
+      name: "between cells that also name a language",
+      blocks: [
+        fence("ts cell", "const word: string = \"ran\""),
+        fence("ts", "missing.total()"),
+        fence("js cell", "ctx.done(word)")
+      ]
+    }
+  ])("does not run code quoted $name", async ({ blocks }) => {
+    const { failure, model, engine, events } = await code({
+      flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
+      script: [prose(["The total is wrong here.", ...blocks].join("\n\n"))]
+    })
+    expect(failure).toBeUndefined()
+    expect(engine.recorder.calls).toHaveLength(0)
+    expect(model.recorder.requests).toHaveLength(1)
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "ran" }])
+  })
+
+  it("runs language fences in order when no block is tagged cell", async () => {
+    const blocks = [
+      fence("js", "var n = 1"),
+      fence("bash", "exit 1"),
+      fence("ts", "const next: number = n + 1; ctx.done(String(next))")
+    ]
+    const { failure, model, events } = await code({ script: [prose(blocks.join("\n\n"))] })
+    expect(failure).toBeUndefined()
+    expect(model.recorder.requests).toHaveLength(1)
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "2" }])
+  })
+
+  it.each(["cell", "js"])("runs nothing when the last %s block is unclosed", async (info) => {
+    const { failure, model, engine, events } = await code({
+      flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
+      script: [
+        prose(fence("cell", "await ctx.call(\"fs/list\", {})") + "\n\n```" + info + "\nctx.done(\"partial\")"),
+        emits("ctx.done(\"fixed\")")
+      ]
+    })
+    expect(failure).toBeUndefined()
+    expect(engine.recorder.calls).toHaveLength(0)
+    expect(model.recorder.requests).toHaveLength(2)
+    expect(JSON.stringify(model.recorder.requests[1]!.messages.at(-1))).toContain("unterminated cell fence")
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
   })
 
   it("shows a silent frame, a rejected cell and a raised error in turn", async () => {

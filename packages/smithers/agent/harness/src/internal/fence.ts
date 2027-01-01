@@ -8,8 +8,10 @@
 
 const fenced = /^```(?<info>[^\n`]*)\r?\n(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/gm
 
-const languageOf = (info: string): "javascript" | "typescript" | undefined => {
-  const tokens = new Set(info.trim().toLowerCase().split(/\s+/).filter((token) => token.length > 0))
+const tokensOf = (info: string): ReadonlySet<string> =>
+  new Set(info.trim().toLowerCase().split(/\s+/).filter((token) => token.length > 0))
+
+const languageOf = (tokens: ReadonlySet<string>): "javascript" | "typescript" | undefined => {
   if (tokens.has("ts") || tokens.has("typescript")) return "typescript"
   if (tokens.has("cell") || tokens.has("js") || tokens.has("javascript")) return "javascript"
   return undefined
@@ -23,6 +25,8 @@ const languageOf = (info: string): "javascript" | "typescript" | undefined => {
  */
 export interface Block {
   readonly language: "javascript" | "typescript"
+  /** True when the info string names `cell`, not only a language. */
+  readonly explicit: boolean
   readonly body: string
   readonly start: number
   readonly end: number
@@ -41,12 +45,14 @@ export const cellBlocks = (text: string): ReadonlyArray<Block> => {
   const blocks: Array<Block> = []
   for (const match of text.matchAll(fenced)) {
     /* v8 ignore next -- `info` is a mandatory group of `fenced`, outside any alternation or quantifier, so it participates in every match; the default only discharges the optional type TypeScript gives `RegExpMatchArray.groups` */
-    const language = languageOf(match.groups?.info ?? "")
+    const tokens = tokensOf(match.groups?.info ?? "")
+    const language = languageOf(tokens)
     if (language === undefined) continue
     /* v8 ignore next -- `body` is likewise mandatory in `fenced`; a match that reached here already produced `info`, so `groups` is present and carries both */
     const body = match.groups?.body ?? ""
     blocks.push({
       language,
+      explicit: tokens.has("cell"),
       body,
       start: match.index,
       end: match.index + match[0].length,
@@ -54,6 +60,23 @@ export const cellBlocks = (text: string): ReadonlyArray<Block> => {
     })
   }
   return blocks
+}
+
+/**
+ * The reply reduced to its blocks tagged `cell`, or the reply unchanged when it
+ * has none. An open block is kept whatever its tag, so a truncated reply is
+ * still refused.
+ *
+ * @since 1.0.0-rc.16
+ * @private
+ */
+export const preferExplicitCells = (text: string): string => {
+  const blocks = cellBlocks(text)
+  if (!blocks.some((block) => block.explicit)) return text
+  return blocks
+    .filter((block) => block.explicit || !block.closed)
+    .map((block) => text.slice(block.start, block.end))
+    .join("\n")
 }
 
 /**
