@@ -163,20 +163,25 @@ export function App(props: AppProps) {
       renderer.off("frame", Debug.frame)
     }
   }, [renderer])
-  // Print mode refuses to continue a conversation a terminal has open.
+  // One process at a time has a conversation open; this drops the mark of the one shown.
   const held = useRef<(() => void) | undefined>(undefined)
-  const hold = (file: string): number | undefined => {
-    let opened: Session.Held = { release: () => {} }
+  /** Marks a conversation open here, or says why it may not be resumed. */
+  const hold = (file: string): { readonly release: () => void } | { readonly refused: string } => {
     try {
-      opened = Session.hold(file, "terminal")
+      const opened = Session.hold(file, "terminal")
+      return "pid" in opened ? { refused: `${Session.busy(opened.pid)}.` } : opened
     } catch (error) {
-      // No folder to write to: the conversation says so when it cannot be saved either.
       Log.write("session.hold", error)
+      return { refused: Failures.line("resume", error) }
     }
-    if ("pid" in opened) return opened.pid
+  }
+  /**
+   * Keeps the shown conversation's mark and drops the last one's. Only a new conversation may go
+   * unmarked: nobody else can have it open, and it says so when it cannot be saved either.
+   */
+  const keep = (opened: ReturnType<typeof hold>) => {
     held.current?.()
-    held.current = opened.release
-    return undefined
+    held.current = "release" in opened ? opened.release : undefined
   }
   const [restored] = useState((): {
     current: ReturnType<typeof Print.reopened> | undefined
@@ -186,8 +191,9 @@ export function App(props: AppProps) {
     damaged?: string
   } => {
     if (props.resume === undefined) return { current: undefined, file: undefined }
-    const pid = hold(props.resume)
-    if (pid !== undefined) return { current: undefined, file: undefined, damaged: `${Session.busy(pid)}.` }
+    const opened = hold(props.resume)
+    if ("refused" in opened) return { current: undefined, file: undefined, damaged: opened.refused }
+    keep(opened)
     try {
       const current = Print.reopened(Session.load(props.resume), props.host.plugin)
       return { current, file: props.resume, receipt: current.receipt }
@@ -237,7 +243,7 @@ export function App(props: AppProps) {
   const writer = useRef<Session.Writer>(Session.guarded(durableWriter.current, unsaved))
   // The interrupted turn's receipt, once: nothing runs it after a restart.
   useEffect(() => {
-    if (restored.file === undefined) hold(writer.current.file)
+    if (restored.file === undefined) keep(hold(writer.current.file))
     if (restored.receipt !== undefined) writer.current.append(restored.receipt)
     return () => held.current?.()
   }, [])
@@ -1561,13 +1567,18 @@ export function App(props: AppProps) {
   /**
    * Switches the screen, context, workers and every per-session view state to
    * `next`, whose records are `records`. Prompt history carries over when
-   * `records` has none (`/new`).
+   * `records` has none (`/new`). `opened` is the mark of `next`, which a resumed
+   * conversation takes before its file is read.
    */
-  const adopt = useCallback((next: Session.Writer, records: ReadonlyArray<Session.Record>) => {
+  const adopt = useCallback((
+    next: Session.Writer,
+    records: ReadonlyArray<Session.Record>,
+    opened: ReturnType<typeof hold> = hold(next.file)
+  ) => {
     const state = Print.reopened(records, props.host.plugin)
     durableWriter.current = next
     writer.current = Session.guarded(next, unsaved)
-    hold(next.file)
+    keep(opened)
     if (state.receipt !== undefined) writer.current.append(state.receipt)
     entries.current = state.entries
     retold.current = { tell: state.tell, compacted: state.compacted, stopped: state.stopped }
@@ -1616,17 +1627,19 @@ export function App(props: AppProps) {
   }, [adopt, props.host.cwd, setStatus])
 
   const openSession = useCallback((file: string) => {
-    // Marked from here on, so no print run takes it while it loads; the switch keeps the mark.
-    const pid = hold(file)
-    if (pid !== undefined) return setStatus(`${Session.busy(pid)}.`, "danger")
+    // Marked from here on, so no other process takes it while it loads. The shown conversation
+    // keeps its own mark until the switch, so a switch that fails never lets go of it.
+    const opened = hold(file)
+    if ("refused" in opened) return setStatus(opened.refused, "danger")
     let records: ReadonlyArray<Session.Record>
     try {
       records = Session.load(file)
     } catch (error) {
-      hold(durableWriter.current.file)
-      return setStatus(Session.quarantine(file, error), "danger")
+      const damaged = Session.quarantine(file, error)
+      opened.release()
+      return setStatus(damaged, "danger")
     }
-    const state = adopt(Session.reopen(file), records)
+    const state = adopt(Session.reopen(file), records, opened)
     setStatus(`Resumed ${state.name ?? basename(file)}`)
   }, [adopt, setStatus])
 

@@ -619,30 +619,24 @@ const clearMarks = () => {
 
 /**
  * Marks a conversation open in this process until released or this process
- * exits. A turn another process is running reads as interrupted, so a print
- * run never shares a conversation, with a terminal or another print run. Two
- * terminals still may.
+ * exits. A turn another process is running reads as interrupted, so only one
+ * process, a terminal or a print run, has a conversation open at a time.
  *
  * Each process has a mark of its own and writes it before it looks for others,
  * so of two that start together at least one sees the other. A mark whose
  * process is gone means nothing, so a crash needs no takeover.
  *
- * Throws when the disk refuses a print run's mark. A terminal opens unmarked
- * then, unless a print run has the conversation.
+ * Throws when the disk refuses the mark. Only a new conversation, which nobody
+ * else can have open, is safe to write to then.
  */
 export const hold = (file: string, mode: Mode): Held => {
   const folder = dirname(file)
   const mark = join(folder, `${basename(file)}.${mode}-${process.pid}`)
-  let held = false
-  try {
-    privateFolder(folder)
-    writeFileSync(mark, "", { mode: 0o600 })
-    if (marks.size === 0) process.once("exit", clearMarks)
-    marks.set(mark, (marks.get(mark) ?? 0) + 1)
-    held = true
-  } catch (error) {
-    if (mode === "print" || !existsSync(folder)) throw error
-  }
+  privateFolder(folder)
+  writeFileSync(mark, "", { mode: 0o600 })
+  if (marks.size === 0) process.once("exit", clearMarks)
+  marks.set(mark, (marks.get(mark) ?? 0) + 1)
+  let held = true
   const release = () => {
     if (!held) return
     held = false
@@ -658,7 +652,7 @@ export const hold = (file: string, mode: Mode): Held => {
     const pid = Number(other?.[2])
     if (other === null || pid === process.pid) continue
     if (beforeBoot(join(folder, name)) || !running(pid)) rmSync(join(folder, name), { force: true })
-    else if (mode === "print" || other[1] === "print") {
+    else {
       release()
       return { pid }
     }

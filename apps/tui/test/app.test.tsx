@@ -527,6 +527,19 @@ test("resuming keeps durable history without replaying a completed prompt", asyn
   expect(Session.list(cwd).map((summary) => summary.file)).toEqual([saved.file])
 })
 
+test.each([
+  ["another terminal has open", `terminal-${process.ppid}`],
+  // A directory where this terminal's own mark belongs refuses the write.
+  ["this terminal cannot mark", `terminal-${process.pid}/refused`]
+])("a conversation %s is not resumed, and its unfinished turn is left alone", async (_, mark) => {
+  const saved = Session.create("/work/held")
+  saved.append({ type: "user", at: 1, text: "Still running" })
+  await Bun.write(`${saved.file}.${mark}`, "held")
+  const live = await Bun.file(saved.file).text()
+  await mount({ resume: saved.file })
+  expect(await Bun.file(saved.file).text()).toBe(live)
+})
+
 test("Ctrl+S on a resumed conversation under the workspace plugin leads with its saved !cmd exit and says how to check again, running nothing", async () => {
   const checked = Session.create(cwd)
   checked.append({ type: "user", at: 100, text: "Checked question" })

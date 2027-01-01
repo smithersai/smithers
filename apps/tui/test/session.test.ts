@@ -1177,6 +1177,29 @@ describe("a conversation open in one process", () => {
     writeFileSync(`${file}.${mode}-${pid}`, "")
     return () => rmSync(`${file}.${mode}-${pid}`)
   }
+  /** Runs `then` in a process of its own, where `held` is a real terminal's hold on the conversation. */
+  const elsewhere = (file: string, then: string): string =>
+    Bun.spawnSync([
+      process.execPath,
+      "-e",
+      `import * as Session from ${JSON.stringify(join(import.meta.dir, "../src/session.ts"))}
+      const file = ${JSON.stringify(file)}
+      const held = Session.hold(file, "terminal")
+      ${then}`
+    ]).stdout.toString()
+  /** Resumes the conversation in another terminal as the app does: `{ pid }` when refused, else `{}`. */
+  const resumeElsewhere = (file: string): unknown =>
+    JSON.parse(elsewhere(
+      file,
+      `if ("release" in held) {
+        const { receipt } = Session.recover(Session.load(file))
+        if (receipt !== undefined) Session.reopen(file).append(receipt)
+        held.release()
+      }
+      console.log(JSON.stringify(held))`
+    ))
+  const outcomes = (file: string) =>
+    Session.load(file).flatMap((record) => record.type === "outcome" ? [record.outcome] : [])
 
   it("is marked until every hold in the process is released, and leaves nothing behind", () => {
     const { file } = Session.create("/work/held")
@@ -1189,38 +1212,66 @@ describe("a conversation open in one process", () => {
     expect(beside(file)).toEqual([])
   })
 
-  it("is never shared with a print run, and two terminals may share it", () => {
+  it("is never shared with another process, a print run or a terminal", () => {
     const { file } = Session.create("/work/held-elsewhere")
     for (
-      const [theirs, ours, allowed] of [
-        ["print", "print", false],
-        ["print", "terminal", false],
-        ["terminal", "print", false],
-        ["terminal", "terminal", true]
+      const [theirs, ours] of [
+        ["print", "print"],
+        ["print", "terminal"],
+        ["terminal", "print"],
+        ["terminal", "terminal"]
       ] as const
     ) {
       const gone = other(file, theirs)
-      const held = Session.hold(file, ours)
-      expect(held).toEqual(allowed ? { release: expect.any(Function) } : { pid: process.ppid })
-      if ("release" in held) held.release()
+      expect(Session.hold(file, ours)).toEqual({ pid: process.ppid })
       // A refused process takes its own mark back and leaves the other's.
       expect(beside(file)).toEqual([`${basename(file)}.${theirs}-${process.ppid}`])
       gone()
     }
   })
 
-  it("still sees a print run when the disk refuses a terminal's own mark, and refuses a print run its mark", () => {
+  it("is not held when the disk refuses the mark, by a terminal or a print run", () => {
     const { file } = Session.create("/work/held-unmarked")
     const free = Session.hold(file, "terminal")
     if ("release" in free) free.release()
-    // A directory where the mark belongs refuses the write.
-    for (const mode of ["terminal", "print"]) mkdirSync(`${file}.${mode}-${process.pid}`)
-    expect(Session.hold(file, "terminal")).toEqual({ release: expect.any(Function) })
-    const gone = other(file, "print")
-    expect(Session.hold(file, "terminal")).toEqual({ pid: process.ppid })
-    gone()
-    expect(() => Session.hold(file, "print")).toThrow()
+    for (const mode of ["terminal", "print"] as const) {
+      // A directory where the mark belongs refuses the write.
+      mkdirSync(`${file}.${mode}-${process.pid}`)
+      expect(() => Session.hold(file, mode)).toThrow()
+    }
   })
+
+  it("belongs to one terminal while its turn runs, and that turn settles once", () => {
+    const writer = Session.create("/work/held-live")
+    const held = Session.hold(writer.file, "terminal")
+    if ("pid" in held) throw new Error("refused its own conversation")
+    writer.append({ type: "user", at: 1, text: "Live turn" })
+    const live = readFileSync(writer.file, "utf8")
+    expect(resumeElsewhere(writer.file)).toEqual({ pid: process.pid })
+    // The refused terminal settles nothing and takes only its own mark back.
+    expect(readFileSync(writer.file, "utf8")).toBe(live)
+    expect(beside(writer.file)).toEqual([`${basename(writer.file)}.terminal-${process.pid}`])
+
+    const answered = { _tag: "done", answer: "Finished" } as const
+    writer.append({ type: "outcome", at: 2, prompt: "Live turn", outcome: answered })
+    held.release()
+    expect(resumeElsewhere(writer.file)).toEqual({})
+    expect(outcomes(writer.file)).toEqual([answered])
+    expect(Session.restore(Session.load(writer.file)).entries).toHaveLength(1)
+    expect(beside(writer.file)).toEqual([])
+  }, 30_000)
+
+  it("opens again after its terminal crashes, and the unfinished turn is interrupted once", () => {
+    const writer = Session.create("/work/held-crashed")
+    writer.append({ type: "user", at: 1, text: "Lost turn" })
+    elsewhere(writer.file, `process.kill(process.pid, "SIGKILL")`)
+    // The crash left its mark behind.
+    expect(beside(writer.file)).toHaveLength(1)
+    expect(resumeElsewhere(writer.file)).toEqual({})
+    expect(resumeElsewhere(writer.file)).toEqual({})
+    expect(outcomes(writer.file)).toHaveLength(1)
+    expect(beside(writer.file)).toEqual([])
+  }, 30_000)
 
   it("ignores and clears a mark written before this boot, whoever has its process id now", () => {
     const { file } = Session.create("/work/held-before-boot")

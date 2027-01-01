@@ -482,6 +482,12 @@ patches keep their bytes so undo can apply them.
 first `/flow` line, else `Untitled conversation`. It redacts credential shapes
 again, so a file from an older build does not show one.
 
+One process at a time can have a conversation open. Resuming one that another
+terminal or print run has open is refused and leaves it unchanged; close it
+there first. After a crash it opens again, with the unfinished turn marked
+interrupted. A saved conversation that Smithers cannot mark as open, for example
+in a read-only folder, is not resumed.
+
 Long cwd slugs are bounded to the filesystem's filename limit; the full path
 still determines the hash. Existing session folders remain readable.
 
