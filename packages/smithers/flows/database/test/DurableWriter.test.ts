@@ -1073,6 +1073,37 @@ describe("DurableWriter", () => {
       expect(attempts).toBe(1)
     }))
 
+  it.effect("never replays a disconnect or a cancelled attempt alongside a busy reason", () =>
+    Effect.gen(function*() {
+      const lost = new SqlError.SqlError({
+        reason: new SqlError.ConnectionError({ cause: { code: "SQLITE_BUSY" } })
+      })
+      const busy = Cause.fail(sqliteError("SQLITE_BUSY"))
+      expect(DurableWriter.codeOf(lost)).toBe("unknown")
+      expect(WriteRetry.isRetryableWriteError(unknownSqlError(lost))).toBe(false)
+      const wrapped = new DurableWriter.DatabaseError({ code: "busy", cause: lost })
+      expect(WriteRetry.isRetryableWriteError(wrapped)).toBe(false)
+      const failures = [
+        Cause.fail(lost),
+        Cause.combine(busy, Cause.fail(lost)),
+        Cause.combine(Cause.die(lost), busy),
+        Cause.combine(busy, Cause.interrupt(123))
+      ]
+      for (const cause of failures) {
+        let attempts = 0
+        const writer = DurableWriter.make(retrySql, publicRetryOptions)
+        const fiber = yield* writer.write(Effect.suspend(() => {
+          attempts++
+          return Effect.failCause(cause)
+        })).pipe(Effect.exit, Effect.forkChild({ startImmediately: true }))
+        yield* TestClock.adjust("1 second")
+        const exit = yield* Fiber.join(fiber)
+        expect(Exit.isFailure(exit)).toBe(true)
+        if (Exit.isFailure(exit)) expect(Cause.hasInterrupts(exit.cause)).toBe(Cause.hasInterrupts(cause))
+        expect(attempts).toBe(1)
+      }
+    }).pipe(Effect.provide(TestClock.layer())))
+
   it.effect("preserves interruption inside a write body without retrying", () =>
     Effect.gen(function*() {
       let attempts = 0

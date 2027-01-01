@@ -114,7 +114,7 @@ const isRetryableMessage = (message: string): boolean =>
 
 const hasCause = (
   cause: unknown,
-  match: (code: string | undefined, message: string) => boolean
+  match: "connection" | ((code: string | undefined, message: string) => boolean)
 ): boolean => {
   const seen = new Set<unknown>()
   let current = cause
@@ -122,6 +122,7 @@ const hasCause = (
     seen.add(current)
     const sqlError = sqlErrorOf(current)
     if (sqlError !== undefined) {
+      if (match === "connection" && sqlError.reason._tag === "ConnectionError") return true
       current = sqlError.reason.cause
       continue
     }
@@ -132,7 +133,7 @@ const hasCause = (
       return false
     }
     const message = typeof messageValue === "string" ? messageValue.toLowerCase() : ""
-    if (match(code, message)) {
+    if (match !== "connection" && match(code, message)) {
       return true
     }
     current = next
@@ -221,6 +222,10 @@ export const classifySqlError = (error: SqlError.SqlError): SqlFailureCode =>
     ? "constraint"
     : isIoCause(error.reason.cause)
     ? "io"
+    // A disconnect during COMMIT leaves the outcome unknown. A nested
+    // lock diagnostic cannot prove the write was rolled back.
+    : hasCause(error, "connection")
+    ? "unknown"
     : isBusyCause(error.reason.cause)
     ? "busy"
     : isSchemaCause(error.reason.cause)
@@ -269,9 +274,8 @@ export const findFailureCode = (error: unknown): DurableWriter.DatabaseErrorCode
  * follows `cause` chains (and a `SqlError`'s reason cause) either way, so the
  * outermost `DurableWriter.write` still replays a transaction whose failing
  * savepoint a nested store already normalized into its own error type.
- * Constraint, syntax, and arbitrary application errors are deliberately never
- * retried, and neither is an I/O failure with a busy cause beneath it: the
- * classification {@link classifySqlError} makes is the whole decision.
+ * A single busy error is eligible unless it wraps a disconnected transaction.
+ * The whole cause must also pass the vetoes in classifyCause before replay.
  *
  * A defect is judged by this same function, so a raw throw qualifies only when
  * it carries SQL or normalized database provenance too.
@@ -279,12 +283,13 @@ export const findFailureCode = (error: unknown): DurableWriter.DatabaseErrorCode
  * @category guards
  * @since 0.1.0
  */
-export const isRetryableWriteError = (error: unknown): boolean => findFailureCode(error) === "busy"
+export const isRetryableWriteError = (error: unknown): boolean =>
+  findFailureCode(error) === "busy" && !hasCause(error, "connection")
 
-/** Returns whether one typed reason carries an I/O failure. */
-const isIoFailure = (error: unknown): boolean => {
+/** A disconnected COMMIT or I/O failure vetoes even a parallel busy failure. */
+const blocksReplay = (error: unknown): boolean => {
   const code = findFailureCode(error)
-  return code === undefined ? isIoCause(error) : code === "io"
+  return hasCause(error, "connection") || (code === undefined ? isIoCause(error) : code === "io")
 }
 
 interface ClassifiedCause<E> {
@@ -301,10 +306,10 @@ interface ClassifiedCause<E> {
  * effects is exactly where that shape comes from, so the whole reason list is
  * scanned instead.
  *
- * Both channels are then read under one rule: the first pass vetoes on I/O,
- * the second admits a busy conflict, and neither cares which channel carries
- * it. The defect channel is read at all because a transaction whose BEGIN or
- * ROLLBACK fails reaches the caller through Effect's own
+ * Both channels use the same rule. Interruption, I/O or connection loss
+ * veto replay before a second pass checks for a busy conflict.
+ * The defect channel matters because a failed BEGIN or ROLLBACK reaches
+ * the caller through Effect's own
  * `Effect.orDie(options.rollback(conn))`, which dies with the `SqlError` that
  * step failed with. It is not a licence to replay an application defect whose
  * message happens to quote database text.
@@ -312,8 +317,9 @@ interface ClassifiedCause<E> {
 const classifyCause = <E>(cause: Cause.Cause<E>): ClassifiedCause<E> => {
   for (const reason of cause.reasons) {
     if (
-      (Cause.isFailReason(reason) && isIoFailure(reason.error)) ||
-      (Cause.isDieReason(reason) && (isIoCause(reason.defect) || isIoFailure(reason.defect)))
+      Cause.isInterruptReason(reason) ||
+      (Cause.isFailReason(reason) && blocksReplay(reason.error)) ||
+      (Cause.isDieReason(reason) && (isIoCause(reason.defect) || blocksReplay(reason.defect)))
     ) {
       return { cause, retryable: false }
     }
@@ -343,22 +349,35 @@ export const withWriteRetry = <A, E, R>(
   const maxAttempts = boundedPositiveInteger(options?.maxAttempts, defaultMaxAttempts)
   const baseDelayMs = boundedPositiveInteger(options?.baseDelayMs, defaultBaseDelayMs)
   const maxDelayMs = boundedPositiveInteger(options?.maxDelayMs, defaultMaxDelayMs)
-  // Jitter runs before the cap so `maxDelayMs` bounds the delay that is
-  // actually slept: capping first and jittering after lets a jitter draw
-  // above 1 stretch a delay past the documented upper bound.
-  const schedule = Schedule.exponential(Duration.millis(baseDelayMs)).pipe(
-    Schedule.jittered,
-    Schedule.modifyDelay(({ duration }) =>
-      Effect.succeed(Duration.millis(Math.min(maxDelayMs, Duration.toMillis(duration))))
-    ),
-    Schedule.upTo({ times: maxAttempts - 1 }),
-    // The tap sits after `upTo`, so it fires once per step that actually
-    // schedules a replay and never for the exhausted attempt that surfaces
-    // the error instead.
-    Schedule.tap(() => Metric.update(DatabaseMetrics.writeRetries, 1))
-  )
-  const retryableEffect = Effect.catchCause(effect, (cause) => Effect.fail(classifyCause(cause)))
-  return Effect.retry(retryableEffect, { schedule, while: (classified) => classified.retryable }).pipe(
-    Effect.catch((classified) => Effect.failCause(classified.cause))
-  )
+  // A successful write needs neither a schedule nor its driver.
+  return Effect.catchCause(effect, (cause) => {
+    const first = classifyCause(cause)
+    if (!first.retryable) return Effect.failCause(cause)
+    // Jitter runs before the cap so `maxDelayMs` bounds the delay that is
+    // actually slept: capping first and jittering after lets a jitter draw
+    // above 1 stretch a delay past the documented upper bound.
+    const schedule = Schedule.exponential(Duration.millis(baseDelayMs)).pipe(
+      Schedule.jittered,
+      Schedule.modifyDelay(({ duration }) =>
+        Effect.succeed(Duration.millis(Math.min(maxDelayMs, Duration.toMillis(duration))))
+      ),
+      Schedule.upTo({ times: maxAttempts - 1 }),
+      // The tap sits after `upTo`, so it fires once per step that actually
+      // schedules a replay and never for the exhausted attempt that surfaces
+      // the error instead.
+      Schedule.tap(() => Metric.update(DatabaseMetrics.writeRetries, 1))
+    )
+    const attempt = Effect.catchCause(effect, (next) => Effect.fail(classifyCause(next)))
+    // Feed the first failure to the same schedule so the first retry still
+    // waits, counts and consumes an attempt exactly like subsequent ones.
+    let pending = true
+    const retryableEffect = Effect.suspend(() => {
+      if (!pending) return attempt
+      pending = false
+      return Effect.fail(first)
+    })
+    return Effect.retry(retryableEffect, { schedule, while: (classified) => classified.retryable }).pipe(
+      Effect.catch((classified) => Effect.failCause(classified.cause))
+    )
+  })
 }

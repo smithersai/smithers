@@ -116,6 +116,11 @@ attempt it retries, before the retry replays the body. Undos run newest first.
 A caught savepoint failure undoes only that savepoint; a successful savepoint's
 undos run if its parent rolls back.
 
+On lost COMMIT acknowledgement the driver cannot confirm either outcome.
+The writer invalidates provisional state through the undo hooks and withholds
+publication. An undo does not prove the row is absent. Reconcile against the
+store before acting on local state or attempting the same write again.
+
 Like `afterCommit`, the helper returns `false` outside a managed write. Such a
 change is not undone by a raw transaction's rollback.
 
@@ -159,6 +164,10 @@ Three properties of the classifier are load bearing:
 A cause that carries several reasons is scanned in full rather than by first
 match, because a write that raced two effects produces exactly that shape.
 
+An interruption or connection loss vetoes replay even alongside a busy
+failure. If the connection drops during COMMIT, the write may already have
+committed. A lock diagnostic beneath the disconnect cannot authorize replay.
+
 ## Retries are bounded
 
 | Option        | Default | Meaning                                     |
@@ -167,6 +176,7 @@ match, because a write that raced two effects produces exactly that shape.
 | `baseDelayMs` | `50`    | initial exponential backoff delay           |
 | `maxDelayMs`  | `10000` | upper bound for a single retry delay        |
 
+Only a retryable failure creates the schedule. The initial write still counts toward `maxAttempts`.
 Jitter is applied before the cap, so `maxDelayMs` bounds the delay that is
 actually slept. Any value that is not a safe integer of at least 1 clamps to 1,
 so a mis-tuned option degrades into a single attempt rather than an unbounded

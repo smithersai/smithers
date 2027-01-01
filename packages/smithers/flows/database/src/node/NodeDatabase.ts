@@ -3,8 +3,8 @@
  */
 
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient"
-import { type Duration, Effect, Layer } from "effect"
-import type * as SqlClient from "effect/sql/SqlClient"
+import { Context, type Duration, Effect, Layer } from "effect"
+import * as SqlClient from "effect/sql/SqlClient"
 import { statSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import * as PostgresSelection from "../internal/PostgresSelection.ts"
@@ -104,6 +104,20 @@ const client = (options: NodeDatabaseOptions): Layer.Layer<SqlClient.SqlClient> 
         (options.readOnly || options.sqlite?.readonly ? 1_000 : 0),
       filename: options.filename
     }).pipe(
+      // The Node driver uses one serialized connection. Its SqlClient does
+      // not expose prepareTransactionControls, so route just the two fixed
+      // write controls through the driver's bounded cache before first use.
+      // Keep rollback and savepoint cleanup independent of that cache.
+      Layer.tap((context) =>
+        Effect.scoped(Effect.map(Context.get(context, SqlClient.SqlClient).reserve, (connection) => {
+          const unprepared = connection.executeUnprepared.bind(connection)
+          const executeUnprepared: typeof unprepared = (statement, params, transform) =>
+            statement === "BEGIN IMMEDIATE" || statement === "COMMIT"
+              ? connection.execute(statement, params, transform)
+              : unprepared(statement, params, transform)
+          Object.assign(connection, { executeUnprepared })
+        }))
+      ),
       // Effect 4.0 reports a failed open or PRAGMA as a typed `SqlError`.
       // `SqliteOpen` classifies the driver's raw throw as a defect, so the
       // wrapped cause is re-raised as one.

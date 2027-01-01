@@ -85,6 +85,7 @@ import * as SqlConsensus from "./SqlConsensus.ts"
 
 /** JSON text carrying an arbitrary decoded value. */
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown)
+const encodeUnknownJson = Schema.encodeUnknownResult(UnknownFromJsonString)
 
 /**
  * Automatic checkpoint-and-compact policy for the SQL journal.
@@ -445,7 +446,7 @@ const canonicalizeFingerprint = (value: unknown, depth: number): unknown => {
  * it after.
  */
 const encodeJson = (value: unknown, field: string): Result.Result<string, JournalError> =>
-  Schema.encodeUnknownResult(UnknownFromJsonString)(value).pipe(
+  encodeUnknownJson(value).pipe(
     Result.mapError((cause) => error("invalid_event", `${field} must be JSON-serializable`, cause))
   )
 
@@ -545,7 +546,8 @@ const requireFence = (owner: unknown, method: string): Result.Result<OwnedFence,
   })
 
 const decodeInput = Schema.decodeUnknownResult(Input)
-const decodeEntry = Schema.decodeUnknownEffect(Entry)
+const decodeEntry = Schema.decodeUnknownResult(Entry)
+const decodeJson = Schema.decodeUnknownResult(UnknownFromJsonString)
 /**
  * The read and maintenance boundaries decode the schemas they publish.
  *
@@ -581,23 +583,26 @@ const leadingWithin = (
 }
 
 const decodeRow = (row: JournalRow): Effect.Effect<Entry, JournalError> =>
-  Effect.all({
-    payload: Schema.decodeUnknownEffect(UnknownFromJsonString)(row.payload_json),
-    meta: Schema.decodeUnknownEffect(UnknownFromJsonString)(row.meta_json)
-  }).pipe(
-    Effect.map(({ meta, payload }) => ({
-      runId: row.run_id as RunId,
-      seq: Number(row.seq),
-      eventId: row.event_id,
-      sourceId: row.source_id,
-      sourceSeq: Number(row.source_seq),
-      emittedAtMs: Number(row.emitted_at_ms),
-      eventType: row.event_type,
-      payload,
-      meta
-    })),
-    Effect.flatMap(decodeEntry),
-    Effect.mapError((cause) => error("decode_failed", "could not decode a durable journal row", cause))
+  // Both codecs are synchronous. Validate the same row with a single
+  // transition into Effect instead of scheduling each field separately.
+  Effect.fromResult(
+    Result.gen(function*() {
+      const payload = yield* decodeJson(row.payload_json)
+      const meta = yield* decodeJson(row.meta_json)
+      return yield* decodeEntry({
+        runId: row.run_id as RunId,
+        seq: Number(row.seq),
+        eventId: row.event_id,
+        sourceId: row.source_id,
+        sourceSeq: Number(row.source_seq),
+        emittedAtMs: Number(row.emitted_at_ms),
+        eventType: row.event_type,
+        payload,
+        meta
+      })
+    }).pipe(
+      Result.mapError((cause) => error("decode_failed", "could not decode a durable journal row", cause))
+    )
   )
 
 const decodeCheckpoint = Schema.decodeUnknownEffect(Checkpoint)

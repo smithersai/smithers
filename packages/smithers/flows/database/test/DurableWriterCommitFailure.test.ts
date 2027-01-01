@@ -114,6 +114,47 @@ describe("DurableWriter COMMIT failures", () => {
       expect(yield* sql`SELECT * FROM parent`).toEqual([{ id: 1 }])
     }).pipe(Effect.provide(NodeDatabase.layer({ filename: ":memory:" }))))
 
+  it.effect("never repeats a committed write when its acknowledgement is lost", () =>
+    Effect.gen(function*() {
+      const sql = yield* SqlClient.SqlClient
+      const writer = DurableWriter.make(sql, { maxAttempts: 2, baseDelayMs: 1 })
+      yield* sql`CREATE TABLE events (n INTEGER)`
+      const lost = new SqlError.SqlError({
+        reason: new SqlError.ConnectionError({ cause: { code: "SQLITE_BUSY" } })
+      })
+      let commits = 0
+      yield* Effect.scoped(Effect.map(sql.reserve, (conn) => {
+        const execute = conn.executeUnprepared.bind(conn)
+        Object.assign(conn, {
+          executeUnprepared: (...args: Parameters<typeof execute>) =>
+            args[0] === "COMMIT" && ++commits === 1
+              ? Effect.andThen(execute(...args), Effect.fail(lost))
+              : execute(...args)
+        })
+      }))
+      const local: Array<string> = []
+      const error = yield* Effect.flip(writer.write(Effect.gen(function*() {
+        yield* sql`INSERT INTO events VALUES (1)`
+        yield* DurableWriter.afterCommit(
+          Effect.sync(() => {
+            local.push("publish")
+          }),
+          sql
+        )
+        yield* DurableWriter.afterRollback(
+          Effect.sync(() => {
+            local.push("invalidate")
+          }),
+          sql
+        )
+      })))
+      // Invalidate tentative state. Only a read can establish the durable outcome.
+      expect(local).toEqual(["invalidate"])
+      expect(error).toMatchObject({ code: "unknown", cause: lost })
+      expect(commits).toBe(1)
+      expect(yield* sql`SELECT * FROM events`).toEqual([{ n: 1 }])
+    }).pipe(Effect.provide(NodeDatabase.layer({ filename: ":memory:" }))))
+
   it.effect("rolls back a defective COMMIT while preserving its defect", () =>
     Effect.gen(function*() {
       const sql = yield* SqlClient.SqlClient
