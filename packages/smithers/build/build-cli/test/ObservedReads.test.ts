@@ -2086,7 +2086,8 @@ describe("recording what a run read", () => {
     const { record, root, rows } = await setup()
     // What an install does for each program of a package: asks whether the link is there, then makes it.
     await Fs.mkdir(Path.join(root, "bin"))
-    await Fs.symlink("../src/a.txt", Path.join(root, "bin", "tool"))
+    const tool = Path.join(root, "bin", "tool")
+    await Fs.symlink("../src/a.txt", tool)
     const stored = rows(record([
       `100 mkdir("${root}/bin", 0777) = 0`,
       `100 lstat("${root}/bin/tool", 0x7ffd) = -1 ENOENT (No such file or directory)`,
@@ -2094,7 +2095,13 @@ describe("recording what a run read", () => {
       `100 openat(AT_FDCWD<${root}>, "index", O_RDONLY) = -1 ENOENT (No such file or directory)`
     ]))
     // The link is the run's own, missing before and as the run left it now; the file it leads to was never looked at.
-    expect(stored).toEqual({ reads: [["bin/tool", "l:../src/a.txt", "-"], ["index", "-"]], lists: [], left: true })
+    // Trace names are POSIX paths. A link fingerprint preserves the native readlink text.
+    const target = HostPath.join("..", "src", "a.txt")
+    expect(await Fs.readlink(tool)).toBe(target)
+    expect(stored).toEqual({ reads: [["bin/tool", `l:${target}`, "-"], ["index", "-"]], lists: [], left: true })
+    await Fs.unlink(tool)
+    await Fs.symlink("../src/b.txt", tool)
+    expect(ObservedReads.changed(stored, root)).toBe("bin/tool changed")
     await Fs.rm(Path.join(root, "bin"), { recursive: true })
     expect(ObservedReads.changed(stored, root)).toBeUndefined()
   })
