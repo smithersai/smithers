@@ -20,9 +20,9 @@
  *     than a commit that does not hold the bytes that were loaded.
  *
  * Nothing here invents a revision. A host with neither tool, a tool that
- * fails, or a git tree that has moved answers `undefined`, which the readers
- * downstream state as an absent Code tab rather than a file they cannot
- * bind.
+ * fails, a directory git's `HEAD` does not hold, or a git tree that has moved
+ * answers `undefined`, which the readers downstream state as an absent Code
+ * tab rather than a file they cannot bind.
  *
  * @since 1.0.0
  */
@@ -125,6 +125,16 @@ export const read = (root: string, reader: Reader = spawnReader): Effect.Effect<
      */
     const jj = objectId(yield* reader("jj", ["log", "-r", "@", "--no-graph", "--color=never", "-T", "commit_id"], root))
     if (jj !== undefined) return jj
+    /*
+     * A checkout that merely encloses `root` does not describe it: where
+     * `HEAD` holds no such directory, every file here is uncommitted or
+     * ignored, and ignored files leave the status below clean. `HEAD:./` is
+     * the tree of `root` itself, and only its presence is used, since a tree
+     * id is not a commit id. It is asked first because it reads a few objects,
+     * while a status walks the whole enclosing checkout.
+     */
+    const tree = objectId(yield* reader("git", ["rev-parse", "--verify", "HEAD:./"], root))
+    if (tree === undefined) return undefined
     /*
      * git has no name for work that is not committed. `--porcelain` lists
      * every change including untracked files, so a single line means `HEAD`

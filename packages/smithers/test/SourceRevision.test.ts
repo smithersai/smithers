@@ -9,13 +9,14 @@
  */
 import { Effect } from "effect"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as SourceRevision from "../src/internal/SourceRevision.ts"
 
 const ID = "a".repeat(40)
+const TREE_ID = "b".repeat(40)
 
 /** A reader that answers from a table, and records what it was asked. */
 const scripted = (answers: Readonly<Record<string, string | undefined>>) => {
@@ -30,7 +31,11 @@ const scripted = (answers: Readonly<Record<string, string | undefined>>) => {
 
 const JJ = "jj log -r @ --no-graph --color=never -T commit_id"
 const STATUS = "git --no-optional-locks status --porcelain"
+const TREE = "git rev-parse --verify HEAD:./"
 const HEAD = "git rev-parse HEAD"
+
+/** No jj, and a git commit that holds the directory. */
+const COMMITTED = { [JJ]: undefined, [TREE]: `${TREE_ID}\n`, [HEAD]: `${ID}\n` }
 
 describe("which tool names the tree", async () => {
   it("takes jj's working-copy commit, which holds uncommitted work", async () => {
@@ -42,20 +47,28 @@ describe("which tool names the tree", async () => {
   })
 
   it("falls to git's HEAD only where the tree still matches it", async () => {
-    const clean = scripted({ [JJ]: undefined, [STATUS]: "", [HEAD]: `${ID}\n` })
+    const clean = scripted({ ...COMMITTED, [STATUS]: "" })
 
     expect(await Effect.runPromise(SourceRevision.read("/repo", clean.reader))).toBe(ID)
-    expect(clean.asked).toEqual([JJ, STATUS, HEAD])
+    expect(clean.asked).toEqual([JJ, TREE, STATUS, HEAD])
   })
 
   it("names nothing for a git tree that has moved off its commit", async () => {
-    const edited = scripted({ [JJ]: undefined, [STATUS]: " M flows/a/flow.ts\n", [HEAD]: `${ID}\n` })
-    const untracked = scripted({ [JJ]: undefined, [STATUS]: "?? flows/new/flow.ts\n", [HEAD]: `${ID}\n` })
+    const edited = scripted({ ...COMMITTED, [STATUS]: " M flows/a/flow.ts\n" })
+    const untracked = scripted({ ...COMMITTED, [STATUS]: "?? flows/new/flow.ts\n" })
 
     expect(await Effect.runPromise(SourceRevision.read("/repo", edited.reader))).toBeUndefined()
     expect(await Effect.runPromise(SourceRevision.read("/repo", untracked.reader))).toBeUndefined()
     /* HEAD is not even asked for: there is no answer it could make honest. */
-    expect(edited.asked).toEqual([JJ, STATUS])
+    expect(edited.asked).toEqual([JJ, TREE, STATUS])
+  })
+
+  it("asks for no status where git's commit does not hold the directory", async () => {
+    /* A clean status and a HEAD are both on offer, and neither is about this directory. */
+    const absent = scripted({ ...COMMITTED, [TREE]: undefined, [STATUS]: "" })
+
+    expect(await Effect.runPromise(SourceRevision.read("/repo/workspace", absent.reader))).toBeUndefined()
+    expect(absent.asked).toEqual([JJ, TREE])
   })
 
   it("names nothing where neither tool answers", async () => {
@@ -95,7 +108,7 @@ const gitRepository = async () => {
   await writeFile(join(root, "flow.ts"), "export const flow = 1\n")
   git("add", "-A")
   git("commit", "--quiet", "-m", "one")
-  return { root, head: git("rev-parse", "HEAD").trim() }
+  return { root, git, head: git("rev-parse", "HEAD").trim() }
 }
 
 describe("against a real repository", async () => {
@@ -127,6 +140,42 @@ describe("against a real repository", async () => {
       // Another process holds the lock: the revision is read all the same.
       await writeFile(join(root, ".git", "index.lock"), "")
       expect(await Effect.runPromise(SourceRevision.read(root))).toBe(head)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("names no revision for an ignored directory inside a clean checkout", async () => {
+    const { root, git } = await gitRepository()
+    try {
+      await writeFile(join(root, ".gitignore"), "/workspace/\n")
+      git("add", "-A")
+      git("commit", "--quiet", "-m", "ignore the workspace")
+      const workspace = join(root, "workspace")
+      await mkdir(workspace)
+      await writeFile(join(workspace, "flow.ts"), "export const flow = 1\n")
+
+      // The checkout itself is clean and has a revision. It does not hold the workspace's files.
+      expect(await Effect.runPromise(SourceRevision.read(root))).toBe(git("rev-parse", "HEAD").trim())
+      expect(await Effect.runPromise(SourceRevision.read(workspace))).toBeUndefined()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("reads HEAD for a committed nested directory, until a file outside it changes", async () => {
+    const { root, git } = await gitRepository()
+    try {
+      const nested = join(root, "packages", "app")
+      await mkdir(nested, { recursive: true })
+      await writeFile(join(nested, "flow.ts"), "export const flow = 1\n")
+      git("add", "-A")
+      git("commit", "--quiet", "-m", "two")
+
+      expect(await Effect.runPromise(SourceRevision.read(nested))).toBe(git("rev-parse", "HEAD").trim())
+
+      await writeFile(join(root, "flow.ts"), "export const flow = 2\n")
+      expect(await Effect.runPromise(SourceRevision.read(nested))).toBeUndefined()
     } finally {
       await rm(root, { recursive: true, force: true })
     }
