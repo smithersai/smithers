@@ -938,11 +938,11 @@ test("an edit in a later cell leaves checks not run when the clock goes back aft
       command: "npm test",
       outcome: "exited",
       exitCode: 0,
-      editedAfter: { path: "math.js", turn: 1 }
+      editedAfter: { path: "math.js", turn: 1 },
+      // The later cell proves the order, so moving its edit must not turn it into an unordered tie.
+      staleInput: { path: "math.js", turn: 1, when: "after" }
     })
-    expect(turn.commands[0]).not.toHaveProperty("staleInput")
-    expect(Change.headline(turn))
-      .toBe("no check since edit · npm test exit 0 · historical · math.js edited after command started")
+    expect(Change.headline(turn)).toBe("no check since edit · npm test exit 0 · stale · math.js changed after command")
   }
 })
 
@@ -1051,6 +1051,42 @@ test("a shell launched after the clock goes back keeps its time against the cell
     ]).turns[0]!.checks.status
   expect(statusOf(690)).toBe("not-run")
   expect(statusOf(710)).toBe("unknown")
+})
+
+/** An undo of `math.js`, with only the fields a record reads. */
+const undoAt = (at: number) => {
+  const note: Partial<Transcript.Item> = { kind: "note", id: "undo", at, undoPaths: ["math.js"] }
+  return note as Transcript.Item
+}
+
+test("an edit or undo after a !cmd or cell check is not hidden when the clock goes back before it", () => {
+  const shell = replayed([shelled("npm test", 1000, 0)]).items
+  for (const check of [shell, [cellOf("check", [ran("npm test", 1000, 0)])]]) {
+    for (const later of [cellOf("edit", [{ ...editAt(600), startedAt: 550 }]), undoAt(550)]) {
+      const turn = Change.record([...check, later]).turns[0]!
+      expect(turn.checks.status).toBe("not-run")
+      expect(turn.commands[0]!.editedAfter).toEqual({ path: "math.js", turn: 1 })
+    }
+  }
+})
+
+/** The stale input of a check measured from 1000 to 1050, first on an unmoved clock, then on one already moved. */
+const staleAfter = (...later: ReadonlyArray<Transcript.Item>) =>
+  [[], [cellOf("first", [ran("ls", 2000, 0)])]].map((first) =>
+    Change.record([...first, cellOf("check", [checkAt(1000, 1050)]), ...later]).turns[0]!.commands.at(-1)!.staleInput
+  )
+const tiedWithEnd = cellOf("tied", [editAt(1050)])
+
+test("an edit or undo after a measured check makes it stale when the clock goes back, even behind a true tie", () => {
+  const stale = { path: "math.js", turn: 1, when: "after" } as const
+  for (const later of [cellOf("edit", [editAt(500)]), undoAt(500)]) {
+    expect(staleAfter(later)).toEqual([stale, stale])
+    expect(staleAfter(tiedWithEnd, later)).toEqual([stale, stale])
+  }
+})
+
+test("a later cell's edit in the millisecond a check ended stays unordered when the clock does not go back", () => {
+  expect(staleAfter(tiedWithEnd)).toEqual([undefined, undefined])
 })
 
 test("a clock that goes back in one journal places nothing in another", () => {

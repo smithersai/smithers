@@ -105,11 +105,11 @@ interface Later {
 /** Later edits keyed by path, with `undefined` for an edit to any path. */
 type Edits = Map<string | undefined, Later>
 
-/** One journal's clock. Its cells run in series, so a later cell never comes before an earlier one. */
+/** One journal's clock. A later cell or undo never comes before an earlier cell, shell start or undo. */
 interface Journal {
-  /** The latest time in its cells so far. */
+  /** The latest time so far in its cells, shell starts and undos. */
   latest: number
-  /** How far its clock has gone back between cells, added to every time after that. */
+  /** Added to every time after its clock goes back before a cell or undo, so those times stay later. */
   behind: number
   /** Edits with a moved time, which orders this journal only. */
   readonly moved: Edits
@@ -121,8 +121,9 @@ interface Journal {
  * none, so a tie between them claims neither a later edit nor a stale input. An edit in the millisecond a command
  * ended came after its start, but nothing proves it came during or after the command.
  *
- * Cells in one journal run in series. When its clock goes back between two, the rest of that journal moves forward by
- * the gap, so the calls and shells after it keep their own order. Moved times place nothing in another journal.
+ * A cell or undo comes after every cell, shell start and undo before it in its journal. When the clock goes back before
+ * one, the rest of that journal moves forward, strictly past what came before, so the calls and shells after it keep
+ * their own order. Moved times place nothing in another journal.
  */
 export const review = (
   items: ReadonlyArray<Transcript.Item>,
@@ -232,6 +233,16 @@ export const review = (
       }
     })
   }
+  const reach = (journal: Journal, times: ReadonlyArray<number>) => {
+    journal.latest = Math.max(journal.latest, Math.max(...times) + journal.behind)
+  }
+  // A cell or undo that reads earlier than what its journal already holds proves the clock went back. It moves one
+  // millisecond past, because a tie made by the move would read as unordered. A true tie does not move.
+  const follow = (journal: Journal, times: ReadonlyArray<number>) => {
+    const gap = journal.latest - Math.min(...times)
+    if (gap > journal.behind) journal.behind = gap + 1
+    reach(journal, times)
+  }
   let group: Group | undefined
   for (const item of items) {
     const prompt = item.kind === "user" && item.queued === undefined
@@ -254,11 +265,7 @@ export const review = (
     }
     if (item.kind === "cell") {
       group.cells.push(item)
-      // Only a cell is a boundary: a shell can overlap the cell before it.
-      const { journal } = group
-      const times = item.calls.flatMap((call) => [call.startedAt, call.endedAt ?? call.startedAt])
-      journal.behind = Math.max(journal.behind, journal.latest - Math.min(...times))
-      journal.latest = Math.max(journal.latest, Math.max(...times) + journal.behind)
+      follow(group.journal, item.calls.flatMap((call) => [call.startedAt, call.endedAt ?? call.startedAt]))
       for (const call of item.calls) {
         // The journal decides a tie: a command starts before the patches it produced.
         if (Inspection.runsCommand(call.flow)) command(group, call, item.id)
@@ -270,16 +277,21 @@ export const review = (
         if (requested !== undefined) edit(group, requested.path, call.endedAt ?? call.startedAt)
       }
     } else if (item.kind === "shell") {
+      const startedAt = item.at ?? 0
+      // A shell can overlap the cell before it, so it does not follow that cell, but it starts before the next one.
+      reach(group.journal, [startedAt])
       command(group, {
         flow: "bash",
         subject: item.command,
         // An unconfirmed launch carries a synthesized result: neither its cancellation nor its exit is evidence.
         status: item.result === undefined ? "running" : item.result.cancelled && !item.unconfirmed ? "stopped" : "ok",
         exit: item.unconfirmed ? undefined : item.result?.exitCode ?? undefined,
-        startedAt: item.at ?? 0
+        startedAt
       }, item.id)
     } else if (item.kind === "note") {
-      for (const path of item.undoPaths ?? []) edit(group, path, item.at ?? 0)
+      const at = item.at ?? 0
+      follow(group.journal, [at])
+      for (const path of item.undoPaths ?? []) edit(group, path, at)
     }
   }
   events.sort((a, b) => a.at - b.at)
