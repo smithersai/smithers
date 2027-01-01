@@ -202,6 +202,28 @@ const open = async (
 const count = (method: string, path: string): number =>
   exchanges.filter((exchange) => exchange.method === method && exchange.path === path).length
 
+// Hold the real PUT until the second caller consumes its findMissing reply.
+// A POST at the server only proves the request arrived. The client records
+// probe duration and joins the pending transfer in the same turn.
+const publishTogether = async (
+  cache: CacheStore,
+  digest: string,
+  [first, second]: readonly [string, string],
+  release: () => void
+): Promise<void> => {
+  const probeMs = () => cache.telemetry?.().phases.findMissingMs ?? 0
+  const publications = [cache.put(first, buildResult(first, [digest]))]
+  try {
+    await until(() => count("PUT", `/cas/${digest}`) === 1)
+    const before = probeMs()
+    publications.push(cache.put(second, buildResult(second, [digest])))
+    await until(() => count("POST", "/cas/findMissing") === 2 && probeMs() > before)
+  } finally {
+    release()
+    await Promise.all(publications)
+  }
+}
+
 describe("endpoint-scoped transport pooling and fast concurrency slow-start", () => {
   it("loads undici only when a direct remote pool is selected", async () => {
     // A clean process observes the actual dependency graph, including the
@@ -1110,15 +1132,8 @@ describe("coherent coalescing, upload deduplication, and isolated cancellation",
     }
 
     const { cache, warnings } = await open(root, { telemetry: { enabled: true } })
-    const p1 = cache.put("pub-1", buildResult("pub-1", [shared]))
-    const p2 = cache.put("pub-2", buildResult("pub-2", [shared]))
-    await until(() => count("PUT", `/cas/${shared}`) === 1)
-    // Give the second publication time to complete findMissing and join the in-flight upload.
-    await until(() => count("POST", "/cas/findMissing") === 2)
-    await sleep(30)
-    held.open()
-    await Promise.all([p1, p2])
-
+    await publishTogether(cache, shared, ["pub-1", "pub-2"], held.open)
+    expect(count("POST", "/cas/findMissing")).toBe(2)
     expect(count("PUT", `/cas/${shared}`)).toBe(1)
     expect(ac.has("pub-1")).toBe(true)
     expect(ac.has("pub-2")).toBe(true)
@@ -1591,23 +1606,44 @@ describe("bounded admission and economics bookkeeping", () => {
     const blobs = Array.from({ length: 20 }, (_, index) => Buffer.from(`admission-blob-${index}`))
     remoteEntry(buildResult("admit-1", blobs.map(digestOf)), blobs)
     const admits = 4
+    const root = await workspace()
+    const { cache, warnings } = await open(root, { telemetry: { enabled: true, log: () => undefined } })
+    // Small responses can be handed off before their writes finish. Let
+    // the cold handle finish slow-start before measuring the next wave.
+    const warm = Array.from({ length: 2 * remoteTransferConcurrency }, (_, i) => Buffer.from(`admit-warm-${i}`))
+    remoteEntry(buildResult("warm", warm.map(digestOf)), warm)
+    await expect(cache.get("warm")).resolves.toMatchObject({ key: "warm" })
+    expect(cache.telemetry?.().concurrency.current).toBe(remoteTransferConcurrency)
+    expect(cache.telemetry?.().counts.retries429).toBe(0)
+
+    // Hold one full wave so all refusals belong to the same admission epoch.
+    const reject = gate()
+    const finish = gate()
     let inFlight = 0
     intercept = async ({ method, path }) => {
       if (method !== "GET" || !path.startsWith("/cas/")) return undefined
-      if (inFlight >= admits) return { status: 429 }
-      inFlight += 1
-      await sleep(20)
-      inFlight -= 1
-      return undefined
+      const admitted = ++inFlight <= admits
+      try {
+        await (admitted ? finish : reject).opened
+        return admitted ? undefined : { status: 429 }
+      } finally {
+        inFlight--
+      }
     }
-    const root = await workspace()
-    const { cache, warnings } = await open(root, { telemetry: { enabled: true, log: () => undefined } })
-
-    expect(await cache.get("admit-1")).toMatchObject({ key: "admit-1" })
+    const hit = cache.get("admit-1")
+    try {
+      await until(() => inFlight === remoteTransferConcurrency)
+      reject.open()
+      await until(() => cache.telemetry?.().counts.retries429 === remoteTransferConcurrency - admits)
+    } finally {
+      reject.open()
+      finish.open()
+    }
+    expect(await hit).toMatchObject({ key: "admit-1" })
 
     const snapshot = cache.telemetry?.()
     expect(snapshot?.concurrency.peak).toBe(remoteTransferConcurrency)
-    expect(snapshot?.counts.retries429).toBeGreaterThan(0)
+    expect(snapshot?.counts.retries429).toBe(remoteTransferConcurrency - admits)
     // One halving for the refused half of the wave, not one per refusal.
     expect(snapshot?.concurrency.current).toBe(admits)
     expect(warnings).toEqual([])
@@ -2288,19 +2324,7 @@ describe("exchanges that fail together", () => {
     expect(count("GET", `/cas/${digest}`)).toBe(1)
 
     await capture(root, blob)
-    const publications = [cache.put("three", buildResult("three", [digest]))]
-    try {
-      await until(() => count("PUT", `/cas/${digest}`) === 1)
-      // A POST arriving does not mean its answer was consumed. The cache
-      // records the probe time and joins the upload in the same turn.
-      const probeMs = () => cache.telemetry?.().phases.findMissingMs ?? 0
-      const first = probeMs()
-      publications.push(cache.put("four", buildResult("four", [digest])))
-      await until(() => probeMs() > first)
-    } finally {
-      upload.open()
-    }
-    await Promise.all(publications)
+    await publishTogether(cache, digest, ["three", "four"], upload.open)
     expect(count("POST", "/cas/findMissing")).toBe(2)
     expect(count("PUT", `/cas/${digest}`)).toBe(1)
     expect(cache.telemetry?.()).toMatchObject({
