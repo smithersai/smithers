@@ -151,6 +151,46 @@ it("inspects pending workers without opening missing files or following referenc
   expect(inspect(cwd)).toEqual({ error: "Invalid worker session path." })
 })
 
+it("keeps the conversation's evidence and counts a once-launched worker whose file is missing", () => {
+  const chat = Session.create(cwd)
+  chat.append({ type: "user", at: 1, text: "fix add" })
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+  for (const line of events) {
+    const { at, event }: Extract<Session.Record, { type: "event" }> = JSON.parse(line)
+    if (event._tag !== "model-delta") chat.append({ type: "event", at, event })
+  }
+  const read = () => {
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  const evidence = read()
+  expect(evidence.turns).not.toHaveLength(0)
+  const tab = {
+    id: "fix",
+    depth: 0,
+    title: "Fix",
+    prompt: "fix add",
+    seat: "local",
+    file: Session.create(cwd, "worker").file,
+    startedAt: 1
+  }
+  for (const status of ["queued", "requested", "cancelled"] as const) {
+    chat.append({ type: "tab", tab: { ...tab, status } })
+    expect(read()).toEqual(evidence)
+    chat.append({ type: "tab", tab: { ...tab, status, launchedAt: 2 } })
+    expect(read()).toEqual({ ...evidence, workersWithoutHistory: 1 })
+    chat.append({ type: "tab", tab: { ...tab, status, continuedFrom: 2 } })
+    expect(read()).toEqual({ ...evidence, workersWithoutHistory: 1 })
+  }
+  chat.append({ type: "tab", tab: { ...tab, status: "running", launchedAt: 2 } })
+  expect(read()).toEqual({ ...evidence, workersWithoutHistory: 1 })
+  // A file that exists but cannot be read is damage, not missing history.
+  mkdirSync(resolve(tab.file, ".."), { recursive: true })
+  writeFileSync(tab.file, "damaged\n")
+  expect(inspect(cwd)).toHaveProperty("error")
+})
+
 it("folds real saved worker calls and their patch receipts only for the selected session", () => {
   const chat = Session.create(cwd)
   const worker = Session.create(cwd, "worker")

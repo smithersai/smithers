@@ -198,6 +198,17 @@ const contextAnswerChars = 1500
 export const seats = Math.max(1, Number.parseInt(process.env.SMITHERS_TUI_WORKERS ?? "6", 10) || 6)
 const active = (tab: Tab): boolean => tab.status === "running" || tab.status === "requested"
 const settled = (tab: Tab): boolean => Lifecycle.settled(tab.status)
+/**
+ * Whether `tab` worked before and its file is gone. A launch writes the first record, and a continuation
+ * counts the records before it. A save with neither proves nothing, so it restarts as an unstarted request.
+ */
+const historyLost = (tab: Tab): boolean =>
+  (tab.launchedAt !== undefined || (tab.continuedFrom ?? 0) > 0) && !existsSync(tab.file)
+const lost = {
+  headline: "Worker history is missing",
+  line: "Check its earlier changes before you start again."
+}
+const lostMessage = `${lost.headline}. ${lost.line}`
 /** What a queued tab carries until it gets a seat: its launch, or a parked run's continuation. */
 interface Entry {
   readonly writer?: Session.Writer
@@ -292,6 +303,10 @@ export class Workspace {
           return
         }
         if (next.writer === undefined || tab.file !== next.writer.file) return
+        if (historyLost(tab)) {
+          this.failWithoutHistory(tab)
+          return
+        }
         const requested = this.tabs.move(tab, "admit")!
         queueMicrotask(() => this.start(requested, next.writer!, next.history ?? [], next.by ?? "agent"))
       }
@@ -382,7 +397,10 @@ export class Workspace {
         )}
       if (settled.status === "queued") {
         this.tabs.enqueue(tab.id, {
-          writer: Session.reopen(tab.file),
+          // An unstarted request has no file yet. Its first record must still follow a session header.
+          writer: existsSync(tab.file)
+            ? Session.reopen(tab.file)
+            : Session.create(options.host.cwd, "worker", { file: tab.file }),
           history: tab.history ?? [],
           by: tab.by ?? "agent"
         })
@@ -726,8 +744,24 @@ export class Workspace {
       this.options.host.plugin
     )
   }
+  /** Fails `tab` without writing its file, since a new file would hide that the history is gone. */
+  private failWithoutHistory(tab: Tab): void {
+    const at = Date.now()
+    const failure: FailureCopy.Description = {
+      ...FailureCopy.describe(undefined),
+      ...lost,
+      actions: ["resume", "details"]
+    }
+    this.transcripts.set(tab.id, Transcript.failure(this.transcript(tab.id), failure.headline, at))
+    this.tabs.move({ ...ended(tab, at), endedAt: at, message: lostMessage, failure }, "fail")
+  }
   private relaunch(tab: Tab): void {
     if (this.closed) return
+    // The lost steps may have had side effects. Only an explicit retry may repeat them.
+    if (historyLost(tab)) {
+      this.failWithoutHistory(tab)
+      return
+    }
     this.tabs.forget(tab.id)
     try {
       if (tab.continuedFrom !== undefined) {
@@ -1678,6 +1712,7 @@ export class Workspace {
     if (!settled(tab)) throw new Error(`Only a finished worker can continue; ${id} is ${tab.status}`)
     const prompt = text.trim()
     if (prompt === "") throw new Error("Enter a message to continue")
+    if (historyLost(tab)) throw new Error(lostMessage)
     const { records, writer } = this.workerSession(tab)
     const history = this.workerHistory(tab, records)
     const {

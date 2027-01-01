@@ -57,12 +57,14 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       ) return { error: "Invalid worker session path." }
       // A request is durable before the worker writes its first event.
       const pending = tab.status === "queued" || tab.status === "requested" || tab.status === "cancelled"
+      // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
+      const started = tab.launchedAt !== undefined || (tab.continuedFrom ?? 0) > 0
       if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
-        if (pending) continue
-        if (tab.status === "failed") {
+        if (started || tab.status === "failed") {
           workersWithoutHistory++
           continue
         }
+        if (pending) continue
       }
       // Keep each worker's turns intact. The shared projection orders calls by time.
       for (const item of restore(path, cwd).transcript.items) {

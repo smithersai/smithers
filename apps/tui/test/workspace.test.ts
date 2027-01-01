@@ -2,7 +2,7 @@
 import * as Seat from "@smthrs/agent/Seat"
 import { ModelError } from "@smthrs/model/ModelError"
 import { describe, expect, it } from "bun:test"
-import { existsSync, mkdtempSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Agents from "../src/agents.ts"
@@ -620,6 +620,71 @@ describe("custom agents", () => {
     expect(restored.workspace.read("waiting").status).toBe("running")
     expect(restored.inputs.at(-1)).toMatchObject({ source: "waiting", prompt: "Queued work." })
     restored.workspace.dispose()
+  })
+
+  it("writes a session header when a restored queued worker launches for the first time", async () => {
+    const first = setup()
+    for (let index = 0; index < seats; index++) {
+      first.workspace.request({ id: `busy-${index}`, title: "Busy", prompt: `Work ${index}.` })
+    }
+    await tick()
+    first.workspace.request({ id: "waiting", title: "Waiting", prompt: "Queued work." })
+    const saved = first.workspace.snapshot()
+    const file = saved.tabs.find((tab) => tab.id === "waiting")!.file
+    first.workspace.dispose()
+    expect(existsSync(file)).toBe(false)
+
+    const restored = setup({ cwd: first.host.cwd, restored: saved })
+    await tick()
+    expect(existsSync(file)).toBe(false)
+    restored.finishes[0]!({ _tag: "done", answer: "Seat released." })
+    await tick()
+    expect(restored.workspace.read("waiting").status).toBe("running")
+    const records = Session.load(file)
+    expect(records[0]).toMatchObject({ type: "session", version: 1, cwd: first.host.cwd })
+    expect(records.filter((record) => record.type === "user").map((record) => record.text)).toEqual(["Queued work."])
+    restored.workspace.dispose()
+  })
+
+  it("fails launched or continued work whose file is missing until the person retries it", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    first.finishes[0]!({ _tag: "done", answer: "Found the cause." })
+    await tick()
+    first.workspace.continue("fix", "Apply the repair.")
+    await tick()
+    const running = first.workspace.snapshot().tabs[0]!
+    expect(running.launchedAt).toBeDefined()
+    expect(running.continuedFrom).toBeGreaterThan(0)
+    first.workspace.dispose()
+    await tick()
+    rmSync(running.file)
+
+    // Each save carries one proof of earlier work: its launch, or the records it continued from.
+    for (
+      const tab of [
+        { ...running, continuedFrom: undefined },
+        { ...running, launchedAt: undefined, status: "requested" as const },
+        { ...running, launchedAt: undefined, status: "queued" as const }
+      ]
+    ) {
+      const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+      await tick()
+      expect(restored.inputs).toHaveLength(0)
+      expect(restored.workspace.snapshot().tabs[0]).toMatchObject({
+        status: "failed",
+        message: "Worker history is missing. Check its earlier changes before you start again.",
+        failure: { headline: "Worker history is missing" }
+      })
+      expect(() => restored.workspace.continue("fix", "Go on.")).toThrow("Worker history is missing")
+      expect(existsSync(running.file)).toBe(false)
+
+      expect(restored.workspace.retry("fix", "user").status).toBe("requested")
+      await tick()
+      expect(restored.inputs.map((input) => input.prompt)).toEqual(["Apply the repair."])
+      restored.workspace.dispose()
+    }
   })
 
   it("restarts an unfinished continuation despite an earlier completion in the same file", async () => {
