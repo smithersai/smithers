@@ -146,6 +146,49 @@ describe("context", () => {
     expect(Context.instructionFiles(loose, home)).toEqual([join(loose, "AGENTS.md")])
   })
 
+  it("skips a directory named like an instruction file for the next file in precedence", () => {
+    const home = mkdtempSync(join(tmpdir(), "tui-home-"))
+    const root = mkdtempSync(join(tmpdir(), "tui-context-"))
+    const nested = join(root, "nested")
+    mkdirSync(join(root, ".git"))
+    mkdirSync(join(root, "AGENTS.override.md"))
+    writeFileSync(join(root, "AGENTS.md"), "root")
+    mkdirSync(join(nested, "AGENTS.md"), { recursive: true })
+    expect(Context.instructionFiles(nested, home)).toEqual([join(root, "AGENTS.md")])
+    writeFileSync(join(nested, "CLAUDE.md"), "nested")
+    expect(Context.instructionFiles(nested, home)).toEqual([join(root, "AGENTS.md"), join(nested, "CLAUDE.md")])
+    expect(Context.instructions(nested).slice(-2)).toEqual([
+      { path: join(root, "AGENTS.md"), text: "root" },
+      { path: join(nested, "CLAUDE.md"), text: "nested" }
+    ])
+  })
+
+  it("skips a global AGENTS.md that is a directory or cannot be reached", () => {
+    const root = mkdtempSync(join(tmpdir(), "tui-context-"))
+    mkdirSync(join(root, ".git"))
+    writeFileSync(join(root, "AGENTS.md"), "root")
+    const directory = mkdtempSync(join(tmpdir(), "tui-home-"))
+    mkdirSync(join(directory, ".smithers", "agent", "AGENTS.md"), { recursive: true })
+    expect(Context.instructionFiles(root, directory)).toEqual([join(root, "AGENTS.md")])
+    const blocked = mkdtempSync(join(tmpdir(), "tui-home-"))
+    mkdirSync(join(blocked, ".smithers"))
+    writeFileSync(join(blocked, ".smithers", "agent"), "a file where the directory belongs")
+    expect(Context.instructionFiles(root, blocked)).toEqual([join(root, "AGENTS.md")])
+  })
+
+  it("reads an instruction file through a link, and skips a link to a directory or to nothing", () => {
+    const home = mkdtempSync(join(tmpdir(), "tui-home-"))
+    const root = mkdtempSync(join(tmpdir(), "tui-context-"))
+    mkdirSync(join(root, ".git"))
+    mkdirSync(join(root, "docs"))
+    writeFileSync(join(root, "docs", "guide.md"), "linked")
+    symlinkSync(join(root, "docs"), join(root, "AGENTS.override.md"))
+    symlinkSync(join(root, "missing.md"), join(root, "AGENTS.md"))
+    symlinkSync(join(root, "docs", "guide.md"), join(root, "CLAUDE.md"))
+    expect(Context.instructionFiles(root, home)).toEqual([join(root, "CLAUDE.md")])
+    expect(Context.instructions(root).at(-1)).toEqual({ path: join(root, "CLAUDE.md"), text: "linked" })
+  })
+
   it("hands the instruction files to the agent with their text, never inside the host system text", () => {
     const root = mkdtempSync(join(tmpdir(), "tui-instructions-"))
     mkdirSync(join(root, ".git"))

@@ -11,7 +11,7 @@
  * `/tmp` or `$HOME` never supplies instructions.
  */
 import * as Tokens from "@smthrs/harness/Tokens"
-import { existsSync, opendirSync, readFileSync, realpathSync } from "node:fs"
+import { existsSync, opendirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 
@@ -38,11 +38,18 @@ export type Entry =
   | { readonly kind: "shell"; readonly text: string }
   | { readonly kind: "undo"; readonly paths: ReadonlyArray<string> }
 
+/**
+ * Whether `path` is a regular file, or a link to one. `existsSync` goes first so a path that cannot be
+ * reached counts as absent, where `statSync` alone would throw.
+ */
+const isInstructionFile = (path: string): boolean =>
+  existsSync(path) && statSync(path, { throwIfNoEntry: false })?.isFile() === true
+
 /** Instruction files, outermost first. */
 export const instructionFiles = (cwd: string, home = homedir()): ReadonlyArray<string> => {
   const found: Array<string> = []
   const global = join(home, ".smithers", "agent", "AGENTS.md")
-  if (existsSync(global)) found.push(global)
+  if (isInstructionFile(global)) found.push(global)
   const directories: Array<string> = []
   for (let directory = resolve(cwd);; directory = dirname(directory)) {
     directories.unshift(directory)
@@ -53,7 +60,7 @@ export const instructionFiles = (cwd: string, home = homedir()): ReadonlyArray<s
     }
   }
   for (const directory of directories) {
-    const first = instructionNames.map((name) => join(directory, name)).find((path) => existsSync(path))
+    const first = instructionNames.map((name) => join(directory, name)).find(isInstructionFile)
     if (first !== undefined && !found.includes(first)) found.push(first)
   }
   return found
