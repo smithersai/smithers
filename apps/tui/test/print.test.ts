@@ -729,6 +729,130 @@ for (const plugin of ["code", "workspace"] as const) {
   })
 }
 
+/** An outcome as a conversation saves it. */
+type Saved = Extract<Session.Record, { type: "outcome" }>["outcome"]
+
+/** A failure longer than a small seat's history whose copy is its message: its error and last error are one. */
+const repeated: Saved = {
+  _tag: "failed",
+  message: `${"The type check refused src/api.ts. ".repeat(32)}Restore the export.`
+}
+
+/** A failure with a copy of its own, longer than a small seat's history, in characters of two code units. */
+const copied: Saved = { _tag: "failed", message: "boom", headline: `${"\u{1F6AB}".repeat(700)}!` }
+
+/** A conversation whose "Rename it", after "Find the cause" was answered, ran no step, was steered and stopped. */
+const unstepped = (outcome: Saved) => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  writer.append({ type: "user", at: 1, text: "Find the cause", by: "user" })
+  writer.append({ type: "outcome", at: 2, prompt: "Find the cause", outcome: { _tag: "done", answer: "Found it" } })
+  writer.append({ type: "user", at: 3, text: "Rename it", by: "user" })
+  writer.append({ type: "user", at: 4, text: "Keep the public API", steered: true })
+  writer.append({ type: "outcome", at: 5, prompt: "Rename it", outcome })
+  return { cwd, writer }
+}
+
+/** `interrupted`'s conversation, its "Rename it" steered once more after its step, then stopped. */
+const stepped = (outcome: Saved) => {
+  const { cwd, writer } = interrupted(flood)
+  writer.append({ type: "user", at: Date.now(), text: "Keep the public API", steered: true })
+  writer.append({ type: "outcome", at: Date.now(), prompt: "Rename it", outcome })
+  return { cwd, writer }
+}
+
+/**
+ * The histories a live terminal that saw the last turn stop, the terminal reopened and print
+ * --continue give the next turn, once a `later` turn answered when given. The first two are one.
+ */
+const tellings = (
+  { cwd, writer }: { readonly cwd: string; readonly writer: Session.Writer },
+  plugin: Host.Host["plugin"],
+  later?: string
+): ReadonlyArray<ReadonlyArray<Context.Entry>> => {
+  const records = Session.load(writer.file)
+  const turn = Session.lastTurn(writer.file)!
+  const live = Print.emptyRetelling(plugin)
+  live.stopped(turn, Session.restore(records.slice(0, records.length - turn.length)).entries.length)
+  if (later !== undefined) {
+    writer.append({ type: "user", at: Date.now(), text: later, by: "user" })
+    writer.append({ type: "outcome", at: Date.now(), prompt: later, outcome: { _tag: "done", answer: "Renamed" } })
+  }
+  const reopened = Print.reopened(Session.load(writer.file), plugin)
+  const history = reopened.tell(reopened.entries)
+  expect(live.tell(reopened.entries)).toEqual(history)
+  const next = Print.conversation(cwd, true, undefined, plugin)
+  if ("error" in next) throw new Error(next.error)
+  return [history, next.history]
+}
+
+/** Whether `text` holds half of a surrogate pair alone. */
+const halved = (text: string) => /[\ud800-\udfff]/.test(text.replace(/[\ud800-\udbff][\udc00-\udfff]/g, ""))
+
+for (const plugin of ["code", "workspace"] as const) {
+  it(`keeps a stopped ${plugin} turn's steering past its long failure, said once, live, reopened and printed`, () => {
+    for (const history of tellings(stepped(repeated), plugin)) {
+      const small = shown(history, 2048)
+      expect(small.asked).toEqual(["Find the cause", "Rename it"])
+      for (const text of ["steps are left out", "Keep the old export too", "Keep the public API", "Last error: "]) {
+        expect(small.said).toContain(text)
+      }
+      expect(small.said).not.toContain("rename()")
+      const wide = shown(history, 8192)
+      expect(wide.asked).toEqual(["Find the cause", "Rename it"])
+      for (const text of ["rename()", flood, "Keep the old export too", "Keep the public API"]) {
+        expect(wide.said).toContain(text)
+      }
+      // Its copy is its message: said as the last error alone, whose end still says what failed.
+      for (const { said } of [small, wide]) expect(said.split("Restore the export.")).toHaveLength(2)
+    }
+  })
+
+  it(`keeps a stopped ${plugin} turn's steering and last error past a long copy of its own, steps or none`, () => {
+    const histories = [...tellings(stepped(copied), plugin), ...tellings(unstepped(copied), plugin)]
+    for (const history of histories) {
+      for (const window of [2048, 8192]) {
+        const { asked, said } = shown(history, window)
+        expect(asked).toEqual(["Find the cause", "Rename it"])
+        for (const text of ["stopped before it finished", "Keep the public API", "Last error: boom"]) {
+          expect(said).toContain(text)
+        }
+        expect(halved(said)).toBe(false)
+      }
+    }
+    // With no steps, a larger seat is shown the end of its copy too, cut between pairs.
+    for (const history of histories.slice(2)) {
+      expect(shown(history, 8192).said).toContain("\u{1F6AB}!\nLast error: boom")
+    }
+  })
+
+  it(`tells a stopped ${plugin} turn briefly, its steering and last error but not its steps, after a later answer`, () => {
+    for (const history of tellings(stepped(copied), plugin, "Rename it again")) {
+      const small = shown(history, 2048)
+      expect(small.asked).toEqual(["Find the cause", "Rename it", "Rename it again"])
+      for (const text of ["stopped before it finished", "Keep the public API", "Last error: boom"]) {
+        expect(small.said).toContain(text)
+      }
+      const large = shown(history, 1_000_000)
+      expect(large.said).toContain("\u{1F6AB}!\nLast error: boom")
+      expect(large.said).not.toContain("rename()")
+      expect(large.said).not.toContain("x".repeat(100))
+      expect(halved(large.said)).toBe(false)
+    }
+  })
+
+  it(`keeps a stopped ${plugin} turn's short last error whole for a small seat, said once`, () => {
+    for (const history of tellings(unstepped({ _tag: "failed", message: "boom" }), plugin)) {
+      const { asked, said } = shown(history, 2048)
+      expect(asked).toEqual(["Find the cause", "Rename it"])
+      for (const text of ["Its steps so far:", "User: Keep the public API", "Last error: boom"]) {
+        expect(said).toContain(text)
+      }
+      expect(said.split("boom")).toHaveLength(2)
+    }
+  })
+}
+
 it("tells a reopened terminal a killed print run without opening any worker's file", async () => {
   const { host, inputs } = fake()
   const opened = open(host.cwd, false)

@@ -103,7 +103,8 @@ const stepsLeftOut = "This run stopped before it finished. Its steps are left ou
 /**
  * A stopped turn as the turns after it are told it, from its records (its prompt's `text` first) and
  * its outcome's `message`, placed `at`. Once an answer followed it (`outdated`), a code or workspace
- * turn keeps its task, steering and errors; until then, that is its `stale` telling.
+ * turn keeps its task, steering and errors; until then, that is its `stale` telling. Either has a
+ * brief for a context window it does not fit: its task, its steering and the end of its last error.
  */
 const stop = (
   turn: ReadonlyArray<Session.Record>,
@@ -117,13 +118,22 @@ const stop = (
   const trims = plugin === "code" || plugin === "workspace"
   const transcript = Session.restore(turn).transcript
   const stepless = { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") }
-  const say = (steps: typeof transcript, lead: string) => unfinished(text, steps, lead, message, plugin)
-  const stale = say(stepless, "This run stopped before it finished.")
-  const whole = say(transcript, "This run stopped before it finished. Its steps so far:")
-  // Where its steps do not fit, it still says what was asked, steered and failed.
-  const entry = stepless.items.length === transcript.items.length
-    ? whole
-    : { ...whole, brief: say(stepless, stepsLeftOut).answer }
+  // Where its steps or errors do not fit, it still says what was asked and steered, and how it failed.
+  const steered = { ...transcript, items: transcript.items.filter((item) => item.kind === "user") }
+  const failure = message ?? transcript.items.flatMap((item) => item.kind === "error" ? [item.text] : []).at(-1)
+  // The end of it, never from inside a surrogate pair.
+  const ending = failure?.slice(-200).replace(/^[\udc00-\udfff]/u, "")
+  const say = (steps: typeof transcript, lead: string, brief: string) => ({
+    ...unfinished(text, steps, lead, message, plugin),
+    brief: unfinished(text, steered, brief, ending, plugin).answer
+  })
+  const stopped = "This run stopped before it finished."
+  const stale = say(stepless, stopped, stopped)
+  const entry = say(
+    transcript,
+    `${stopped} Its steps so far:`,
+    stepless.items.length === transcript.items.length ? stopped : stepsLeftOut
+  )
   return { at, entry: trims && outdated ? stale : entry, stale: trims && !outdated ? stale : undefined }
 }
 
