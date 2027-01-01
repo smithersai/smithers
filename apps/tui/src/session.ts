@@ -580,18 +580,25 @@ const repairTail = (file: string, flags: "r" | "r+" = "r+"): number => {
   }
 }
 
-/** Continues an existing file. */
-export const reopen = (file: string): Writer => {
+/**
+ * Continues an existing file. A process killed while it began a conversation leaves no whole record,
+ * not even the header. With `cwd`, the next record of such a file is written after a new header.
+ */
+export const reopen = (file: string, cwd?: string): Writer => {
   let repaired = false
   return {
     file,
     append: (record) => {
+      let header = ""
       if (!repaired && existsSync(file)) {
         chmodSync(file, 0o600)
-        repairTail(file)
+        if (repairTail(file) === 0 && cwd !== undefined) {
+          header = line({ type: "session", version: 1, id: randomUUID(), cwd, createdAt: Date.now() })
+        }
       }
+      append(file, header + line(record))
+      // Set only after the write: when the first record is refused, the next one still needs the header.
       repaired = true
-      append(file, line(record))
     }
   }
 }

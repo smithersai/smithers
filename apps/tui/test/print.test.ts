@@ -2,7 +2,7 @@ import * as Seat from "@smthrs/agent/Seat"
 import * as Evaluator from "@smthrs/model/Evaluator"
 import { expect, it } from "bun:test"
 import { Effect } from "effect"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import * as Context from "../src/context.ts"
@@ -478,6 +478,42 @@ const open = (cwd: string, continued: boolean): Print.Conversation => {
   if ("error" in conversation) throw new Error(conversation.error)
   return conversation
 }
+
+it.each(["", "{\"type\":\"session\",\"vers"])("continues a conversation killed as it began (%j)", (torn) => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const other = Session.create(cwd)
+  other.append({ type: "user", at: 1, text: "Another conversation" })
+  const kept = readFileSync(other.file, "utf8")
+  utimesSync(other.file, 1, 1)
+  const killed = Session.create(cwd).file
+  writeFileSync(killed, torn)
+
+  const { history, release, writer } = open(cwd, true)
+  expect(history).toEqual([])
+  // Only a record changes the file, not opening it.
+  expect(readFileSync(killed, "utf8")).toBe(torn)
+  writer.append({ type: "user", at: 2, text: "Try again" })
+  writer.append({ type: "outcome", at: 3, prompt: "Try again", outcome: { _tag: "done", answer: "Done" } })
+  if (release === undefined) throw new Error("The continued conversation has no release")
+  release()
+  const saved = readFileSync(killed, "utf8")
+  expect(Session.load(killed)).toMatchObject([
+    { type: "session", version: 1, id: expect.any(String), cwd, createdAt: expect.any(Number) },
+    { type: "user", text: "Try again" },
+    { type: "outcome", prompt: "Try again" }
+  ])
+
+  // Without its mark, the writer leaves the file alone.
+  writer.append({ type: "user", at: 4, text: "Too late" })
+  expect(readFileSync(killed, "utf8")).toBe(saved)
+
+  const again = open(cwd, true)
+  expect(again.history).toMatchObject([{ user: "Try again", answer: "Done" }])
+  if (again.release === undefined) throw new Error("The conversation continued again has no release")
+  again.release()
+  expect(readFileSync(killed, "utf8")).toBe(saved)
+  expect(readFileSync(other.file, "utf8")).toBe(kept)
+})
 
 it("hands a continued conversation its earlier answer, on a worker of its own", async () => {
   const first = fake()

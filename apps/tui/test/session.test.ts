@@ -172,6 +172,39 @@ describe("session files", () => {
       .toEqual(["kept 中文 🦉", "after resume"])
   })
 
+  it.each(["", "\n", "{\"type\":\"session\",\"vers"])("restores a missing header on resume (%j)", (torn) => {
+    const cwd = "/work/repo"
+    const other = Session.create(cwd)
+    other.append({ type: "user", at: 1, text: "another conversation" })
+    const kept = readFileSync(other.file)
+    const { file } = Session.create(cwd)
+    writeFileSync(file, torn)
+    const writer = Session.reopen(file, cwd)
+    // JSON holds no bigint, so this record cannot be written. No header is left without a record.
+    expect(() => writer.append({ type: "note", at: 2, text: 1n as never })).toThrow()
+    expect(readFileSync(file, "utf8")).toBe("")
+    writer.append({ type: "user", at: 3, text: "first" })
+    writer.append({ type: "user", at: 4, text: "second" })
+    Session.reopen(file, cwd).append({ type: "user", at: 5, text: "third" })
+    expect(Session.load(file)).toMatchObject([
+      { type: "session", version: 1, id: expect.any(String), cwd, createdAt: expect.any(Number) },
+      { type: "user", text: "first" },
+      { type: "user", text: "second" },
+      { type: "user", text: "third" }
+    ])
+    expect(readFileSync(other.file).equals(kept)).toBe(true)
+  })
+
+  it.each(["", "\n", "\n{\"type\":\"us"])("adds no header after a whole headerless record (suffix %j)", (suffix) => {
+    const file = join(process.env.SMITHERS_TUI_SESSION_DIR!, "headerless.jsonl")
+    writeFileSync(file, JSON.stringify({ type: "user", at: 1, text: "legacy" }) + suffix)
+    Session.reopen(file, "/work/repo").append({ type: "user", at: 2, text: "after resume" })
+    expect(Session.load(file)).toMatchObject([
+      { type: "user", text: "legacy" },
+      { type: "user", text: "after resume" }
+    ])
+  })
+
   it("repairs a large torn Unicode fragment across backward-read boundaries without changing complete bytes", () => {
     const writer = Session.create("/work/repo")
     writer.append({ type: "user", at: 1, text: "kept 中文 🦉".repeat(10_000) })

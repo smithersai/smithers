@@ -313,7 +313,7 @@ export const conversation = (
     opened.release()
     return { error: damaged }
   }
-  const marked = Session.markedWriter(Session.reopen(file), "print", opened.release)
+  const marked = Session.markedWriter(Session.reopen(file, cwd), "print", opened.release)
   const writer = Session.guarded(marked, unsaved)
   if (saved.receipt !== undefined) writer.append(saved.receipt)
   return { writer, history: saved.history, root: saved.root, release: marked.release }

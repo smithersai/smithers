@@ -263,7 +263,7 @@ export function App(props: AppProps) {
   // One process at a time has a conversation open; this writer has the mark of the one shown.
   const durableWriter = useRef<Session.Marked>(
     Session.markedWriter(
-      restored.file === undefined ? Session.create(props.host.cwd) : Session.reopen(restored.file),
+      restored.file === undefined ? Session.create(props.host.cwd) : Session.reopen(restored.file, props.host.cwd),
       "terminal",
       restored.release
     )
@@ -1678,9 +1678,9 @@ export function App(props: AppProps) {
       opened.release()
       return setStatus(damaged, "danger")
     }
-    adopt(Session.reopen(file), records, opened, state)
+    adopt(Session.reopen(file, props.host.cwd), records, opened, state)
     setStatus(`Resumed ${state.name ?? basename(file)}`)
-  }, [adopt, props.host.plugin, setStatus])
+  }, [adopt, props.host.cwd, props.host.plugin, setStatus])
 
   /** `/new` and `/resume` wait for a turn, a `!cmd`, an undo, workers and flow runs, from any door. */
   const occupied = () =>
