@@ -194,17 +194,23 @@ export const review = (
         // A clock that went back during the command cannot put its end before its start.
         const end = Math.max(at, (call.endedAt ?? call.startedAt) + behind)
         // A moved command is ordered only against its own journal's moved edits.
-        const laterEdits = (path?: string) => (behind > 0 ? undefined : later.get(path)) ?? moved.get(path)
+        const clock = behind > 0 ? moved : later
         // A journaled edit to an input that finished before the command did changed it during the run. One that finished
         // in the same millisecond is skipped as unordered, without hiding a known later one. An edit during the run to
         // any input is named before one after it.
-        const hits = call.inputs?.flatMap((input) => {
-          const known = laterEdits(same(input.path))
-          return [firstAfter(known, at, group.worker), known?.beyond, known?.further]
-        })
+        // Each map is filtered on its own, so an unordered tie in one cannot hide a proven edit in the other. An edit
+        // moved past an unmoved command came from a later cell, so its time can only mark it as after, never during.
+        const hitsIn = (edits: Edits) =>
+          call.inputs?.flatMap((input) => {
+            const known = edits.get(same(input.path))
+            return [firstAfter(known, at, group.worker), known?.beyond, known?.further]
+          })
+        const hits = hitsIn(clock)
         const after = hits?.find((hit) => hit !== undefined && hit.at < end) ??
-          hits?.find((hit) => hit !== undefined && hit.at > end)
-        const editedAfter = firstAfter(laterEdits(), at, group.worker)?.edit
+          hits?.find((hit) => hit !== undefined && hit.at > end) ??
+          hitsIn(moved)?.find((hit) => hit !== undefined && hit.at > end)
+        const firstIn = (edits: Edits) => firstAfter(edits.get(undefined), at, group.worker)
+        const editedAfter = (firstIn(clock) ?? firstIn(moved))?.edit
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
           : after !== undefined

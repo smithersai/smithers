@@ -993,6 +993,29 @@ test("a clock that goes back in one journal places nothing in another", () => {
   expect(named.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 2, when: "after" })
 })
 
+test("another journal's tie does not hide an edit the command's own journal moved forward", () => {
+  // The other journal's edit ties with the check's start and end, then with its end alone.
+  for (const end of [100, 105]) {
+    const tied = cellOf("docs", [editAt(end)])
+    const items = [cellOf("check", [checkAt(100, end)]), cellOf("edit", [{ ...editAt(11), startedAt: 10 }]), tied]
+    const turn = Change.record(items, undefined, new Map([[tied, "docs"]])).turns[0]!
+    expect(turn.checks.status).toBe("not-run")
+    // Tied with the end alone, the other journal's edit still finished after the start.
+    expect(turn.commands[0]!.editedAfter).toEqual({ path: "math.js", turn: end === 100 ? 1 : 2 })
+    expect(turn.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
+  }
+})
+
+test("an edit another journal moved forward stays unordered, even beside that journal's tie", () => {
+  const [fix] = turnsOf({
+    fix: [[checkAt(100, 100)]],
+    docs: [[editAt(100)], [{ ...editAt(11), startedAt: 10 }]]
+  })
+  expect(fix!.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
+  expect(fix!.commands[0]).not.toHaveProperty("editedAfter")
+  expect(fix!.commands[0]).not.toHaveProperty("staleInput")
+})
+
 test("a long cell row is clipped to whole characters", () => {
   const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
   expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)
