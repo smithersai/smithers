@@ -21,6 +21,30 @@ cancellation both with no listeners and with two hosts listening for `SIGUSR2`.
 Worker threads do not receive process signals; see
 [Node's worker restrictions](https://nodejs.org/api/worker_threads.html).
 
+## A `.vibe` flow fails with `plan_changed` and nobody edited it
+
+**Symptom.** An unfinished run of a VibeLang flow resumes with:
+
+```text
+The rebuilt plan differs from the recorded plan; start a new execution
+```
+
+**Cause.** A plan identifies a callback by its compiled source, so anything that
+compiles the same `.vibe` file differently can change the plan:
+
+- The run started on a host that loads `.vibe` files through `vibelang/register`
+  and resumed on one that bundles them with esbuild. esbuild rewrites the
+  parentheses VibeLang emits around a returned `|>` expression, so a callback
+  that uses `|>` reads as a different one.
+- The VibeLang compiler was upgraded in between, and the new version emits
+  different code for the callback.
+
+No step runs again.
+
+**Fix.** Finish the run with the compiler version and the loader it started
+with, or start a new execution. For a run that fails after a deploy, see
+[A run resumed after a deploy fails with `plan_changed`](../../engine-store/docs/troubleshooting.md#a-run-resumed-after-a-deploy-fails-with-plan_changed).
+
 ## A filesystem call fails with `ENOTSUP`
 
 **Symptom.** An atomic operation fails with:
