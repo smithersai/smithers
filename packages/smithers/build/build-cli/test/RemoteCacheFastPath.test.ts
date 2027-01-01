@@ -15,7 +15,7 @@ import * as Http from "node:http"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { gzipSync } from "node:zlib"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type CachedResult,
   type CacheStore,
@@ -30,8 +30,10 @@ import {
   endpointIdentifier,
   openEconomicsStore
 } from "../src/internal/RemoteCacheEconomics.ts"
-import { createEndpointTransport, makeFastAdaptiveLimiter } from "../src/internal/RemoteCacheTransport.ts"
+import * as Transport from "../src/internal/RemoteCacheTransport.ts"
 import { withFsPromise } from "./helpers/BuiltinFs.ts"
+
+const { createEndpointTransport, makeFastAdaptiveLimiter } = Transport
 
 interface Exchange {
   readonly method: string
@@ -2263,24 +2265,38 @@ describe("exchanges that fail together", () => {
     const digest = digestOf(blob)
     remoteEntry(buildResult("one", [digest]))
     remoteEntry(buildResult("two", [digest]))
-    const held = gate()
+    // A cold endpoint has two transfer slots. Holding both GET and PUT
+    // would starve the second findMissing probe. Release each real request
+    // as soon as the other caller has joined that transfer.
+    const root = await workspace()
+    let joined = gate()
+    const create = Transport.createSharedOperationGroup
+    const spy = vi.spyOn(Transport, "createSharedOperationGroup").mockImplementation(<A>() => {
+      const group = create<A>()
+      return {
+        ...group,
+        runOrJoin: (key, start, waiter) =>
+          group.runOrJoin(key, start, {
+            ...waiter,
+            onJoin: () => {
+              waiter?.onJoin?.()
+              if (key === digest) joined.open()
+            }
+          })
+      } satisfies Transport.SharedOperationGroup<A>
+    })
     intercept = async ({ method, path }) => {
       if (path !== `/cas/${digest}`) return undefined
-      await held.opened
+      await joined.opened
       return { status: method === "GET" ? 404 : 500 }
     }
-    const root = await workspace()
-    const { cache, warnings } = await open(root, { telemetry: true })
-    const restores = [cache.get("one"), cache.get("two")]
-    await until(() => count("GET", "/ac/two") === 1 && count("GET", `/cas/${digest}`) === 1)
-    await sleep(30)
+    const { cache, warnings } = await open(root, { telemetry: true }).finally(() => spy.mockRestore())
+    expect(await Promise.all([cache.get("one"), cache.get("two")])).toEqual([null, null])
+    expect(count("GET", `/cas/${digest}`)).toBe(1)
+    joined = gate()
     await capture(root, blob)
-    const publications = ["three", "four"].map((key) => cache.put(key, buildResult(key, [digest])))
-    await until(() => count("POST", "/cas/findMissing") === 2 && count("PUT", `/cas/${digest}`) === 1)
-    await sleep(30)
-    held.open()
-    expect(await Promise.all(restores)).toEqual([null, null])
-    await Promise.all(publications)
+    await Promise.all(["three", "four"].map((key) => cache.put(key, buildResult(key, [digest]))))
+    expect(count("POST", "/cas/findMissing")).toBe(2)
     expect(count("PUT", `/cas/${digest}`)).toBe(1)
     expect(cache.telemetry?.()).toMatchObject({
       counts: { coalescedDownloads: 1, coalescedUploads: 1 },
