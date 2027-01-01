@@ -4,8 +4,12 @@
  * @since 0.1.0
  */
 
-/** Drive and UNC roots identify a Windows guest independently of the caller.
- * @internal
+/**
+ * Recognizes a Windows guest by a drive root or UNC prefix, even when the
+ * caller runs on POSIX. A backslash in a POSIX filename stays literal.
+ *
+ * @since 1.0.0-rc.31
+ * @private
  */
 export const isWindowsWorkdir = (workdir: string): boolean => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(workdir)
 
