@@ -8,17 +8,28 @@ Try a second change on the Smithers Agent homepage
 without a provider or a repository. The example uses preset edits and runs
 the checks in your browser.
 
-## Start from a checkout
+## Start a workspace session
 
-With the workspace dependencies installed and a model configured, use the
-repository's CLI. These commands refer to the source checkout. The published
-1.0.0-rc.29 terminal entry is `smthrs tui --approve ask`.
+These examples use `@smthrs/cli` 1.0.0-rc.31 and Node 26.15.1.
+Install the CLI and its Effect peer together.
 
 ```sh
-pnpm exec smthrs code ./my-project
-pnpm exec smthrs code ./my-project --resume
-pnpm exec smthrs code ./my-project --record
+npm install --global @smthrs/cli@1.0.0-rc.31 effect@4.1.1
 ```
+
+With a model configured, run these from the project directory to start a
+session, pick one to resume, or print the latest change record.
+
+```sh
+smthrs code . --plugin workspace
+smthrs code . --plugin workspace --resume
+smthrs code . --record
+```
+
+Both interactive commands opt into file and shell tools with
+`--plugin workspace` and default to `--approve ask`. `--record` only reads,
+so it takes no plugin. From a source checkout with dependencies installed, use
+`pnpm exec smthrs code` in place of `smthrs code`.
 
 Start with a concrete request such as “Reproduce the empty CSV field bug,
 then fix the parser and run the same test again.” Review each proposed edit

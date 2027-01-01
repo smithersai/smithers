@@ -115,7 +115,8 @@ const unitTests = Smithers.NodeTest({
     Smithers.file("//apps/tui/package.json"),
     Smithers.file("//packages/smithers/scripts/tui-native-helper.mjs"),
     Smithers.file("//packages/smithers/test/fixtures/module-layer/flows/fixture/flow.ts"),
-    Smithers.file("//packages/smithers/agent/src/internal/memory/repo.ts")
+    Smithers.file("//packages/smithers/agent/src/internal/memory/repo.ts"),
+    Smithers.file("//packages/smithers/agent/docs/guides/change-record.md")
   ],
   cwd
 }).provide(cli.nativeSources, review.reviewSources, ...workspaceReads)
