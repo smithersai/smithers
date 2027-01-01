@@ -283,6 +283,9 @@ const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
     "help"
   ],
   predict: [
+    "changed",
+    "trace",
+    "profile",
     "test-list",
     "model",
     "threshold",
