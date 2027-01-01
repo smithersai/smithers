@@ -106,6 +106,9 @@ test("an expanded review is readable at fit and stays read-only", async t => {
 
   // A click on the summary selects the component behind it.
   await page.locator('[data-action="deselect"]:visible').first().click()
+  // Closing the inspector refits the canvas in a resize observer. Let that layout
+  // finish before the forced click measures the center of the pointer-transparent lane.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   await page.locator(".summary-lane").first().click({ force: true })
   const panel = page.locator("#inspector")
   assert.equal(await panel.locator("h2").textContent(), "Component settings")
