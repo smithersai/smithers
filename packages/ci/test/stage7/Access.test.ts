@@ -1,6 +1,6 @@
 /**
  * P35 `access`: the public ci.smithers.sh screens are audited as built. The site is generated fresh from
- * `scripts/site/build.mjs` into a temporary directory and read as markup, as CSS and, when a Chromium is available, in
+ * `scripts/site/build.mjs` into a temporary directory and read as markup, as CSS and in
  * a real browser at 320, 720 (1440 at 200% zoom), 768 and 1440 CSS px in both color schemes with reduced motion.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
@@ -320,12 +320,8 @@ function palettes(css: string): { readonly light: Palette; readonly dark: Palett
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The real browser, when one is installed.
+// Use CI's Playwright installation unless the caller names a Chromium binary.
 // See packages/repo-targets/contracts/test-pins.md for the eight browser checks and how to run them.
-
-const canary = "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
-const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH ?? (existsSync(canary) ? canary : undefined)
-const browserFound = executablePath !== undefined && existsSync(executablePath)
 const widths = [320, 720, 768, 1440] as const
 const schemes = ["light", "dark"] as const
 
@@ -368,10 +364,9 @@ describe("P35 access: ci.smithers.sh as built", () => {
     const address = server.address()
     if (address === null || typeof address === "string") throw new Error("no local address")
     origin = "http://127.0.0.1:" + address.port
-    if (browserFound && executablePath !== undefined) {
-      const { chromium } = await import("playwright")
-      browser = await chromium.launch({ executablePath })
-    }
+    const { chromium } = await import("playwright")
+    const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH
+    browser = await chromium.launch(executablePath === undefined ? {} : { executablePath })
   }, 60_000)
 
   afterAll(async () => {
@@ -811,7 +806,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
   let surveyed: Promise<ReadonlyArray<Visit>> | undefined
   const surveyOnce = () => (surveyed ??= survey())
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 no screen scrolls sideways at 320, 720 (1440 at 200% zoom), 768 or 1440 CSS px in light and dark",
     async () => {
       const visits = await surveyOnce()
@@ -825,7 +820,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     240_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 with reduced motion nothing animates or transitions in light or dark; without it the diagrams move",
     async () => {
       const moving = (await surveyOnce()).filter((visit) => visit.moving !== undefined)
@@ -842,7 +837,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     240_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 rendered text reaches 4.5:1 (3:1 when large) at 320 and 1440 px in light and dark, guide panel links included",
     async () => {
       const measured = (await surveyOnce()).flatMap(
@@ -865,7 +860,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     240_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 Tab moves forward through controls in document order, each with a visible focus ring on screen",
     async () => {
       let stops = 0
@@ -891,7 +886,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     120_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 the skip link is the first stop, appears on focus and moves focus into main",
     async () => {
       const skipping = names.filter((name) => page(name).includes("class=\"skip\" href=\"#main\""))
@@ -927,7 +922,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     60_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 focus returns to the Products button after its menu closes with Escape",
     async () => {
       const withMenu = names.filter((name) => page(name).includes("<smithers-products"))
@@ -962,7 +957,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     60_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 one action makes exactly one live announcement: copying a prompt and inspecting a job",
     async () => {
       const { context, tab } = await open()
@@ -992,7 +987,7 @@ describe("P35 access: ci.smithers.sh as built", () => {
     60_000
   )
 
-  it.skipIf(!browserFound)(
+  it(
     "P35 on a 320 px screen every UNRUN revision shows its text and a dashed border, in light and dark",
     async () => {
       for (const colorScheme of schemes) {

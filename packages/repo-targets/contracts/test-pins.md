@@ -160,14 +160,6 @@ only.
 | `ci`                                 | `bunx smithers-ci from npm`                                                                                            | `describe.runIf(process.env.SMITHERS_CI_PUBLISHED === "1")`                                                                                                                                                                                                                           |
 | `ci`                                 | `refuses a launcher linked to the host checkout by default`                                                            | `it.runIf(offlineMac(environment))` checks the default offline macOS replay profile. Its launcher points outside the disposable checkout, where Seatbelt must deny execution.                                                                                                         |
 | `ci`                                 | `finds the state whatever locale each step has`                                                                        | `it.skipIf(utf8 === undefined)` runs when `locale -a` lists a UTF-8 variant of `C` or `en_US`. It checks that steps share job state when switching locales in either direction, including for a non-ASCII matrix value.                                                               |
-| `ci`                                 | `P35 no screen scrolls sideways at 320, 720 (1440 at 200% zoom), 768 or 1440 CSS px in light and dark`                 | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 with reduced motion nothing animates or transitions in light or dark; without it the diagrams move`               | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 rendered text reaches 4.5:1 (3:1 when large) at 320 and 1440 px in light and dark, guide panel links included`    | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 Tab moves forward through controls in document order, each with a visible focus ring on screen`                   | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 the skip link is the first stop, appears on focus and moves focus into main`                                      | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 focus returns to the Products button after its menu closes with Escape`                                           | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 one action makes exactly one live announcement: copying a prompt and inspecting a job`                            | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
-| `ci`                                 | `P35 on a 320 px screen every UNRUN revision shows its text and a dashed border, in light and dark`                    | `it.skipIf(!browserFound)` requires `CHROMIUM_EXECUTABLE_PATH` or Chrome Canary on macOS.                                                                                                                                                                                             |
 | `smithers/flows/platform-bun`        | `executes the declared Bun lane in a Bun worker`                                                                       | `it.skipIf(process.env.SMITHERS_PLATFORM_BUN_LANE === "1")`                                                                                                                                                                                                                           |
 | `smithers/agent/harness`             | `workerd smoke`                                                                                                        | `describe.skipIf(FLOWS_WORKERD_SMOKE !== "1")`                                                                                                                                                                                                                                        |
 | `smithers/flows/platform-cloudflare` | `workerd smoke (FLOWS_WORKERD_SMOKE=1, ${Postgres.direct.label})`                                                      | `describe.skipIf(FLOWS_WORKERD_SMOKE !== "1")`                                                                                                                                                                                                                                        |
@@ -695,14 +687,16 @@ the same commands from the release tarballs. After that release, run the test wi
 the gate and this entry. If it regressed, the first command on the Smithers CI page would fail for everyone.
 
 **CI site accessibility in Chromium.** The eight browser checks in
-[`Access.test.ts`](../../ci/test/stage7/Access.test.ts) need a real browser.
-The package test environment does not supply one. Markup and CSS checks run
-everywhere, but they cannot detect clipped text, lost keyboard focus, missing
-announcements or motion that persists after a visitor asks for reduced motion.
-Set `CHROMIUM_EXECUTABLE_PATH` to a Chromium executable or install Chrome
-Canary in `/Applications` on macOS. From the repository root, run
-`node packages/ci/scripts/chain-eval.mjs access --seed 6301`. This evaluation
-reports missing evidence if any accessibility case is skipped.
+[`Access.test.ts`](../../ci/test/stage7/Access.test.ts) now run on every
+invocation. Markup and CSS alone cannot detect clipped text, lost keyboard
+focus, missing announcements or motion that persists after a visitor asks
+for reduced motion.
+
+CI installs Chromium before running the suite. For a local run, use
+`pnpm exec playwright install chromium` from the repository root or set
+`CHROMIUM_EXECUTABLE_PATH` to an existing Chromium executable, including
+Chrome Canary. Run `node packages/ci/scripts/chain-eval.mjs access --seed 6301`.
+A missing browser fails setup. The evaluation also rejects skipped cases.
 
 **`database` — transaction-pooling endpoints.** `test/PostgresPooling.test.ts`
 runs its suite against PgBouncer in transaction-pooling mode (`apps/mvp`'s

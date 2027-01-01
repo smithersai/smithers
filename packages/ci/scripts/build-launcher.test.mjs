@@ -122,7 +122,20 @@ describe("scripts/build.mjs bundle helpers", () => {
 
   it("routes every lazy command to its emitted JavaScript without changing dispatch", () => {
     const imports = [...bundleEntryEsm.matchAll(/import\("([^"]+)"\)/g)].map((match) => match[1])
-    assert.equal(imports.length, 10)
+    // The reproduce and check branches deliberately load the same module.
+    assert.deepEqual(imports, [
+      "./dist/esm/worktree/Command.js",
+      "./dist/esm/live/GitHub.js",
+      "./dist/esm/live/Compare.js",
+      "./dist/esm/live/Check.js",
+      "./dist/esm/live/Setup.js",
+      "./dist/esm/live/Check.js",
+      "./dist/esm/predictive/Cli.js",
+      "./dist/esm/mcp/Server.js",
+      "./dist/esm/cli/main.js",
+      "./dist/esm/cli/Signals.js",
+      "./dist/esm/cli/FactoryCli.js"
+    ])
     for (const path of imports) assert.match(path, /^\.\/dist\/esm\/[\w/]+\.js$/)
     assert.equal(
       bundleEntryEsm,
