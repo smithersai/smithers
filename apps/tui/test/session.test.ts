@@ -433,6 +433,37 @@ describe("Session.guarded", () => {
     }
   )
 
+  const unrelatedRecords: Array<Session.Record> = [
+    { type: "name", name: "Renamed later" },
+    { type: "shell-start", at: 5, id: "launch", excluded: false },
+    { type: "undo", at: 5, calls: ["call"], paths: ["a.ts"] }
+  ]
+  it.each(unrelatedRecords)(
+    "never saves a refused prompt with a $type record after its outcome was refused too",
+    (record) => {
+      const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+      writeFileSync(file, "")
+      const reports: Array<Session.WriteFailed> = []
+      const writer = Session.guarded(Session.reopen(file), (failure) => reports.push(failure))
+      const settled: Array<Session.Record> = [
+        { type: "user", at: 1, text: "First", by: "user" },
+        { type: "outcome", at: 2, prompt: "First", outcome: { _tag: "done", answer: "Fixed" } }
+      ]
+      for (const each of settled) expect(writer.append(each)).toBe(true)
+      chmodSync(file, 0o444)
+      try {
+        expect(writer.append({ type: "user", at: 3, text: "Second", by: "user" })).toBe(false)
+        expect(writer.append({ type: "outcome", at: 4, prompt: "Second", outcome: { _tag: "cancelled" } })).toBe(false)
+      } finally {
+        chmodSync(file, 0o600)
+      }
+      expect(writer.append(record)).toBe(true)
+      expect(Session.load(file)).toEqual([...settled, record])
+      expect(writer.hasGap()).toBe(true)
+      expect(reports).toHaveLength(1)
+    }
+  )
+
   it.each([0, 1, 20])("saves a prompt once when its write throws %d bytes before its end", (missing) => {
     const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
     writeFileSync(file, "")

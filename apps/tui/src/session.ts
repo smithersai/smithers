@@ -848,7 +848,7 @@ const landed = (file: string, { record, start }: Attempt): boolean => {
  * `append` returns whether its own record was saved, since `report` hears only the first refusal.
  * `hasGap` stays true once a record the context depends on was refused, even after later writes succeed.
  * A refused prompt is saved once before its turn's next record, so that record never joins the turn before it.
- * The next prompt drops it instead.
+ * The next prompt, or its own turn's refused outcome, drops it instead.
  * A `compact` whose write threw with the whole record on disk counts as saved, because a retry would drop twice.
  * A refused one leaves no gap, because its caller then drops nothing, unless the file cannot be read to tell.
  */
@@ -863,7 +863,7 @@ export const guarded = (
   let failing = false
   /** The last write threw, so the file may end partway through a record or without its newline. */
   let torn = false
-  /** The latest prompt, while refused. */
+  /** The open turn's prompt, while refused. */
   let refused: Attempt | undefined
   let lost = false
   let gap = false
@@ -901,7 +901,9 @@ export const guarded = (
       } catch (thrown) {
         torn = true
         lost = thrown instanceof Unsaved
+        // A refused outcome still ends its turn: its prompt, saved later without it, would look interrupted.
         if (opensTurn) refused = tried
+        else if (record.type === "outcome") refused = undefined
         if (record.type === "compact" && !lost && saved(tried)) {
           failing = false
           return true
