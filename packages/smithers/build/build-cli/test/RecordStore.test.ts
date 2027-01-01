@@ -491,6 +491,27 @@ describe("the records of reads in the content store", () => {
       return records[0]!
     }
 
+    it("decodes once but verifies the current entry and compressed bytes on a second lookup", async () => {
+      const cas = await store()
+      const proof = { recorder: "native", sealed: true } as const
+      const options = { requireSealed: true, expectedRecorder: proof.recorder }
+      const entry = await RecordStore.save(cas, ObservedReads.store(full, [plain])!, proof)
+      const first = await RecordStore.loadAll(cas, entry, options)
+      const again = (output: unknown) => RecordStore.loadAll(cas, output, options, first.records)
+      const [a, b] = entry.records
+      const reverse = await again({ ...entry, records: [b, a] })
+      expect(reverse.records[0]).toBe(first.records[1])
+      expect(reverse.records[1]).toBe(first.records[0])
+      expect((await again({ ...entry, recorder: "other" })).records).toEqual([])
+      expect((await again({ ...entry, sealed: false })).records).toEqual([])
+      for (const change of [{ paths: a!.paths + 1 }, { bytes: a!.bytes + 1 }]) {
+        expect((await again({ ...entry, records: [{ ...a, ...change }] })).unread).toEqual(["changed"])
+      }
+      await Fs.writeFile(Path.join(cas, a!.digest), Buffer.alloc(a!.bytes))
+      await Fs.rm(Path.join(cas, b!.digest))
+      expect(await again(entry)).toEqual({ records: [], unread: ["changed", "missing"] })
+    })
+
     it("names the bytes it read, and writes nothing, for a record read from this content store", async () => {
       const cas = await store()
       const { reference, bytes } = await otherwiseCompressed(cas, full)

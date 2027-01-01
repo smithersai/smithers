@@ -166,7 +166,14 @@ const stillStored = async (cas: string, record: ObservedReads.Record): Promise<R
     const stats = await handle.stat()
     if (!stats.isFile() || stats.size !== reference.bytes) return undefined
     const hash = createHash("sha256")
-    for await (const chunk of handle.createReadStream()) hash.update(chunk)
+    if (stats.size <= 64 * 1024) {
+      const bytes = Buffer.allocUnsafe(stats.size + 1)
+      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0)
+      if (bytesRead !== stats.size) return undefined
+      hash.update(bytes.subarray(0, bytesRead))
+    } else {
+      for await (const chunk of handle.createReadStream()) hash.update(chunk)
+    }
     return hash.digest("hex") === reference.digest ? reference : undefined
   } catch {
     return undefined
@@ -455,7 +462,8 @@ export const read = async (
 export const loadAll = async (
   cas: string,
   output: unknown,
-  options?: ReferenceOptions | undefined
+  options?: ReferenceOptions | undefined,
+  prior?: ReadonlyArray<ObservedReads.Record> | undefined
 ): Promise<{
   readonly records: ReadonlyArray<ObservedReads.Record>
   readonly unread: ReadonlyArray<"missing" | "changed">
@@ -466,7 +474,16 @@ export const loadAll = async (
   for (const reference of references(output, options)) {
     if (seen.has(reference.digest)) continue
     seen.add(reference.digest)
-    const record = await read(cas, reference)
+    // The caller may still hold immutable records from this build's preflight.
+    // Match the current sealed entry by content, never by position or record id.
+    // Recheck the compressed bytes even when the file has the same length.
+    const previous = prior?.find((item) => {
+      const held = loaded.get(item)?.reference
+      return held?.digest === reference.digest && held.paths === reference.paths && held.bytes === reference.bytes
+    })
+    const record = previous !== undefined && (await stillStored(cas, previous)) !== undefined
+      ? previous
+      : await read(cas, reference)
     if (record !== undefined) records.push(record)
     else unread.push(NodeFs.existsSync(NodePath.join(cas, reference.digest)) ? "changed" : "missing")
   }

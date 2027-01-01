@@ -164,6 +164,11 @@ When an install must run, Smithers waits for its outputs before checking the
 dependent step's cache. A test can still hit if the installed files it read
 are unchanged. A changed input still forces a rerun.
 
+When scheduling and execution both look up a step, Smithers can reuse the
+decoded history within that build. It checks the current cache entry, the
+recorder, path counts, sizes and compressed file digests again before reusing
+a record. Inputs are checked against the current workspace.
+
 For a CI machine, a result that used `GITHUB_RUN_ID` can only answer a run
 with the same value. When those results fill the four available slots, Smithers
 keeps the most recent result independent of that variable on the same machine

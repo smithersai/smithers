@@ -4378,6 +4378,8 @@ const executeWith = (
      * The records of reads a declaration's cache entry names, each read from the content store, and why any it
      * names could not be read.
      */
+    // Do not keep large histories alive just for a possible second lookup.
+    const preflight = new Map<string, WeakRef<ReadonlyArray<ObservedReads.Record>>>()
     const recordsOf = (
       node: PackageNode,
       key: string,
@@ -4392,8 +4394,10 @@ const executeWith = (
     > =>
       Effect.gen(function*() {
         const entry = yield* cacheGet(node, key)
+        const prior = preflight.get(node.label)?.deref()
+        preflight.delete(node.label)
         const loaded = yield* joined(() =>
-          RecordStore.loadAll(recordStore, entry?.output, { requireSealed: true, expectedRecorder: recorder })
+          RecordStore.loadAll(recordStore, entry?.output, { requireSealed: true, expectedRecorder: recorder }, prior)
         )
         // Keep the bounded history intact when storing a result for another location.
         const retained = loaded.records
@@ -4784,6 +4788,7 @@ const executeWith = (
           const stored = (yield* recordsOf(node, node.observed!.key, recorder)).records
           if (stored.length === 0) continue
           records.set(node.label, stored)
+          preflight.set(node.label, new WeakRef(stored))
           if (!RunPinned.pinned(stored, node.observed!.variables)) potentiallyReusable.add(node.label)
           kept.set(node.label, new Set(stored.map((record) => record.id!)))
         }
