@@ -10,12 +10,15 @@
  * @since 1.0.0
  */
 
+import { populationStabilityIndex } from "../chain/Math.ts"
 import type { DriftState, PredictiveConfig, Stage } from "./Contract.ts"
 import type { PredictiveModel } from "./Gbdt.ts"
 import { brierScore, scoreHistogram } from "./Prior.ts"
 import { defaultPredictiveConfig, stagePolicies } from "./Rules.ts"
 
 import { DAY_MS } from "./Signals.ts"
+
+export { populationStabilityIndex }
 
 /**
  * One prospective full-verification outcome logged for continuous drift
@@ -61,29 +64,6 @@ export const computeProspectiveShadowDays = (
     count += 1
   }
   return count < 2 ? 0 : Math.max(0, (maxAt - minAt) / DAY_MS)
-}
-
-/**
- * Population Stability Index (PSI) measuring score distribution shift between
- * `expected` (calibration histogram) and `actual` (rolling histogram).
- *
- * @category monitoring
- * @since 1.0.0
- * @throws {never}
- */
-export const populationStabilityIndex = (
-  expected: ReadonlyArray<number>,
-  actual: ReadonlyArray<number>
-): number => {
-  const eps = 1e-4
-  let psi = 0
-  const len = Math.min(expected.length, actual.length)
-  for (let i = 0; i < len; i++) {
-    const e = Math.max(eps, expected[i]!)
-    const a = Math.max(eps, actual[i]!)
-    psi += (a - e) * Math.log(a / e)
-  }
-  return Math.max(0, psi)
 }
 
 /**

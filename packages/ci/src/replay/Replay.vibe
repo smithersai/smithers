@@ -1009,12 +1009,14 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
 
     /**
      * All runs use the operational declaration beside the checkout. An applied checkout also contains the
-     * published declaration, exactly as repository tools would see it after apply.
+     * published declaration, exactly as repository tools would see it after apply. The declaration is synthesized
+     * and the replayed commit is untrusted, so Smithers build never walks or evaluates a declaration the copy holds.
      */
     const pointed = (site: Site, own: Prepared): ReadonlyArray<string> => [
       "--workspace",
       site.copy,
       "--workspace-file", declarationAt(site, own.declaration),
+      "--ignore-repo-declarations",
       "--cache-dir",
       site.cache
     ]

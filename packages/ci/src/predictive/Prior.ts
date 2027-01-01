@@ -6,8 +6,11 @@
  * @since 1.0.0
  */
 
+import { logit, scoreHistogram, sigmoid } from "../chain/Math.ts"
 import type { FeatureContribution } from "./Contract.ts"
 import { FEATURE_COUNT, FEATURE_NAMES, FI } from "./Signals.ts"
+
+export { logit, scoreHistogram, sigmoid }
 
 /**
  * Strictly monotonic Platt probability calibrator: `sigmoid(slope * margin + intercept)`.
@@ -18,32 +21,6 @@ import { FEATURE_COUNT, FEATURE_NAMES, FI } from "./Signals.ts"
 export interface PlattCalibrator {
   readonly slope: number
   readonly intercept: number
-}
-
-/**
- * Numerically stable logistic sigmoid bounded to `[1e-9, 1 - 1e-9]`.
- *
- * @category math
- * @since 1.0.0
- * @throws {never}
- */
-export const sigmoid = (value: number): number => {
-  if (value >= 20) return 1 - 1e-9
-  if (value <= -20) return 1e-9
-  const prob = 1 / (1 + Math.exp(-value))
-  return Math.max(1e-9, Math.min(1 - 1e-9, prob))
-}
-
-/**
- * Log-odds inverse of `sigmoid`, clamped safely away from infinities.
- *
- * @category math
- * @since 1.0.0
- * @throws {never}
- */
-export const logit = (probability: number): number => {
-  const clamped = Math.max(1e-6, Math.min(1 - 1e-6, probability))
-  return Math.log(clamped / (1 - clamped))
 }
 
 /**
@@ -296,21 +273,4 @@ export const brierScore = (probabilities: ReadonlyArray<number>, labels: Uint8Ar
     total += diff * diff
   }
   return total / probabilities.length
-}
-
-/**
- * Compute a 10-bin normalized probability histogram for PSI drift monitoring.
- *
- * @category calibration
- * @since 1.0.0
- * @throws {never}
- */
-export const scoreHistogram = (probabilities: ReadonlyArray<number>): ReadonlyArray<number> => {
-  const bins = Array.from({ length: 10 }, () => 0)
-  if (probabilities.length === 0) return bins.map(() => 0.1)
-  for (const p of probabilities) {
-    const index = Math.max(0, Math.min(9, Math.floor(p * 10)))
-    bins[index] = bins[index]! + 1
-  }
-  return bins.map((count) => count / probabilities.length)
 }

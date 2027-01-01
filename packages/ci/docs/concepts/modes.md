@@ -3,6 +3,8 @@ title: "Choose a replay mode"
 description: "Compare cached results with the baseline or measure what skipping checks would miss."
 ---
 
+> **Current release:** this page covers replay modes. For the Smithers CI factory, see [two heads](heads.md) and [cache health](cache-triage.md).
+
 Start with `smithers-ci replay` in a trusted checkout. For each measured
 commit, Smithers first runs the supported checks as a baseline, then runs
 normal mode with caching. Both `--mode fast` and `--mode both` add a third

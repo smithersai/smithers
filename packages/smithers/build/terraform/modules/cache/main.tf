@@ -5,8 +5,8 @@
  * `POST /cobuild/{cobuildId}` for distributed cobuild leases.
  *
  * Postgres does not speak HTTP, so this module runs two containers: Postgres,
- * which owns the tables in migrations/ (0001_initial.sql and
- * 0002_cobuild_leases.sql), and a small service in
+ * which owns the tables in migrations/ (0001_initial.sql,
+ * 0002_cobuild_leases.sql and 0003_quarantine.sql), and a small service in
  * service/, which is the protocol. Nothing here invents a second protocol; the
  * service is a translation of the existing one onto SQL.
  *

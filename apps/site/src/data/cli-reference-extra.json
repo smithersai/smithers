@@ -36,6 +36,11 @@
             "description": "Read the workspace declaration, a plain workspace file, from this path, which may lie outside the workspace; the workspace's own WORKSPACE.ts and .smithers/ declarations are not read",
             "type": "string"
           },
+          "ignoreRepoDeclarations": {
+            "default": false,
+            "description": "Never discover, read or run the checkout's own PACKAGE.ts, PACKAGE.vibe, WORKSPACE.ts or .smithers/ declarations; needs --workspace-file naming a declaration outside the checkout",
+            "type": "boolean"
+          },
           "verbose": {
             "default": false,
             "description": "Show plain progress for agent and pipe consumers",
@@ -103,6 +108,7 @@
         },
         "required": [
           "workspace",
+          "ignoreRepoDeclarations",
           "verbose",
           "plan",
           "includeExclusive",

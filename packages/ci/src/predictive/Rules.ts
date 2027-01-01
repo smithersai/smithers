@@ -6,8 +6,8 @@
  * @since 1.0.0
  */
 
-import { digestSync } from "@smthrs/crypto/Sha256"
-import { compareText, matchesPattern } from "@smthrs/targets/Analysis"
+import { matchesPattern } from "@smthrs/targets/Analysis"
+import { canonicalDigest, canonicalJson, compareText } from "../chain/Math.ts"
 import type {
   CandidateTarget,
   EconomicsConfig,
@@ -357,27 +357,4 @@ export const hasCriticalFileChange = (
   policy: MandatoryPolicy = defaultMandatoryPolicy
 ): boolean => files.some((file) => policy.criticalFilePatterns.some((pattern) => matchesPattern(pattern, file)))
 
-/**
- * Deterministic canonical JSON serializer sorting object keys recursively.
- *
- * @category hashing
- * @since 1.0.0
- * @throws {never}
- */
-export const canonicalJson = (value: unknown): string => {
-  if (value === null || typeof value !== "object") return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(",")}]`
-  const entries = Object.entries(value as Readonly<Record<string, unknown>>)
-    .filter(([, entry]) => entry !== undefined)
-    .sort(([a], [b]) => compareText(a, b))
-  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`).join(",")}}`
-}
-
-/**
- * Deterministic SHA-256 hex digest of any canonicalizable JSON value.
- *
- * @category hashing
- * @since 1.0.0
- * @throws {never}
- */
-export const canonicalDigest = (value: unknown): string => digestSync(canonicalJson(value))
+export { canonicalDigest, canonicalJson }

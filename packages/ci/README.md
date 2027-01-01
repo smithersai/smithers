@@ -1,127 +1,115 @@
 # Smithers CI
 
-<pre align="center">
-███████╗███╗   ███╗██╗████████╗██╗  ██╗███████╗██████╗ ███████╗
-██╔════╝████╗ ████║██║╚══██╔══╝██║  ██║██╔════╝██╔══██╗██╔════╝
-███████╗██╔████╔██║██║   ██║   ███████║█████╗  ██████╔╝███████╗
-╚════██║██║╚██╔╝██║██║   ██║   ██╔══██║██╔══╝  ██╔══██╗╚════██║
-███████║██║ ╚═╝ ██║██║   ██║   ██║  ██║███████╗██║  ██║███████║
-╚══════╝╚═╝     ╚═╝╚═╝   ╚═╝   ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝╚══════╝
-</pre>
+**Drop-in, self-optimizing CI built from first principles.**
 
-<p align="center"><strong>CI that optimizes itself to your codebase.</strong></p>
+Attach one Smithers factory to any Git repository, with **no checked-in configuration**. Smithers folds your Git history commit by commit into a private, progressively refined Bazel-style target graph. A real-time classifier orders its checks, and it pairs fast speculative feedback (`unsafe head`) with deterministic verification (`safe head`). Every check runs in a confined sandbox.
 
-<p align="center">
-  <a href="https://ci.smithers.sh">Smithers CI</a> ·
-  <a href="docs/getting-started/quickstart.md">Quickstart</a> ·
-  <a href="#manual-setup">Manual setup</a> ·
-  <a href="docs/cloud.md">Cloud</a>
-</p>
+[Website](https://ci.smithers.sh) · [Quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) · [Two Heads](https://ci.smithers.sh/docs/concepts/heads) · [Connect an Agent](https://ci.smithers.sh/docs/getting-started/agents) · [Status](https://ci.smithers.sh/status)
 
-Try the **local preview** in a trusted repository on Linux with working bubblewrap and Git. Use Node.js 26.15.1 for this walkthrough. Start timing before checkout. Inspect the build graph before replay.
+> **Release status:** `attach` and the factory commands below are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today.
+
+---
+
+## Quickstart (Zero Repo Edits)
+
+> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
+
+Run the verified pinned command from [ci.smithers.sh/#attach](https://ci.smithers.sh/#attach), or with `smithers-ci` installed:
+
+```sh
+smithers-ci attach
+smithers-ci status
+smithers-ci verify --wait
+```
+
+Smithers writes **no files** into your checkout (`git status` stays clean) and leaves your existing CI and GitHub settings untouched:
+
+1. Folds your recent Git history (default: the last 100 commits) with the same `derive` state machine it uses on live pull requests.
+2. Discovers languages, tests and existing CI obligations, refining coarse jobs into incremental targets inside private state.
+3. Prints your three positions:
+
+```text
+Unsafe head  a0000000  speculative · integrated
+Safe head    a0000000  verified · 18 passed fresh · 2 reused
+GitHub       local only (no GitHub writes)
+```
+
+If a required check needs a runner or tool that isn't present (for example, a macOS job on Linux), `status` shows the blocker and keeps `safe head` unverified rather than faking a pass.
+
+## Everyday Commands
+
+```sh
+smithers-ci status                    # Unsafe head, safe head, GitHub state, cache health and blockers
+smithers-ci inspect HEAD              # Checks, original decision and attempts on an exact revision
+smithers-ci check --unsafe            # Run every check of HEAD once; never a safe proof, moves no head
+smithers-ci verify [OID] --wait       # Complete deterministic verification (safe head)
+smithers-ci verify HEAD --cold --wait # Uncached cold verification (bisects and repairs on drift)
+smithers-ci queue                     # Merge queue and UNRUN commits under Ultra-Fast Mode
+smithers-ci repairs                   # Bisection probes and locked HEAD repairs
+smithers-ci cache signals             # Cache events, agent fixes and model silences
+smithers-ci sync --wait               # Fold the checkout's new commits into the line
+smithers-ci watch                     # Stream live events (Ctrl-C disconnects without cancelling work)
+smithers-ci detach                    # Stop following this repository (keeps private receipts)
+```
+
+## Two Heads & One Self-Healing Primitive
+
+- **`unsafe head` (speculative):** Runs every commit's checks, highest risk first, through the real-time classifier. Merges advance immediately inside Smithers. Omitting checks early waits for a calibrated, certified classifier and is not available yet.
+- **`safe head` (deterministic):** Backed by Smithers' Bazel-grade engine. Leapfrogs straight to the latest `unsafe head` and advances only when every required check passes deterministically. Hosted GitHub settlement, which fast-forwards `main` to `safe head`, is not available yet; the local CLI writes nothing to GitHub. Smithers **never** force-pushes GitHub `main`.
+- **One recovery primitive, `bisect → lock HEAD → reorg + rebase`:** Handles `safe head` failures, catastrophic cache breaks, cold-audit failures, merge-queue withdrawals and local-first sync. A faulty optimization is corrected at the same revision without blaming contributors.
+
+## Only Two Knobs (No Repo Config Files)
+
+```sh
+smithers-ci settings
+smithers-ci settings set --confidence 99 --budget-minutes 60 --throughput balanced
+```
+
+- **Confidence (default `99%`):** The target share of genuinely failing changes caught early on `unsafe head`. It is never a probability that a pull request passes. Until enough history calibrates it, Smithers runs every check, highest risk first. At `100%`, every check runs early. Every required check passes on `safe head` at every setting.
+- **CI budget, throughput and Ultra-Fast Mode:** Guides optional work; required verification and repairs always run. Under queue spikes, Ultra-Fast Mode groups low-risk pull requests using the classifier plus a veto-only model review, and marks every skipped interior commit **`UNRUN · Ultra-Fast Mode`**. Ultra-Fast Mode waits for certification and is not available yet; a local line has no merge queue.
+
+## Cache Health & Model-Driven Silencing
+
+Both the classifier and the strict Bazel engine route cache anomalies explicitly:
+
+- **Catastrophic breaks** (false hits and missed regressions) **cannot be silenced**. They trigger immediate quarantine and `reorg + rebase`.
+- **Actionable misses** become verified agent fixes to the private build graph.
+- **Recurring expected patterns** (for example, an intentional `GIT_SHA` stamp that misses every two or three commits) can be silenced from repeat investigation by the model. Inspect and reverse them with `smithers-ci cache silences` and `smithers-ci cache unsilence <id> --reason "..."`.
+
+Agent fixes and model silences need Smithers Cloud. The local CLI runs no model: it quarantines and repairs, and never silences.
+
+## Connect Your Coding Agent (MCP)
+
+```sh
+smithers-ci mcp --factory             # Read-only stdio MCP (Claude Code, Codex, Cursor, Gemini CLI)
+smithers-ci mcp --factory --allow-run # Adds sync and verify only (never settings changes)
+```
+
+The existing `smithers-ci mcp` (code-mode cell), `smithers-ci check` and `smithers-ci status <32-hex-run-id>` keep working.
+
+## Inventory and Replay
+
+These commands run in the published release today. Inspect which CI jobs Smithers can replay:
 
 ```sh
 bunx smithers-ci@1.0.0-rc.31 inventory --json
 ```
 
-With npm, run `npx smithers-ci@1.0.0-rc.31 inventory --json`. Keep the version pin. If npm’s `latest` package has no executable, use the exact package shown here. Check [which jobs ran](docs/getting-started/quickstart.md) and confirm the results agree before comparing times.
+With npm, run `npx smithers-ci@1.0.0-rc.31 inventory --json`. Before timing history, [verify the build graph](https://ci.smithers.sh/docs/getting-started/quickstart#verify-the-build-graph). A full replay needs at least 11 first-parent commits: Smithers uses the oldest for warmup and measures the next ten. Check which jobs ran and whether results agree before comparing times.
 
-Leave room for the replay and its temporary copies. Smithers reserves 5 GB or 2% of the disk, whichever is larger.
+```sh
+bunx smithers-ci@1.0.0-rc.31 inventory             # List jobs and unsupported steps.
+bunx smithers-ci@1.0.0-rc.31 replay --commits 1    # Check one pair after warmup before extending to ten.
+bunx smithers-ci@1.0.0-rc.31 apply                 # Generate CI files for supported jobs.
+```
 
-## Overview
-
-Smithers CI records which files each check reads so your existing CI can reuse passing results when those inputs match. It learns from past pull requests to run likely failures first, whichever coding agent you use.
-
-Run the [inventory](#1-inventory-your-ci) first to see which jobs Smithers can replay.
-
-- **Reuse passing checks:** Skip unchanged checks and reuse passing results only when exact inputs match.
-- **Find likely failures sooner:** Run high-risk checks first using past PRs. Predictions never skip required checks.
-- **Start drafting while CI runs:** Start the next task while CI finishes. Merge only after every required check passes.
-- **Bring your own agent:** Plugs into Claude Code, Codex, Cursor, OpenCode, Pi, Gemini CLI, Copilot, or Windsurf via MCP server or agent skill (`$smithers-ci`).
-- **Configure CI as code:** Define checks in `PACKAGE.ts` and run them locally and in CI.
-
----
-
-## Quickstart
-
-Paste this into any coding agent:
+Or paste this into any coding agent:
 
 ```text
 Read https://ci.smithers.sh/prompt.md and follow it to onboard me onto Smithers CI in this repository.
 ```
 
----
-
-## Manual setup
-
-Prerequisites: Linux with working `bubblewrap` (or a Linux VM on macOS/Windows), Git, and Node.js 26.15.1. Run only on repositories and commit history you trust (for untrusted code, see [untrusted repositories](docs/about/untrusted.md)).
-
-### 1. Inventory your CI
-
-```sh
-npx --yes smithers-ci@1.0.0-rc.31 inventory
-```
-
-If the repository requires pnpm, run `pnpm dlx smithers-ci@1.0.0-rc.31 inventory`.
-
-### 2. Verify the build graph before timing history
-
-Follow the [graph verification guide](docs/getting-started/quickstart.md#verify-the-build-graph) and time the first paired result. For the extended comparison, ensure at least 11 first-parent commits are fetched (1 warmup + 10 measured):
-
-```sh
-git rev-list --first-parent --count --max-count=11 HEAD
-npx --yes smithers-ci@1.0.0-rc.31 --commits 10
-```
-
-Smithers runs each commit twice in disposable copies—baseline vs. cached—and reports coverage, cache hits, timing, and mismatches (exits `1` if results disagree).
-
-On main, [read the recommendation](docs/reference/cli.md#decide-whether-to-change-ci) before generating a workflow. Smithers can recommend keeping CI unchanged when savings in parallel work leave the wait almost unchanged. A short or incomplete replay explains what evidence is missing. Keep all required checks in place during any trial.
-
-### 3. Generate your CI workflow
-
-```sh
-npx --yes smithers-ci@1.0.0-rc.31 setup --check
-```
-
-Exit code 1 means setup would change files. Setup uses existing Smithers targets or root scripts. Compare them with inventory before proceeding. For importing supported workflow jobs, preview `apply --check`. Run `npx --yes smithers-ci@1.0.0-rc.31 setup` to write the workflow. Review the diff and keep existing required checks enabled until outcomes match. Before enabling caching, declare dynamic environment reads with `SMITHERS_CI_ENV_INPUTS` or `inheritEnv` ([details](docs/concepts/github-actions.md#declare-environment-inputs)).
-
-### 4. Connect your coding agent
-
-- **MCP server:** `https://smithers.sh/<owner>/<repo>/mcp` (or `smthrs mcp login --origin https://smithers.sh --repo <owner>/<repo>` for stdio clients)
-- **Agent skill:** `.agents/skills/smithers-ci/SKILL.md` (`$smithers-ci`)
-
-See [Connect your coding agent](docs/getting-started/agents.md).
-
----
-
-## Free vs. Smithers Cloud (Alpha)
-
-Local and self-hosted CI are free. Smithers Cloud is an invite-only private alpha. Join the private waitlist with your email and a public GitHub repository URL. Joining the waitlist does not grant access.
-
-[Smithers Cloud docs](docs/cloud.md) · [Request an invite](https://ci.smithers.sh/invite) · [Work with us](https://ci.smithers.sh/contact)
-
----
-
-## Documentation
-
-| Guide                                                       | What it covers                                                         |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [Docs hub](docs/README.md)                                  | Overview of every Smithers CI feature and guide.                       |
-| [Cheat sheet](docs/cheat-sheet.md)                          | One-page commands, flags, env vars, `PACKAGE.ts`, and MCP setup.       |
-| [Quickstart](docs/getting-started/quickstart.md)            | 10-commit replay, prerequisites, exit codes, and `smithers-ci apply`.  |
-| [Connect your coding agent](docs/getting-started/agents.md) | MCP server, `$smithers-ci` skill, and hosted onboarding prompt.        |
-| [Run affected checks](docs/getting-started/affected.md)     | Incremental check runs after local edits.                              |
-| [CI as code](docs/ci-as-code.md)                            | `WORKSPACE.ts` and `PACKAGE.ts` typed targets.                         |
-| [Smithers Cloud](docs/cloud.md)                             | Plans, remote cache, co-builds, hosted runners, and split cache trust. |
-| [Predictive CI](docs/predictive-ci.md)                      | Risk-ordered checks and the early pass signal.                         |
-| [Caching & remote cache](docs/concepts/cache.md)            | Action cache, CAS, and self-hosted remote cache setup.                 |
-| [GitHub Actions](docs/concepts/github-actions.md)           | Workflow generation, runner variables, and environment inputs.         |
-| [How it works](docs/concepts/how-it-works.md)               | Inventory, sandboxing, read recording, and replay isolation.           |
-| [Command reference](docs/reference/cli.md)                  | CLI commands, flags, environment variables, and exit codes.            |
-| [Benchmarks](docs/about/benchmarks.md)                      | Measured repository replays and recording overhead.                    |
-| [Untrusted repositories](docs/about/untrusted.md)           | Replaying untrusted code inside a Cloudflare Sandbox.                  |
-
-## Keep a build directory after a local check
+### Keep a build directory after a local check
 
 In a source checkout, find the exact job machine name in `.smithers/WORKSPACE.smithers`. For example, to keep
 the `lib` directory produced by the `checks` job in `ci.yml`, run
@@ -137,7 +125,7 @@ move an existing output aside first. The command refuses an existing destination
 directory, links and special files. Use portable file names made of letters, numbers, underscores, hyphens and
 internal dots. Compare the result with the original build before relying on it. Keep Actions required.
 
-## Compare existing Actions checks offline
+### Compare existing Actions checks offline
 
 Keep GitHub Actions required. From a source checkout, run
 `node packages/ci/bin/smithers-ci.mjs compare --evidence .github/workflows/ci.yml runs.json`.
@@ -167,7 +155,7 @@ Neither produces timing deltas. Exit 0 means `accepted` is true for the requeste
 missing, duplicate, excluded, mismatched or unsupported evidence. Exit 2 indicates a usage error. Branch and
 path filters, conditional jobs and reusable workflows need separate review.
 
-### Verify reuse of a specific target
+#### Verify reuse of a specific target
 
 Append `--require-reuse` to fail if the proof is missing. Choose the job, typed variant and target before
 running the experiment. For example, add this field to the top-level results object.
@@ -188,7 +176,7 @@ running the experiment. For example, add this field to the top-level results obj
    disabled cache or missing key blocks the proof. Only accepted proofs include `coldDeltaMs` and
    `warmDeltaMs` for the original passing revision. Positive values mean the original checks finished sooner.
 
-### Verify a changed input and recovery
+#### Verify a changed input and recovery
 
 Use `--require-change` to also require a failing edit and a second, passing edit. Pick a declared input and a
 separate cacheable target in the same invocation that does not depend on it. Add a top-level `change` object.
@@ -208,3 +196,9 @@ The report lists both trials under `change`. The comparator validates any suppli
 even without a flag. Use the flag in automation so a missing section also fails. A verified change documents
 the observed reruns under these conditions. It cannot establish why an observed-read record was rejected.
 An unchanged declaration key is insufficient for this experiment. Keep the original checks required.
+
+---
+
+Local use requires no Cloud account. [Request a Smithers Cloud invite](https://ci.smithers.sh/invite).
+
+[CLI Reference](https://ci.smithers.sh/docs/reference/cli) · [Troubleshooting](https://ci.smithers.sh/docs/troubleshooting) · [MIT License](./LICENSE)

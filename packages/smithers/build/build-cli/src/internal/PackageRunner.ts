@@ -47,7 +47,8 @@ import * as AgentFake from "../AgentFake.ts"
 import * as AgentSession from "../AgentSession.ts"
 import * as AnvilExec from "../AnvilExec.ts"
 import * as BenchReport from "../BenchReport.ts"
-import { type CachedResult, ensureCacheDirectory, openCache } from "../Cache.ts"
+import { type CachedResult, type CacheStore, ensureCacheDirectory, openCache } from "../Cache.ts"
+import * as CacheQuarantine from "../CacheQuarantine.ts"
 import * as Diagnostic from "../Diagnostic.ts"
 import * as DockerExec from "../DockerExec.ts"
 import { declaredToolchain, runInstall } from "../engine.ts"
@@ -75,6 +76,7 @@ import * as CacheEvidence from "./CacheEvidence.ts"
 import * as Cobuild from "./Cobuild.ts"
 import * as DigestIndexFile from "./DigestIndexFile.ts"
 import * as DprintPlugins from "./DprintPlugins.ts"
+import * as ExecutionTap from "./ExecutionTap.ts"
 import * as FailedTestFiles from "./FailedTestFiles.ts"
 import * as FullDisk from "./FullDisk.ts"
 import * as GoCache from "./GoCache.ts"
@@ -1067,7 +1069,58 @@ const executeWith = (
       }),
       (store) => Effect.promise(() => store.close().catch(() => undefined))
     )
-    const store = PeerCache.scoped(rawStore, peerScope)
+    // A quarantine fences the outermost store, so no tier behind it is read for a fenced key.
+    const scopedStore = PeerCache.scoped(rawStore, peerScope)
+    const outermost: CacheStore = options.quarantine === undefined
+      ? scopedStore
+      : CacheQuarantine.fence(scopedStore, options.quarantine.ledger, options.quarantine.scope)
+    /**
+     * Every read of the outermost store, whatever tier would answer it: a
+     * cold execution is one that made none, measured here, not assumed from
+     * its request.
+     */
+    let cacheReads = 0
+    const store: CacheStore = {
+      get: (key, getOptions) => {
+        cacheReads += 1
+        return outermost.get(key, getOptions)
+      },
+      put: (key, entry, putOptions) => outermost.put(key, entry, putOptions),
+      close: () => outermost.close(),
+      ...(outermost.recordExecutionCost === undefined
+        ? {}
+        : { recordExecutionCost: (observation) => outermost.recordExecutionCost!(observation) }),
+      ...(outermost.telemetry === undefined ? {} : { telemetry: () => outermost.telemetry!() }),
+      ...(outermost.fenced === undefined ? {} : { fenced: (key) => outermost.fenced!(key) })
+    }
+    /**
+     * The outputs this execution itself stored, by key. A cold execution
+     * reads no cache, so a target that consumes another's stored output (a
+     * `Materialize`) is answered from here instead.
+     */
+    const storedThisRun = new Map<string, unknown>()
+    /**
+     * A cold execution's own Go compile cache: a fresh directory under the
+     * spawning tree's workspace cache `tmp`, which every confined run may
+     * write, removed when the execution ends. A warm execution shares the
+     * owned one.
+     */
+    const coldGoName = readCache ? undefined : `go-build-cold-${randomUUID()}`
+    const coldGoCaches = new Set<string>()
+    const coldGoCache = (workspaceRoot: string): string | undefined => {
+      if (coldGoName === undefined) return undefined
+      const directory = NodePath.join(workspaceRoot, ...cacheDirectory.split("/"), "tmp", coldGoName)
+      coldGoCaches.add(directory)
+      return directory
+    }
+    yield* Effect.addFinalizer(() =>
+      Effect.promise(() =>
+        Promise.all([...coldGoCaches].map((directory) => Fs.rm(directory, { recursive: true, force: true })))
+          .catch(() => undefined)
+      )
+    )
+    /** What each target's lookup answered and what it stored, when the caller asked for evidence. */
+    const tap = options.evidence === true ? ExecutionTap.make() : undefined
     // The environment names that carry this workspace's remote-cache tokens.
     // Target execution withholds them from every target subprocess;
     // PACKAGE.ts execution resolved the same credentials and then handed children a
@@ -1504,7 +1557,12 @@ const executeWith = (
     let stoppedBy: string | undefined
     /** Why the build failed on its own side under a step: the recorder of its reads stopped before it ended. */
     let brokeOn: string | undefined
-    const report = (entry: Executor.TargetReport): void => {
+    const report = (settled: Executor.TargetReport): void => {
+      // Evidence is taken as the target settles, with the key its plan predicted.
+      const entry = tap === undefined ? settled : {
+        ...settled,
+        evidence: tap.of(settled, planned.nodes.get(settled.label))
+      }
       reports.set(entry.label, entry)
       reporter.targetFinished(entry)
       if (stoppedBy === undefined && options.failFast?.(entry) === true) stoppedBy = entry.label
@@ -1631,7 +1689,9 @@ const executeWith = (
           }
         }
       })
-    const resolverOptions: Resolver.LiveOptions = { workspaceRoot: root, cacheDirectory, cache: store }
+    // A cold execution's resolver still records what it parsed, but reads no memo back.
+    const resolverCache: CacheStore = readCache ? store : { ...store, get: () => Promise.resolve(null) }
+    const resolverOptions: Resolver.LiveOptions = { workspaceRoot: root, cacheDirectory, cache: resolverCache }
     const runnerOptions: RspackRunner.RunnerOptions = {
       workspaceRoot: root,
       scratchDirectory: bundlerScratchDirectory(root, cacheDirectory)
@@ -1892,9 +1952,11 @@ const executeWith = (
               sightOf(machine!, resolved.env["PATH"] ?? hostPath),
               recorderFile
             ),
-          env: ownsGoBuild
+          env: !ownsGoBuild
+            ? resolved.env
+            : coldGoName === undefined
             ? GoCache.spawnEnvironment(resolved.env, workspaceRoot, cacheDirectory, cacheEnvironment)
-            : resolved.env,
+            : { GOCACHE: coldGoCache(workspaceRoot)!, ...resolved.env },
           secrets: resolved.secrets,
           expectedExitCodes: [0],
           timeoutMs: node.timeoutMs
@@ -1926,7 +1988,8 @@ const executeWith = (
         })
         // A tool that may start `go` holds a lease for as long as it runs, so
         // a concurrent `cache prune --max-size` leaves what it reads alone.
-        const lease = ownsGoBuild &&
+        // A cold execution's own compile cache is nobody else's to prune.
+        const lease = ownsGoBuild && coldGoName === undefined &&
             (yield* joined(() => GoCache.leased(node.rule, workspaceRoot, cacheDirectory, cacheEnvironment)))
           ? Effect.acquireRelease(
             joined(() => GoCache.acquireLease(workspaceRoot, cacheDirectory, undefined, cacheEnvironment)),
@@ -2246,7 +2309,26 @@ const executeWith = (
       )
     }
 
+    /** Looks `node` up under `key`, and tells the tap what the lookup answered. */
     const cacheLookup = (
+      node: PackageNode,
+      key: string
+    ): Effect.Effect<{ readonly output: unknown; readonly verified?: boolean | undefined } | undefined, unknown> =>
+      tap === undefined ?
+        untappedLookup(node, key) :
+        Effect.tap(untappedLookup(node, key), (found) =>
+          Effect.sync(() =>
+            tap.lookedUp(
+              node.label,
+              // A target whose rule reuses no result is recorded as such when it settles.
+              found !== undefined ? "hit" : !readCache ? "bypassed" : store.fenced?.(key) === true ? "fenced" : "miss",
+              // The key actually looked up: an observed target's is its observed key, not its planned one.
+              key,
+              found?.output
+            )
+          ))
+
+    const untappedLookup = (
       node: PackageNode,
       key: string
     ): Effect.Effect<{ readonly output: unknown; readonly verified?: boolean | undefined } | undefined, unknown> =>
@@ -2611,6 +2693,13 @@ const executeWith = (
           }).then(() => {
             stored = true
           }).catch((cause: unknown) => {
+            // A quarantine refused the key: nothing was stored, and the evidence says it was fenced.
+            if (CacheQuarantine.isPublicationFenced(cause)) {
+              unstoredReasons.set(node.label, "a quarantine fenced its key")
+              tap?.publicationFenced(node.label, key)
+              log(`${node.label}  not cached: a quarantine fenced its key`)
+              return
+            }
             unstoredReasons.set(node.label, "the cache could not store it")
             log(`smthrs: could not store ${node.label} in the cache: ${Diagnostic.describe(cause)}`)
           })
@@ -2619,7 +2708,11 @@ const executeWith = (
             if (cobuildTracked && stored) active.localStored = true
           }))
         )
-        if (stored) yield* rememberInputs(node)
+        if (stored) {
+          storedThisRun.set(key, output)
+          tap?.stored(node.label, key, output)
+          yield* rememberInputs(node)
+        }
       })
 
     /**
@@ -6260,7 +6353,12 @@ const executeWith = (
               if (node.materializeOf === undefined) return fail("materialize names no target")
               const producer = planned.nodes.get(node.materializeOf)
               if (producer === undefined) return fail(`materialize target ${node.materializeOf} was not planned`)
-              const cached = yield* joined(() => store.get(keyFor(producer)).catch(() => null))
+              // A cold execution reads no cache: only what its own producer run stored here.
+              const cached = readCache
+                ? yield* joined(() => store.get(keyFor(producer)).catch(() => null))
+                : storedThisRun.has(keyFor(producer))
+                ? { exitOk: true, output: storedThisRun.get(keyFor(producer)) }
+                : null
               const captured = cached !== null && cached.exitOk ? decodeBuildOutput(cached.output) : undefined
               if (captured !== undefined) {
                 // Bind the untrusted manifests to the producer's declared outputs
@@ -7762,6 +7860,8 @@ const executeWith = (
       ok: counts.failed === 0 && stoppedBy === undefined,
       results,
       ...(notStored.length === 0 ? {} : { notStored }),
+      // Counted for every execution that asked for evidence: what a cold claim is checked against.
+      ...(tap === undefined ? {} : { cacheReads }),
       // Named only when the run had a step that asks to be observed, and so asked the host what records it.
       ...(observing === undefined ? {} : { recorder: ObservedReads.recorderOf(observing) })
     }

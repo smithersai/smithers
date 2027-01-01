@@ -3,7 +3,9 @@
  *
  * `fakeSql` replays queued answers and records the bound parameters, which is
  * how the statement shapes, the parameter binding, and the transaction
- * boundaries are asserted. Every client value must arrive as a parameter; a
+ * boundaries are asserted. Its quarantine probe is answered from `quarantined`
+ * and kept in `probes`, apart from `calls`, so a publication's other
+ * statements keep their places. Every client value must arrive as a parameter; a
  * value spliced into the statement text would show up here as a missing one.
  *
  * `fakePostgres` interprets those statements against an in-memory table with
@@ -27,11 +29,18 @@ const collapse = (strings) => strings.join("?").replace(/\s+/g, " ").trim()
  * `begin` runs its callback against the same template and brackets the
  * recorded calls with the marker the transaction tests read.
  */
-const fakeSql = (answers) => {
+const quarantineProbe = "SELECT 1 AS quarantined FROM smithers_build_cache_quarantine WHERE key_digest = ?"
+
+const fakeSql = (answers, { quarantined = [] } = {}) => {
   const calls = []
+  const probes = []
   const remaining = [...answers]
   const sql = (strings, ...values) => {
     const text = collapse(strings)
+    if (text === quarantineProbe) {
+      probes.push({ text, values })
+      return Promise.resolve(quarantined.includes(values[0]) ? [{ quarantined: 1 }] : [])
+    }
     calls.push({ text, values })
     const answer = remaining.shift()
     if (answer === undefined) throw new Error(`unexpected statement: ${text}`)
@@ -53,6 +62,7 @@ const fakeSql = (answers) => {
   return {
     sql,
     calls,
+    probes,
     get pending() {
       return remaining.length
     }
@@ -150,6 +160,7 @@ const fakePostgres = ({ pause = null, now = () => 1_700_000_000_000 } = {}) => {
   const artifacts = new Set()
   const references = new Set()
   const cobuildLeases = new Map()
+  const quarantine = new Set()
   const advisory = lockTable()
   const rows = lockTable()
   const statements = []
@@ -189,6 +200,14 @@ const fakePostgres = ({ pause = null, now = () => 1_700_000_000_000 } = {}) => {
       if (entry === undefined) return []
       entry.accessCount += 1
       return [{ body: entry.body }]
+    }
+    if (text === quarantineProbe) return quarantine.has(values[0]) ? [{ quarantined: 1 }] : []
+    if (text.startsWith("INSERT INTO smithers_build_cache_quarantine")) {
+      const key = values[0]
+      if (quarantine.has(key)) return []
+      quarantine.add(key)
+      transaction.undo.push(() => quarantine.delete(key))
+      return []
     }
     if (text.startsWith("DELETE FROM smithers_build_cache_entry")) {
       const key = values[0]
@@ -322,7 +341,7 @@ const fakePostgres = ({ pause = null, now = () => 1_700_000_000_000 } = {}) => {
   const sql = (strings, ...values) => run(`auto-${counter++}`, (tx) => tx(strings, ...values))
   sql.begin = (body) => run(`tx-${counter++}`, body)
 
-  return { sql, entries, artifacts, references, cobuildLeases, statements }
+  return { sql, entries, artifacts, references, cobuildLeases, quarantine, statements }
 }
 
 const publication = {
@@ -346,7 +365,7 @@ describe("action cache reads", () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].text).toContain("UPDATE smithers_build_cache_entry")
     expect(calls[0].text).toContain("last_accessed_at = now()")
-    expect(calls[0].values).toEqual(["key", 300])
+    expect(calls[0].values).toEqual(["key", "key", 300])
   })
 
   test("refreshes the access record only outside the grace window", async () => {
@@ -361,7 +380,7 @@ describe("action cache reads", () => {
     )
     expect(calls[0].text).not.toContain("candidate.last_accessed_at")
     expect(calls[0].text).toContain("JOIN candidate ON candidate.key_digest = entry.key_digest")
-    expect(calls[0].values[1]).toBe(300)
+    expect(calls[0].values[2]).toBe(300)
   })
 
   test("reports a miss as null rather than as a failure", async () => {
@@ -387,6 +406,93 @@ describe("action cache reads", () => {
     )
     expect(fenced.calls[0].text).toContain("recorded_run_id")
     expect(fenced.calls[0].values).toEqual(["key", "run-1", 7])
+  })
+
+  test("never reads a quarantined key", async () => {
+    const { sql, calls } = fakeSql([[]])
+    expect(await createStorage(sql).actionCache.get("key")).toBeNull()
+    expect(calls[0].text).toContain(
+      "AND NOT EXISTS ( SELECT 1 FROM smithers_build_cache_quarantine WHERE key_digest = ? )"
+    )
+    expect(calls[0].values).toEqual(["key", "key", 300])
+  })
+})
+
+describe("action cache quarantine", () => {
+  test("lands the tombstone before the delete, under the publication lock, in one transaction", async () => {
+    const fake = fakeSql([[], [], [{ key_digest: "key" }]])
+    expect(await createStorage(fake.sql).actionCache.quarantine("key", null)).toBe(true)
+    const order = texts(fake)
+    expect(order[0]).toBe("BEGIN")
+    expect(order[1]).toContain("pg_advisory_xact_lock")
+    expect(order[2]).toContain("INSERT INTO smithers_build_cache_quarantine")
+    expect(order[2]).toContain("ON CONFLICT (key_digest) DO NOTHING")
+    expect(order[3]).toContain("DELETE FROM smithers_build_cache_entry")
+    expect(order.at(-1)).toBe("COMMIT")
+    expect(fake.calls[2].values).toEqual(["key"])
+    const put = fakeSql([[], [{ key_digest: "key" }], []])
+    await createStorage(put.sql).actionCache.put("key", publication)
+    // The same lock a publication of the key takes.
+    expect(fake.calls[1].values).toEqual(put.calls[1].values)
+  })
+
+  test("fences the key whether or not a row was there, and honours a deletion fence", async () => {
+    const fake = fakeSql([[], [], []])
+    expect(await createStorage(fake.sql).actionCache.quarantine("key", { runId: "run-1", eventSeq: 7 })).toBe(false)
+    expect(fake.calls[3].text).toContain("recorded_run_id")
+    expect(fake.calls[3].values).toEqual(["key", "run-1", 7])
+  })
+
+  test("refuses a publication of a quarantined key before it writes anything", async () => {
+    const fake = fakeSql([[]], { quarantined: ["key"] })
+    expect(await createStorage(fake.sql).actionCache.put("key", publication)).toBe("quarantined")
+    expect(texts(fake)).toEqual(["BEGIN", texts(fake)[1], "COMMIT"])
+    expect(fake.probes).toEqual([{ text: quarantineProbe, values: ["key"] }])
+  })
+
+  test("keeps a delayed writer from republishing the suspect result", async () => {
+    const db = fakePostgres()
+    const storage = createStorage(db.sql)
+    expect(await storage.actionCache.put("key", publication)).toBe("inserted")
+    expect(await storage.actionCache.quarantine("key", null)).toBe(true)
+    expect(db.entries.has("key")).toBe(false)
+    expect(db.quarantine.has("key")).toBe(true)
+    expect(await storage.actionCache.put("key", publication)).toBe("quarantined")
+    expect(db.entries.has("key")).toBe(false)
+    expect(await storage.actionCache.quarantine("key", null)).toBe(false)
+    expect(await storage.actionCache.put("other", publication)).toBe("inserted")
+  })
+
+  test("waits for a publication inside the lock, then deletes what it wrote", async () => {
+    let held = null
+    const db = fakePostgres({
+      pause: async ({ text }) => {
+        if (held !== null && text.startsWith("INSERT INTO smithers_build_cache_entry (")) {
+          held.arrive()
+          await held.opened
+        }
+      }
+    })
+    const storage = createStorage(db.sql)
+    held = latch()
+    const publishing = storage.actionCache.put("key", publication)
+    await held.arrived
+    const quarantining = storage.actionCache.quarantine("key", null)
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve()
+    expect(db.quarantine.has("key")).toBe(false)
+    held.release()
+    expect(await publishing).toBe("inserted")
+    expect(await quarantining).toBe(true)
+    expect(db.entries.has("key")).toBe(false)
+    expect(db.quarantine.has("key")).toBe(true)
+  })
+
+  test("writes no tombstone when the delete fails", async () => {
+    const db = fakePostgres()
+    const fake = fakeSql([[], [], new Error("connection reset")])
+    await expect(createStorage(fake.sql).actionCache.quarantine("key", null)).rejects.toThrow("connection reset")
+    expect(texts(fake).at(-1)).toBe("ROLLBACK")
+    expect(db.quarantine.size).toBe(0)
   })
 })
 
@@ -759,8 +865,8 @@ describe("content store", () => {
 
 describe("schema health", () => {
   test("accepts only the schema version this binary understands", async () => {
-    const current = fakeSql([[{ schema_version: 2 }]])
-    const old = fakeSql([[{ schema_version: 1 }]])
+    const current = fakeSql([[{ schema_version: 3 }]])
+    const old = fakeSql([[{ schema_version: 2 }]])
     const missing = fakeSql([[]])
     expect(await createStorage(current.sql).health()).toBe(true)
     await expect(createStorage(old.sql).health()).rejects.toThrow("schema version")

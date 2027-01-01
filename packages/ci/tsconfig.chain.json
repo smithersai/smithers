@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": [],
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "plugins": []
+  },
+  "include": ["src/chain/**/*.ts", "src/ports/**/*.ts"]
+}

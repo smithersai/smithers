@@ -3,17 +3,17 @@
   const command = document.querySelector(".manual-start code")
   if (!command || !navigator.clipboard?.writeText) return
   const box = document.createElement("div")
-  box.className = "inventory"
+  box.className = "command"
   const button = document.createElement("button")
   button.type = "button"
-  button.setAttribute("aria-label", "Copy inventory command")
+  button.setAttribute("aria-label", "Copy command")
   const status = document.createElement("span")
   status.setAttribute("role", "status")
   const glyph = (path) =>
     `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${path}"/></svg>`
   const copy = glyph("M8 8h12v12H8zM4 16V4h12")
   button.innerHTML = copy
-  button.title = "Copy inventory command"
+  button.title = "Copy command"
   command.replaceWith(box)
   box.append(command, button)
   box.after(status)
@@ -21,7 +21,7 @@
   const restore = () => {
     delete button.dataset.done
     button.innerHTML = copy
-    button.title = "Copy inventory command"
+    button.title = "Copy command"
     status.textContent = ""
   }
   button.onclick = async () => {

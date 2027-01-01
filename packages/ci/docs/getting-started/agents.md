@@ -17,6 +17,22 @@ Smithers CI plugs into any coding agent as an **MCP server** or **agent skill** 
 
 ## Option 1: MCP server
 
+### Local factory over stdio
+
+Attach the repository, then start the factory MCP server on stdio:
+
+```sh
+smithers-ci attach
+smithers-ci mcp --factory             # read-only ci_* tools
+smithers-ci mcp --factory --allow-run # adds ci_sync and ci_verify
+```
+
+A session holds `read` alone. Each flag adds one grant: `--allow-attach`,
+`--allow-run`, `--allow-queue`, `--allow-repair` and `--allow-manage`.
+`--allow-run` never grants settings, hints, silences or detach. Those tools
+need `--allow-manage`. The server accepts newline-delimited JSON-RPC and
+`Content-Length` frames.
+
 ### HTTP MCP client (Claude Code, Cursor, OpenCode, Windsurf)
 
 Add Smithers to your MCP config (`claude_desktop_config.json`, `.cursor/mcp.json`, or `opencode.json`):

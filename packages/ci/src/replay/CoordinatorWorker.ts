@@ -90,6 +90,7 @@ const stripCommentsAndStrings = (source) => {
 const hasUnsafeWorkspaceFile = (args) => {
   const idx = args.indexOf("--workspace-file")
   if (idx < 0 || idx + 1 >= args.length) return "missing --workspace-file"
+  if (!args.includes("--ignore-repo-declarations")) return "missing --ignore-repo-declarations"
   const file = args[idx + 1]
   try {
     const content = readFileSync(file, "utf8")
@@ -164,7 +165,8 @@ const makeTerminal = (emit) => ({
 
 const executeRequest = async (runtime, req, emitFrame) => {
   const receivedAt = performance.now()
-  if (req.strictGenerated === true) {
+  // A synthesized workspace file is never run beside the checkout's own declarations.
+  if (req.strictGenerated === true || (Array.isArray(req.args) && req.args.includes("--workspace-file"))) {
     const refused = hasUnsafeWorkspaceFile(req.args)
     if (refused !== undefined) {
       emitFrame({ type: "error", id: req.id, message: refused })

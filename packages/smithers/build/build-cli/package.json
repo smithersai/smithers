@@ -59,6 +59,7 @@
     "./BenchReport": "./src/BenchReport.ts",
     "./Cache": "./src/Cache.ts",
     "./CacheAdmin": "./src/CacheAdmin.ts",
+    "./CacheQuarantine": "./src/CacheQuarantine.ts",
     "./Cli": "./src/Cli.ts",
     "./Diagnostic": "./src/Diagnostic.ts",
     "./DockerExec": "./src/DockerExec.ts",
@@ -255,6 +256,16 @@
         "require": {
           "types": "./dist/cjs/CacheAdmin.d.ts",
           "default": "./dist/cjs/CacheAdmin.js"
+        }
+      },
+      "./CacheQuarantine": {
+        "import": {
+          "types": "./dist/esm/CacheQuarantine.d.ts",
+          "default": "./dist/esm/CacheQuarantine.js"
+        },
+        "require": {
+          "types": "./dist/cjs/CacheQuarantine.d.ts",
+          "default": "./dist/cjs/CacheQuarantine.js"
         }
       },
       "./Cli": {

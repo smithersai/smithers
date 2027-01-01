@@ -27,11 +27,12 @@ workspace before resolving ownership.
 
 Every command takes these.
 
-| Option             | Alias | Type   | Default                | Meaning                                                                                             |
-| ------------------ | ----- | ------ | ---------------------- | --------------------------------------------------------------------------------------------------- |
-| `--workspace`      | `-w`  | string | the working directory  | A directory inside the workspace. Discovery walks up from it.                                       |
-| `--cache-dir`      |       | string | the declared directory | Cache directory, overriding the declaration.                                                        |
-| `--workspace-file` |       | path   | none                   | Read the workspace declaration from this plain workspace file, which may lie outside the workspace. |
+| Option                       | Alias | Type    | Default                | Meaning                                                                                             |
+| ---------------------------- | ----- | ------- | ---------------------- | --------------------------------------------------------------------------------------------------- |
+| `--workspace`                | `-w`  | string  | the working directory  | A directory inside the workspace. Discovery walks up from it.                                       |
+| `--cache-dir`                |       | string  | the declared directory | Cache directory, overriding the declaration.                                                        |
+| `--workspace-file`           |       | path    | none                   | Read the workspace declaration from this plain workspace file, which may lie outside the workspace. |
+| `--ignore-repo-declarations` |       | boolean | false                  | Never discover, read or run the checkout's own declarations; needs `--workspace-file` outside it.   |
 
 A workspace-relative `--cache-dir` must be non-empty and free of `..` segments.
 An absolute path, or a relative path that starts with `..` and is read from the
@@ -49,6 +50,15 @@ is the workspace root itself, and the workspace's own `.smithers/WORKSPACE.ts`,
 are not read. `review` does not take it, and `ci --remote` refuses it: a
 machine receives the workspace tree, which does not hold the file. See
 [A declaration outside the workspace](/pkg/build/workspace/structure#a-declaration-outside-the-workspace).
+
+`--ignore-repo-declarations` treats the checkout as untrusted. Discovery does
+not walk the tree, so no `PACKAGE.ts`, `PACKAGE.vibe`, workspace file or
+`.smithers/` module the repository holds is found, digested or evaluated, and
+neither is one a base revision held. Only the `--workspace-file` declaration
+runs. The flag is refused without `--workspace-file`, with a file inside the
+checkout, and with a declaration that names child repositories, whose own runs
+would load the checkout's declarations. Synthesized and untrusted CI runs set
+it.
 
 ## Private dependencies
 
@@ -422,17 +432,17 @@ Each takes one or more patterns and workspace options. Commands other than
 `review` also accept the execution options. Several patterns run their union
 in one plan.
 
-| Command  | Argument        | Options                                                                                                                                                                                                                                                   |
-| -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `build`  | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--shard`                                                      |
-| `test`   | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`                                       |
-| `bench`  | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--compare`, `--fail-on-regression`  |
-| `lint`   | `<patterns...>` | `--fix`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--shard`                                             |
-| `docs`   | `<patterns...>` | `--write`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`                            |
-| `review` | `<patterns...>` | `--policy-revision` (required), `--revision`, `--plan`, `--required`, `--findings-store`, `--credential-receiver`, `--workspace`, `--cache-dir`                                                                                                           |
-| `ci`     | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--timings`, `--remote`, `--workers` |
-| `run`    | `<patterns...>` | `--name, -n`, `--message, -m`, `--sweep`, `--input, -i`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`        |
-| `target` | `<labels...>`   | `--write`, `--fix`, `--message, -m`, `--sweep`, `--input, -i`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`  |
+| Command  | Argument        | Options                                                                                                                                                                                                                                                                                 |
+| -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build`  | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--shard`                                                      |
+| `test`   | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`                                       |
+| `bench`  | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--compare`, `--fail-on-regression`  |
+| `lint`   | `<patterns...>` | `--fix`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--shard`                                             |
+| `docs`   | `<patterns...>` | `--write`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`                            |
+| `review` | `<patterns...>` | `--policy-revision` (required), `--revision`, `--plan`, `--required`, `--findings-store`, `--credential-receiver`, `--workspace`, `--cache-dir`                                                                                                                                         |
+| `ci`     | `<patterns...>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--timings`, `--remote`, `--workers` |
+| `run`    | `<patterns...>` | `--name, -n`, `--message, -m`, `--sweep`, `--input, -i`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`        |
+| `target` | `<labels...>`   | `--write`, `--fix`, `--message, -m`, `--sweep`, `--input, -i`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`  |
 
 ### build, test, lint
 
@@ -580,15 +590,15 @@ target does.
 
 These take the workspace options and execute no targets.
 
-| Command     | Argument    | Options                                                                            |
-| ----------- | ----------- | ---------------------------------------------------------------------------------- |
-| `install`   |             | `--workspace`, `--cache-dir`, `--workspace-file`                                   |
-| `query`     | `<expr>`    | `--workspace`, `--cache-dir`, `--workspace-file`                                   |
-| `index`     | `<pattern>` | `--workspace`, `--cache-dir`, `--workspace-file`                                   |
-| `graph`     | `<pattern>` | `--mermaid, -m`, `--workspace`, `--cache-dir`, `--workspace-file`                  |
-| `owners`    | `[paths…]`  | `--diff, -d`, `--workspace`, `--cache-dir`, `--workspace-file`                     |
-| `git-hooks` |             | `--write`, `--workspace`, `--cache-dir`, `--workspace-file`                        |
-| `gitHooks`  |             | Alias for `git-hooks`; `--write`, `--workspace`, `--cache-dir`, `--workspace-file` |
+| Command     | Argument    | Options                                                                                                          |
+| ----------- | ----------- | ---------------------------------------------------------------------------------------------------------------- |
+| `install`   |             | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                   |
+| `query`     | `<expr>`    | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                   |
+| `index`     | `<pattern>` | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                   |
+| `graph`     | `<pattern>` | `--mermaid, -m`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                  |
+| `owners`    | `[paths…]`  | `--diff, -d`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                     |
+| `git-hooks` |             | `--write`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                        |
+| `gitHooks`  |             | Alias for `git-hooks`; `--write`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations` |
 
 ### install
 
@@ -719,24 +729,24 @@ names are preserved.
 These commands inspect the workspace or operate on explicitly bounded local
 state.
 
-| Command          | Arguments              | Options                                                                                                                                                                                                                                                                                           |
-| ---------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cache`          |                        | Subcommands listed below.                                                                                                                                                                                                                                                                         |
-| `nix`            |                        | Expose native Nix derivations.                                                                                                                                                                                                                                                                    |
-| `nix export`     |                        | Write `.smithers/nix.json`. Use `--check` to verify it without writing. Accepts `--workspace` (`-w`).                                                                                                                                                                                             |
-| `show`           |                        | Subcommands listed below.                                                                                                                                                                                                                                                                         |
-| `cache status`   |                        | `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                                  |
-| `cache prune`    |                        | `--older-than-days`, `--max-size`, `--keep-used-minutes`, `--dry-run`, `--yes`, `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                  |
-| `cache clear`    |                        | `--dry-run`, `--yes`, `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                            |
-| `show target`    | `<label>`              | `--verb`, `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                        |
-| `show workspace` |                        | `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                                  |
-| `targets`        | `[pattern]`            | `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                                  |
-| `info`           |                        | `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                                  |
-| `explain`        | `<label>`              | `--verb`, `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                                                                                                                        |
-| `affected`       | `<verb> [patterns...]` | `--base`, `--head`, `--files`, `--list`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--compare`, `--fail-on-regression` |
-| `units`          | `<label>`              | `--base`, `--head`, `--files`, `--all`, `--list`, `--closures`, `--compiler`, `--jobs`, `--results-file`, `--workspace`, `--cache-dir`, `--workspace-file`                                                                                                                                        |
-| `clean`          | `[patterns...]`        | `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`                                                                                                         |
-| `watch`          | `<verb> [patterns...]` | `--debounce-ms`, `--once`, `--workspace`, `--cache-dir`, `--workspace-file`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`                                                                              |
+| Command          | Arguments              | Options                                                                                                                                                                                                                                                                                                                         |
+| ---------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cache`          |                        | Subcommands listed below.                                                                                                                                                                                                                                                                                                       |
+| `nix`            |                        | Expose native Nix derivations.                                                                                                                                                                                                                                                                                                  |
+| `nix export`     |                        | Write `.smithers/nix.json`. Use `--check` to verify it without writing. Accepts `--workspace` (`-w`).                                                                                                                                                                                                                           |
+| `show`           |                        | Subcommands listed below.                                                                                                                                                                                                                                                                                                       |
+| `cache status`   |                        | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                                  |
+| `cache prune`    |                        | `--older-than-days`, `--max-size`, `--keep-used-minutes`, `--dry-run`, `--yes`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                  |
+| `cache clear`    |                        | `--dry-run`, `--yes`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                            |
+| `show target`    | `<label>`              | `--verb`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                        |
+| `show workspace` |                        | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                                  |
+| `targets`        | `[pattern]`            | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                                  |
+| `info`           |                        | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                                  |
+| `explain`        | `<label>`              | `--verb`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                                                                                                                        |
+| `affected`       | `<verb> [patterns...]` | `--base`, `--head`, `--files`, `--list`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`, `--lifecycle`, `--shard`, `--compare`, `--fail-on-regression` |
+| `units`          | `<label>`              | `--base`, `--head`, `--files`, `--all`, `--list`, `--closures`, `--compiler`, `--jobs`, `--results-file`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`                                                                                                                                        |
+| `clean`          | `[patterns...]`        | `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`                                                                                                         |
+| `watch`          | `<verb> [patterns...]` | `--debounce-ms`, `--once`, `--workspace`, `--cache-dir`, `--workspace-file`, `--ignore-repo-declarations`, `--verbose`, `--plan`, `--jobs`, `--include-exclusive`, `--skip-other-hosts`, `--cache`, `--known-red`, `--fail-fast`, `--results-file`                                                                              |
 
 `cache status` reports the local action-result count and size plus the remote
 endpoint without exposing credentials. Its `goBuild` field reports the

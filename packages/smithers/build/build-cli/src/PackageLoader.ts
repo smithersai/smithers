@@ -670,15 +670,8 @@ const checkCycles = (scan: StaticScan, files: ReadonlyArray<string>): void => {
   for (const file of files) visit(file)
 }
 
-/**
- * Digests every scanned module file — declaration files and the helpers they
- * import — so any edit re-keys the whole load.
- */
-const graphDigest = async (discovery: Discovery, scannedFiles: ReadonlyArray<string>): Promise<string> => {
-  const files = new Set<string>([discovery.workspaceFile, ...scannedFiles])
-  // Sibling .smithers modules (agents.ts, sandbox.ts) load transitively from
-  // WORKSPACE.ts; digest them even when unimported so editing one re-keys
-  // the load.
+/** Adds the sibling `.smithers/` modules a WORKSPACE.ts may load to the digested files. */
+const digestSiblings = async (discovery: Discovery, files: Set<string>): Promise<void> => {
   try {
     const siblings = await Fs.readdir(NodePath.join(discovery.root, ".smithers"))
     for (const name of siblings.sort()) {
@@ -687,7 +680,19 @@ const graphDigest = async (discovery: Discovery, scannedFiles: ReadonlyArray<str
   } catch {
     // No .smithers directory: the root WORKSPACE.ts fallback is in use.
   }
-  const digests: Array<string> = []
+}
+
+/**
+ * Digests every scanned module file — declaration files and the helpers they
+ * import — so any edit re-keys the whole load.
+ */
+const graphDigest = async (discovery: Discovery, scannedFiles: ReadonlyArray<string>): Promise<string> => {
+  const files = new Set<string>([discovery.workspaceFile, ...scannedFiles])
+  // Sibling .smithers modules (agents.ts, sandbox.ts) load transitively from
+  // WORKSPACE.ts; digest them even when unimported so editing one re-keys
+  // the load. A checkout whose declarations are ignored contributes none.
+  if (discovery.ignoreRepoDeclarations !== true) await digestSiblings(discovery, files)
+  const digests: Array<string> = discovery.ignoreRepoDeclarations === true ? ["ignore-repo-declarations"] : []
   for (const repository of discovery.repositories) {
     digests.push(`repo\0${repository.name}\0${repository.path}`)
   }

@@ -595,6 +595,39 @@ per-attempt journal, progress log, completed pairs and report under
 grouped by checkout and run ID. Keep this directory outside the repository.
 Logs may include project output. Keep them private.
 
+## Factory commands
+
+The factory follows a repository from Smithers' own state and writes no file
+into the checkout. Its records live under
+`$XDG_STATE_HOME/smithers-ci/factory` (default
+`~/.local/state/smithers-ci/factory`), or under `--state-dir DIR` or
+`SMITHERS_CI_STATE_DIR`. A state directory inside the checkout is refused.
+
+- `attach [--history all|N]` folds the last 100 first-parent commits (or N,
+  or all) and follows the line.
+- `status` shows the unsafe head, safe head, GitHub, sync, pace, cache health
+  and blockers. `status ID` with a 32-hex ID still reads a saved benchmark.
+- `inspect HEAD|OID [--epoch N]` shows a revision's decision and checks.
+- `check --unsafe` runs every check of HEAD once and shows its decision. It is
+  speculative: it never promotes, opens a repair or moves a head. It exits `1`
+  when a check fails. Bare `check` is unchanged.
+- `verify [HEAD|OID] [--cold]` runs every required check with Smithers build.
+- `sync`, `detach`, `settings`, `settings set ...`, `hint --stdin`,
+  `hint --clear`, `op ID`, `op --key KEY` and `watch [--after SEQ] [--once]`
+  work on the attached line.
+- `queue`, `repairs` and `cache signals|silences|unsilence` read the queue,
+  reconciliations and cache records. A local line has no merge queue, so
+  `queue add`, `queue withdraw` and `repairs retry` answer blocked.
+- `mcp --factory` serves the factory MCP tools on stdio. Bare `mcp` is the
+  code mode server.
+
+Global flags: `--json`, `--repo SLUG`, `--line NAME`, `--key ID` and
+`--rev N`. A command that starts work waits for it, because a local line has no
+server to finish it after the command exits. Exit codes: `0` a read or a
+finished operation, `1` a failed check or a conflict, `2` an invalid
+invocation, `3` missing, blocked or unsupported, `4` denied, stale or
+unavailable.
+
 ## Output
 
 The report goes to standard output. While a replay runs, standard error gets one line as each mode of each commit starts:

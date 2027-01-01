@@ -4,7 +4,7 @@ import test from "node:test"
 import { previewRelease } from "../../../packages/ci/scripts/site/preview.ts"
 import { monitor, packages, queueCanary } from "./monitor.ts"
 
-const { version: previewVersion, command: previewCommand } = previewRelease()
+const { version: previewVersion, command: previewCommand, verb: previewVerb } = previewRelease()
 const day = 86400000
 const minute = 60000
 const now = Date.parse("2026-12-17T12:00:00Z")
@@ -274,10 +274,10 @@ test("only fresh bug-worker receipts appear, without private report text or hist
   assert.deepEqual([...emails.keys()], ["ci/" + fresh])
 })
 
-test("the built homepage probes the executable from the displayed inventory command", async (t) => {
+test("the built homepage probes the executable from the displayed pinned command", async (t) => {
   const { readFileSync } = await import("node:fs")
   const page = readFileSync(new URL("../../../packages/ci/docs/splash/index.html", import.meta.url), "utf8")
-  const displayed = page.match(/<div class="manual-start">.*?<code>(.*?)<\/code>/s)?.[1]
+  const displayed = page.match(/<div class="manual-start"[^>]*>.*?<code>(.*?)<\/code>/s)?.[1]
   assert.ok(displayed)
   assert.equal(displayed.replaceAll(/<\/?span>/g, ""), previewCommand)
   const pin = previewVersion
@@ -315,7 +315,7 @@ test("a passing heartbeat must verify the advertised command and each registry i
     ["wrapped command", {}, wrapped, 1, 1],
     ["wrong wrapped pin", {}, wrapped.replace(version, "0.1.0"), 0, 1],
     ["missing separator", {}, wrapped.replace("</span> <span>", "</span><span>"), 0, 1],
-    ["different subcommand", {}, wrapped.replace("inventory", "apply"), 0, 1],
+    ["different subcommand", {}, wrapped.replace("<span>" + previewVerb + "</span>", "<span>apply</span>"), 0, 1],
     ["metadata alone", {}, "<meta content=\"" + previewCommand + "\">", 0, 1],
     ["command only outside code", {}, "<code>other</code>" + previewCommand, 0, 1],
     ["different package", { name: "other" }, previewCommand, 0, 0],

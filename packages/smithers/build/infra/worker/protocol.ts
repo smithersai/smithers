@@ -297,7 +297,7 @@ const dependencyMilliseconds = 30_000
 const textEncoder = new TextEncoder()
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false })
 
-type Publication = "inserted" | "identical" | "conflict" | "fenced"
+type Publication = "inserted" | "identical" | "conflict" | "fenced" | "quarantined"
 
 /**
  * The cobuild lease generation a participating publication must still hold.
@@ -368,6 +368,14 @@ export interface ActionCache {
     signal?: AbortSignal
   ) => Promise<Publication>
   readonly delete: (keyDigest: string, fence: DeleteFence | null, signal?: AbortSignal) => Promise<boolean>
+  /**
+   * Fences `keyDigest` with a durable quarantine tombstone, then deletes its
+   * row as {@link ActionCache.delete} does, and answers whether a row was
+   * deleted. From the tombstone on, `get` answers `null` and `put` answers
+   * `quarantined`, so a delayed writer cannot republish the key. A store
+   * without quarantine omits it, and `DELETE ?quarantine=1` is refused.
+   */
+  readonly quarantine?: (keyDigest: string, fence: DeleteFence | null, signal?: AbortSignal) => Promise<boolean>
 }
 
 /**
@@ -1197,6 +1205,9 @@ const handleActionCache = async (
     if (result === "inserted") return json(201, { keyDigest })
     if (result === "identical") return empty(200)
     if (result === "conflict") return empty(409)
+    if (result === "quarantined") {
+      return json(410, { code: "KEY_QUARANTINED", error: "the key is quarantined; its publication was refused" })
+    }
     // Only a fenced publication may be refused for its lease.
     if (result === "fenced" && fenced.fence !== null) return cobuildLeaseLost()
     throw new CacheFailure(
@@ -1209,6 +1220,13 @@ const handleActionCache = async (
     await discardBody(request.body)
     const runIds = url.searchParams.getAll("recordedRunId")
     const eventSeqs = url.searchParams.getAll("recordedEventSeq")
+    const quarantines = url.searchParams.getAll("quarantine")
+    if (quarantines.length > 1 || (quarantines.length === 1 && quarantines[0] !== "1")) {
+      return json(400, { error: "quarantine must be supplied once, as 1" })
+    }
+    if (quarantines.length === 1 && actionCache.quarantine === undefined) {
+      return json(501, { code: "QUARANTINE_UNSUPPORTED", error: "this action cache cannot quarantine keys" })
+    }
     if (runIds.length > 1 || eventSeqs.length > 1) {
       return json(400, { error: "deletion fence parameters must not be repeated" })
     }
@@ -1237,7 +1255,18 @@ const handleActionCache = async (
       }
       fence = { runId, eventSeq: parsedEventSeq }
     }
-    const deleted = await actionCache.delete(keyDigest, fence, request.signal)
+    const quarantine = quarantines.length === 1 ? actionCache.quarantine : undefined
+    const deleted = quarantine === undefined
+      ? await actionCache.delete(keyDigest, fence, request.signal)
+      : await quarantine(keyDigest, fence, request.signal)
+    // An invalid outcome is attributed to the operation that answered: a quarantine is never logged as a bare delete.
+    if (typeof deleted !== "boolean" && quarantine !== undefined) {
+      throw new CacheFailure(
+        "AC_QUARANTINE_INVALID",
+        "actionCache.quarantine",
+        "action cache returned an invalid quarantine outcome"
+      )
+    }
     if (typeof deleted !== "boolean") {
       throw new CacheFailure(
         "AC_DELETION_INVALID",
@@ -1245,6 +1274,8 @@ const handleActionCache = async (
         "action cache returned an invalid deletion outcome"
       )
     }
+    // A quarantine always fenced the key, whether or not a row was there to delete.
+    if (quarantine !== undefined) return json(200, { quarantined: true, deleted })
     return empty(deleted ? 200 : 404)
   }
   await discardBody(request.body)
@@ -1498,7 +1529,7 @@ const handleCobuild = async (
 const diagnosticName = /^[A-Za-z][A-Za-z0-9_$]{0,39}$/
 const diagnosticCode = /^[A-Za-z0-9_.-]{1,32}$/
 const diagnosticOperation =
-  /^(?:actionCache\.(?:get|put|delete)|cobuildStore\.transition|contentStore\.(?:get|has|put|presentDigests)|credentialBudget\.charge|health|wait|r2\.validate|retention)$/
+  /^(?:actionCache\.(?:get|put|delete|quarantine)|cobuildStore\.transition|contentStore\.(?:get|has|put|presentDigests)|credentialBudget\.charge|health|wait|r2\.validate|retention)$/
 
 const diagnosticValue = (cause: object, field: string): unknown => {
   let current: object | null = cause
@@ -1572,6 +1603,23 @@ interface NormalizedProtocolDependencies {
   readonly writeTokenHash: string
 }
 
+/**
+ * An optional service method, or undefined when neither the service nor its
+ * prototypes define `name`. A defined member is held to {@link serviceMethod}.
+ */
+const optionalServiceMethod = <Args extends ReadonlyArray<unknown>, Result>(
+  service: unknown,
+  name: string,
+  what: string
+): ((...args: Args) => Result) | undefined => {
+  try {
+    return serviceMethod<Args, Result>(service, name, what)
+  } catch (cause) {
+    if (cause instanceof TypeError && cause.message === `${what}.${name} must be a method`) return undefined
+    throw cause
+  }
+}
+
 const serviceMethod = <Args extends ReadonlyArray<unknown>, Result>(
   service: unknown,
   name: string,
@@ -1602,6 +1650,14 @@ const serviceMethod = <Args extends ReadonlyArray<unknown>, Result>(
     }
   }
   throw new TypeError(`${what}.${name} must be a method`)
+}
+
+const optionalQuarantine = (action: unknown): Pick<ActionCache, "quarantine"> => {
+  const quarantine = optionalServiceMethod<
+    [keyDigest: string, fence: DeleteFence | null, signal?: AbortSignal],
+    Promise<boolean>
+  >(action, "quarantine", "actionCache")
+  return quarantine === undefined ? {} : { quarantine }
 }
 
 const normalizeDependencies = (value: ProtocolDependencies): NormalizedProtocolDependencies => {
@@ -1705,7 +1761,8 @@ const normalizeDependencies = (value: ProtocolDependencies): NormalizedProtocolD
       delete: serviceMethod<
         [keyDigest: string, fence: DeleteFence | null, signal?: AbortSignal],
         Promise<boolean>
-      >(action, "delete", "actionCache")
+      >(action, "delete", "actionCache"),
+      ...optionalQuarantine(action)
     }),
     cobuildStore: configuredCobuild === undefined
       ? null
@@ -1798,6 +1855,15 @@ export const createHandler = (dependencies: ProtocolDependencies, admission = ma
     maxConcurrentCacheRequests,
     admission.dependencies
   )
+  const quarantineImplementation = normalized.actionCache.quarantine
+  const actionQuarantine = quarantineImplementation === undefined
+    ? undefined
+    : boundedOperation<[string, DeleteFence | null], boolean>(
+      "actionCache.quarantine",
+      quarantineImplementation,
+      maxConcurrentCacheRequests,
+      admission.dependencies
+    )
   const contentGet = boundedOperation<[string], ContentObject | null>(
     "contentStore.get",
     normalized.contentStore.get,
@@ -1863,7 +1929,13 @@ export const createHandler = (dependencies: ProtocolDependencies, admission = ma
   const actionCache: ActionCache = {
     get: (key, signal) => actionGet(signal, key),
     put: (key, publication, signal) => actionPut(signal, key, publication),
-    delete: (key, fence, signal) => actionDelete(signal, key, fence)
+    delete: (key, fence, signal) => actionDelete(signal, key, fence),
+    ...(actionQuarantine === undefined
+      ? {}
+      : {
+        quarantine: (key: string, fence: DeleteFence | null, signal?: AbortSignal) =>
+          actionQuarantine(signal, key, fence)
+      })
   }
   const contentStore: ContentStore = {
     get: (digest, signal) => contentGet(signal, digest),

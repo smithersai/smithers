@@ -107,6 +107,41 @@ export interface TargetReport {
   readonly parts?: Parts | undefined
   /** Benchmark rows parsed from a `VitestBench` or `NodeBench` target's output. */
   readonly benchmarks?: ReadonlyArray<BenchReport.BenchmarkRow> | undefined
+  /** What the run saw of this target's cache use; present only when the execution asked for evidence. */
+  readonly evidence?: TargetEvidence | undefined
+}
+
+/**
+ * What one execution saw of a target's cache use, recorded as it settled.
+ * `key` on the report is the resolved key the target ran or was answered
+ * under; `plannedKey` is the key its plan predicted.
+ *
+ * `key`, when present, is the key the cache was actually asked under where
+ * it differs from the report's: an observed target looks up and stores
+ * under its observed key. `publicationFenced` says a quarantine refused the
+ * green result's publication, so nothing was stored.
+ *
+ * `lookup` is what the last cache lookup answered: `hit`, `miss`, `bypassed`
+ * (the execution reads no cache), `fenced` (a quarantine refused the key
+ * before any tier was read), `not_cacheable` (the rule reuses no result), or
+ * `none` when the target was never looked up.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface TargetEvidence {
+  readonly plannedKey: string
+  /** The labels the target's plan waits for. */
+  readonly dependencies: ReadonlyArray<string>
+  readonly lookup: "hit" | "miss" | "bypassed" | "fenced" | "not_cacheable" | "none"
+  /** The key the lookup and publication actually used, where it is not the report's `key`. */
+  readonly key?: string | undefined
+  /** A quarantine refused the publication of this fresh result. */
+  readonly publicationFenced?: true | undefined
+  /** SHA-256 of the canonical JSON of the output stored or replayed. */
+  readonly outputDigest?: string | undefined
+  /** SHA-256 of the reads recorded beside that output: dependency reads or observed records. */
+  readonly witnessDigest?: string | undefined
 }
 
 /**
@@ -230,6 +265,12 @@ export interface Summary {
    * run had a step that asks to be observed and asked the host for a recorder.
    */
   readonly recorder?: Recorder | undefined
+  /**
+   * How many reads the execution made of its result cache, through every
+   * tier. Present when the execution asked for evidence: a cold execution
+   * is attested only when it is zero.
+   */
+  readonly cacheReads?: number | undefined
 }
 
 /**

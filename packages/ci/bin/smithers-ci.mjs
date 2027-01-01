@@ -408,7 +408,7 @@ const localHelp = new Map([
     "bench",
     "bench [replay flags]\nsmithers-ci bench --background [--commits 1..100] [--json]\nVerify the generated graph with apply --check first. Both default to one measured commit plus a separate warmup. Use --commits 10 for an extended comparison. See smithers-ci replay --help for foreground flags."
   ],
-  ["status", "status ID [--json]"],
+  ["status", "status [--json]\nsmithers-ci status ID [--json]"],
   ["report", "report ID [--json]\nsmithers-ci report list [--json]"],
   ["stop", "stop ID [--json]"],
   ["resume", "resume ID [--json]"],
@@ -416,7 +416,25 @@ const localHelp = new Map([
   ["reproduce", "reproduce [COMMIT_SHA] [--json]"],
   ["compare", "compare [--whatsabi | --evidence WORKFLOW RESULTS [--require-reuse | --require-change]]"],
   ["github", "github start|finish"],
-  ["mcp", "mcp [--allow-run]"]
+  ["mcp", "mcp [--allow-run]\nsmithers-ci mcp --factory [--allow-run] [--allow-attach] [--allow-queue] [--allow-repair] [--allow-manage]"],
+  ["attach", "attach [--history all|N] [--json]"],
+  ["detach", "detach [--wait] [--json]"],
+  ["inspect", "inspect HEAD|OID [--epoch N] [--json]"],
+  ["verify", "verify [HEAD|OID] [--cold] [--wait] [--json]"],
+  ["queue", "queue [--after CURSOR] [--limit N]\nsmithers-ci queue add PR --source OID\nsmithers-ci queue withdraw PR --source OID"],
+  ["repairs", "repairs [ID] [--after CURSOR] [--limit N]\nsmithers-ci repairs retry ID"],
+  [
+    "cache",
+    "cache signals [--source classifier|strict_bazel] [--severity catastrophic|non_catastrophic]\nsmithers-ci cache silences [--all]\nsmithers-ci cache unsilence SILENCE_ID --reason TEXT"
+  ],
+  ["sync", "sync [--wait] [--json]"],
+  ["watch", "watch [--after SEQ] [--once] [--json]"],
+  ["op", "op ID [--json]\nsmithers-ci op --key IDEMPOTENCY_KEY [--json]"],
+  [
+    "settings",
+    "settings [--json]\nsmithers-ci settings set [--confidence PERCENT] [--budget-minutes N|none] [--throughput individual|balanced|throughput] [--ultra auto|off] [--cold-hours N] [--settlement safe|paused] [--context on|off]"
+  ],
+  ["hint", "hint --stdin | hint --clear"]
 ])
 
 const localToolsFooter = `\nLocal tools
@@ -431,6 +449,17 @@ const localToolsFooter = `\nLocal tools
   predict             Train, evaluate and inspect local Predictive CI models
   worktree, sandbox   Manage isolated local workspaces
   mcp                 Start a read-only code mode server on stdio
+
+Factory
+  attach, detach      Follow this repository from private state (no checkout files)
+  status              Unsafe head, safe head, GitHub, pace, cache health and blockers
+  inspect, verify     Inspect or verify an exact revision (verify --cold runs uncached)
+  check --unsafe      Run every check of HEAD once; never a safe proof
+  queue, repairs      The merge queue and reconciliations
+  cache               Cache signals and model-driven silences
+  sync, watch, op     Refresh the line, follow events, look up an operation
+  settings, hint      The two knobs and private guidance
+  mcp --factory       The factory MCP server on stdio (read; --allow-run adds sync and verify)
 `
 
 // Without a project, the second cold import prefills the dependency tree
@@ -445,6 +474,67 @@ const loadCommand = async (source, installed) => {
   } finally {
     if (setProject) delete process.env.VIBELANG_PROJECT
   }
+}
+
+const valuedFactoryFlags = new Set(["--repo", "--line", "--key", "--rev", "--state-dir"])
+
+/** The arguments that are neither a flag nor the value of a valued factory flag. */
+const positionals = (args) => args.filter((arg, index) => !arg.startsWith("--") && !valuedFactoryFlags.has(args[index - 1]))
+
+/** The factory's global flags, which may come before the verb; only `--json` takes no value. */
+const globalFactoryFlags = new Set(["--json", ...valuedFactoryFlags])
+
+/** The index of the verb after the leading global factory flags (`--repo x`, `--repo=x`, `--json`). */
+const verbIndex = (args) => {
+  let index = 0
+  while (index < args.length) {
+    const arg = args[index]
+    const eq = arg.indexOf("=")
+    const name = eq < 0 ? arg : arg.slice(0, eq)
+    if (!globalFactoryFlags.has(name)) break
+    index += name === "--json" || eq >= 0 ? 1 : 2
+  }
+  return index
+}
+
+/**
+ * Move leading global factory flags after the verb's own arguments (before any `--`), so
+ * `--json status ID` reaches the legacy commands as `status ID --json`.
+ */
+export const normalizeArgs = (args) => {
+  const index = verbIndex(args)
+  if (index === 0 || index >= args.length) return [...args]
+  const globals = args.slice(0, index)
+  const rest = args.slice(index + 1)
+  const end = rest.indexOf("--")
+  return end === -1
+    ? [args[index], ...rest, ...globals]
+    : [args[index], ...rest.slice(0, end), ...globals, ...rest.slice(end)]
+}
+
+/** Whether an invocation is a factory verb rather than a legacy command (bare `check`, `mcp` and `status ID` stay). */
+export const isFactoryInvocation = (args) => {
+  const index = verbIndex(args)
+  const verb = args[index]
+  const rest = [...args.slice(0, index), ...args.slice(index + 1)]
+  // Bare `status` (flags only) is the factory's; `status ID` stays with the saved benchmarks.
+  if (verb === "status") return positionals(rest).length === 0
+  if (verb === "check") return rest.includes("--unsafe")
+  if (verb === "mcp") return rest.includes("--factory")
+  return ["attach", "detach", "inspect", "queue", "verify", "repairs", "sync", "watch", "op", "settings", "hint", "cache"]
+    .includes(verb)
+}
+
+const stdio = () => ({
+  stdout: { write: (text) => process.stdout.write(text) },
+  stderr: { write: (text) => process.stderr.write(text) },
+  stdin: process.stdin
+})
+
+const runFactoryCommand = async (args, environment) => {
+  const { runFactory } = await loadCommand("FactoryCli.ts", "FactoryCli.js")
+  const version = readPackageManifest(packageJsonUrl)?.version ?? "0.0.0"
+  return await runFactory(args, process.cwd(), environment, stdio(), version)
 }
 
 const runUnbundled = async (args, environment) => {
@@ -489,7 +579,9 @@ const runUnbundled = async (args, environment) => {
 }
 
 const run = async () => {
-  const args = process.argv.slice(2)
+  const given = process.argv.slice(2)
+  // Legacy commands read the verb first; the factory parses its flags anywhere and gets them as given.
+  const args = normalizeArgs(given)
   if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) {
     const version = readPackageManifest(packageJsonUrl)?.version
     if (typeof version !== "string" || version.trim() === "") throw new Error("missing smithers-ci package version")
@@ -519,6 +611,8 @@ const run = async () => {
   }
 
   if (!checkout) keepCompiledCode()
+
+  if (isFactoryInvocation(given)) return await runFactoryCommand(given, environment)
 
   if (
     ["status", "report", "resume", "stop"].includes(args[0]) ||

@@ -27,6 +27,11 @@ Browser scripts copy prompts and highlight matching jobs on both timelines. The 
 `@effect/ui` server renderer from the library catalog and native radio buttons.
 The build also generates the sitemap, robots file and agent index. Edit the view and assets in
 `packages/ci/scripts/site` or the Markdown in `packages/ci/docs`.
+Homepage copy, the four walkthrough scenarios and the copyable doc prompts are
+versioned records in `packages/ci/scripts/site/content.mjs`; nothing is parsed
+out of Markdown prose. `preview.ts` sets `attachRelease`, the first published
+release with `attach`. Until then every surface shows the pinned `inventory`
+command.
 
 The public `/ci` page links to the workspace viewer and quickstart. The
 `/pricing` page describes local use and sponsored trials. Both are static

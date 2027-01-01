@@ -13,6 +13,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { join, resolve, sep } from "node:path"
+import { compareText } from "../chain/Math.ts"
 import { gitArguments } from "../replay/GitArguments.ts"
 import type { PredictiveObservation } from "./Contract.ts"
 import {
@@ -34,7 +35,6 @@ import {
   type SnapshotImpactResult,
   type WorkspacePackageEntry
 } from "./Impact.ts"
-import { compareText } from "./Rules.ts"
 
 export {
   type CachedResolvedModuleEdges,

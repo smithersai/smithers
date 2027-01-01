@@ -204,6 +204,8 @@ export interface CacheStore {
   readonly recordExecutionCost?: ((observation: CacheExecutionObservation) => void) | undefined
   /** Returns a point-in-time snapshot of granular cache telemetry when opted in. */
   readonly telemetry?: (() => CacheTelemetrySnapshot) | undefined
+  /** Whether a quarantine refused a lookup of `key` through this store (`CacheQuarantine.fence`). */
+  readonly fenced?: ((key: string) => boolean) | undefined
   close(): Promise<void>
 }
 
@@ -2804,6 +2806,9 @@ class RemoteStore {
           break
         case "conflict":
           this.skipConflict()
+          break
+        case "quarantined":
+          // The service fenced this key: the result stays local and the store stays healthy.
           break
         case "degrade":
           this.degrade("PUT", { status: status as number })

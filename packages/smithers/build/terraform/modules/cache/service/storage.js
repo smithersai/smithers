@@ -73,7 +73,7 @@ const artifactLockClass = 0x74666361
 const cobuildLockClass = 0x74666362
 
 /** The only schema version this service binary understands. */
-export const cacheSchemaVersion = 2
+export const cacheSchemaVersion = 3
 
 /**
  * How stale an access record may be before a read refreshes it.
@@ -273,6 +273,22 @@ const storageQueries = (sql) => {
       SELECT 1 AS held FROM held WHERE expires_at > clock_timestamp()
     `
 
+  /** The tombstone that fences `keyDigest`, as one row, or none. */
+  const quarantined = (tx, keyDigest) =>
+    tx`SELECT 1 AS quarantined FROM smithers_build_cache_quarantine WHERE key_digest = ${keyDigest}`
+
+  /** Deletes the key's row, or only the row a journal event recorded when `fence` names one. */
+  const deleteEntry = (tx, keyDigest, fence) =>
+    fence === null
+      ? tx`DELETE FROM smithers_build_cache_entry WHERE key_digest = ${keyDigest} RETURNING key_digest`
+      : tx`
+        DELETE FROM smithers_build_cache_entry
+        WHERE key_digest = ${keyDigest}
+          AND recorded_run_id = ${fence.runId}
+          AND recorded_event_seq = ${fence.eventSeq}
+        RETURNING key_digest
+      `
+
   const actionCache = {
     /**
      * Returns the published document verbatim.
@@ -298,6 +314,9 @@ const storageQueries = (sql) => {
           SELECT key_digest
           FROM smithers_build_cache_entry
           WHERE key_digest = ${keyDigest}
+            AND NOT EXISTS (
+              SELECT 1 FROM smithers_build_cache_quarantine WHERE key_digest = ${keyDigest}
+            )
         ), touched AS (
           UPDATE smithers_build_cache_entry AS entry
           SET last_accessed_at = now(),
@@ -343,6 +362,8 @@ const storageQueries = (sql) => {
     put: (keyDigest, publication) =>
       sql.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(${publicationLockClass}::int4, ${publicationLockKey(keyDigest)}::int4)`
+        // Quarantine takes the same lock, so a tombstone seen here stays, and one not seen waits for this commit.
+        if ((await quarantined(tx, keyDigest)).length > 0) return "quarantined"
         if (publication.cobuildFence !== undefined) {
           const held = await lockHeldCobuildLease(tx, publication.cobuildFence)
           if (held.length === 0) return "fenced"
@@ -367,18 +388,29 @@ const storageQueries = (sql) => {
         throw new Error("publication lost the entry row to repeated release")
       }),
 
-    delete: async (keyDigest, fence) => {
-      const rows = fence === null
-        ? await sql`DELETE FROM smithers_build_cache_entry WHERE key_digest = ${keyDigest} RETURNING key_digest`
-        : await sql`
-          DELETE FROM smithers_build_cache_entry
-          WHERE key_digest = ${keyDigest}
-            AND recorded_run_id = ${fence.runId}
-            AND recorded_event_seq = ${fence.eventSeq}
-          RETURNING key_digest
+    delete: async (keyDigest, fence) => (await deleteEntry(sql, keyDigest, fence)).length > 0,
+
+    /**
+     * Fences `keyDigest` with a durable tombstone, then deletes its entry (only
+     * the row `fence` names, when it names one).
+     *
+     * Both statements run in one transaction under the key's publication lock.
+     * The tombstone lands first, so from then on every read misses and every
+     * publication is refused as `quarantined`: a delayed writer holding the
+     * suspect result cannot publish it again, and a publication already inside
+     * the lock commits before the delete removes what it wrote. Answers whether
+     * a row was deleted; the key is fenced either way.
+     */
+    quarantine: (keyDigest, fence) =>
+      sql.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(${publicationLockClass}::int4, ${publicationLockKey(keyDigest)}::int4)`
+        await tx`
+          INSERT INTO smithers_build_cache_quarantine (key_digest)
+          VALUES (${keyDigest})
+          ON CONFLICT (key_digest) DO NOTHING
         `
-      return rows.length > 0
-    }
+        return (await deleteEntry(tx, keyDigest, fence)).length > 0
+      })
   }
 
   const insertArtifact = (tx, digest, bytes) =>
@@ -758,7 +790,9 @@ export const createStorage = (sql) => {
     return work
   }
   return {
-    actionCache: Object.fromEntries(["get", "put", "delete"].map((name) => [name, bind("actionCache", name)])),
+    actionCache: Object.fromEntries(
+      ["get", "put", "delete", "quarantine"].map((name) => [name, bind("actionCache", name)])
+    ),
     cobuildStore: Object.fromEntries(["transition"].map((name) => [name, bind("cobuildStore", name)])),
     contentStore: Object.fromEntries(
       ["get", "has", "put", "presentDigests"].map((name) => [name, bind("contentStore", name)])

@@ -46,7 +46,14 @@ export type FindMissingDecision = "ok" | "slow" | "degrade_timeout" | "busy" | "
  * @private
  * @since 1.0.0
  */
-export type PutEntryDecision = "published" | "lease_lost" | "denied" | "busy" | "conflict" | "degrade"
+export type PutEntryDecision =
+  | "published"
+  | "lease_lost"
+  | "denied"
+  | "busy"
+  | "conflict"
+  | "quarantined"
+  | "degrade"
 
 /**
  * Creates the healthy initial state for one `RemoteStore` handle.
@@ -184,6 +191,8 @@ export const recordPutEntryStatus = (
   if (status === 401 || status === 403) return "denied"
   if (status === 429) return "busy"
   if (status === 409) return "conflict"
+  // A quarantined key refuses its one publication; the store stays healthy.
+  if (status === 410) return "quarantined"
   return "degrade"
 }
 

@@ -7,6 +7,7 @@
  */
 
 import { isDocsExtension } from "@smthrs/targets/Analysis"
+import { LEGACY_FEATURE_NAMES } from "../chain/Classifier.ts"
 import type { Features as LegacyFeatures, Row as LegacyRow } from "../contract/Selection.vibe"
 import type { PredictiveObservation } from "./Contract.ts"
 
@@ -21,64 +22,13 @@ export const DAY_MS = 86_400_000
 /**
  * Ordered names of all 51 predictive features (34 historical/structural + 14
  * causal compiler/AST, import-closure, graph-cause and test-unit features + 3
- * causal transition, preexisting-failure and surface-affinity features).
+ * causal transition, preexisting-failure and surface-affinity features); the
+ * catalog lives in `chain/Classifier.ts`, which extends it to `predictive-features-v4`.
  *
  * @category constants
  * @since 1.0.0
  */
-export const FEATURE_NAMES = [
-  "graph_distance_norm",
-  "graph_reachable",
-  "same_project",
-  "max_dir_prefix_ratio",
-  "token_overlap_dice",
-  "direct_test_file_match",
-  "target_kind_prior",
-  "docs_only_change",
-  "docs_target_match",
-  "config_build_change",
-  "test_count_log",
-  "changed_files_log",
-  "changed_projects_log",
-  "changed_lines_log",
-  "target_duration_log",
-  "dependency_count_log",
-  "dependent_count_log",
-  "file_target_max_rate",
-  "file_target_noisy_or",
-  "file_target_ever_failed",
-  "file_target_recency",
-  "dir_target_max_rate",
-  "ext_target_max_rate",
-  "project_pair_rate",
-  "target_fail_rate_7d",
-  "target_fail_rate_14d",
-  "target_fail_rate_28d",
-  "target_fail_rate_56d",
-  "target_fail_rate_decayed",
-  "target_fail_streak_log",
-  "target_flake_rate_28d",
-  "target_novelty",
-  "file_churn_14d_log",
-  "file_churn_56d_log",
-  "direct_input_match",
-  "affected_input_ratio",
-  "conservative_selection",
-  "import_reachable",
-  "import_distance_norm",
-  "symbol_overlap_ratio",
-  "affected_test_files_log",
-  "affected_test_file_ratio",
-  "exported_signature_change",
-  "runtime_body_change",
-  "type_only_change",
-  "comment_only_change",
-  "has_open_import",
-  "direct_source_to_test_hit",
-  "prior_target_failed",
-  "target_transition_rate",
-  "surface_affinity"
-] as const
+export const FEATURE_NAMES = LEGACY_FEATURE_NAMES
 
 /**
  * Feature name union.

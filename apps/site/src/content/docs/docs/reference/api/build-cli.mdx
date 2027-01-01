@@ -142,6 +142,8 @@ interface RuntimeConfig {
   readonly presentation?: Audience.Policy | undefined
   readonly exit?: ((code: number) => void) | undefined
   readonly approvals?: PackageExec.TargetApprovals | undefined
+  readonly evidence?: boolean | undefined
+  readonly quarantine?: PackageExec.ExecuteOptions["quarantine"]
   readonly services?: Layer.Layer<never> | undefined
 }
 ```
@@ -169,6 +171,8 @@ This block is the one copy; the other pages link here.
 | `presentation`   | The ambient audience facts detection would read. `Audience.resolve` seeds from this policy; explicit flags still override it. |
 | `services`       | An invocation-local Effect layer for discovery and receipt I/O, retaining real defaults.                                      |
 | `exit`           | The exit-code setter. Omit it and a failure returns the structured error.                                                     |
+| `evidence`       | Nothing by default. `true` records each `ci` target's lookup, output and witness digests on its report.                       |
+| `quarantine`     | Nothing by default. A `CacheQuarantine` ledger and scope that fence every cache read and publication of a `ci` execution.     |
 
 A declared remote cache takes precedence over an implicit login
 (`cacheHost.loginRepo`). An explicit peer handoff (`cacheHost.peer` without
@@ -306,14 +310,17 @@ no target reads a terminal.
 Headless build sessions for trusted workspaces, from `@smthrs/build-cli` or
 `@smthrs/build-cli/Build`.
 
-| Export              | Signature                                                                                                                                                     | What it is                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `open`              | `(config: RuntimeConfig & { readonly workspace: string }) => Session`                                                                                         | Opens a session that resolves `workspace` once and re-plans the current tree on each request.    |
-| `Session`           | `{ readonly plan: (request: Request) => Promise<Plan>; readonly run: (request: Request) => Promise<Execution.Receipt>; readonly close: () => Promise<void> }` | One trusted checkout running at most one active request at a time.                               |
-| `Request`           | `Omit<CiFlags, "plan" \| "workspace" \| "cache"> & { targets; cache?; signal?; onEvent? }`                                                                    | Target patterns, execution flags, cache toggle (defaults to `true`), signal, and event sink.     |
-| `Plan`              | `Execution.Plan & Pick<CiPlan, "remote">`                                                                                                                     | Portable plan describing selected targets, plus optional `remote` placement details.             |
-| `Event`             | `"begin" \| "started" \| "finished" \| "summary"` union                                                                                                       | Typed progress emitted to `onEvent`, ending with the same `Execution.Receipt` returned by `run`. |
-| `withRequestTiming` | `<A>(run: () => A, clocks?: Clocks) => A`                                                                                                                     | Isolates per-request `start` and `plan` timing from host uptime and other embedded commands.     |
+| Export              | Signature                                                                                                 | What it is                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `open`              | `(config: RuntimeConfig & { readonly workspace: string }) => Session`                                     | Opens a session that resolves `workspace` once and re-plans the current tree on each request.    |
+| `Session`           | `{ readonly id; readonly plan; readonly run; readonly runWithEvidence; readonly close }`                  | One trusted checkout running at most one active request at a time.                               |
+| `runWithEvidence`   | `(config: RuntimeConfig & { readonly workspace: string }, request: EvidenceRequest) => Promise<Attested>` | Runs one attested request in a probe session of its own, so concurrent probes never share one.   |
+| `EvidenceRequest`   | `Request & { quarantine? }`                                                                               | A request whose cache reads and publications a trust-scoped quarantine may fence.                |
+| `Attested`          | `{ readonly receipt: Execution.Receipt; readonly evidence: ExecutionEvidence.ExecutionEvidence }`         | The unchanged portable receipt and the evidence sidecar recorded beside it.                      |
+| `Request`           | `Omit<CiFlags, "plan" \| "workspace" \| "cache"> & { targets; cache?; signal?; onEvent? }`                | Target patterns, execution flags, cache toggle (defaults to `true`), signal, and event sink.     |
+| `Plan`              | `Execution.Plan & Pick<CiPlan, "remote">`                                                                 | Portable plan describing selected targets, plus optional `remote` placement details.             |
+| `Event`             | `"begin" \| "started" \| "finished" \| "summary"` union                                                   | Typed progress emitted to `onEvent`, ending with the same `Execution.Receipt` returned by `run`. |
+| `withRequestTiming` | `<A>(run: () => A, clocks?: Clocks) => A`                                                                 | Isolates per-request `start` and `plan` timing from host uptime and other embedded commands.     |
 
 ```ts
 import * as Build from "@smthrs/build-cli/Build"
@@ -346,6 +353,20 @@ cleanup before resolving. A failed target resolves to a receipt with
 requests after `close()` reject. Invalid or concurrent requests reject with a
 tagged error whose `_tag` is `smithers-build/BuildRequestRefused`. Both `plan`
 and `run` wrap execution with `withRequestTiming`.
+
+`runWithEvidence` executes like `run` and returns the same receipt with an
+`ExecutionEvidence` sidecar from `@smthrs/targets/ExecutionEvidence`, recorded
+as each target settles. Each target row holds its full resolved key (never a
+blank `keyPreview`), its planned key, a digest of its effective inputs, the
+digests of the output it stored or replayed and of the reads beside it, and
+whether it passed fresh or was reused. Each cache lookup, normal hits and
+misses included, is one `CacheLookupEmission` row whose `cause` is typed
+(`expected_hit`, `first_run`, `inputs_changed`, `not_reused`, `cold_bypass`,
+`not_cacheable`, `quarantined`) with a stable fingerprint; `notReused` and
+`notStored` reasons keep their text beside it. `cache: false` is a cold
+execution that reads no cache entry. Evidence that contradicts itself is
+refused with `smithers-build/EvidenceContradiction`, and `--remote` is refused
+because its machines record none.
 
 ## Planner
 
@@ -1095,6 +1116,7 @@ than driving them directly.
 | `KnownRed`                                                                                                                 | The known-red list: `parse`, `read`, `blocks`, `judge`, `describe`, `fingerprint`, `today`.                                |
 | `effect-resolution`                                                                                                        | The single-instance Effect resolver the process entry installs.                                                            |
 | `CacheAdmin`                                                                                                               | Local action-cache inspection and retention: `directory`, `entries`, `inspect`, `parseSize`, `remove`, `CacheSizeError`.   |
+| `CacheQuarantine`                                                                                                          | Trust-scoped quarantine: `fence`, `quarantine`, `memoryLedger`, `fileLedger`, `removeLocalEntry`, `remoteDelete`.          |
 | `OutputStream`                                                                                                             | Bounded, redacted live views of subprocess output.                                                                         |
 | `Entry`                                                                                                                    | `Host` and `main`.                                                                                                         |
 | `engine`                                                                                                                   | The install adapter and its layers.                                                                                        |

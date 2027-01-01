@@ -79,13 +79,21 @@ The module mounts [`migrations/`](./migrations/) read-only to
    forward migration from schema version 1 to 2 adding
    `smithers_build_cobuild_lease`, its `expires_at` index, and
    `smithers_build_release_cobuild_leases(cutoff timestamptz, budget integer)`.
+3. [`migrations/0003_quarantine.sql`](./migrations/0003_quarantine.sql):
+   forward migration from schema version 2 to 3 adding
+   `smithers_build_cache_quarantine`, the tombstones behind
+   `DELETE /ac/{keyDigest}?quarantine=1`. The tombstone lands before the
+   entry is deleted, under the key's publication lock; from then on
+   `GET /ac/{keyDigest}` answers 404 and `PUT /ac/{keyDigest}` answers
+   `410 KEY_QUARANTINED`, as the Cloudflare Worker's D1 store does.
 
-Fresh Docker volumes run both SQL files automatically in lexical order.
-For existing Docker volumes and managed databases running schema version 1,
-apply `migrations/0002_cobuild_leases.sql` directly before replacing the
-service container. Startup refuses an unmigrated version 1 database before
+Fresh Docker volumes run every SQL file automatically in lexical order.
+For existing Docker volumes and managed databases, apply each migration after
+the database's schema version in order (`0002_cobuild_leases.sql` on version
+1, then `0003_quarantine.sql` on version 2) before replacing the
+service container. Startup refuses a database on an older schema version before
 binding its HTTP listener. Coordinate the rollout because the old service's
-readiness check expects version 1.
+readiness check expects the version it was built for.
 
 To drain expired cobuild rows explicitly outside inline `acquire` cleanup:
 

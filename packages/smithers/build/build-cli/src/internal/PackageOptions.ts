@@ -8,6 +8,7 @@ import type * as Compose from "@smthrs/targets/Compose"
 import type * as Input from "@smthrs/targets/Input"
 import type * as SafeFs from "@smthrs/targets/SafeFs"
 import type * as Target from "@smthrs/targets/Target"
+import type * as CacheQuarantine from "../CacheQuarantine.ts"
 import type * as Executor from "../Executor.ts"
 import type * as PackageIndexModule from "../PackageIndex.ts"
 import type * as Reporter from "../Reporter.ts"
@@ -142,6 +143,19 @@ export interface RunOptions {
   readonly plan?: boolean | undefined
   readonly jobs?: number | undefined
   readonly readCache?: boolean | undefined
+  /**
+   * Records on each target's report what its cache lookup answered and the
+   * digests of the output and reads it stored or replayed (`TargetReport.evidence`).
+   */
+  readonly evidence?: boolean | undefined
+  /**
+   * Fences every cache read and publication of this execution with a
+   * trust-scoped quarantine ledger, in every cache tier.
+   */
+  readonly quarantine?: {
+    readonly ledger: CacheQuarantine.Ledger
+    readonly scope: CacheQuarantine.Scope
+  } | undefined
   readonly signal?: AbortSignal | undefined
   /**
    * Fail-fast execution: the first settled target this returns true for stops

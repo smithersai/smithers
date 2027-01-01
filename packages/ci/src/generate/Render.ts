@@ -6,6 +6,8 @@
  */
 
 import * as Result from "effect/Result"
+import { sha256Text } from "../chain/Math.ts"
+import type { Graph } from "../chain/ModelCore.ts"
 import { commitQuestion, hostOf, type Inventory, stepTimeoutHours, type Toolchain } from "../contract/Inventory.vibe"
 import type { Failure, GeneratedFile, GenerateOptions } from "../contract/Parts.vibe"
 import { reasonsSentence } from "../contract/Reasons.vibe"
@@ -1767,4 +1769,124 @@ const filesOfPlan = (
     ...(plan.legs.length === 0 ? [] : [{ path: legsPath, content: renderLegs(plan.legs, schedule) }]),
     ...(notes.length === 0 ? [] : [{ path: notesPath, content: renderNotes(notes) }])
   ]
+}
+
+/**
+ * A lowered Layer 1 graph: a read-only workspace declaration outside every checkout, named by its own digest.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Bundle {
+  readonly digest: string
+  readonly path: string
+  readonly content: string
+}
+
+/**
+ * How a lowered unit is confined: `closed` (the default) denies every network
+ * access, `loopback` lets a suite bind and connect on the loopback interface
+ * only. Both run under the platform's native sandbox; there is no unconfined
+ * form.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type Confinement = "closed" | "loopback"
+
+const sandboxOf = (confinement: Confinement): string => confinement === "loopback" ? `{ network: "loopback" }` : `{}`
+
+// A path segment of the host's state directory: encoded, so a tenant or repository name cannot climb out of it.
+const bundleSegment = (value: string): string | undefined => {
+  const encoded = encodeURIComponent(value)
+  return encoded === "" || encoded === "." || encoded === ".." ? undefined : encoded
+}
+
+// The graph's units with each one after its dependencies, or undefined for a cycle or an unknown dependency.
+const dependencyOrder = (graph: Graph): ReadonlyArray<Graph["units"][number]> | undefined => {
+  const byId = new Map(graph.units.map((unit) => [unit.id, unit]))
+  const placed = new Map<string, boolean>()
+  const order: Array<Graph["units"][number]> = []
+  const visit = (id: string): boolean => {
+    const state = placed.get(id)
+    if (state !== undefined) return state
+    const unit = byId.get(id)
+    if (unit === undefined) return false
+    placed.set(id, false)
+    if (!unit.deps.every(visit)) return false
+    placed.set(id, true)
+    order.push(unit)
+    return true
+  }
+  return graph.units.every((unit) => visit(unit.id)) ? order : undefined
+}
+
+/**
+ * Lower a Layer 1 graph into a content-addressed workspace bundle at
+ * `<hostStateDir>/<tenant>/<repo>/bundles/<digest>.WORKSPACE.smithers`.
+ * Each unit runs the command its declaration names; Smithers build reads the
+ * bundle with `--workspace-file <path> --ignore-repo-declarations`, so no
+ * declaration of the checkout is walked or evaluated. Every unit runs
+ * confined under the platform's native sandbox (bubblewrap on Linux,
+ * seatbelt on macOS), with a closed network unless `confinement` opens the
+ * loopback interface; a host that cannot confine refuses the unit. A lowered
+ * unit is never unconfined. Pure: the caller writes the file.
+ *
+ * @throws {never}
+ * @category rendering
+ * @since 1.0.0
+ */
+export const lowerGraph = (
+  graph: Graph,
+  location: { readonly hostStateDir: string; readonly tenant: string; readonly repo: string },
+  options: { readonly confinement?: Confinement | undefined } = {}
+): Result.Result<Bundle, Failure> => {
+  const unsupported = (message: string): Result.Result<Bundle, Failure> =>
+    Result.fail({ code: "unsupported", message, part: "generate" })
+  const tenant = bundleSegment(location.tenant)
+  const repo = bundleSegment(location.repo)
+  if (tenant === undefined || repo === undefined) return unsupported("The bundle needs a tenant and a repository name.")
+  const commands = new Map(graph.declarations)
+  const missing = graph.units.filter((unit) => !commands.has(unit.id)).map((unit) => unit.id)
+  if (missing.length > 0) return unsupported(`No command is declared for ${missing.join(", ")}.`)
+  const order = dependencyOrder(graph)
+  if (order === undefined) return unsupported("The graph's dependencies are not acyclic and closed.")
+  const variables = new Map(order.map((unit, index) => [unit.id, `unit${index}`]))
+  const content = [
+    comment(generated),
+    comment("Lowered from the checked graph. Smithers build reads it with --ignore-repo-declarations."),
+    `import { Smithers as S } from "@smthrs/targets"`,
+    ``,
+    `export const Workspace = S.Workspace(${text(workspaceName(location.repo))}, {`,
+    `  repository: ${text(location.repo)},`,
+    `  cache: S.Cache({ directory: ${text(cacheDirectory)}, outside: true, goBuild: false }),`,
+    `  host: S.Host({ bins: ["bash", "sh"] })`,
+    `})`,
+    ``,
+    `const repository = S.glob("//**")`,
+    ``,
+    ...order.map((unit) =>
+      [
+        `const ${variables.get(unit.id)} = S.Shell.Test({`,
+        `  shell: ${text(commands.get(unit.id)!)},`,
+        `  sandbox: ${sandboxOf(options.confinement ?? "closed")},`,
+        `  timeout: ${text(stepTimeout)},`,
+        `  data: [${["repository", ...unit.deps.map((dep) => variables.get(dep)!)].join(", ")}]`,
+        `})`
+      ].join("\n")
+    ),
+    ``,
+    `export const Package = S.Package({`,
+    `  targets: {`,
+    order.map((unit) => `    ${text(unit.id)}: ${variables.get(unit.id)}`).join(",\n"),
+    `  }`,
+    `})`,
+    ``
+  ].join("\n")
+  const digest = sha256Text(content)
+  return Result.succeed({
+    digest,
+    path: `${location.hostStateDir}/${tenant}/${repo}/bundles/${digest}.WORKSPACE.smithers`,
+    content
+  })
 }

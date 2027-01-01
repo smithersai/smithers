@@ -12,6 +12,7 @@ import {
   type ActionCachePublication,
   canonicalJson,
   type CobuildFence,
+  type DeleteFence,
   maxCanonicalJsonBytes
 } from "./protocol.ts"
 
@@ -34,6 +35,11 @@ interface ResultRow {
 }
 
 const maxPublicationAttempts = 3
+
+/** The predicate that holds while no quarantine tombstone fences the key bound in its place. */
+const notQuarantined = `NOT EXISTS (
+        SELECT 1 FROM smithers_build_cache_quarantine WHERE key_digest = ?
+      )`
 const textEncoder = new TextEncoder()
 
 /**
@@ -89,7 +95,9 @@ const insertEntry = (
         created_at_ms,
         recorded_run_id,
         recorded_event_seq
-      ) VALUES (?, ?, ?, ?, ?, ?)
+      )
+      SELECT ?, ?, ?, ?, ?, ?
+      WHERE ${notQuarantined}
       ON CONFLICT (key_digest) DO NOTHING
       RETURNING key_digest`
     )
@@ -99,7 +107,8 @@ const insertEntry = (
       publication.resultJson,
       publication.createdAtMs,
       publication.recordedRunId,
-      publication.recordedEventSeq
+      publication.recordedEventSeq,
+      keyDigest
     )
     .first<KeyRow>()
 
@@ -129,7 +138,7 @@ const insertFencedEntry = (
         recorded_event_seq
       )
       SELECT ?, ?, ?, ?, ?, ?
-      WHERE ${heldCobuildLeaseSql}
+      WHERE ${heldCobuildLeaseSql} AND ${notQuarantined}
       ON CONFLICT (key_digest) DO NOTHING
       RETURNING key_digest`
     )
@@ -141,7 +150,8 @@ const insertFencedEntry = (
       publication.recordedRunId,
       publication.recordedEventSeq,
       fence.cobuildId,
-      fence.owner
+      fence.owner,
+      keyDigest
     )
     .first<KeyRow>()
 
@@ -195,6 +205,33 @@ const holdsCobuildLease = async (database: D1Database, fence: CobuildFence): Pro
   return row !== null && row.held === 1
 }
 
+/** Whether a tombstone fences the key now. */
+const isQuarantined = async (database: D1Database, keyDigest: string): Promise<boolean> =>
+  (await database
+    .prepare("SELECT key_digest FROM smithers_build_cache_quarantine WHERE key_digest = ?")
+    .bind(keyDigest)
+    .first<KeyRow>()) !== null
+
+/** Deletes the key's row, or only the row a journal event recorded when `fence` names one. */
+const deleteEntry = async (database: D1Database, keyDigest: string, fence: DeleteFence | null): Promise<boolean> => {
+  const row = fence === null
+    ? await database
+      .prepare("DELETE FROM smithers_build_cache_entry WHERE key_digest = ? RETURNING key_digest")
+      .bind(keyDigest)
+      .first<KeyRow>()
+    : await database
+      .prepare(
+        `DELETE FROM smithers_build_cache_entry
+            WHERE key_digest = ?
+              AND recorded_run_id = ?
+              AND recorded_event_seq = ?
+            RETURNING key_digest`
+      )
+      .bind(keyDigest, fence.runId, fence.eventSeq)
+      .first<KeyRow>()
+  return row !== null
+}
+
 /**
  * Publishes for a cobuild owner, refusing a stale one.
  *
@@ -208,9 +245,10 @@ const putFenced = async (
   keyDigest: string,
   publication: ActionCachePublication,
   fence: CobuildFence
-): Promise<"inserted" | "identical" | "conflict" | "fenced"> => {
+): Promise<"inserted" | "identical" | "conflict" | "fenced" | "quarantined"> => {
   for (let attempt = 0; attempt < maxPublicationAttempts; attempt += 1) {
     if ((await insertFencedEntry(database, keyDigest, publication, fence)) !== null) return "inserted"
+    if (await isQuarantined(database, keyDigest)) return "quarantined"
     const stored = await readAndTouchFencedResult(database, keyDigest, fence)
     if (stored !== null) {
       return validateStoredResult(stored.result_json) === publication.resultJson ? "identical" : "conflict"
@@ -250,9 +288,9 @@ export const makeActionCache = (database: D1Database): ActionCache => ({
       .prepare(
         `SELECT entry_json, last_accessed_at < ${staleReadCutoff} AS stale
         FROM smithers_build_cache_entry
-        WHERE key_digest = ?`
+        WHERE key_digest = ? AND ${notQuarantined}`
       )
-      .bind(keyDigest)
+      .bind(keyDigest, keyDigest)
       .first<EntryRow>()
     if (row === null) return null
     if (row.stale === 1) await touchStaleEntry(database, keyDigest)
@@ -263,6 +301,7 @@ export const makeActionCache = (database: D1Database): ActionCache => ({
     if (fence !== undefined) return putFenced(database, keyDigest, publication, fence)
     for (let attempt = 0; attempt < maxPublicationAttempts; attempt += 1) {
       if ((await insertEntry(database, keyDigest, publication)) !== null) return "inserted"
+      if (await isQuarantined(database, keyDigest)) return "quarantined"
       const stored = await readAndTouchStoredResult(database, keyDigest)
       if (stored !== null) {
         return validateStoredResult(stored.result_json) === publication.resultJson ? "identical" : "conflict"
@@ -270,22 +309,19 @@ export const makeActionCache = (database: D1Database): ActionCache => ({
     }
     throw new CacheFailure("D1_PUBLICATION_LOST", "actionCache.put", "action-cache publication lost its row repeatedly")
   },
-  async delete(keyDigest, fence) {
-    const row = fence === null
-      ? await database
-        .prepare("DELETE FROM smithers_build_cache_entry WHERE key_digest = ? RETURNING key_digest")
-        .bind(keyDigest)
-        .first<KeyRow>()
-      : await database
-        .prepare(
-          `DELETE FROM smithers_build_cache_entry
-              WHERE key_digest = ?
-                AND recorded_run_id = ?
-                AND recorded_event_seq = ?
-              RETURNING key_digest`
-        )
-        .bind(keyDigest, fence.runId, fence.eventSeq)
-        .first<KeyRow>()
-    return row !== null
+  delete: (keyDigest, fence) => deleteEntry(database, keyDigest, fence),
+  async quarantine(keyDigest, fence) {
+    // The tombstone lands first: from this statement on, every read misses and
+    // every publication is refused, so the delete below cannot be undone by a
+    // delayed writer and no read between the two returns the suspect row.
+    await database
+      .prepare(
+        `INSERT INTO smithers_build_cache_quarantine (key_digest) VALUES (?)
+        ON CONFLICT (key_digest) DO NOTHING
+        RETURNING key_digest`
+      )
+      .bind(keyDigest)
+      .first<KeyRow>()
+    return deleteEntry(database, keyDigest, fence)
   }
 })

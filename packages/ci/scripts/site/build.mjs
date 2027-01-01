@@ -1,100 +1,33 @@
-import { previewRelease } from "./preview.ts"
 import { playground } from "./playground.mjs"
-import { bringYourOwnAgent, cloudSection, copyPrompt, ecosystem, editExample, packageExample, promptActions, slugify, toolGuide } from "./components.mjs"
+import { copyPrompt, slugify, toolGuide } from "./components.mjs"
+import { agentPrompts, docPrompts, page, release } from "./content.mjs"
+import { landing } from "./landing.mjs"
 import { submit } from "./controls.mjs"
 import { Markdown, MarkdownParser } from "@effect/ui/html"
 import { Products, asset, brandLink, productLogo, renderView, siteHead, siteStyles, illustrations } from "./shell.mjs"
 import { copyFileSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 import { inquiry, invitation } from "./inquiry.mjs"
-import { benchmarkSummary, comparisons, earlyPercent, examples, repositoryStyles } from "./measurements.mjs"
-
-const previewCommand = previewRelease().command
+import { comparisons, earlyPercent, examples, repositoryStyles } from "./measurements.mjs"
 
 const root = join(import.meta.dirname, "../..")
 const read = path => readFileSync(join(root, path), "utf8")
 const repo = "https://github.com/smithersai/smithers"
-const quickstart = read("docs/getting-started/quickstart.md")
-const benchmark = quickstart.match(/^> (Optimize .+)$/m)[1]
 const onboardingPrompt = readFileSync(join(import.meta.dirname, "onboarding-prompt.md"), "utf8").trim()
-const setup = read("docs/getting-started/affected.md").match(/^> (Use \$smithers-ci .+)$/m)[1]
-const prompts = [
-  ["worktree", "Try local worktrees", "Check whether this repo and installed Smithers version support local worktrees. Confirm APFS or Linux reflink support. Ask before creating one for my next task. If unsupported, stop."],
-  ["setup", "Add to GitHub Actions", "Check this version supports smithers-ci check. Preview one step after install on my GitHub pull requests. Reuse .smithers and PACKAGE.ts. Keep current checks required. Show the diff before editing. Do not grant write permissions."],
-  ["activate", "Switch after comparison", "Check that Smithers and the original checks agree on this pull request. If they do, show me the activation diff and rollback. Wait for approval before editing."],
-  ["affected", "Run affected checks", "Use the existing Smithers workspace to list checks affected by my changes. Show me the plan and ask before running them with configured workers. Explain what ran and why."],
-  ["resume", "Resume a benchmark", "Find the last local Smithers benchmark for this repo. Check whether this version supports resuming it. Ask before resuming, and explain if any inputs changed. Explain which checks must run again."],
-  ["predict", "Evaluate predictive checks", "Check which prediction modes my installed Smithers CI supports. Explain what would run, what could be skipped and what data would leave this machine. Keep all required checks enabled. Ask before running a replay or contacting a model."],
-  ["diagnose", "Investigate a failure", "Explain the first failing Smithers check on this revision and show how to reproduce it locally. Do not edit files."],
-  ["rollback", "Undo setup", "Preview a rollback of the Smithers CI change. Preserve unrelated edits and wait for approval."]
-]
-
-const lead = "Optimize your build graph and measure how much work CI can reuse."
-if (!quickstart.includes(previewCommand)) throw new Error("Expected the pinned inventory command in the quickstart")
-
-function feature(h, id, title, copy, href, action, example) {
-  return h.section.class("mechanism").attr("id", id).attr("aria-labelledby", id + "-heading").children(
-    h.div.children(
-      h.h2.attr("id", id + "-heading").children(title),
-      h.p.class("lead").children(...(Array.isArray(copy) ? copy : [copy])),
-      h.a.attr("href", href).children(action)
-    ),
-    example ?? h.a.class("diagram").attr("href", href).children("{{" + id + "}}")
-  )
+// The status monitor probes the quickstart for the same pinned command.
+if (!read("docs/getting-started/quickstart.md").includes(release.command)) {
+  throw new Error("docs/getting-started/quickstart.md must show " + release.command)
 }
 
-function tryNowSection(h, promptText) {
-  return h.section.class("mechanism try-now").attr("id", "try-now").attr("aria-labelledby", "try-now-heading").children(
-    h.div.children(
-      h.h2.attr("id", "try-now-heading").children("Try right now"),
-      h.p.class("lead").children("Paste one prompt into your coding agent. Inspect the graph, test a change and measure setup time before replaying history."),
-      h.div.class("try-actions").children(
-        copyPrompt(h, "try-now", promptText, true),
-        h.a.class("preview-link action").attr("href", "/docs").children("Read docs")
-      )
-    ),
-    h.div.class("diagram try-diagram").children("{{agent-run}}")
-  )
-}
-
-function landing(h, promptText) {
-  return h.main.class("hero").attr("id", "main").children(
-    h.div.class("intro").children(
-      h.div.class("pitch").children(
-        h.h1.children(h.em.children("Fail fast"), " ", h.span.children("Reuse work")),
-        h.p.class("lead").children(lead),
-        h.div.class("manual-start").children(
-          h.a.attr("href", "/docs/getting-started/quickstart#run-it").children("Linux with bubblewrap · Git · Node.js 22.19+ · Inspect CI first"),
-          // Keep the package and version together without changing the copied command.
-          h.code.children(...previewCommand.split(" ").flatMap((word, i) =>
-            i === 0 ? [h.span.children(word)] : [" ", h.span.children(word)]))
-        ),
-        h.div.class("dock").attr("id", "benchmark").children(
-          promptActions(h, promptText)
-        )
-      )
-    ),
-    h.div.class("demo").attr("id", "demo").children(editExample(h)),
-    benchmarkSummary(h),
-    h.div.class("features").children(
-      feature(h, "affected", "Reuse passing checks",
-        "Skip unchanged checks. Reuse passing results only when inputs match.",
-        "/docs/getting-started/affected", "Run affected checks"),
-      feature(h, "classifier", "Find likely failures sooner",
-        "Run high-risk checks first using past PRs. Predictions never skip required checks.",
-        "/docs/predictive-ci", "Read the prediction guide"),
-      feature(h, "early", "Start drafting while CI runs",
-        "Start the next task while CI finishes. Merge only after every required check passes.",
-        "/docs/predictive-ci#read-the-early-signal", "Use the early signal"),
-      bringYourOwnAgent(h),
-      ecosystem(h),
-      feature(h, "ci-as-code", "Configure your CI as code",
-        "Define checks once in PACKAGE.ts. Run the same checks locally and in CI.",
-        "/docs/ci-as-code", "Read CI as code docs", packageExample(h))
-    ),
-    tryNowSection(h, promptText),
-    cloudSection(h)
-  )
+/** The copyable prompt a blockquote on `file` declares in content.mjs, if any. Reset per build. */
+const rendered = new Set()
+function declaredPrompt(file, message) {
+  const found = docPrompts.find(({ lead, pages }) => pages.includes(file) && message?.startsWith(lead))
+  if (!found) return undefined
+  const key = found.id + " " + file
+  if (rendered.has(key)) throw new Error(file + " has more than one “" + found.lead + "” prompt")
+  rendered.add(key)
+  return found
 }
 
 const generated = "<!-- Generated by packages/ci/scripts/site/build.mjs -->"
@@ -108,13 +41,22 @@ async function render(title, description, path, content) {
       h.header.children(
         productLogo(h, "/", "Smithers CI home"),
         Products(h).attr("current", "ci"),
-        h.nav.attr("aria-label", "Resources").children(
-          path === "/" ? h.a.attr("href", "/contact").children("Contact") : h.a.attr("href", "/docs").children("Docs"),
+        path === "/" ? h.nav.class("site-nav").attr("aria-label", "Site").children(
+          h.a.class("secondary").attr("href", "#walkthrough").children("How it works"),
+          h.a.attr("href", "/docs").children("Docs"),
+          h.a.class("secondary").attr("href", "/docs/about/benchmarks").children("Benchmarks"),
+          h.a.class("secondary").attr("href", "/pricing").children("Pricing"),
+          h.a.class("secondary").attr("href", "/status").children("Status"),
+          h.a.attr("href", "/invite").children("Request access")
+        ) : h.nav.attr("aria-label", "Resources").children(
+          h.a.attr("href", "/docs").children("Docs"),
           h.a.attr("href", repo + "/tree/main/packages/ci").children("GitHub ↗")
         )
       ),
       content(h),
       branded ? h.footer.class("home-footer").children(
+        h.a.attr("href", "/contact").children("Contact"),
+        h.a.attr("href", repo + "/tree/main/packages/ci").children("GitHub ↗"),
         h.a.attr("href", "/blog/launch").children("Launch"),
         brandLink(h),
         h.a.attr("href", "#top").children("Back to top ↑")
@@ -131,9 +73,8 @@ async function render(title, description, path, content) {
   const scripts = [read("../smithers/ui/design/product-menu.js")]
   if (path === "/") scripts.push(
     'if (location.hash === "#contact") location.replace("/contact")',
-    asset("examples.js"),
-    asset("circuit.js"),
-    asset("inventory-copy.js")
+    asset("walkthrough.js"),
+    asset("command-copy.js")
   )
   if (body.includes('class="prompt"')) scripts.push(asset("copy.js"))
   if (!branded) scripts.push(asset("report.js"))
@@ -210,11 +151,8 @@ function article(file, md) {
         Blockquote: (h, quote, children) => {
           // Markdown can read a pinned package such as name@1.0.0 as an email address.
           const message = quote.blocks[0]?.content?.map(node => node.value ?? node.url?.replace(/^mailto:/, "")).join("")
-          if (message === benchmark) return copyPrompt(h, "benchmark", benchmark)
-          if (message === setup) return copyPrompt(h, "pnpm", setup)
-          if (file === "docs/getting-started/affected.md" && message?.startsWith("Preview T3 Code ")) {
-            return copyPrompt(h, "t3code", message)
-          }
+          const prompt = declaredPrompt(file, message)
+          if (prompt) return copyPrompt(h, prompt.id, message)
           return Markdown.defaultViews.Blockquote(h, quote, children)
         },
         Heading: (h, { level }, children) => h["h" + level].attr("id", headings.shift().id).children(children),
@@ -230,7 +168,7 @@ function article(file, md) {
       } }),
       ...(file === "docs/getting-started/quickstart.md" ? [
         h.h2.attr("id", "prompts").children("More agent prompts"),
-        ...prompts.map(([id, title, message]) => h.details.children(h.summary.children(title), copyPrompt(h, id, message)))
+        ...agentPrompts.map(([id, title, message]) => h.details.children(h.summary.children(title), copyPrompt(h, id, message)))
       ] : [])
     ),
     h.nav.class("outline").attr("aria-label", "On this page").children(
@@ -268,19 +206,23 @@ function fullOnboardingPrompt(pages) {
 }
 
 export async function build() {
+  rendered.clear()
   const pages = new Map()
   pages.set("invite.html", await render("Request a Smithers Cloud invite", "Join the private waitlist for Smithers Cloud or try the local benchmark without signup.", "/invite", invitation))
   pages.set("contact.html", await render("Work with us", "Ask about consulting or forward-deployed engineering.", "/contact", inquiry))
   for (const file of globSync("docs/**/*.md", { cwd: root, exclude: ["docs/internal/**"] })) {
     pages.set(route(file).slice(1) + ".html", await article(file, read(file)))
   }
-  for (const page of ["ci", "pricing"]) {
-    pages.set(page + ".html", await article(page + ".md", read("scripts/site/" + page + ".md")))
+  for (const name of ["ci", "pricing"]) {
+    pages.set(name + ".html", await article(name + ".md", read("scripts/site/" + name + ".md")))
   }
   const launch = read("../../docs/blog/smithers-ci-launch.md")
   pages.set("blog/launch.html", await article("blog/launch.md", launch))
   const promptText = fullOnboardingPrompt(pages)
-  pages.set("index.html", await render("Fail fast. Reuse work.", lead, "/", h => landing(h, promptText)))
+  pages.set("index.html", await render(page.title, page.description, "/", h => landing(h, promptText)))
+  for (const { id, pages: files } of docPrompts) {
+    for (const file of files) if (!rendered.has(id + " " + file)) throw new Error(file + " is missing the " + id + " prompt")
+  }
   pages.set("playground.html", await playground(promptText, generated))
   return pages
 }

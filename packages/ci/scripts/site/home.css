@@ -103,53 +103,7 @@
   .edits input:active + span { transform: scale(.96) }
 }
 @keyframes reveal-plan { from { opacity: .4; transform: translateY(3px) } }
-.features { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)) }
-.mechanism, .summary { border-top: 1px solid var(--line); padding: clamp(44px,4.5vw,68px) var(--gutter) }
-.summary { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: 5%; align-items: center }
-.summary-diagram { max-width: 560px }
-.fail-fast-anim { display: block; width: 100%; height: auto }
-@media (prefers-reduced-motion: no-preference) {
-  .ff-scan-usual { animation: ff-scan-u 7.5s ease-in-out infinite }
-  .ff-scan-smithers { animation: ff-scan-s 7.5s ease-in-out infinite }
-  .ff-u1 { animation: ff-step-u1 7.5s linear infinite }
-  .ff-u2 { animation: ff-step-u2 7.5s linear infinite }
-  .ff-u3 { animation: ff-step-u3 7.5s linear infinite }
-  .ff-u4 { animation: ff-step-u4 7.5s linear infinite }
-  .ff-s1 { animation: ff-reorder-first 7.5s ease-in-out infinite }
-  .ff-s2, .ff-s3, .ff-s4 { animation: ff-reorder-rest 7.5s ease-in-out infinite }
-  .ff-callout { animation: ff-callout 7.5s ease-out infinite }
-}
-@keyframes ff-reorder-first {
-  0%, 8% { transform: translate(348px, 0); opacity: .7 }
-  16% { transform: translate(174px, -11px); opacity: 1 }
-  24%, 93% { transform: translate(0, 0); opacity: 1 }
-  100% { transform: translate(348px, 0); opacity: .7 }
-}
-@keyframes ff-reorder-rest {
-  0%, 9% { transform: translateX(-126px); opacity: .65 }
-  23%, 36% { transform: translateX(0); opacity: .4 }
-  46%, 93% { transform: translateX(0); opacity: 1 }
-  100% { transform: translateX(-126px); opacity: .65 }
-}
-@keyframes ff-scan-u {
-  0%, 26% { transform: translateX(0); opacity: 0 }
-  30% { opacity: 1 }
-  82% { transform: translateX(466px); opacity: 1 }
-  92% { transform: translateX(466px); opacity: 0 }
-  100% { transform: translateX(0); opacity: 0 }
-}
-@keyframes ff-scan-s {
-  0%, 26% { transform: translateX(0); opacity: 0 }
-  30% { opacity: 1 }
-  45% { transform: translateX(120px); opacity: 1 }
-  54% { transform: translateX(120px); opacity: 0 }
-  100% { transform: translateX(120px); opacity: 0 }
-}
-@keyframes ff-step-u1 { 0%, 28% { opacity: .4 } 40%, 93% { opacity: 1 } 100% { opacity: .4 } }
-@keyframes ff-step-u2 { 0%, 42% { opacity: .4 } 54%, 93% { opacity: 1 } 100% { opacity: .4 } }
-@keyframes ff-step-u3 { 0%, 56% { opacity: .4 } 68%, 93% { opacity: 1 } 100% { opacity: .4 } }
-@keyframes ff-step-u4 { 0%, 70% { opacity: .35 } 82%, 93% { opacity: 1 } 100% { opacity: .35 } }
-@keyframes ff-callout { 0%, 44% { opacity: 0 } 52%, 92% { opacity: 1 } 100% { opacity: 0 } }
+.mechanism { border-top: 1px solid var(--line); padding: clamp(44px,4.5vw,68px) var(--gutter) }
 .cloud-section {
   border-top: 1px solid var(--line); padding: clamp(48px, 5vw, 76px) var(--gutter)
 }
@@ -161,14 +115,9 @@
 .cloud-header .lead { margin-top: 12px; font-size: 16px }
 .home .cloud-docs-link { color: var(--accent); font-weight: 580; text-underline-offset: 4px; white-space: nowrap }
 .home .cloud-docs-link:hover { text-decoration: underline }
-.summary p { color: var(--lead); font-size: 15px; text-wrap: pretty }
-.summary strong { display: block; font-size: 18px; font-weight: 550; margin-bottom: 8px }
-.summary .metric { margin: 12px 0; font: 510 clamp(36px,4vw,52px)/1.2 var(--sans); letter-spacing: -.045em; color: var(--ink) }
-.summary .metric span { color: var(--green) }
 .mechanism { display: flex; flex-direction: column; justify-content: space-between; gap: 24px; position: relative }
 .mechanism:nth-child(2) { border-left: 1px solid var(--line) }
-#early, #agents, #ci-as-code, #try-now, #cloud { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 7% }
-.try-now { border-top: 1px solid var(--line); padding: clamp(48px, 5vw, 72px) var(--gutter) }
+#agents, #cloud { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 7% }
 .try-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; align-items: start; position: relative }
 .cloud-header .cloud-note { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 16px 0 0 }
 .agent-logos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px }
@@ -244,18 +193,19 @@
   .ecosystem img { width: 24px; height: 24px }
   .ecosystem strong { font-size: 12px }
 }
+@media (max-width: 374px) {
+  .ecosystem-grid { grid-template-columns: repeat(5,minmax(0,64px)) }
+  .planned-logos { gap: var(--space-2) }
+}
 .hero h2 { font-weight: 660; font-size: clamp(24px,2.3vw,31px); letter-spacing: -.042em; line-height: 1.15; margin: 0 }
 .mechanism .lead { margin-top: 12px; font-size: 16px; max-width: 46ch }
 .mechanism .lead code { font-family: var(--mono); white-space: nowrap }
-.mechanism .lead + a, .summary a { display: inline-flex; align-items: center; min-height: var(--target); margin-top: 4px; font-size: 14px; font-weight: 580; color: var(--accent); text-underline-offset: 5px }
-.mechanism .lead + a:hover, .summary a:hover { text-decoration: underline }
+.mechanism .lead + a { display: inline-flex; align-items: center; min-height: var(--target); margin-top: 4px; font-size: 14px; font-weight: 580; color: var(--accent); text-underline-offset: 5px }
+.mechanism .lead + a:hover { text-decoration: underline }
 .diagram { display: block; width: 100%; max-width: 520px; margin-inline: auto; font-weight: 540 }
 .diagram svg { display: block; width: 100%; overflow: visible }
 .diagram text { font-weight: 510; letter-spacing: -.035em }
 .diagram:hover { filter: contrast(1.12) }
-@media(max-width:1023px) {
-  #ci-as-code { grid-template-columns: minmax(0,1fr); gap: 24px }
-}
 
 @media (min-width:761px) and (max-width:1070px) {
   .decisions { width: 246px }
@@ -268,9 +218,8 @@
 @media(max-width:760px) {
   .pitch { padding: 42px 12px 0 }
   .hero h1 { font-size: 8vw }
-  .features { grid-template-columns: 1fr }
   .mechanism:nth-child(2) { border-left: 0 }
-  #early, #agents, #try-now, #cloud, .summary { grid-template-columns: 1fr; gap: 24px }
+  #agents, #cloud { grid-template-columns: 1fr; gap: 24px }
   .circuit { grid-template-columns: 100%; gap: 136px; margin: 32px 12px 80px; padding-inline: 0 }
   .circuit .routes { display: none }
   .vertical { display: block }
@@ -304,7 +253,7 @@
   .local-actions { flex-wrap: wrap; gap: 8px }
   .home .prompt button:not([hidden]), .home .preview-link { padding-inline: 12px; font-size: 13px }
   .home .prompt button:not([hidden]) { min-width: 204px; gap: 10px }
-  .mechanism, .summary { padding-block: 32px }
+  .mechanism { padding-block: 32px }
   .mechanism { gap: 16px }
   .package-example { grid-template-columns: repeat(4,1fr) }
   .package-example figcaption { grid-column: 1 / 4; padding-left: 12px }
@@ -313,7 +262,6 @@
   .package-example pre { grid-row: 3; padding: 14px 12px }
   .package-example code { font-size: 12px }
   .mechanism .lead { font-size: 15px }
-  .summary .metric { font-size: min(9vw, 40px) }
 }
 @media (max-width: 560px) {
   .home .local-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 360px; margin-inline: auto; gap: 8px }
@@ -321,25 +269,20 @@
   .local-actions .prompt button:not([hidden]) { width: 100%; justify-content: center }
   .home .local-actions .preview-link { justify-content: center; padding-inline: 4px }
 }
-.summary .sample-size { font-size: 13px; color: var(--muted); margin-top: var(--space-2) }
-@media (max-width: 374px) {
-  .ecosystem-grid { grid-template-columns: repeat(5,minmax(0,64px)) }
-  .planned-logos { gap: var(--space-2) }
-}
 .cloud-header .try-actions { align-items: center }
 
 @media (prefers-reduced-motion: reduce) {
   .home *, .home *::before, .home *::after { transition: none !important; animation: none !important; }
 }
-.manual-start .inventory { display: flex; align-items: center; max-width: 100%; border-radius: 8px;
+.manual-start .command { display: flex; align-items: center; max-width: 100%; border-radius: 8px;
   background: var(--surface); border: 1px solid var(--line); padding-right: 3px }
-.manual-start .inventory code { border: none; min-width: 0; text-align: left }
-.manual-start .inventory button {
+.manual-start .command code { border: none; min-width: 0; text-align: left }
+.manual-start .command button {
   border: 0; border-radius: 6px; padding: 0; background: var(--wash); color: var(--muted);
   width: 36px; min-height: 36px; justify-content: center; flex: none; cursor: pointer
 }
-.manual-start .inventory button:hover { background: color-mix(in srgb,var(--accent) 10%,var(--surface)); color: var(--accent) }
-.manual-start .inventory button[data-done] { color: var(--green) }
+.manual-start .command button:hover { background: color-mix(in srgb,var(--accent) 10%,var(--surface)); color: var(--accent) }
+.manual-start .command button[data-done] { color: var(--green) }
 .manual-start [role=status] {
   position: fixed; z-index: 10; bottom: max(20px,env(safe-area-inset-bottom)); inset-inline: 14px;
   width: fit-content; max-width: calc(100% - 28px); margin-inline: auto; pointer-events: none;
@@ -347,7 +290,7 @@
 }
 .manual-start [role=status]:not(:empty) { padding: 10px 15px }
 @media (max-width: 520px) {
-  .manual-start .inventory { padding-right: 0 }
-  .manual-start .inventory button { min-height: 44px; width: 44px }
-  .manual-start .inventory code { padding-inline: 9px; font-size: 12px }
+  .manual-start .command { padding-right: 0 }
+  .manual-start .command button { min-height: 44px; width: 44px }
+  .manual-start .command code { padding-inline: 9px; font-size: 12px }
 }

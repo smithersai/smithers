@@ -265,11 +265,15 @@ const anchors = (markdown: string): ReadonlyArray<string> =>
 
 // The executable dispatches these before entering the versioned replay parser.
 // A pinned registry example still has to match contract 7.
+/** The global flags every factory verb accepts. */
+const factoryFlags = ["json", "repo", "line", "key", "rev", "state-dir"]
+
 const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
   compare: ["whatsabi", "evidence", "require-reuse", "require-change"],
   setup: ["hosted", "bun", "workflow", "check", "help"],
   reproduce: ["json", "help"],
   check: [
+    "unsafe",
     "base",
     "jobs",
     "fast",
@@ -321,13 +325,35 @@ const executableFlags: Readonly<Record<string, ReadonlyArray<string>>> = {
     "json",
     "help"
   ],
-  status: ["json"],
+  status: ["json", ...factoryFlags],
   report: ["json"],
   stop: ["json"],
   resume: ["json"],
   worktree: ["from", "out", "dry-run", "help"],
   sandbox: ["local", "workers", "help"],
-  mcp: ["help"]
+  mcp: ["help", "allow-run", "factory", "allow-attach", "allow-queue", "allow-repair", "allow-manage"],
+  // The factory verbs (src/cli/FactoryCli.ts), each with the global factory flags.
+  attach: ["history", "wait", ...factoryFlags],
+  detach: ["wait", ...factoryFlags],
+  inspect: ["epoch", "after", "limit", ...factoryFlags],
+  verify: ["cold", "wait", ...factoryFlags],
+  queue: ["after", "limit", "source", ...factoryFlags],
+  repairs: ["after", "limit", ...factoryFlags],
+  cache: ["source", "severity", "all", "reason", ...factoryFlags],
+  sync: ["wait", ...factoryFlags],
+  watch: ["after", "once", ...factoryFlags],
+  op: [...factoryFlags],
+  settings: [
+    "confidence",
+    "budget-minutes",
+    "throughput",
+    "ultra",
+    "cold-hours",
+    "settlement",
+    "context",
+    ...factoryFlags
+  ],
+  hint: ["stdin", "clear", ...factoryFlags]
 }
 
 /** Validate the replay contract and the extra commands accepted by the executable. */
@@ -408,13 +434,18 @@ describe("every docs page", () => {
     ])
   })
 
-  it("starts both package introductions with inventory before the longer comparison", () => {
+  it("says which package commands are unreleased and keeps the runnable inventory pinned", () => {
     for (const page of ["README.md", "scripts/npm-readme.md"]) {
-      const intro = read(page).split("## ")[0]!
-      expect(intro, page).toMatch(/^bunx smithers-ci@\S+ inventory --json$/m)
-      expect(read(page), page).toContain("11 first-parent commits")
-      expect(read(page), page).toContain("warmup")
-      expect(read(page), page).toMatch(/npx smithers-ci@\S+ inventory --json`/)
+      const text = read(page)
+      const intro = text.split("## ")[0]!
+      expect(intro, page).toContain(
+        "are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today."
+      )
+      const today = text.split("## Inventory and Replay\n")[1]?.split("\n## ")[0] ?? ""
+      expect(today, page).toMatch(/^bunx smithers-ci@\S+ inventory --json$/m)
+      expect(today, page).toContain("11 first-parent commits")
+      expect(today, page).toContain("warmup")
+      expect(today, page).toMatch(/npx smithers-ci@\S+ inventory --json`/)
     }
   })
 

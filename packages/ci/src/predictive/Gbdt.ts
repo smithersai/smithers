@@ -6,6 +6,7 @@
  * @since 1.0.0
  */
 
+import { canonicalDigest } from "../chain/Math.ts"
 import {
   type DatasetProvenance,
   type DriftState,
@@ -20,7 +21,6 @@ import {
 } from "./Contract.ts"
 import type { SerializedHistorySummary } from "./Features.ts"
 import { logit, type PlattCalibrator, sigmoid, structuralPrior, topFeatureSignals } from "./Prior.ts"
-import { canonicalDigest } from "./Rules.ts"
 import { FEATURE_COUNT, FI } from "./Signals.ts"
 
 const EXCLUDED_GBDT_FEATURES = new Set<number>([

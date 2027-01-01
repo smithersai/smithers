@@ -1,6 +1,8 @@
 # Onboard me onto Smithers CI
 
-Optimize this repository’s build graph, prove which work Smithers can safely reuse, then benchmark it against the original CI. Report onboarding time. Give me a tested installation diff and explain any remaining gaps.
+Check whether this is a trusted checkout and the installed Smithers CI supports `attach`. Run the verified pinned attach command only when authorized. Leave repository files and GitHub settings unchanged. Show me the exact unsafe head, safe head, actual GitHub state, cache health, and any unrun or blocked checks. If untrusted code needs a sandbox or host permission is missing, stop and explain. Never report a speculative or unrun status as a verified pass.
+
+If the pinned release has no `attach` command, optimize this repository’s build graph, prove which work Smithers can safely reuse, then benchmark it against the original CI. Report onboarding time. Give me a tested installation diff and explain any remaining gaps.
 
 > Savings vary by repository. Report speedups, no change and slowdowns. Matching failures mean the two runs agree. Only passing checks count as successes.
 
@@ -64,7 +66,11 @@ Optimize this repository’s build graph, prove which work Smithers can safely r
 
    If any check fails, stop and check the configured npm registry. The default package may have no executable. Keep the exact pin. Verify the CLI reports exactly `$preview`. Record it and reuse that installation throughout, even if a newer version is published. Do not replace the project's Node to satisfy Smithers.
 
-## 3. Optimize and verify
+## 3. Attach when the release supports it
+
+Run `"$launcher" "$cli" --help`. If it lists `attach`, ask me before attaching. Then run `"$launcher" "$cli" attach` in my trusted checkout, followed by `"$launcher" "$cli" status`. Confirm `git status` is unchanged. Report unsafe head, safe head and GitHub exactly as printed, with passed-fresh, reused, failed, pending and UNRUN counts kept separate, and any blocker with its literal cause. Stop there. If `attach` is not listed, continue with the benchmark below.
+
+## 4. Optimize and verify
 
 Optimize the build graph before replay. Record elapsed time through the first validated plan and through the first paired result, including setup, failures and retries. Break out checkout, tool install, analysis, graph generation, environment setup, validation and replay. Record cold and warm runs separately. Reuse one verified tool installation and provision each distinct toolchain once. On retries within the same trusted session, check the exact CLI version again and reuse the private installation only if the repository could not have modified it. Otherwise reinstall. Never reuse unverified build outputs.
 
@@ -83,13 +89,13 @@ Provision prerequisites before executing any check. Check every job and its depe
 1. Provision only missing prerequisites in the isolated environment, matching every job-scoped entry in `inventory --json` (`toolchains` with a matching `job`). Put the job's Node and exact package manager first on PATH for both baseline and Smithers, and ensure any required tools under `$HOME` have their own bin directories on PATH. Use the actual Node binary ahead of version-manager shims. Verify `node -p 'process.execPath'`, `node --version` and the manager version from the job directory. If a job runs `corepack enable`, prepare the same shims beside the matching Corepack executable in a private tools directory outside the checkout, pre-populate Corepack's cache (`COREPACK_HOME` or `~/.cache/node/corepack`) with `corepack prepare` for the exact package manager version, and verify the job's `corepack enable` command succeeds inside a read-only `bwrap --ro-bind / /` check before replay. Verify PATH finds those tools. Keep the original enable step in both modes. Avoid a global shim downloading another version during every step. Check for repeated downloads in fresh step homes before interpreting timings. Inventory is static. Check the actual executables and confirm the replay reports no tool differences. Keep workflow installs, lockfiles, services, test commands, concurrency and required checks unchanged. Never suppress network or environment inputs to manufacture hits.
 2. Check each job's `runsOn` and `runners` in `inventory --json`; on Linux, replay only Linux-compatible jobs and matrix variants and record non-Linux jobs or variants as omitted platform coverage. If jobs require different versions, use separate environments for each compatible job group. Check the installed CLI's help for `--job` and `--variant`. Include all dependencies and every Linux-compatible matrix variant. A variant selection retains all prerequisite variants. Only run groups whose prerequisites fit the same environment. For a supported single-variant diagnostic, use one job ID and repeat `--variant key=value` for every axis with `--no-apply-check`, matching every job-scoped `toolchains` version on PATH. If setup changes Node within a job, versions conflict within a group or versions change across history, stop that group and report the gap. Never silently use the launcher's Node, omit a variant or combine separate timings into a whole-CI speedup.
 
-## 4. Measure the verified graph
+## 5. Measure the verified graph
 
 Start with one paired commit after warmup using `"$launcher" "$cli" --commits 1 --json` when the selected graph is reproducible. Validate coverage, outputs and verdicts before expanding. Record time to this first verified result separately. Stop on mismatches and investigate. A pilot is a diagnostic, never a fleet speedup. Only after verification, run the longer history comparison separately.
 
 Run `"$launcher" "$cli" --commits 10 --json` for the full workflow when all jobs share a compatible environment (if an existing Smithers workspace cannot infer workflow target selection, pass `--targets` only with the exact targets the workflow runs). Allow time for both modes, trial, warmup and generated-file checks. Keep a long run attached to a durable terminal. Save raw JSON privately outside the checkout. If replay ends with `stopped` for the disk reserve, retry with a larger `TMPDIR` outside `$HOME` or `--jobs 1` (equal concurrency for both modes) rather than dropping jobs. If only partial diagnostics are possible, label each scope and omitted job. If `smthrs-observe` stops early, retry once with `SMTHRS_OBSERVE_WITH=strace` if available. Identify the recorder and keep attempts separate.
 
-## 5. Compare Results
+## 6. Compare Results
 
 1. **Report coverage first:** jobs and commits measured, missing jobs/matrix variants, and the `firstRun` warmup commit. Verify `firstRun.normalMs` is present and the ten paired `commits[].commit` SHAs match first-parent history after `firstRun.commit`. Inspect top-level `comparison`, `targets`, `toolVersions`, `notReplayedCommits`, `withheld`, `asked`, `cold`, `stopped`, `mismatches` (count), and `flaky` (count); inspect `jobs`, `notReplayed`, `notRead`, `runnerSteps`, and `stepsLeftOut` at both top level and on each `commits[]` entry; and on each `commits[]` entry inspect `mismatches` (list), `baseline.ok`, `normal.ok`, `baseline.counts.skipped`, and `normal.counts.skipped`.
 2. **Report exact counts** (excluding warmup) by summing `commits[].baseline.counts` and `commits[].normal.counts` separately: cache hits, runs, failures, and skips. Mark missing counts as `unknown` (never `0`), and never infer hits from timing.
@@ -101,7 +107,7 @@ Run `"$launcher" "$cli" --commits 10 --json` for the full workflow when all jobs
    - Only with my explicit approval, `POST` it to `https://bugs.smithers.sh/api/bugs` (`Content-Type: application/json`) and confirm HTTP `201` with the receipt ID.
    - Payload format & details: `https://ci.smithers.sh/docs/getting-started/quickstart#report-a-smithers-ci-bug`
 
-## 6. Review the installation
+## 7. Review the installation
 
 Show the verified diff, onboarding times, scope, speed ratios when valid and how many runs would recover setup cost. Keep existing checks required. Wait for approval before changing my checkout or activating anything. Explain which options apply to my repository.
 

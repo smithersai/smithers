@@ -5,12 +5,16 @@
  */
 
 import * as Execution from "@smthrs/targets/Execution"
+import type * as ExecutionEvidence from "@smthrs/targets/ExecutionEvidence"
 import * as Data from "effect/Data"
 import { constVoid } from "effect/Function"
 import * as Schema from "effect/Schema"
+import { randomUUID } from "node:crypto"
 import { resolve } from "node:path"
 import { type CiFlags, type CiPlan, judgeExecution, receiptOf, runCi, type RuntimeConfig } from "./Cli.ts"
+import * as EvidenceLedger from "./internal/EvidenceLedger.ts"
 import * as Parts from "./internal/Parts.ts"
+import type * as PackageExec from "./PackageExec.ts"
 import * as Reporter from "./Reporter.ts"
 
 export { withRequestTiming } from "./internal/Parts.ts"
@@ -54,14 +58,46 @@ export interface Request extends Omit<CiFlags, "plan" | "workspace" | "cache"> {
 export type Plan = Execution.Plan & Pick<CiPlan, "remote">
 
 /**
+ * A request whose execution is attested.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface EvidenceRequest extends Request {
+  /** Fences every cache read and publication of the execution with a trust-scoped quarantine. */
+  readonly quarantine?: PackageExec.ExecuteOptions["quarantine"]
+}
+
+/**
+ * The portable receipt of an execution and the evidence recorded beside it.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Attested {
+  readonly receipt: Execution.Receipt
+  readonly evidence: ExecutionEvidence.ExecutionEvidence
+}
+
+/**
  * One trusted checkout with at most one active request.
  *
  * @category models
  * @since 1.0.0
  */
 export interface Session {
+  /** Names this session in the evidence it records; unique per session. */
+  readonly id: string
   readonly plan: (request: Request) => Promise<Plan>
   readonly run: (request: Request) => Promise<Execution.Receipt>
+  /**
+   * Executes like {@link Session.run} and records, as each target settles, its
+   * full resolved key, effective inputs, output and witness digests, whether
+   * it passed fresh or was reused, and one structured cache lookup row per
+   * lookup. `cache: false` is a cold execution: it reads no cache entry.
+   * Evidence that contradicts itself is refused, never returned.
+   */
+  readonly runWithEvidence: (request: EvidenceRequest) => Promise<Attested>
   readonly close: () => Promise<void>
 }
 
@@ -81,14 +117,24 @@ export const open = ({ workspace, ...host }: RuntimeConfig & { readonly workspac
   const root = resolve(workspace)
   const lifetime = new AbortController()
   const environment = { ...(host.environment ?? process.env) }
+  const id = randomUUID()
   let active: Promise<void> | undefined
-  function invoke(request: Request, plan: true): Promise<Plan>
-  function invoke(request: Request, plan: false): Promise<Execution.Receipt>
-  async function invoke(request: Request, plan: boolean): Promise<Plan | Execution.Receipt> {
+  function invoke(request: Request, mode: "plan"): Promise<Plan>
+  function invoke(request: Request, mode: "run"): Promise<Execution.Receipt>
+  function invoke(request: EvidenceRequest, mode: "evidence"): Promise<Attested>
+  async function invoke(
+    request: EvidenceRequest,
+    mode: "plan" | "run" | "evidence"
+  ): Promise<Plan | Execution.Receipt | Attested> {
     lifetime.signal.throwIfAborted()
     if (active !== undefined) throw new BuildRequestRefused({ message: "Build session already has an active request" })
-    const { targets, onEvent, signal, cache = true, ...flags } = request
+    const { targets, onEvent, signal, cache = true, quarantine, ...flags } = request
     if (!targets.length) throw new BuildRequestRefused({ message: "Specify at least one build target" })
+    const attested = mode === "evidence"
+    if (attested && flags.remote !== undefined) {
+      throw new BuildRequestRefused({ message: "Evidence is recorded where targets run; --remote results carry none" })
+    }
+    const plan = mode === "plan"
     const combined = AbortSignal.any([lifetime.signal, ...host.signal ? [host.signal] : [], ...signal ? [signal] : []])
     combined.throwIfAborted()
     const reporter: Reporter.Reporter = {
@@ -106,15 +152,25 @@ export const open = ({ workspace, ...host }: RuntimeConfig & { readonly workspac
         stderr: quiet,
         ...host,
         environment: { ...environment },
-        signal: combined
+        signal: combined,
+        ...(attested ? { evidence: true } : {}),
+        ...(quarantine === undefined ? {} : { quarantine })
       }, reporter)
       combined.throwIfAborted()
       if ("ok" in outcome) {
-        const receipt = Schema.decodeUnknownSync(Execution.Receipt)(
-          receiptOf(judgeExecution(outcome, request.knownRed))
-        )
+        const judged = judgeExecution(outcome, request.knownRed)
+        const receipt = Schema.decodeUnknownSync(Execution.Receipt)(receiptOf(judged))
         onEvent?.({ type: "summary", receipt })
-        return receipt
+        if (!attested) return receipt
+        const evidence = EvidenceLedger.attest({
+          session: id,
+          request: { targets, cache, flags, quarantine: quarantine?.scope ?? null },
+          cold: !cache,
+          summary: judged,
+          patterns: targets,
+          receipt
+        })
+        return { receipt, evidence }
       }
       const explanation = Execution.planOfPrinted(outcome)
       return outcome.remote === undefined ? explanation : { ...explanation, remote: outcome.remote }
@@ -125,11 +181,33 @@ export const open = ({ workspace, ...host }: RuntimeConfig & { readonly workspac
     }
   }
   return {
-    plan: (request) => Parts.withRequestTiming(() => invoke(request, true)),
-    run: (request) => Parts.withRequestTiming(() => invoke(request, false)),
+    id,
+    plan: (request) => Parts.withRequestTiming(() => invoke(request, "plan")),
+    run: (request) => Parts.withRequestTiming(() => invoke(request, "run")),
+    runWithEvidence: (request) => Parts.withRequestTiming(() => invoke(request, "evidence")),
     close: async () => {
       lifetime.abort()
       await active
     }
+  }
+}
+
+/**
+ * Runs one attested request in a session of its own, then closes it. Each
+ * call is an independent probe session, so concurrent probes of the same
+ * checkout never share a session, its one active request, or its evidence.
+ *
+ * @category constructors
+ * @since 1.0.0
+ */
+export const runWithEvidence = async (
+  host: RuntimeConfig & { readonly workspace: string },
+  request: EvidenceRequest
+): Promise<Attested> => {
+  const session = open(host)
+  try {
+    return await session.runWithEvidence(request)
+  } finally {
+    await session.close()
   }
 }

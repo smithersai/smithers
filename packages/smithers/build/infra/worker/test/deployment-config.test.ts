@@ -418,7 +418,8 @@ describe("cache credential verification", () => {
     await expect(Fs.readdir(NodePath.join(infraRoot, cacheDatabaseOptions.migrations))).resolves.toEqual([
       "0001_initial.sql",
       "0002_bound_cache_rows.sql",
-      "0003_cobuild_leases.sql"
+      "0003_cobuild_leases.sql",
+      "0004_action_cache_quarantine.sql"
     ])
     // R2 refuses to delete a bucket that still holds objects. Only a
     // throwaway stage, a cache-only run of an unprotected stage, lets

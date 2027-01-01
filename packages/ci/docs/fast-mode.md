@@ -3,6 +3,8 @@ title: "What would skipping tests miss?"
 description: "Use a historical replay to count missed failures and measure the cost of selecting tests."
 ---
 
+> **Current release:** this page covers replay-based test selection. In the Smithers CI factory, the [merge queue](concepts/queue.md) marks every omitted revision UNRUN.
+
 Suppose a change breaks two tests and the model runs only one of them.
 You still see a red build, but you learn about only half the failures.
 Fast replay measures both outcomes against past commits.

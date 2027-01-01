@@ -108,22 +108,6 @@ function chart(h, values, title, extra, kind) {
 export const earlyPercent = Math.round(checkpoint.medianElapsedFraction * 100)
 if (!(earlyPercent > 0 && earlyPercent < 100)) throw new Error("Missing early signal timing")
 
-export function benchmarkSummary(h) {
-  const wait = average(primary)
-  if (!(wait.before > wait.after)) throw new Error("Review the homepage claim for this replay")
-  return h.section.class("summary").attr("id", "results").attr("aria-labelledby", "results-heading").children(
-    h.div.children(
-      h.h2.attr("id", "results-heading").children("Time to first failure"),
-      h.p.class("metric").children(h.span.children(percent(wait)), " sooner"),
-      h.p.children("Average wait · Job order simulation"),
-      h.p.class("sample-size").children(report.repos.length + " repositories · " + data.totalEvaluatedHoldoutRuns +
-        " changes simulated · " + signals + " changes with new failures"),
-      h.a.attr("href", "/docs/about/benchmarks#fail-fast").children("Explore the benchmark →")
-    ),
-    h.div.class("diagram summary-diagram").children("{{fail-fast}}")
-  )
-}
-
 // Numeric selectors keep repository names out of CSS. Both controls work
 // without JavaScript, with the pooled result as the fallback on older browsers.
 export const repositoryStyles = report.repos.map((_, i) =>

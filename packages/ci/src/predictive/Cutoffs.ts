@@ -6,8 +6,11 @@
  * @since 1.0.0
  */
 
+import { compareText, riskDensityOf, wilsonLower95 } from "../chain/Math.ts"
 import type { FrozenCurveCutoff, FrozenPolicyCutoffs } from "./Contract.ts"
-import { compareText, curveGoals, paperBars } from "./Rules.ts"
+import { curveGoals, paperBars } from "./Rules.ts"
+
+export { riskDensityOf, wilsonLower95 }
 
 const COUNT_CUTOFF_GRID: ReadonlyArray<number> = [0, 1, 2, 3, 5, 10, 20, 50]
 const SCORE_GRID: ReadonlyArray<number> = [
@@ -34,24 +37,6 @@ const SCORE_GRID: ReadonlyArray<number> = [
 ]
 
 /**
- * Wilson one-sided 95% confidence lower bound for `caught` of `total`.
- *
- * @category statistics
- * @since 1.0.0
- * @throws {never}
- */
-export const wilsonLower95 = (caught: number, total: number): number => {
-  if (caught <= 0 || total <= 0) return 0
-  const z = 1.6448536269514722
-  const p = Math.min(1, caught / total)
-  const z2 = z * z
-  const denom = 1 + z2 / total
-  const center = p + z2 / (2 * total)
-  const spread = z * Math.sqrt((p * (1 - p)) / total + z2 / (4 * total * total))
-  return Math.max(0, (center - spread) / denom)
-}
-
-/**
  * Single historical sample separating causal pre-execution `estimatedDurationMs`
  * (used for risk-density ranking) from post-hoc `actualDurationMs` (used only
  * for simulated compute accounting).
@@ -69,18 +54,6 @@ export interface CalibrationSample {
   readonly failed: boolean
   readonly flaky: boolean
   readonly mandatory: boolean
-}
-
-/**
- * Compute risk density `probability / max(0.5, durationSec)^exponent`.
- *
- * @category selection
- * @since 1.0.0
- * @throws {never}
- */
-export const riskDensityOf = (probability: number, durationMs: number, exponent: number): number => {
-  if (exponent <= 0) return probability
-  return probability / Math.pow(Math.max(0.5, durationMs / 1000), exponent)
 }
 
 /**

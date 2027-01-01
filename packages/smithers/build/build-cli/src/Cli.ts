@@ -14,12 +14,14 @@
 import metadata from "@smthrs/build-cli/package.json" with { type: "json" }
 import type { Receipt } from "@smthrs/targets/Execution"
 import * as Input from "@smthrs/targets/Input"
+import * as SafeFs from "@smthrs/targets/SafeFs"
 import * as Target from "@smthrs/targets/Target"
 import type * as WorkspaceDeclaration from "@smthrs/targets/WorkspaceDeclaration"
 import { Context, Data, Effect, Layer } from "effect"
 import { identity } from "effect/Function"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import { Cli, z } from "incur"
+import * as NodeChildProcess from "node:child_process"
 import { randomUUID } from "node:crypto"
 import type { FileHandle } from "node:fs/promises"
 import * as NodeFs from "node:fs/promises"
@@ -45,6 +47,7 @@ import * as InstalledTree from "./internal/InstalledTree.ts"
 import type { TreeInputReads } from "./internal/PackageOptions.ts"
 import * as PackagePlanner from "./internal/PackagePlanner.ts"
 import * as Parts from "./internal/Parts.ts"
+import { contains } from "./internal/Path.ts"
 import * as PeerCache from "./internal/PeerCache.ts"
 import * as RemoteCi from "./internal/RemoteCi.ts"
 import { withRunView } from "./internal/RunView.ts"
@@ -101,6 +104,10 @@ const workspaceOption = z.object({
   workspaceFile: z.string().optional().describe(
     "Read the workspace declaration, a plain workspace file, from this path, which may lie outside the workspace; " +
       "the workspace's own WORKSPACE.ts and .smithers/ declarations are not read"
+  ),
+  ignoreRepoDeclarations: z.boolean().default(false).describe(
+    "Never discover, read or run the checkout's own PACKAGE.ts, PACKAGE.vibe, WORKSPACE.ts or .smithers/ " +
+      "declarations; needs --workspace-file naming a declaration outside the checkout"
   )
 })
 
@@ -200,6 +207,11 @@ export interface WorkspaceFlags {
   readonly cacheDir?: string | undefined
   /** The plain workspace file to read instead of the workspace's own declaration; it may lie outside the workspace. */
   readonly workspaceFile?: string | undefined
+  /**
+   * Ignore every declaration the checkout holds (`--ignore-repo-declarations`): the tree is never walked for
+   * `PACKAGE.ts` or `PACKAGE.vibe`, and `workspaceFile` must lie outside the checkout.
+   */
+  readonly ignoreRepoDeclarations?: boolean | undefined
 }
 
 /** The flags shared by commands that execute targets.
@@ -275,6 +287,10 @@ export interface RuntimeConfig {
   readonly exit?: ((code: number) => void) | undefined
   /** The durable approval store `approval: "required"` targets are checked against; absent, they refuse. */
   readonly approvals?: PackageExec.TargetApprovals | undefined
+  /** Records each `ci` target's cache lookup, output and witness digests on its report (`Build.runWithEvidence`). */
+  readonly evidence?: boolean | undefined
+  /** Fences every cache read and publication of a `ci` execution with a trust-scoped quarantine. */
+  readonly quarantine?: PackageExec.ExecuteOptions["quarantine"]
 }
 
 /** Promise-only host I/O settles before its Effect releases ownership. */
@@ -560,6 +576,57 @@ interface OpenedWorkspace {
   readonly boundaries: (workspace: WorkspaceDeclaration.WorkspaceDeclaration) => PackageDiscovery.Boundaries
 }
 
+/** The entries that mark a directory as the top of a Git or jj working copy. */
+const repositoryMarkers: ReadonlyArray<string> = [".git", ".jj"]
+
+/** The canonical top level Git reports for `directory`, or undefined outside a Git work tree. */
+const gitTopLevel = (
+  directory: string,
+  environment: Readonly<Record<string, string | undefined>>
+): Promise<string | undefined> => {
+  // Repository-selecting variables would answer for another repository.
+  const env = Object.fromEntries(
+    Object.entries(environment).filter(([name, value]) => value !== undefined && !name.startsWith("GIT_"))
+  )
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      "git",
+      ["-C", directory, "rev-parse", "--show-toplevel"],
+      { env, encoding: "utf8", timeout: 10_000 },
+      (error, stdout) => {
+        const top = stdout.trim()
+        if (error !== null || top === "") return resolve(undefined)
+        NodeFs.realpath(top).then(resolve, () => resolve(undefined))
+      }
+    )
+  })
+}
+
+/**
+ * Every canonical directory whose tree an untrusted checkout at `root` may
+ * have authored: the invocation directory itself, each enclosing directory
+ * holding a `.git` or `.jj` entry (all of them, so a nested marker the
+ * repository commits cannot narrow the answer), and the top level Git
+ * reports, which also covers linked worktrees.
+ */
+const checkoutRoots = async (
+  root: string,
+  environment: Readonly<Record<string, string | undefined>>
+): Promise<ReadonlyArray<string>> => {
+  const invocation = await SafeFs.canonicalRoot(root)
+  const roots = new Set([invocation])
+  for (let directory = invocation;; directory = NodePath.dirname(directory)) {
+    for (const marker of repositoryMarkers) {
+      const present = await NodeFs.lstat(NodePath.join(directory, marker)).then(() => true, () => false)
+      if (present) roots.add(directory)
+    }
+    if (NodePath.dirname(directory) === directory) break
+  }
+  const top = await gitTopLevel(invocation, environment)
+  if (top !== undefined) roots.add(top)
+  return [...roots]
+}
+
 /** Opens the checkout's package index. */
 const openWorkspace = async (
   flags: WorkspaceFlags,
@@ -573,6 +640,14 @@ const openWorkspace = async (
     // `--workspace-file` names the declaration, so the workspace root is the
     // invocation directory itself and neither WORKSPACE.ts nor `.smithers/config.ts` is read.
     const requested = flags.workspaceFile
+    // Refused before anything reads the checkout: an untrusted tree's `.smithers/config.ts` is code too.
+    if (flags.ignoreRepoDeclarations === true && requested === undefined) {
+      return yield* Effect.fail(
+        new CommandRefused({
+          message: "--ignore-repo-declarations needs --workspace-file naming a declaration outside the checkout"
+        })
+      )
+    }
     const given = requested === undefined
       ? undefined
       : yield* hostIo(() => PackageDiscovery.workspaceFileAt(requested))
@@ -588,6 +663,22 @@ const openWorkspace = async (
     const root = given === undefined ? yield* services.findWorkspaceRoot(invocation) : invocation
     if (root === undefined) {
       return yield* Effect.fail(new Error("not a workspace; create .smithers/WORKSPACE.ts"))
+    }
+    // The containment check runs before the declaration is evaluated: a
+    // workspace file the checkout holds, directly or through a symlink, is
+    // repository-authored code. `given` is already its canonical path. The
+    // checkout is the invocation directory and every repository enclosing
+    // it, so `cd repo/sub` cannot reach `../evil.WORKSPACE.ts`.
+    if (flags.ignoreRepoDeclarations === true && given !== undefined) {
+      const checkouts = yield* hostIo(() => checkoutRoots(root, environmentOf(runtime)))
+      if (checkouts.some((checkout) => contains(checkout, given))) {
+        return yield* Effect.fail(
+          new CommandRefused({
+            message:
+              `--ignore-repo-declarations needs --workspace-file naming a declaration outside the checkout: ${given}`
+          })
+        )
+      }
     }
     // Evaluate the one root declaration before walking: its cache, its opaque
     // child repositories, and its `discovery.prune` paths are discovery
@@ -610,7 +701,12 @@ const openWorkspace = async (
       prune: declared.discovery?.prune
     })
     const discovery = yield* hostIo(() =>
-      PackageDiscovery.discover(root, { ...boundaries(workspace), signal: runtime.signal, workspaceFile: given })
+      PackageDiscovery.discover(root, {
+        ...boundaries(workspace),
+        signal: runtime.signal,
+        workspaceFile: given,
+        ignoreRepoDeclarations: flags.ignoreRepoDeclarations === true
+      })
     )
     const loaded = yield* hostIo(() => PackageLoader.load(discovery))
     return { index: PackageIndex.PackageIndex.make(loaded, invocation), discovery, boundaries }
@@ -926,7 +1022,7 @@ const executionIndex = (flags: ExecutionFlags, config: RuntimeConfig) => {
   config.signal?.throwIfAborted()
   const index = config.planIndex
   return flags.plan && index !== undefined && !index.currentPackage && flags.workspace === index.root &&
-      flags.workspaceFile === undefined && flags.cacheDir === undefined
+      flags.workspaceFile === undefined && flags.cacheDir === undefined && flags.ignoreRepoDeclarations !== true
     ? index
     : openPackageIndex(flags, config)
 }
@@ -1265,7 +1361,9 @@ export const runCi = async (
           failFast: failFastOf(index, flags, knownRed),
           reporter,
           ...terminalsOf(config),
-          environment: config.environment
+          environment: config.environment,
+          ...(config.evidence === true ? { evidence: true } : {}),
+          ...(config.quarantine === undefined ? {} : { quarantine: config.quarantine })
         }
       ).then((summary) => recordShard(summary, shard)),
       environmentOf(config)["SMITHERS_CI_RECEIPT"] === "plan"
@@ -2449,6 +2547,7 @@ const makeCommands = (config: RuntimeConfig) =>
             ...(context.options.workspaceFile === undefined
               ? []
               : ["--workspace-file", NodePath.resolve(context.options.workspaceFile)]),
+            ...(context.options.ignoreRepoDeclarations ? ["--ignore-repo-declarations"] : []),
             ...(context.options.knownRed === undefined
               ? []
               : ["--known-red", NodePath.resolve(context.options.workspace, context.options.knownRed)]),
@@ -2617,7 +2716,7 @@ const makeCommands = (config: RuntimeConfig) =>
       mcp: { annotations: { readOnlyHint: true } },
       args: patternsArgument,
       // Review reads its policy from a commit, never from a declaration file.
-      options: workspaceOption.omit({ workspaceFile: true }).extend({
+      options: workspaceOption.omit({ workspaceFile: true, ignoreRepoDeclarations: true }).extend({
         policyRevision: z.string().optional().describe("Full approved commit SHA containing the trusted review index"),
         revision: z.string().default("HEAD").describe("Committed source revision: HEAD or a full commit SHA"),
         plan: z.boolean().default(false).describe("Show pinned policy and source selection without inference"),

@@ -8,14 +8,15 @@ function toolIcon(h, file) {
   return h.img.attr("alt", "").attr("src", "data:image/" + types[file.split(".").pop()] + ";base64," + data)
 }
 
-export function copyPrompt(h, id, message, preview = false) {
+export function copyPrompt(h, id, message, preview = false, action) {
   // The agent icons and hover preview on the homepage are inspired by Flue, https://flueframework.com/
   const icon = preview
     ? h.span.class("agents").attr("aria-hidden", "true").children(
       ...["claude-code", "openai", "pi", "opencode"].map(name => toolIcon(h, name + ".svg"))
     )
     : "{{copy}}"
-  const label = preview ? "Copy Prompt"
+  const label = action ? action
+    : preview ? "Copy Prompt"
     : id === "benchmark" ? "Copy benchmark prompt"
     : id === "t3code" ? "Copy T3 dry-run prompt"
     : "Copy prompt"
@@ -70,6 +71,10 @@ export function editExample(h) {
 export const toolGuide = "/docs/reference/tools"
 export const slugify = label => label.toLowerCase().replace(/[^a-z0-9 -]/g, "").replaceAll(" ", "-")
 
+/** A coding agent's icon and name. */
+export const agentChip = (h, name, file) =>
+  h.span.class("agent-chip").attr("title", name).children(toolIcon(h, file), h.span.children(name))
+
 export function bringYourOwnAgent(h) {
   const agents = [
     ["Claude Code", "claude-code.svg"],
@@ -86,10 +91,7 @@ export function bringYourOwnAgent(h) {
       h.h2.attr("id", "agents-heading").children("Bring your own agent"),
       h.p.class("lead").children("Available as an MCP server or agent skill—plugs into any coding agent to run CI."),
       h.div.class("agent-logos").attr("aria-label", "Supported coding agents").children(
-        ...agents.map(([name, file]) => h.span.class("agent-chip").attr("title", name).children(
-          toolIcon(h, file),
-          h.span.children(name)
-        ))
+        ...agents.map(([name, file]) => agentChip(h, name, file))
       ),
       h.a.attr("href", "/docs/getting-started/agents").children("Connect your agent →")
     ),

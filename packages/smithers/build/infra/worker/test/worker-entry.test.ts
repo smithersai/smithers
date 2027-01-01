@@ -102,7 +102,12 @@ describe("worker entry point", () => {
     const worker = await load()
     const corrupt = {
       prepare: (sql: string) => ({
-        bind: () => ({ first: async () => sql.startsWith("INSERT") ? null : { result_json: '{ "ok": true }' } })
+        bind: () => ({
+          first: async () =>
+            sql.startsWith("INSERT") || sql.startsWith("SELECT key_digest FROM smithers_build_cache_quarantine")
+              ? null
+              : { result_json: '{ "ok": true }' }
+        })
       })
     } as unknown as D1Database
     const response = await worker.fetch(new Request("https://cache.test/ac/key", {

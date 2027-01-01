@@ -65,6 +65,22 @@ const memoryActionCache = () => {
   }
 }
 
+/** The memory action cache with the tombstone-before-delete quarantine the SQL one has. */
+const quarantiningActionCache = () => {
+  const base = memoryActionCache()
+  const quarantined = new Set()
+  return {
+    ...base,
+    quarantined,
+    get: async (key) => (quarantined.has(key) ? null : base.get(key)),
+    put: async (key, publication) => (quarantined.has(key) ? "quarantined" : base.put(key, publication)),
+    quarantine: async (key, fence) => {
+      quarantined.add(key)
+      return base.delete(key, fence)
+    }
+  }
+}
+
 const memoryContentStore = () => {
   const objects = new Map()
   return {
@@ -919,6 +935,79 @@ describe("action-cache keys and deletion", () => {
     expect(wrongFence.status).toBe(404)
     expect(rightFence.status).toBe(200)
     expect(gone.status).toBe(404)
+  })
+
+  test("quarantines a key: the tombstone lands, reads miss, and a delayed writer gets 410", async () => {
+    const actionCache = quarantiningActionCache()
+    const handler = makeHandler({ actionCache })
+    expect((await handler(jsonRequest(`/ac/${keyDigest}`, envelope, { method: "PUT" }))).status).toBe(201)
+    const quarantined = await handler(request(`/ac/${keyDigest}?quarantine=1`, { method: "DELETE" }))
+    expect(quarantined.status).toBe(200)
+    expect(await quarantined.json()).toEqual({ quarantined: true, deleted: true })
+    expect(actionCache.quarantined.has(keyDigest)).toBe(true)
+    expect((await handler(request(`/ac/${keyDigest}`))).status).toBe(404)
+    const republished = await handler(jsonRequest(`/ac/${keyDigest}`, envelope, { method: "PUT" }))
+    expect(republished.status).toBe(410)
+    expect(await republished.json()).toEqual({
+      code: "KEY_QUARANTINED",
+      error: "the key is quarantined; its publication was refused"
+    })
+    // A quarantine always fences the key, whether or not a row was there to delete.
+    const again = await handler(request(`/ac/${keyDigest}?quarantine=1`, { method: "DELETE" }))
+    expect(await again.json()).toEqual({ quarantined: true, deleted: false })
+  })
+
+  test("quarantines behind a deletion fence and refuses a malformed quarantine flag", async () => {
+    const actionCache = quarantiningActionCache()
+    const handler = makeHandler({ actionCache })
+    await handler(jsonRequest(`/ac/${keyDigest}`, envelope, { method: "PUT" }))
+    const wrongFence = await handler(
+      request(`/ac/${keyDigest}?quarantine=1&recordedRunId=run-2&recordedEventSeq=7`, { method: "DELETE" })
+    )
+    expect(await wrongFence.json()).toEqual({ quarantined: true, deleted: false })
+    expect(actionCache.entries.has(keyDigest)).toBe(true)
+    for (const flag of ["quarantine=0", "quarantine=true", "quarantine=", "quarantine=1&quarantine=1"]) {
+      const refused = await handler(request(`/ac/${keyDigest}?${flag}`, { method: "DELETE" }))
+      expect(refused.status).toBe(400)
+      expect(await refused.json()).toEqual({ error: "quarantine must be supplied once, as 1" })
+    }
+    const halfFence = await handler(request(`/ac/${keyDigest}?quarantine=1&recordedRunId=run-1`, { method: "DELETE" }))
+    expect(halfFence.status).toBe(400)
+    expect(actionCache.quarantined.size).toBe(1)
+  })
+
+  test("refuses a quarantine an action cache cannot make rather than deleting unfenced", async () => {
+    const actionCache = memoryActionCache()
+    const handler = makeHandler({ actionCache })
+    await handler(jsonRequest(`/ac/${keyDigest}`, envelope, { method: "PUT" }))
+    const refused = await handler(request(`/ac/${keyDigest}?quarantine=1`, { method: "DELETE" }))
+    expect(refused.status).toBe(501)
+    expect(await refused.json()).toEqual({
+      code: "QUARANTINE_UNSUPPORTED",
+      error: "this action cache cannot quarantine keys"
+    })
+    expect(actionCache.entries.has(keyDigest)).toBe(true)
+    expect(() => makeHandler({ actionCache: { ...actionCache, quarantine: "not a method" } })).toThrow(
+      "actionCache.quarantine must be a data method"
+    )
+  })
+
+  test("attributes an invalid quarantine outcome to the quarantine, never to a bare delete", async () => {
+    const actionCache = memoryActionCache()
+    const answering = (outcome) =>
+      makeHandler({ actionCache: { ...actionCache, delete: async () => outcome, quarantine: async () => outcome } })
+    const quarantined = await captureErrors(() =>
+      answering("yes")(request(`/ac/${keyDigest}?quarantine=1`, { method: "DELETE" }))
+    )
+    expect(quarantined.value.status).toBe(503)
+    expect(quarantined.lines.map((line) => String(line[0]))).toEqual([
+      "smithers build cache: request failed (name=Error code=AC_QUARANTINE_INVALID)"
+    ])
+    const deleted = await captureErrors(() => answering("yes")(request(`/ac/${keyDigest}`, { method: "DELETE" })))
+    expect(deleted.value.status).toBe(503)
+    expect(deleted.lines.map((line) => String(line[0]))).toEqual([
+      "smithers build cache: request failed (name=Error code=AC_DELETION_INVALID)"
+    ])
   })
 
   test("refuses a half or malformed fence rather than deleting unfenced", async () => {

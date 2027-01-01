@@ -294,7 +294,8 @@ rules, deploys the Worker with its nine bindings and its retention cron
 trigger, and attaches `build.smithers.sh` as its custom domain. Migration `0001_initial.sql` creates the action-cache table;
 `0002_bound_cache_rows.sql` bounds every insert and every update of the
 guarded columns; `0003_cobuild_leases.sql` creates the short-lived cobuild
-lease table and expiry index. Migration `0002_bound_cache_rows.sql` does not revalidate rows written before it, and the read
+lease table and expiry index; `0004_action_cache_quarantine.sql` creates the
+quarantine tombstones that fence a suspect key before its row is deleted. Migration `0002_bound_cache_rows.sql` does not revalidate rows written before it, and the read
 path's access-metadata update deliberately does not fire it. The production
 Worker does not expose a `workers.dev` URL.
 

@@ -2,8 +2,9 @@
  * The remote-cache HTTP protocol, with no storage and no listener in it.
  *
  *   GET    /ac/{keyDigest}            -> 200 stored entry JSON | 404
- *   PUT    /ac/{keyDigest}            -> 201 inserted | 200 already identical | 409 different
+ *   PUT    /ac/{keyDigest}            -> 201 inserted | 200 already identical | 409 different | 410 quarantined
  *   DELETE /ac/{keyDigest}            -> 200 deleted | 404, fenced by ?recordedRunId&recordedEventSeq
+ *   DELETE /ac/{keyDigest}?quarantine=1 -> 200 {"quarantined":true,"deleted":...}: tombstone, then delete
  *   GET    /cas/{digest}              -> 200 octet-stream | 404
  *   PUT    /cas/{digest}              -> 201 stored | 200 already present or repaired
  *   HEAD   /cas/{digest}              -> 200 | 404
@@ -821,6 +822,9 @@ const handleActionCache = async (request, keyDigest, url, actionCache, cobuildEn
     if (outcome === "inserted") return json(201, { keyDigest })
     if (outcome === "identical") return empty(200)
     if (outcome === "conflict") return empty(409)
+    if (outcome === "quarantined") {
+      return json(410, { code: "KEY_QUARANTINED", error: "the key is quarantined; its publication was refused" })
+    }
     // Only a fenced publication may be refused for its lease.
     if (outcome === "fenced" && fenced.fence !== null) return cobuildLeaseLost()
     throw new Error("action cache returned an invalid publication outcome")
@@ -829,6 +833,13 @@ const handleActionCache = async (request, keyDigest, url, actionCache, cobuildEn
     await discardBody(request.body)
     const runIds = url.searchParams.getAll("recordedRunId")
     const eventSeqs = url.searchParams.getAll("recordedEventSeq")
+    const quarantines = url.searchParams.getAll("quarantine")
+    if (quarantines.length > 1 || (quarantines.length === 1 && quarantines[0] !== "1")) {
+      return json(400, { error: "quarantine must be supplied once, as 1" })
+    }
+    if (quarantines.length === 1 && actionCache.quarantine === undefined) {
+      return json(501, { code: "QUARANTINE_UNSUPPORTED", error: "this action cache cannot quarantine keys" })
+    }
     if (runIds.length > 1 || eventSeqs.length > 1) {
       return json(400, { error: "deletion fence parameters must not be repeated" })
     }
@@ -855,8 +866,20 @@ const handleActionCache = async (request, keyDigest, url, actionCache, cobuildEn
       }
       fence = { runId, eventSeq: seq }
     }
-    const deleted = await actionCache.delete(keyDigest, fence)
-    if (typeof deleted !== "boolean") throw new Error("action cache returned an invalid deletion outcome")
+    const quarantine = quarantines.length === 1 ? actionCache.quarantine : undefined
+    const deleted = quarantine === undefined
+      ? await actionCache.delete(keyDigest, fence)
+      : await quarantine(keyDigest, fence)
+    if (typeof deleted !== "boolean") {
+      // Attributed to the operation that answered: a quarantine is never reported as a bare delete.
+      throw quarantine === undefined
+        ? Object.assign(new Error("action cache returned an invalid deletion outcome"), { code: "AC_DELETION_INVALID" })
+        : Object.assign(new Error("action cache returned an invalid quarantine outcome"), {
+          code: "AC_QUARANTINE_INVALID"
+        })
+    }
+    // A quarantine always fenced the key, whether or not a row was there to delete.
+    if (quarantine !== undefined) return json(200, { quarantined: true, deleted })
     return empty(deleted ? 200 : 404)
   }
   await discardBody(request.body)
@@ -1161,6 +1184,24 @@ const serviceMethod = (service, name, what) => {
   throw new TypeError(`${what}.${name} must be a method`)
 }
 
+/**
+ * An optional service method, or undefined when neither the service nor its
+ * prototypes define `name`. A defined member is held to {@link serviceMethod}.
+ */
+const optionalServiceMethod = (service, name, what) => {
+  try {
+    return serviceMethod(service, name, what)
+  } catch (cause) {
+    if (cause instanceof TypeError && cause.message === `${what}.${name} must be a method`) return undefined
+    throw cause
+  }
+}
+
+const optionalQuarantine = (action) => {
+  const quarantine = optionalServiceMethod(action, "quarantine", "actionCache")
+  return quarantine === undefined ? {} : { quarantine }
+}
+
 const normalizeDependencies = (value) => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("protocol dependencies must be a plain object")
@@ -1244,7 +1285,8 @@ const normalizeDependencies = (value) => {
     actionCache: Object.freeze({
       get: serviceMethod(action, "get", "actionCache"),
       put: serviceMethod(action, "put", "actionCache"),
-      delete: serviceMethod(action, "delete", "actionCache")
+      delete: serviceMethod(action, "delete", "actionCache"),
+      ...optionalQuarantine(action)
     }),
     cobuildStore: configuredCobuild === undefined
       ? null

@@ -235,6 +235,28 @@ server's authorization or GitHub's secret storage configuration. Generated
 workflow output belongs to the integration owner; this fix does not enable a
 publisher or edit a deployed environment.
 
+## Quarantining a suspect key
+
+A false hit, a content mismatch or a poisoned entry makes a key suspect.
+Deleting its row alone leaves two holes: a read already in flight can still
+answer with it, and a delayed writer that ran against the poisoned state can
+publish it again after the delete. `DELETE /ac/{key}?quarantine=1` closes
+both. The service writes a durable tombstone for the key first; from then on
+`GET` answers `404` and `PUT` answers `410` (`KEY_QUARANTINED`). Only then
+does it delete the row, conditionally when the request carries
+`recordedRunId` and `recordedEventSeq`. The answer is
+`200 {"quarantined":true,"deleted":...}` whether or not a row matched. Like
+every `DELETE`, it needs the write credential. Tombstones are never swept, so
+a quarantined key stays a miss; the fix that follows changes the key. The
+self-hosted Postgres service (`terraform/modules/cache`, schema version 3 and
+later) answers the same way: its tombstone and delete share one transaction
+under the key's publication lock.
+
+A publish namespace prefixes the key, so a tombstone fences only its own
+trust partition. On the client, `CacheQuarantine.fence` applies the same rule
+to every tier (local, peer and remote) before any of them is read, and a
+generation tombstone fences every key a partition reads under that generation.
+
 ## Operational step, and deployment ordering
 
 Provision the split credentials in this order for any deployment that still

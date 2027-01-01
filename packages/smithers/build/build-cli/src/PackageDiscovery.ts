@@ -20,6 +20,7 @@ import * as SafeFs from "@smthrs/targets/SafeFs"
 import * as Fs from "node:fs/promises"
 import * as NodePath from "node:path"
 import { factoryFileBeside } from "./FactoryLoader.ts"
+import { contains } from "./internal/Path.ts"
 import { byCodeUnit, posix } from "./internal/Text.ts"
 import { workspaceFileNames, workspaceFiles } from "./internal/WorkspaceFiles.ts"
 import { PackageError } from "./PackageError.ts"
@@ -71,6 +72,14 @@ export interface Discovery {
   readonly pruned: ReadonlyArray<string>
   /** How many directories the walk listed. */
   readonly directories: number
+  /**
+   * `true` when the repository's own declarations were ignored: the tree was
+   * never walked, and no `PACKAGE.ts`, `PACKAGE.vibe`, workspace file or
+   * `.smithers/` module of the checkout is discovered, digested or loaded.
+   * Only the file `--workspace-file` names, outside the checkout, declares the
+   * workspace. Absent on an ordinary discovery.
+   */
+  readonly ignoreRepoDeclarations?: true | undefined
 }
 
 /**
@@ -381,6 +390,10 @@ export interface Boundaries {
  * @since 1.0.0
  */
 export const discoverAt = (checkout: Discovery, files: ReadonlyArray<string>, options: Boundaries = {}): Discovery => {
+  // The base revision's declarations are repository-authored too: none is read.
+  if (checkout.ignoreRepoDeclarations === true) {
+    return ignoringRepository(checkout.root, checkout.workspaceFile, options)
+  }
   const held = new Set(files)
   const given = NodePath.isAbsolute(checkout.workspaceFile)
   if (!given && workspaceFiles.find((candidate) => held.has(candidate)) !== checkout.workspaceFile) {
@@ -459,8 +472,49 @@ const admitDeclaration = async (root: string, relative: string): Promise<boolean
 }
 
 /**
+ * The discovery of a checkout whose own declarations are ignored: only the
+ * trusted workspace file outside it, no package files, no factory, and no
+ * child repository, whose declarations a child run would load from the
+ * checkout.
+ */
+const ignoringRepository = (root: string, workspaceFile: string, options: Boundaries): Discovery => {
+  if (!NodePath.isAbsolute(workspaceFile) || contains(root, workspaceFile)) {
+    throw new PackageError(
+      "workspace_root_invalid",
+      "ignoring repository declarations needs --workspace-file naming a declaration outside the checkout",
+      { path: workspaceFile }
+    )
+  }
+  const repositories = Object.keys(options.repositories ?? {}).sort(byCodeUnit)
+  if (repositories.length > 0) {
+    throw new PackageError(
+      "local_repository_invalid",
+      `a workspace that ignores repository declarations cannot enter child repositories: ${repositories.join(", ")}`,
+      { path: workspaceFile }
+    )
+  }
+  return {
+    root,
+    workspaceFile,
+    factoryFile: undefined,
+    packageFiles: [],
+    cacheDirectory: posix(options.cacheDirectory ?? ".flows"),
+    repositories: [],
+    pruned: [],
+    directories: 0,
+    ignoreRepoDeclarations: true
+  }
+}
+
+/**
  * Discovers the workspace's declaration files without evaluating any of
  * them.
+ *
+ * With `ignoreRepoDeclarations`, the tree is never walked: the checkout is
+ * untrusted, so none of its `PACKAGE.ts`, `PACKAGE.vibe`, workspace files or
+ * `.smithers/` modules is discovered. `workspaceFile` must then name a
+ * declaration outside the checkout, and the workspace may declare no child
+ * repositories.
  *
  * @category discovery
  * @since 0.1.0
@@ -480,9 +534,24 @@ export const discover = async (
      * files are then neither looked for nor read, and no factory is declared.
      */
     readonly workspaceFile?: string | undefined
+    /**
+     * Ignore every declaration the repository itself holds (`--ignore-repo-declarations`).
+     * Synthesized and untrusted runs set it; it needs `workspaceFile` outside the checkout.
+     */
+    readonly ignoreRepoDeclarations?: boolean | undefined
   } = {}
 ): Promise<Discovery> => {
   const canonical = await SafeFs.canonicalRoot(root)
+  if (options.ignoreRepoDeclarations === true) {
+    if (options.workspaceFile === undefined) {
+      throw new PackageError(
+        "workspace_root_invalid",
+        "ignoring repository declarations needs --workspace-file naming a declaration outside the checkout",
+        { path: "." }
+      )
+    }
+    return ignoringRepository(canonical, await workspaceFileAt(options.workspaceFile), options)
+  }
   const cacheDirectory = posix(options.cacheDirectory ?? ".flows")
   const repositories = Object.entries(options.repositories ?? {})
     .map(([name, repository]) => ({ name, path: repository.path }))

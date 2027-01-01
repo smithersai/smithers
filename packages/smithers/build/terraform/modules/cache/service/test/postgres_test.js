@@ -28,10 +28,11 @@ const databaseUrl = process.env.SMITHERS_CACHE_TEST_DATABASE_URL ?? ""
 
 const initialMigration = await Bun.file(new URL("../../migrations/0001_initial.sql", import.meta.url)).text()
 const cobuildMigration = await Bun.file(new URL("../../migrations/0002_cobuild_leases.sql", import.meta.url)).text()
+const quarantineMigration = await Bun.file(new URL("../../migrations/0003_quarantine.sql", import.meta.url)).text()
 
 const reset = `
   DROP VIEW IF EXISTS smithers_build_unreferenced_artifact CASCADE;
-  DROP TABLE IF EXISTS smithers_build_cobuild_lease, smithers_build_cache_entry_artifact, smithers_build_cache_entry, smithers_build_artifact, smithers_build_cache_schema CASCADE;
+  DROP TABLE IF EXISTS smithers_build_cache_quarantine, smithers_build_cobuild_lease, smithers_build_cache_entry_artifact, smithers_build_cache_entry, smithers_build_artifact, smithers_build_cache_schema CASCADE;
   DROP FUNCTION IF EXISTS smithers_build_release_entries(timestamptz, integer);
   DROP FUNCTION IF EXISTS smithers_build_release_artifacts(timestamptz, integer);
   DROP FUNCTION IF EXISTS smithers_build_release_cobuild_leases(timestamptz, integer);
@@ -62,6 +63,7 @@ describe.skipIf(databaseUrl.length === 0)("storage on a real Postgres", () => {
       await connection.unsafe(reset)
       await connection.unsafe(initialMigration)
       await connection.unsafe(cobuildMigration)
+      await connection.unsafe(quarantineMigration)
     } finally {
       connection.release()
     }
@@ -73,6 +75,7 @@ describe.skipIf(databaseUrl.length === 0)("storage on a real Postgres", () => {
   })
 
   const clear = async () => {
+    await sql`DELETE FROM smithers_build_cache_quarantine`
     await sql`DELETE FROM smithers_build_cobuild_lease`
     await sql`DELETE FROM smithers_build_cache_entry_artifact`
     await sql`DELETE FROM smithers_build_cache_entry`
@@ -682,5 +685,18 @@ describe.skipIf(databaseUrl.length === 0)("storage on a real Postgres", () => {
       expect(await queued).toBe("fenced")
       expect(await stored()).toEqual([["queued", `{"a":1}`]])
     })
+  })
+
+  test("quarantines a key before deleting it, so reads miss and a delayed writer is refused", async () => {
+    await clear()
+    expect(await storage.actionCache.put("suspect", publicationOf(`{"a":1}`, []))).toBe("inserted")
+    expect(await storage.actionCache.quarantine("suspect", null)).toBe(true)
+    expect(await storage.actionCache.get("suspect")).toBeNull()
+    expect(await storage.actionCache.put("suspect", publicationOf(`{"a":1}`, []))).toBe("quarantined")
+    expect(await storage.actionCache.quarantine("suspect", null)).toBe(false)
+    expect((await sql`SELECT key_digest FROM smithers_build_cache_quarantine`).map((row) => row.key_digest)).toEqual([
+      "suspect"
+    ])
+    expect(await storage.health()).toBe(true)
   })
 })

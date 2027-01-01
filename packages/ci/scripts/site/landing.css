@@ -1,0 +1,112 @@
+/* The rebuilt homepage (design §3). Status always pairs a shape with text. */
+.home .site-nav { gap: clamp(12px, 2vw, 22px) }
+.home .site-nav a:last-child { color: var(--accent) }
+.hero .intro { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(28px, 5vw, 64px);
+  align-items: center; padding: clamp(40px, 6vh, 76px) var(--gutter) clamp(40px, 5vw, 64px) }
+.hero .intro .pitch { padding: 0; text-align: left }
+.hero .intro h1 { margin: 0 0 18px; font-size: clamp(40px, 5.2vw, 66px); line-height: 1.04; letter-spacing: -.05em; text-wrap: balance }
+.hero .intro .lead { margin: 0; max-width: 34em; text-wrap: pretty }
+.hero .lead code, .band code { font: .88em var(--mono) }
+.eyebrow, .tag { margin: 0 0 14px; font: 550 12px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent) }
+.tag { color: var(--muted); text-transform: none; letter-spacing: 0 }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px }
+.shape { display: inline-block; width: 1.3em; font-family: var(--mono); font-weight: 700; text-align: center; flex: none }
+.shape.unsafe { color: var(--run) }
+.shape.safe, .shape.pass { color: var(--green) }
+.shape.unrun { color: var(--ink) }
+.shape.failed, .shape.blocked { color: var(--bad) }
+.shape.github, .shape.locked { color: var(--lead) }
+.chain { margin: 0; min-width: 0; padding: 20px; background: var(--wash); border: 1px solid var(--line); border-radius: var(--r-3) }
+.chain .positions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 }
+.chain .position { padding: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-1); min-width: 0 }
+.chain .position.unsafe { box-shadow: inset 0 3px var(--run) }
+.chain .position.safe { box-shadow: inset 0 3px var(--green) }
+.chain dt { display: flex; font: 600 13px/1.3 var(--sans) }
+.chain dd { margin: 8px 0 0 }
+.chain dd code { display: block; font: 600 14px/1.3 var(--mono) }
+.chain dd small, .revisions small { display: block; color: var(--lead); font-size: 12px; line-height: 1.35 }
+.revisions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; list-style: none; margin: 18px 0 0; padding: 0; counter-reset: none }
+.revisions li { position: relative; padding: 10px 6px; text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-1); min-width: 0 }
+.revisions li.unrun { border-style: dashed; border-color: var(--muted) }
+.revisions code { display: block; font: 12px/1.3 var(--mono) }
+.revisions li + li::before { content: "→"; position: absolute; left: -9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 11px }
+.leapfrog { margin: 12px 0 0; font: 13px/1.4 var(--mono); color: var(--run) }
+.chain figcaption { margin-top: 14px; color: var(--muted); font-size: 13px }
+.band { border-top: 1px solid var(--line); padding: clamp(40px, 4.5vw, 68px) var(--gutter) }
+.band h2 { margin-bottom: 14px }
+.band > a, .band div > a:last-child:not(.action) { display: inline-flex; align-items: center; min-height: var(--target); margin-top: 8px;
+  font-size: 14px; font-weight: 580; color: var(--accent); text-underline-offset: 5px }
+.band a:not(.action):hover { text-decoration: underline }
+.attach { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 32px; align-items: center }
+.attach .manual-start { justify-items: start; margin: 0 }
+.attach .dock { margin: 0; justify-self: start }
+.attach .local-actions { justify-content: start }
+.release-note, .prerequisites { margin-top: 12px; color: var(--lead); font-size: 14px; max-width: 60ch }
+.prerequisites strong { color: var(--ink); font-weight: 600 }
+.band-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px }
+.scenario-picker { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 8px 0 24px; padding: 0 }
+.scenario-picker legend { padding: 0; margin-bottom: 10px; color: var(--lead); font-size: 14px; float: left; width: 100% }
+.scenario-picker .option span { display: inline-flex; align-items: center; min-height: var(--target); padding: 0 16px;
+  border: 1px solid var(--rule); border-radius: var(--r-full); background: var(--surface); font-weight: 560; font-size: 14px }
+.scenario-picker :checked + span { background: var(--ink); color: var(--paper); border-color: var(--ink) }
+.scenario-picker .option:hover span { border-color: var(--muted) }
+.scenario { max-width: 760px }
+.scenario h3 { margin: 0; font-size: 18px; letter-spacing: -.02em }
+.scenario .count { color: var(--muted); font-family: var(--mono); font-weight: 500 }
+.scenario .summary, .scenario .note { margin-top: 6px; color: var(--lead) }
+.scenario .note { font-size: 14px; margin-top: 14px }
+.steps { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px }
+.steps li { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr); gap: 4px 16px; padding: 12px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-1) }
+.steps li.unrun { border-style: dashed; border-color: var(--muted) }
+.steps strong { display: flex; font-size: 14px; font-weight: 620 }
+.steps span:not(.shape) { color: var(--lead); font-size: 15px }
+@supports selector(:has(a)) {
+  .scenarios .scenario { display: none }
+  .walkthrough:has([value="leapfrog"]:checked) [data-scenario="leapfrog"],
+  .walkthrough:has([value="guard"]:checked) [data-scenario="guard"],
+  .walkthrough:has([value="queue"]:checked) [data-scenario="queue"],
+  .walkthrough:has([value="cache"]:checked) [data-scenario="cache"] { display: block }
+}
+.scenario + .scenario { margin-top: 28px }
+@supports selector(:has(a)) { .scenario + .scenario { margin-top: 0 } }
+.three { list-style: none; padding: 0; margin: 20px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px }
+.three li, .cards article { padding: 18px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--surface) }
+.three h3, .cards h3 { display: flex; margin: 0 0 8px; font-size: 17px; letter-spacing: -.02em }
+.three p, .cards p { color: var(--lead); font-size: 15px }
+.primitive { margin-top: 20px; color: var(--lead); max-width: 70ch }
+.primitive strong { color: var(--ink); font-family: var(--mono); font-size: 14px; font-weight: 600 }
+.primitive a { color: var(--accent); font-weight: 580 }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 20px }
+.compare table { margin-top: 12px; font-variant-numeric: normal }
+.compare :is(th, td) { text-align: left; padding: 12px 16px 12px 0; vertical-align: top; font-weight: 400 }
+.compare td:last-child { color: var(--ink); font-weight: 560 }
+.compare tbody th { color: var(--lead); font-size: 14px }
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(28px, 5vw, 64px) }
+.knobs { margin: 0; display: grid; gap: 14px }
+.knobs dt { font-weight: 620 }
+.knobs dt code { margin-left: 6px; color: var(--accent) }
+.knobs dd { margin: 4px 0 0; color: var(--lead); font-size: 15px }
+#agent-view .agent-logos { margin-top: 4px }
+@media (max-width: 1023px) {
+  .hero .intro, .attach { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 900px) {
+  .home .site-nav .secondary:not([href="#walkthrough"]) { display: none }
+  .three, .cards, .controls { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 600px) {
+  .home .site-nav .secondary { display: none }
+  .hero .intro h1 { font-size: min(11vw, 44px) }
+  .chain { padding: 12px }
+  .chain .positions { grid-template-columns: minmax(0, 1fr) }
+  .revisions { grid-template-columns: minmax(0, 1fr) }
+  .revisions li { display: flex; gap: 8px; align-items: baseline; text-align: left }
+  .revisions li + li::before { content: none }
+  .steps li { grid-template-columns: minmax(0, 1fr) }
+  .compare thead { display: none }
+  .compare tr { display: grid; padding: 10px 0; border-bottom: 1px solid var(--line) }
+  .compare :is(th, td) { border: 0; padding: 2px 0 }
+  .compare td::before { content: attr(data-label) " · "; color: var(--muted); font-weight: 400 }
+}
+.home .prerequisites a, .home .release-note a { color: var(--accent); text-decoration: underline }

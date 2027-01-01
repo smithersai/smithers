@@ -11,6 +11,7 @@ const suites = [
   "packages/ci/scripts/playground.browser.mjs",
   "packages/ci/scripts/cloud-offer.test.mjs",
   "apps/ci-site/inquiries.test.mjs",
+  "apps/ci-site/content.eval.mjs",
   "apps/ci-site/funnel.eval.mjs",
   "apps/ci-site/resend.eval.mjs",
   "apps/ci-site/status.eval.mjs",

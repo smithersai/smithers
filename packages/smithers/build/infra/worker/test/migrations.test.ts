@@ -30,6 +30,7 @@ describe("hosted cache migrations", () => {
     database.exec(await migration("0001_initial.sql"))
     database.exec(await migration("0002_bound_cache_rows.sql"))
     database.exec(await migration("0003_cobuild_leases.sql"))
+    database.exec(await migration("0004_action_cache_quarantine.sql"))
   })
 
   afterEach(() => {

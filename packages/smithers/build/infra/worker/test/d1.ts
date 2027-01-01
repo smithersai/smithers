@@ -67,6 +67,7 @@ export const makeTestDatabase = async (options: TestDatabaseOptions = {}): Promi
   sqlite.exec(await migration("0001_initial.sql"))
   sqlite.exec(await migration("0002_bound_cache_rows.sql"))
   sqlite.exec(await migration("0003_cobuild_leases.sql"))
+  sqlite.exec(await migration("0004_action_cache_quarantine.sql"))
   const database = {
     prepare: (query: string) => statementFor(sqlite, query, [], options.beforeQuery),
     batch: () => unsupported("batch"),

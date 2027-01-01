@@ -35,7 +35,7 @@ const environment = {
   SMITHERS_CACHE_WRITE_TOKEN: "a-write-token-with-production-entropy"
 }
 
-const runtime = ({ schemaVersion = 2 } = {}) => {
+const runtime = ({ schemaVersion = 3 } = {}) => {
   const process = new EventEmitter()
   process.exitCode = undefined
   const calls = { close: 0, stop: 0, serve: 0, options: null, logs: [] }

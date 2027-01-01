@@ -111,3 +111,14 @@ export { comparisonWorkflow } from "./live/Compare.vibe"
 export * as Predictive from "./predictive/index.ts"
 
 export { hostedFiles, hostedJobs, hostedWorkflow } from "./live/Hosted.ts"
+
+/**
+ * The factory: `Factory.open({ kind: "local", cwd })` follows a repository from private state, and
+ * `Factory.connect(backend)` is the typed client over any transport. Every method decodes its input and output with
+ * the wire contract's semantic decoder.
+ *
+ * @category factory
+ * @since 1.0.0
+ */
+export { FactoryError } from "./api/Client.ts"
+export { Factory } from "./api/Factory.ts"

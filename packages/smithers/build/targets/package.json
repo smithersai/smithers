@@ -42,6 +42,7 @@
     "./AgentTarget": "./src/AgentTarget.ts",
     "./Scheduler": "./src/Scheduler.ts",
     "./Execution": "./src/Execution.ts",
+    "./ExecutionEvidence": "./src/ExecutionEvidence.ts",
     "./Analysis": "./src/Analysis.ts",
     "./Anvil": "./src/Anvil.ts",
     "./Attr": "./src/Attr.ts",
@@ -203,6 +204,16 @@
         "require": {
           "types": "./dist/cjs/Execution.d.ts",
           "default": "./dist/cjs/Execution.js"
+        }
+      },
+      "./ExecutionEvidence": {
+        "import": {
+          "types": "./dist/esm/ExecutionEvidence.d.ts",
+          "default": "./dist/esm/ExecutionEvidence.js"
+        },
+        "require": {
+          "types": "./dist/cjs/ExecutionEvidence.d.ts",
+          "default": "./dist/cjs/ExecutionEvidence.js"
         }
       },
       "./Analysis": {

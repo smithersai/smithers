@@ -3,6 +3,8 @@ title: "Configure your CI as code"
 description: "Define checks in WORKSPACE.ts and PACKAGE.ts and run them locally and in CI."
 ---
 
+> **Current release:** this page covers checked-in `PACKAGE.ts` configuration. The Smithers CI factory derives its build graph privately and needs no checked-in files; see [two heads](concepts/heads.md).
+
 Smithers uses TypeScript for its configuration files. Define each check once and run it on your laptop, through a coding agent or in CI. To try your existing workflow first, [inspect the jobs Smithers can replay](about/repositories.md).
 
 {{ci-as-code}}

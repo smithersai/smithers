@@ -73,7 +73,7 @@ export async function renderView(name, view) {
 }
 
 export function illustrations(html, earlyPercent) {
-  return html.replace(/{{(mark|copy|classifier|affected|early|circuit|fail-fast|agents|cloud-arch|ci-as-code|agent-run|cloud-reuse)}}/g, (_, name) =>
+  return html.replace(/{{(mark|copy|classifier|affected|early|circuit|agents|cloud-arch|ci-as-code|cloud-reuse)}}/g, (_, name) =>
     name === "mark"
       ? asset("symbol.svg").replace("<svg ", '<svg class="product-symbol" aria-hidden="true" ')
       : asset(name + ".svg").replaceAll("{{elapsed}}", String(earlyPercent)))
@@ -85,7 +85,7 @@ const base = ["tokens", "style.css", "logo.css", "controls.css", "fonts"]
 const product = [...base, "brand.css"]
 const guide = [...base, "guide.css", "diagrams.css"]
 export const layers = {
-  home: [...product, "home.css", "diagrams.css"],
+  home: [...product, "home.css", "landing.css", "diagrams.css"],
   forms: [...product, "forms.css"],
   guide,
   charts: [...guide, "charts.css", "instrument.css"]

@@ -297,7 +297,12 @@ describe("D1 action cache", () => {
       makeActionCache(
         {
           prepare: (query: string) => ({
-            bind: () => ({ first: async () => (query.startsWith("INSERT") ? null : { result_json: result }) })
+            bind: () => ({
+              first: async () =>
+                query.startsWith("INSERT") || query.startsWith("SELECT key_digest FROM smithers_build_cache_quarantine")
+                  ? null
+                  : { result_json: result }
+            })
           })
         } as unknown as D1Database
       )
