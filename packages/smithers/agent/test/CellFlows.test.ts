@@ -572,6 +572,29 @@ ctx.done("done")`]
     expect(filesystem.contents.get("/repo/f.txt")).toBe("ONE\ntwo")
   })
 
+  it("answers a no-op edit with its reason and malformed input with the schema reminder", async () => {
+    const original = "one\r\ntwo\r\n"
+    const filesystem = files({ "/repo/f.txt": original })
+    const outcome = await drive(collect({
+      flows: [StandardFlows.filesystem(filesystem.services)],
+      cells: [`const path = "/repo/f.txt"
+await ctx.call("read", { path })
+await ctx.call("edit", { path, oldString: "one", newString: "one" })
+await ctx.call("edit", { path, startLine: 2, endLine: 2, newString: "two" })
+await ctx.call("edit", { path, oldString: "one" })
+ctx.done("done")`]
+    }))
+    expect(outcome._tag).toBe("completed")
+    const edits = firstFrameSettledCalls(eventsOf(outcome)).filter((event) => event.flowName === "edit")
+    expect(edits.map((event) => event.result.outcome)).toEqual(["failure", "failure", "failure"])
+    for (const event of edits.slice(0, 2)) {
+      expect(event.result.message).toContain("Flow edit failed: No change. newString must differ")
+      expect(event.result.message).not.toContain("ctx.flows")
+    }
+    expect(edits[2]?.result.message).toContain("Flow edit rejected its input")
+    expect(filesystem.contents.get("/repo/f.txt")).toBe(original)
+  })
+
   it("re-reads a file a write changed inside one cell instead of replaying the sealed read", async () => {
     // A sealed call is content-addressed, and `read` is sealed: the same path
     // asked twice is one boundary. But "the same path against the tree as it

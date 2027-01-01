@@ -270,11 +270,6 @@ export const filesystem = (
       FlowBinding.make({
         flow: {
           ...declared(Edit.flow),
-          input: Edit.Input.check(
-            Schema.makeFilter(({ oldString, expect, newString }) =>
-              (oldString ?? expect) !== newString || "No change. newString must differ from oldString or expect."
-            )
-          ),
           description:
             "{path, oldString, newString, replaceAll?} replaces exact, unique text. Or use {path, startLine, endLine, newString, expect?}. expect is one string matching the whole lines. The hunk includes surrounding lines."
         },

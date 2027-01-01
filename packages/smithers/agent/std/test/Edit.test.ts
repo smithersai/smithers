@@ -302,6 +302,55 @@ describe("Edit anchoring", () => {
     expect(content).toBe(file)
   })
 
+  it.each(
+    [
+      ["one\ntwo\n", { oldString: "two", newString: "two" }],
+      ["two\ntwo\n", { oldString: "two", newString: "two", replaceAll: true }],
+      ["one\ntwo\n", { oldString: "absent", newString: "absent" }],
+      ["one\ntwo\n", { startLine: 2, endLine: 2, expect: "two", newString: "two" }],
+      ["one\ntwo\n", { startLine: 2, endLine: 2, newString: "two" }],
+      ["one\r\ntwo\r\n", { startLine: 2, endLine: 2, newString: "two" }],
+      ["one\r\ntwo\r\n", { startLine: 2, endLine: 2, expect: "two\r", newString: "two" }]
+    ] as const
+  )("refuses an edit of %j that changes nothing before writing: %j", async (file, edit) => {
+    let writes = 0
+    const host = Layer.succeed(FileSystem.FileSystem)(FileSystem.makeNoop({
+      realPath: (path) => Effect.succeed(path),
+      makeDirectory: () => Effect.void,
+      rename: () => Effect.void,
+      remove: () => Effect.void,
+      chmod: () => Effect.void,
+      stat: () => Effect.succeed(fileInfo({ mode: 0o100644 })),
+      readFile: () => Effect.succeed(new TextEncoder().encode(file)),
+      readFileString: () => Effect.succeed(file),
+      writeFileString: () =>
+        Effect.sync(() => {
+          writes++
+        })
+    }))
+    const exit = await execute(Effect.provide(Effect.exit(Edit.run({ path: "/f", ...edit })), host))
+    const failure = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
+    expect(failure).toMatchObject({ code: "invalid_input", path: "/f" })
+    expect(failure?.message).toContain("newString must differ")
+    expect(writes).toBe(0)
+  })
+
+  it.each(
+    [
+      { oldString: "value = 1\nother = 2", newString: "x" },
+      { startLine: 1, endLine: 1, expect: "value = 1", newString: "x" },
+      { startLine: 1, endLine: 2, expect: "value = 1", newString: "x" }
+    ] as const
+  )("points a mismatch at a literal instead of a line range: %j", async (edit) => {
+    const file = "value = 1  \nother = 2\n"
+    const { content, failure } = await refusal({ "/f": file }, { path: "/f", ...edit })
+    expect(failure?.code).toBe("no_match")
+    expect(failure?.message).toContain("Retry without line numbers")
+    expect(failure?.message).toContain("shortest unique literal")
+    expect(failure?.message).not.toContain("startLine/endLine")
+    expect(content).toBe(file)
+  })
+
   it("refuses a line range outside the file", async () => {
     const { failure } = await refusal(
       { "/h.py": "one\n" },

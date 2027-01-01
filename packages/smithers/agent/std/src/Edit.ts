@@ -176,6 +176,17 @@ export const presentation = {
 const invalid = (path: string, message: string): StdError.StdError =>
   new StdError.StdError({ code: "invalid_input", message, path })
 
+/** Refuses an edit that would leave the file exactly as it is. */
+const noChange = (path: string): StdError.StdError =>
+  invalid(
+    path,
+    "No change. newString must differ from the text it replaces. Set newString to the intended text, or skip this edit if the file already holds it."
+  )
+
+/** Steers a mismatch to a literal, because a guessed line range can replace unrelated code. */
+const literalRetry =
+  "Retry without line numbers: set oldString to the shortest unique literal copied from the current text, and newString to something different."
+
 /** The failure text for an anchor that is not in the file, with the file's own bytes. */
 const miss = (path: string, content: string, needle: string, subject: string): StdError.StdError => {
   const region = Match.nearest(content, needle)
@@ -183,7 +194,7 @@ const miss = (path: string, content: string, needle: string, subject: string): S
     code: "no_match",
     message: region === undefined
       ? `${subject} does not occur in ${path}, and no line of it occurs there either — this is the wrong file, or the region is not what you remember. Read it and anchor on what it actually holds.`
-      : `${subject} does not occur in ${path}. Lines ${region.startLine}-${region.endLine} actually hold this, raw:\n${region.text}\n\nCopy the lines you meant from that text, or anchor by startLine/endLine instead.`,
+      : `${subject} does not occur in ${path}. Lines ${region.startLine}-${region.endLine} actually hold this, raw:\n${region.text}\n\n${literalRetry}`,
     path
   })
 }
@@ -193,8 +204,8 @@ const miss = (path: string, content: string, needle: string, subject: string): S
 const guardHint = (content: string, expected: string, rangeLines: number): string => {
   const count = Match.lineAt(expected, expected.length)
   const review = count === rangeLines
-    ? "Check the current lines before retrying."
-    : `Line counts differ (expect ${count}, range ${rangeLines}).`
+    ? literalRetry
+    : `Line counts differ (expect ${count}, range ${rangeLines}). ${literalRetry}`
   if (expected.trim() === "") return review
   const lines = "\n" + content + (content.endsWith("\n") ? "" : "\n")
   const block = "\n" + expected + "\n"
@@ -293,6 +304,7 @@ export const run = Effect.fn("Edit.run")(function*(
       invalid(input.path, "For startLine/endLine, omit replaceAll even when false. Check the range with expect.")
     )
   }
+  if ((input.oldString ?? input.expect) === input.newString) return yield* Effect.fail(noChange(input.path))
   const edited = yield* Effect.scoped(Effect.gen(function*() {
     const mutation = yield* FileMutation.acquire(fileSystem, [input.path])
     const bytes = yield* mutation.read(input.path, FsFailure.reading(input.path, `File not found: ${input.path}`))
@@ -355,6 +367,8 @@ export const run = Effect.fn("Edit.run")(function*(
       if (span.carriageReturns) replacement = withCarriageReturns(input.newString)
       replaced = content.slice(0, start) + replacement + content.slice(span.end)
     }
+    // A line range without expect shows that it changes nothing only here, after CRLF is restored.
+    if (replaced === content) return yield* Effect.fail(noChange(input.path))
     const written = byteOrderMark(bytes) + replaced
     const writeFailure = (error: PlatformError.PlatformError): StdError.StdError =>
       error.reason.method === "chmod"
