@@ -253,6 +253,72 @@ it("reads a worker's torn first write as a missing file and a partly copied seed
   expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
 })
 
+it("keeps the conversation's evidence when a worker's first request was cut short after its header", () => {
+  const chat = Session.create(cwd)
+  const worker = Session.create(cwd, "worker")
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({
+    type: "shell",
+    at: 2,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const tab = { id: "fix", depth: 0, title: "Fix", prompt: "fix add", seat: "local", file: worker.file, startedAt: 1 }
+  const read = (
+    state: {
+      status: "queued" | "requested" | "running" | "cancelled" | "done" | "failed"
+      launchedAt?: number
+      continuedFrom?: number
+    }
+  ) => {
+    chat.append({ type: "tab", tab: { ...tab, ...state } })
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  // The worker has no file yet.
+  const evidence = read({ status: "queued" })
+  expect(evidence.turns).not.toHaveLength(0)
+  const withoutHistory = { ...evidence, workersWithoutHistory: 1 }
+
+  worker.append({ type: "user", at: 3, text: "fix add" })
+  const saved = readFileSync(worker.file, "utf8")
+  const header = saved.slice(0, saved.indexOf("\n") + 1)
+  // The second cut loses only the request's closing brace and newline.
+  for (const torn of [`${header}{`, saved.slice(0, -2)]) {
+    writeFileSync(worker.file, torn)
+    expect(Session.load(worker.file)).toHaveLength(1)
+    for (const status of ["queued", "requested", "cancelled"] as const) {
+      expect(read({ status })).toEqual(evidence)
+      expect(read({ status, launchedAt: 2 })).toEqual(withoutHistory)
+      expect(read({ status, continuedFrom: 2 })).toEqual(withoutHistory)
+    }
+    expect(read({ status: "running", launchedAt: 2 })).toEqual(withoutHistory)
+    expect(read({ status: "done", launchedAt: 2 })).toEqual(withoutHistory)
+    expect(read({ status: "failed" })).toEqual(withoutHistory)
+    expect(readFileSync(worker.file, "utf8")).toBe(torn)
+  }
+
+  // A foreign or invalid header, a finished unreadable request and a lone header are still damage.
+  const torn = saved.slice(0, -2)
+  for (const state of [{ status: "queued" }, { status: "running", launchedAt: 2 }] as const) {
+    chat.append({ type: "tab", tab: { ...tab, ...state } })
+    for (
+      const data of [
+        torn.replace(cwd, root),
+        torn.replace("\"version\":1", "\"version\":2"),
+        `${torn}\n`,
+        header,
+        header.trimEnd()
+      ]
+    ) {
+      writeFileSync(worker.file, data)
+      expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+      expect(readFileSync(worker.file, "utf8")).toBe(data)
+    }
+  }
+})
+
 it("counts a finished worker whose file lost its own receipt, even after an earlier completed run", () => {
   const chat = Session.create(cwd)
   const worker = Session.create(cwd, "worker")

@@ -4,23 +4,26 @@ import { dirname, resolve } from "node:path"
 import { confirmed, record } from "./change-record.ts"
 import * as Session from "./session.ts"
 
-/** The whole records of a regular file, or none when its first write was cut short. */
-const load = (file: string) => {
+const isHeader = (header: Session.Record | undefined, cwd: string): boolean =>
+  header?.type === "session" && header.version === 1 && header.cwd === cwd &&
+  typeof header.id === "string" && header.id !== "" && Number.isFinite(header.createdAt)
+
+/** The whole records of a regular file, or none when its header or first request was cut short. */
+const load = (file: string, cwd: string) => {
   if (!lstatSync(file).isFile()) throw new Session.Corrupt(file, 1)
   const records = Session.load(file)
+  if (records.length > 1) return records
+  const text = readFileSync(file, "utf8").trimStart()
   // `Session.load` drops an unreadable last line. Once its newline is written, that line is damage, not a torn write.
-  if (records.length === 0 && readFileSync(file, "utf8").trimStart().includes("\n")) {
-    throw new Session.Corrupt(file, 1)
-  }
-  return records
+  if (records.length === 0 && text.includes("\n")) throw new Session.Corrupt(file, 1)
+  // Text after the last newline, below a lone header, is a first request cut short. A bare header has no such text.
+  const end = text.lastIndexOf("\n")
+  const torn = end >= 0 && text.slice(end + 1).trim() !== ""
+  return torn && isHeader(records[0], cwd) ? [] : records
 }
 
-const restore = (file: string, cwd: string, records = load(file)) => {
-  const header = records[0]
-  if (
-    header?.type !== "session" || header.version !== 1 || header.cwd !== cwd ||
-    typeof header.id !== "string" || !header.id || !Number.isFinite(header.createdAt) || records.length < 2
-  ) throw new Session.Corrupt(file, 1)
+const restore = (file: string, cwd: string, records = load(file, cwd)) => {
+  if (!isHeader(records[0], cwd) || records.length < 2) throw new Session.Corrupt(file, 1)
   // A `!cmd` result names its launch: each launch once, settled at most once, alike in exclusion. One naming
   // no open launch would otherwise be placed at its completion, after edits the command may not cover.
   const unpaired = Session.unpaired(records)
@@ -69,7 +72,7 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
       const least = Session.leastRecords(tab)
       // A file whose first write was cut short holds no more history than a missing one.
-      const records = lstatSync(path, { throwIfNoEntry: false }) === undefined ? undefined : load(path)
+      const records = lstatSync(path, { throwIfNoEntry: false }) === undefined ? undefined : load(path, cwd)
       const count = records?.length ?? 0
       if (count === 0) {
         if (least > 0 || tab.status === "failed") {
