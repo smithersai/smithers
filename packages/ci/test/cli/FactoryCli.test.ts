@@ -3,7 +3,9 @@ import * as Fs from "node:fs"
 import * as Os from "node:os"
 import * as Path from "node:path"
 import * as Url from "node:url"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import * as Host from "../../src/api/LocalHost.ts"
+import type { Operation } from "../../src/api/Wire.ts"
 import { runFactory } from "../../src/cli/FactoryCli.ts"
 import {
   countsText,
@@ -189,6 +191,185 @@ describe("routing between the factory and the legacy commands", () => {
   }, 600_000)
 })
 
+const repair = {
+  id: "r7",
+  epoch: 2,
+  trigger: "failure",
+  phase: "locked",
+  base: null,
+  oldTip: "d4".repeat(20),
+  newTip: null,
+  firstBad: null,
+  retained: true,
+  held: 0,
+  trap: null,
+  reason: "A5 fails",
+  probes: { items: [], next: null, asOf: 0 },
+  moves: { items: [], next: null, asOf: 0 }
+} as const
+
+const signal = {
+  id: "sg1",
+  at: "2026-01-01T00:00:00.000Z",
+  epoch: 0,
+  oid: "c3".repeat(20),
+  decisionId: "d",
+  source: "strict_bazel",
+  severity: "catastrophic",
+  kind: "cas_integrity_mismatch",
+  target: "//:x",
+  causeFingerprint: "f".repeat(64),
+  detail: "d",
+  repairId: "r1",
+  quarantinedKeys: []
+} as const
+
+const silence = {
+  id: "sil-019",
+  source: "strict_bazel",
+  allowedSeverity: "non_catastrophic",
+  kind: "recurring_benign_miss",
+  targetPattern: "//packages/cli:version-stamp",
+  causeFingerprint: "f".repeat(64),
+  obligationScope: "o".repeat(64),
+  rationale: "Intentional GIT_SHA banner stamp; inherent miss.",
+  model: "m".repeat(64),
+  distinctCommitsAtSilence: 6,
+  suppressedInvestigations: 4,
+  silencedAtOid: "a0".repeat(20),
+  silencedAt: "2026-01-01T00:00:00.000Z",
+  lastSeenAt: "2026-01-01T00:00:00.000Z",
+  scopeDigest: "s".repeat(64),
+  expiresAt: null,
+  status: "active"
+} as const
+
+// Keep the real open and close path. Override individual replies that need an in-flight operation,
+// a finite event stream or an error deliberately injected at a particular call.
+const withReplies = async (
+  replies: Partial<Host.LocalClient>,
+  check: () => Promise<void>
+) => {
+  const real = Host.open
+  const opened = vi.spyOn(Host, "open").mockImplementation(async (options) => ({ ...await real(options), ...replies }))
+  try {
+    await check()
+  } finally {
+    opened.mockRestore()
+  }
+}
+
+describe("factory command replies", () => {
+  it("prints each repair, signal, silence and event from the requested cursor", async () => {
+    const { run } = harness()
+    const at = "2026-01-01T00:00:00.000Z"
+    const page = <A>(item: A) => ({ items: [item], next: null, asOf: 4 })
+    await withReplies({
+      repair: async ({ id }) => ({ ...repair, id }),
+      repairs: async () => page(repair),
+      cacheSignals: async () => page(signal),
+      cacheSilences: async () => page(silence),
+      watch: async function*({ after }) {
+        expect(after).toBe(2)
+        for (const seq of [3, 4]) {
+          yield {
+            v: 1,
+            id: String(seq),
+            repo: "press",
+            line: "main",
+            seq,
+            rev: 1,
+            epoch: 0,
+            at,
+            type: "attached",
+            data: {}
+          }
+        }
+      }
+    }, async () => {
+      expect((await run(["repairs", "r8"])).stdout).toBe(repairText({ ...repair, id: "r8" }) + "\n")
+      expect((await run(["repairs"])).stdout).toBe(repairText(repair) + "\n")
+      expect((await run(["cache", "signals", "--source", "classifier", "--severity", "non_catastrophic"])).stdout)
+        .toBe(signalText(signal) + "\n")
+      expect((await run(["cache", "silences"])).stdout).toContain(silenceText(silence))
+      expect(await run(["watch", "--after", "2"])).toMatchObject({
+        code: 0,
+        stdout: `3  ${at}  attached\n4  ${at}  attached\n`
+      })
+    })
+  })
+
+  it("requires a proof of the exact revision and temperature requested, even when an operation is done", async () => {
+    const { checkout, run } = harness()
+    const oid = gitIn(checkout, "rev-parse", "HEAD")
+    const other = "a1".repeat(20)
+    const operation: Operation = {
+      id: "op_1",
+      key: "k",
+      rev: 1,
+      seq: 1,
+      oid,
+      state: "done",
+      issue: null,
+      proof: null,
+      repair: null
+    }
+    const proof = {
+      id: "p",
+      epoch: 0,
+      plan: "plan",
+      verifiedAt: "2026-01-01T00:00:00.000Z",
+      cold: false,
+      oid,
+      counts: { required: 1, passedFresh: 1, reused: 0, failed: 0, incomplete: 0 }
+    }
+    let settled = operation
+    await withReplies({
+      verify: async (input) => ({ ...operation, oid: input.oid }),
+      operation: async () => settled
+    }, async () => {
+      const verify = (...args: Array<string>) => run(["verify", "--rev", "1", ...args])
+      expect((await verify()).code).toBe(1)
+      settled = { ...operation, proof: { ...proof, oid: other } }
+      expect((await verify(oid)).code).toBe(1)
+      settled = { ...operation, proof }
+      expect((await verify(oid, "--cold")).code).toBe(1)
+      expect((await verify(oid)).code).toBe(0)
+      settled = { ...operation, state: "failed" }
+      expect((await verify(oid)).code).toBe(1)
+      for (const state of ["running", "accepted"] as const) {
+        settled = { ...operation, state }
+        expect(await run(["op", operation.id])).toMatchObject({ code: 0, stdout: expect.stringContaining(state) })
+      }
+    })
+  })
+
+  it("propagates a settings defect to the caller and keeps its details out of the MCP reply", async () => {
+    const { run } = harness()
+    const failure = new TypeError("unexpected failure")
+    const fail = async (): Promise<never> => {
+      throw failure
+    }
+    await withReplies({ settings: fail, status: fail }, async () => {
+      await expect(run(["sync"])).rejects.toBe(failure)
+      const request = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ci_status", arguments: {} } }
+      const response = await run(["mcp", "--factory"], [JSON.stringify(request) + "\n"])
+      expect(response.code).toBe(0)
+      expect(response.json()).toEqual({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "Internal error" } })
+      expect(response.stdout).not.toContain(failure.message)
+    })
+  })
+
+  it("reports an empty checkout and invalid input before scheduling work", async () => {
+    const { checkout, run } = harness()
+    gitIn(checkout, "symbolic-ref", "HEAD", "refs/heads/unborn")
+    expect(await run(["verify"])).toMatchObject({ code: 2, stderr: "smithers-ci: The checkout has no commits.\n" })
+    expect((await run(["inspect", "--after", "0"])).code).toBe(3)
+    expect((await run(["attach", "--history", "invalid"])).code).toBe(2)
+    expect((await run(["unknown"])).code).toBe(2)
+  })
+})
+
 describe("the factory verbs", () => {
   it("attach, read and change a line, with the exit codes of the command contract", async () => {
     const { checkout, run } = harness()
@@ -203,6 +384,13 @@ describe("the factory verbs", () => {
     const status = await run(["status"])
     expect(status.stdout).toContain(`Unsafe head   ${head.slice(0, 8)}  speculative · integrated`)
     expect(status.stdout).toContain("Pace          confidence=99.00%")
+    // An attached line may still have no integrated head. Inspect must resolve the checkout's HEAD.
+    const snapshot = (await run(["status", "--json"])).json()
+    await withReplies({ status: async () => ({ ...snapshot, unsafeHead: null }) }, async () => {
+      const local = await run(["inspect", "--after", "o0"])
+      expect(local.code).toBe(0)
+      expect(local.stdout).toContain(head.slice(0, 8))
+    })
 
     for (const target of [[], ["HEAD"], [head.slice(0, 7)], [head]]) {
       const inspected = await run(["inspect", ...target, "--limit", "10"])
@@ -375,6 +563,9 @@ describe("the factory verbs", () => {
     }
     expect(await runFactory(["status"], temp("not-a-checkout"), environment, io)).toBe(4)
     expect(stderr).toMatch(/^smithers-ci: /)
+    // Without a state override an explicit repository still cannot turn an arbitrary directory into a checkout.
+    const defaults = { PATH: environment.PATH, HOME: environment.HOME }
+    expect(await runFactory(["status", "--repo", "press"], temp("no-checkout"), defaults, io)).toBe(4)
     expect(await runFactory(["mcp", "--factory", "--allow-root"], temp("x"), environment, io)).toBe(2)
     expect(stderr).toContain("unknown grant --allow-root")
   })
@@ -531,60 +722,13 @@ describe("the factory's words", () => {
       "  #41  b1b1b1b1 (2 commits)  UNRUN · Ultra-Fast Mode\n  #41  b1b1b1b1 (1 commit)  held"
     )
     expect(
-      repairText({
-        id: "r7",
-        epoch: 2,
-        trigger: "failure",
-        phase: "locked",
-        base: null,
-        oldTip: "d4".repeat(20),
-        newTip: null,
-        firstBad: null,
-        retained: true,
-        held: 0,
-        trap: null,
-        reason: "A5 fails",
-        probes: { items: [], next: null, asOf: 0 },
-        moves: { items: [], next: null, asOf: 0 }
-      })
+      repairText(repair)
     ).toBe("  r7  failure · locked · d4d4d4d4 → none · A5 fails")
     expect(
-      signalText({
-        id: "sg1",
-        at: "2026-01-01T00:00:00.000Z",
-        epoch: 0,
-        oid: "c3".repeat(20),
-        decisionId: "d",
-        source: "strict_bazel",
-        severity: "catastrophic",
-        kind: "cas_integrity_mismatch",
-        target: "//:x",
-        causeFingerprint: "f".repeat(64),
-        detail: "d",
-        repairId: "r1",
-        quarantinedKeys: []
-      })
+      signalText(signal)
     ).toBe("  sg1  [strict_bazel]  catastrophic · cas_integrity_mismatch · //:x · c3c3c3c3")
     expect(
-      silenceText({
-        id: "sil-019",
-        source: "strict_bazel",
-        allowedSeverity: "non_catastrophic",
-        kind: "recurring_benign_miss",
-        targetPattern: "//packages/cli:version-stamp",
-        causeFingerprint: "f".repeat(64),
-        obligationScope: "o".repeat(64),
-        rationale: "Intentional GIT_SHA banner stamp; inherent miss.",
-        model: "m".repeat(64),
-        distinctCommitsAtSilence: 6,
-        suppressedInvestigations: 4,
-        silencedAtOid: "a0".repeat(20),
-        silencedAt: "2026-01-01T00:00:00.000Z",
-        lastSeenAt: "2026-01-01T00:00:00.000Z",
-        scopeDigest: "s".repeat(64),
-        expiresAt: null,
-        status: "active"
-      })
+      silenceText(silence)
     ).toContain(`override:  smithers-ci cache unsilence sil-019 --reason "..."`)
   })
 })

@@ -202,6 +202,7 @@ cd smithers
 createdb smithers_cache
 psql -v ON_ERROR_STOP=1 -d smithers_cache -f packages/smithers/build/terraform/modules/cache/migrations/0001_initial.sql
 psql -v ON_ERROR_STOP=1 -d smithers_cache -f packages/smithers/build/terraform/modules/cache/migrations/0002_cobuild_leases.sql
+psql -v ON_ERROR_STOP=1 -d smithers_cache -f packages/smithers/build/terraform/modules/cache/migrations/0003_quarantine.sql
 
 export SMITHERS_CACHE_READ_TOKEN="$(openssl rand -hex 32)"
 export SMITHERS_CACHE_WRITE_TOKEN="$(openssl rand -hex 32)"
@@ -209,11 +210,12 @@ DATABASE_URL=postgres://localhost/smithers_cache PORT=8080 \
   bun packages/smithers/build/terraform/modules/cache/service/server.js
 ```
 
-Already on schema v1? Stop the service, back up the database, run only the
-second `psql` command (`0002_cobuild_leases.sql`) and restart with your existing
-tokens. The migration preserves cached entries. Check the version with
+To upgrade an existing cache, stop the service and back up the database.
+Check its version with
 `psql -d smithers_cache -c 'SELECT schema_version FROM smithers_build_cache_schema'`.
-The service requires version 2.
+From version 1, run `0002_cobuild_leases.sql` followed by `0003_quarantine.sql`.
+From version 2, run only `0003_quarantine.sql`. Both migrations preserve cached
+entries. Confirm version 3 before restarting with your existing tokens.
 
 On startup the service prints `smithers build cache listening on 0.0.0.0:8080`, and
 `curl http://127.0.0.1:8080/healthz` prints `{"ok":true}`.

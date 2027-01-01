@@ -47,3 +47,15 @@ The two package type checks, all 48 containment cases, the 25 build
 CLI cases and the 63 focused adapter and contract cases passed on the
 Pro. A follow-up run passed 34 cases including the new spawner defect
 and trap checks. Focused runs do not cover the rest of each package.
+
+## CLI exit codes and cache deployment
+
+The original Linux CLI shard passed all 703 active tests but covered
+only 92.41% of the factory CLI branches. The 13 focused CLI tests now
+cover every statement, branch, function and line of FactoryCli.ts.
+They check proof identity and temperature, live events, nonempty pages,
+an unborn checkout, and the error returned to an MCP caller.
+
+The cache test now applies every SQL migration in filename order and
+checks the hosting instructions against those files. All five hosting
+tests passed on the Pro with a fresh Postgres database and Bun service.

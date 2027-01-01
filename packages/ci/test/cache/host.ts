@@ -14,10 +14,11 @@ import { remove, temporary } from "../cli/repo.ts"
 
 const cacheModule = fileURLToPath(new URL("../../../smithers/build/terraform/modules/cache/", import.meta.url))
 
-/** Apply each migration once, in the order documented for a new host. */
-export const migrations = ["0001_initial.sql", "0002_cobuild_leases.sql"].map((file) =>
-  join(cacheModule, "migrations", file)
-)
+/** Follow the same filename order as a fresh database and check the hosting guide against it. */
+export const migrations = readdirSync(join(cacheModule, "migrations"))
+  .filter((file) => file.endsWith(".sql"))
+  .sort()
+  .map((file) => join(cacheModule, "migrations", file))
 
 /** The cache service's entry file, which Bun runs. */
 export const service = join(cacheModule, "service", "server.js")
