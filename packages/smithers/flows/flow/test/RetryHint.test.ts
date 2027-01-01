@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import * as RetryPolicy from "@smthrs/flow/RetryPolicy"
+import { RetryPolicy } from "@smthrs/flow"
 
 // Exercise FlowSpec.decideRetry_ge_delay with fractional jitter as well as exact milliseconds.
 it("clamps each provider hint between the jittered delay and both limits without reviving stopped retries", () => {
