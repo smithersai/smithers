@@ -9,29 +9,34 @@
  * chosen command at the process boundary until the test releases it, so the
  * interleaving is reproducible.
  */
-import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { link, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { isJjError, Jj } from "../src/Jj.ts"
 import * as NodeJj from "../src/node/NodeJj.ts"
 import { budgeted } from "./budgeted.ts"
+import { compileFixture } from "./compileFixture.ts"
+import { jjInstalled } from "./fixtures/repository.ts"
 
-const realJj = (() => {
-  try {
-    return execFileSync("sh", ["-c", "command -v jj"], { encoding: "utf8" }).trim() || undefined
-  } catch {
-    return undefined
-  }
-})()
+describe.skipIf(!jjInstalled())("NodeJj workspace registration fence", () => {
+  let probes: string
+  let compiled: string
+  const executable = process.platform === "win32" ? "registration.exe" : "registration"
+  beforeAll(async () => {
+    probes = await mkdtemp(join(tmpdir(), "flows-jj-registration-"))
+    compiled = compileFixture(probes, executable, "workspace-probe.ts")
+  })
+  afterAll(async () => {
+    if (probes) await rm(probes, { recursive: true, force: true })
+  })
 
-describe.skipIf(realJj === undefined || process.platform === "win32")("NodeJj workspace registration fence", () => {
   let base: string
   let repository: string
   let side: string
@@ -41,8 +46,8 @@ describe.skipIf(realJj === undefined || process.platform === "win32")("NodeJj wo
   const started = (command: "restore" | "add") => join(base, `started-${command}`)
   const calls = () => readFileSync(join(base, "calls"), "utf8")
   const workspaces = () =>
-    execFileSync(realJj!, ["workspace", "list", "-T", "name ++ \"\\n\""], { cwd: repository, encoding: "utf8" })
-      .split("\n").filter((line) => line !== "").sort()
+    execFileSync("jj", ["workspace", "list", "-T", "name ++ \"\\n\""], { cwd: repository, encoding: "utf8" })
+      .split(/\r?\n/).filter((line) => line !== "").sort()
   const service = (root: string) => Effect.provide(Jj, budgeted(NodeJj.layerAt(root)))
   const until = (path: string) =>
     Effect.retry(Effect.sync(() => existsSync(path)).pipe(Effect.filterOrFail((ready) => ready)), {
@@ -56,26 +61,14 @@ describe.skipIf(realJj === undefined || process.platform === "win32")("NodeJj wo
     base = realpathSync(await mkdtemp(join(tmpdir(), "flows-jj-fence-")))
     repository = join(base, "repository")
     side = join(base, "side")
-    execFileSync(realJj!, ["git", "init", repository], { stdio: "ignore" })
-    execFileSync(realJj!, ["workspace", "add", "--name=side", "--", side], { cwd: repository, stdio: "ignore" })
-    execFileSync(realJj!, ["workspace", "add", "--name=gone", "--", join(base, "gone")], {
+    execFileSync("jj", ["git", "init", repository], { stdio: "ignore" })
+    execFileSync("jj", ["workspace", "add", "--name=side", "--", side], { cwd: repository, stdio: "ignore" })
+    execFileSync("jj", ["workspace", "add", "--name=gone", "--", join(base, "gone")], {
       cwd: repository,
       stdio: "ignore"
     })
-    const shim = join(base, "jj-shim")
-    await writeFile(
-      shim,
-      `#!/bin/sh
-base=${JSON.stringify(base)}
-printf '%s\\n' "$*" >> "$base/calls"
-case "$1 $2" in
-  "op restore") : > "$base/started-restore"; while [ -f "$base/hold-restore" ]; do /bin/sleep 0.01; done ;;
-  "workspace add") : > "$base/started-add"; while [ -f "$base/hold-add" ]; do /bin/sleep 0.01; done ;;
-esac
-exec ${JSON.stringify(realJj)} "$@"
-`
-    )
-    await chmod(shim, 0o755)
+    const shim = join(base, executable)
+    await link(compiled, shim)
     await writeFile(join(base, "calls"), "")
     previous = process.env.SMITHERS_JJ_PATH
     process.env.SMITHERS_JJ_PATH = shim
@@ -111,7 +104,7 @@ exec ${JSON.stringify(realJj)} "$@"
       yield* Fiber.join(otherLayer)
       yield* Fiber.join(forgetting)
       expect(workspaces()).toEqual(["default", "late", "later", "side"])
-      expect(execFileSync(realJj!, ["status"], { cwd: join(base, "late"), encoding: "utf8" })).toContain(
+      expect(execFileSync("jj", ["status"], { cwd: join(base, "late"), encoding: "utf8" })).toContain(
         "Working copy"
       )
       expect(existsSync(join(realpathSync(join(repository, ".jj", "repo")), "smithers.lock"))).toBe(false)

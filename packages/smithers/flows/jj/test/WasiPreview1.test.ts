@@ -1181,6 +1181,35 @@ describe("WasiPreview1 path_open", () => {
     expect(fsModule.readFileSync(outsideFile, "utf8")).toBe("outside")
   })
 
+  it("resolves an absolute intermediate guest link from the preopen instead of its parent", () => {
+    // Supply the link metadata through the WASI backend on every host. Both
+    // candidate directories exist and the actual write goes to a real file.
+    const root = freshDir()
+    for (const path of ["base/target", "target"]) fsModule.mkdirSync(join(root, path), { recursive: true })
+    const link = root + "/base/gate"
+    const h = host({
+      root,
+      fs: {
+        ...nodeFs,
+        lstatSync: (path) =>
+          path === link
+            ? {
+              ...fsModule.lstatSync(root),
+              isFile: () => false,
+              isDirectory: () => false,
+              isSymbolicLink: () => true
+            }
+            : nodeFs.lstatSync(path),
+        readlinkSync: (path) => path === link ? "/target" : nodeFs.readlinkSync(path)
+      }
+    })
+    const fd = open(h, "/base/gate/result", { oflags: OFLAG.creat, rights: W })
+    expect(writeAll(h, fd, "rooted")).toBe(E.success)
+    expect(h.sys.fd_close!(fd)).toBe(E.success)
+    expect(fsModule.readFileSync(join(root, "target", "result"), "utf8")).toBe("rooted")
+    expect(fsModule.readdirSync(join(root, "base", "target"))).toEqual([])
+  })
+
   it.skipIf(!supportsNativeSymlinks)("re-roots an INTERMEDIATE absolute link component inside the preopen", () => {
     // The lexical clamp never sees an escape here: `/gate/through.txt` is a
     // perfectly confined namespace path. The escape is that the BACKEND follows

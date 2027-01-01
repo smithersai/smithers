@@ -19,38 +19,28 @@
  * The `jj` under test is a shim on `PATH`: a real `jj` command finishes far
  * too quickly to be cancelled, and the subject is the cancellation, not jj.
  */
-import { describe, expect, it } from "@effect/vitest"
+import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import * as ProcessTable from "../../../../testing/src/ProcessTable.ts"
 import { Jj } from "../src/Jj.ts"
 import * as NodeJj from "../src/node/NodeJj.ts"
 import { budgeted } from "./budgeted.ts"
+import { compileFixture } from "./compileFixture.ts"
 import { inTemporaryDirectory } from "./inTemporaryDirectory.ts"
 
-const directory = mkdtempSync(join(tmpdir(), "flows-jj-lifetime-"))
-const marker = join(directory, "flows-jj-lifetime-shim")
+const directory = realpathSync(mkdtempSync(join(tmpdir(), "flows-jj-lifetime-")))
 const startedFile = join(directory, "started")
+let marker: string
 
-/**
- * A `jj` that never returns, so the invocation can be cancelled while it is
- * genuinely running. The unique path is what the survivor scan looks for.
- */
-writeFileSync(
-  marker,
-  `#!/bin/sh\necho started > ${startedFile}\nwhile true; do sleep 0.2; done\n`
-)
-chmodSync(marker, 0o755)
-writeFileSync(
-  join(directory, "jj"),
-  `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "jj 0.39.0"; exit 0; fi\nexec ${marker} "$@"\n`
-)
-chmodSync(join(directory, "jj"), 0o755)
-
-process.on("exit", () => rmSync(directory, { recursive: true, force: true }))
+beforeAll(() => {
+  const name = process.platform === "win32" ? "jj.exe" : "jj"
+  marker = compileFixture(directory, name, "lifetime-probe.ts")
+})
+afterAll(() => rmSync(directory, { recursive: true, force: true }))
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -84,12 +74,13 @@ const waitForStart = async (): Promise<void> => {
   throw new Error("the jj shim never started")
 }
 
-describe.skipIf(process.platform === "win32")("NodeJj.layer", () => {
+describe("NodeJj.layer", () => {
   it.live("leaves no jj behind when the invocation is cancelled", () =>
     Effect.gen(function*() {
       const previousPath = process.env["PATH"]
-      // Prepended, not replaced: the survivor scan runs `ps`.
-      process.env["PATH"] = `${directory}:${previousPath ?? ""}`
+      const previousBinary = process.env.SMITHERS_JJ_PATH
+      delete process.env.SMITHERS_JJ_PATH
+      process.env["PATH"] = `${directory}${delimiter}${previousPath ?? ""}`
       try {
         const fiber = yield* Effect.forkChild(
           Effect.exit(Effect.flatMap(Jj, (jj) => jj.status())).pipe(
@@ -99,7 +90,9 @@ describe.skipIf(process.platform === "win32")("NodeJj.layer", () => {
           { startImmediately: true }
         )
         yield* Effect.promise(waitForStart)
-        expect(survivors().length).toBeGreaterThan(0)
+        const pid = Number(readFileSync(startedFile, "utf8"))
+        expect(pid).toBeGreaterThan(0)
+        expect(survivors().some((line) => Number(line.trim().split(/\s+/)[0]) === pid)).toBe(true)
 
         yield* Fiber.interrupt(fiber)
 
@@ -107,7 +100,9 @@ describe.skipIf(process.platform === "win32")("NodeJj.layer", () => {
         // what makes it use that handle. Nothing named the shim is left.
         expect(yield* Effect.promise(() => waitForNoSurvivor(3_000))).toEqual([])
       } finally {
-        process.env["PATH"] = previousPath
+        if (previousPath === undefined) delete process.env["PATH"]
+        else process.env["PATH"] = previousPath
+        if (previousBinary !== undefined) process.env.SMITHERS_JJ_PATH = previousBinary
       }
     }), 30_000)
 })
