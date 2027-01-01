@@ -586,6 +586,42 @@ test.each([["l", 54, 24], ["ARROW_RIGHT", 108, 34]] as const)(
   }
 )
 
+test("Ctrl+S keeps the saved !cmd header whole and row 1 of 12 in view at 40×12, running nothing", async () => {
+  const saved = Session.create(cwd)
+  const shell = (at: number, command: string, exitCode: number, output: string) =>
+    saved.append({ type: "shell", at, excluded: false, result: { command, exitCode, output, cancelled: false } })
+  // Row 1 failed; rows 2 to 12 then exited 0.
+  shell(100, "REVISION=1 node --test import.test.mjs", 1, "✖ keeps quoted cells (0.8ms)\nℹ fail 1")
+  for (let at = 101; at < 112; at++) shell(at, "node --test import.test.mjs", 0, "ℹ pass 3")
+  const before = readFileSync(saved.file, "utf8")
+  await mount({ host: { ...host, plugin: "workspace" }, resume: saved.file })
+  await waitFor(() => setup!.captureCharFrame().includes("import.test.mjs"))
+  await act(async () => setup!.renderer.resize(40, 12))
+  await key("s", { ctrl: true })
+  await waitFor(() => setup!.captureCharFrame().includes("Earlier exit 1"))
+  const header = ["Earlier exit 1 on row 1", "latest exit 0", "inputs unverified", "command in Chat."]
+  // The header wraps, so its words are read across lines.
+  const words = (frame: string) => frame.replace(/\s+/g, " ")
+  const below = (frame: string, row: string) => {
+    const lines = frame.split("\n")
+    const at = lines.findIndex((line) => line.includes(row))
+    return lines.slice(at + 1, at + 3)
+  }
+  const collapsed = await draw()
+  for (const part of header) expect(words(collapsed)).toContain(part)
+  expect(collapsed).toContain("1 ▸")
+  await key("TAB")
+  await key("l")
+  await waitFor(() => setup!.captureCharFrame().includes("1 ▾"))
+  const opened = await draw()
+  for (const part of header) expect(words(opened)).toContain(part)
+  expect(opened).toContain("1 ▾")
+  // Opening the row puts its details on the lines below it, which were blank.
+  expect(below(opened, "1 ▾")).not.toEqual(below(collapsed, "1 ▸"))
+  expect(turns).toHaveLength(0)
+  expect(readFileSync(saved.file, "utf8")).toBe(before)
+})
+
 test("continuing a conversation a print run still has open says so and starts another", async () => {
   const saved = Session.create(cwd)
   saved.append({ type: "user", at: 100, text: "Still printing" })

@@ -128,7 +128,9 @@ export function PanelView(
   const selected = Math.max(0, Math.min(nav.selected, panel.rows.length - 1))
   const row = panel.rows[selected]
   const expanded = row !== undefined && nav.expanded.has(row.id)
-  const visible = Math.max(2, Math.min(12, Math.floor(props.height / 3)))
+  // A very short Summary gives its lines to the wrapped header, the selected row and its details.
+  const tight = panel.id === "summary" && props.height < 6
+  const visible = tight ? 1 : Math.max(2, Math.min(12, Math.floor(props.height / 3)))
   const first = Math.max(0, Math.min(selected - Math.floor(visible / 2), panel.rows.length - visible))
   const diffs = (row?.details ?? []).filter((block) => block.kind === "diff")
   const blocks = nav.diff ? diffs : expanded ? (row?.details ?? []).filter((block) => block.kind !== "diff") : []
@@ -139,7 +141,7 @@ export function PanelView(
     <box style={{ flexGrow: 1, flexShrink: 1, minHeight: 0 }}>
       {props.hideSummary
         ? null
-        : <text fg={color.text} style={{ paddingLeft: 1, marginBottom: 1 }}>{panel.summary}</text>}
+        : <text fg={color.text} style={{ paddingLeft: 1, marginBottom: tight ? 0 : 1 }}>{panel.summary}</text>}
       <box style={{ flexShrink: 0 }}>
         {panel.rows.slice(first, first + visible).map((item, index) => (
           <box
@@ -147,7 +149,10 @@ export function PanelView(
             backgroundColor={first + index === selected ? color.selected : color.page}
             style={{ flexDirection: "row", paddingLeft: 1 }}
           >
-            <text fg={item.status === "failed" ? color.danger : first + index === selected ? color.brand : color.faint}>
+            <text
+              fg={item.status === "failed" ? color.danger : first + index === selected ? color.brand : color.faint}
+              style={{ flexShrink: tight ? 0 : 1 }}
+            >
               {first + index === selected ? "› " : "  "}
               {String(first + index + 1).padStart(2)}{" "}
               {item.id.startsWith("tree:") ? "" : nav.expanded.has(item.id) ? "▾ " : "▸ "}
@@ -175,7 +180,7 @@ export function PanelView(
               flexShrink: 1,
               flexBasis: 0,
               minHeight: 0,
-              marginTop: 1,
+              marginTop: tight ? 0 : 1,
               border: ["left"],
               paddingLeft: 1
             }}
