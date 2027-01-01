@@ -15,7 +15,7 @@ import * as Http from "node:http"
 import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { gzipSync } from "node:zlib"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
   type CachedResult,
   type CacheStore,
@@ -30,10 +30,8 @@ import {
   endpointIdentifier,
   openEconomicsStore
 } from "../src/internal/RemoteCacheEconomics.ts"
-import * as Transport from "../src/internal/RemoteCacheTransport.ts"
+import { createEndpointTransport, makeFastAdaptiveLimiter } from "../src/internal/RemoteCacheTransport.ts"
 import { withFsPromise } from "./helpers/BuiltinFs.ts"
-
-const { createEndpointTransport, makeFastAdaptiveLimiter } = Transport
 
 interface Exchange {
   readonly method: string
@@ -2263,39 +2261,46 @@ describe("exchanges that fail together", () => {
   it("shares one missing blob and one refused upload without counting saved bytes", async () => {
     const blob = Buffer.from("gone")
     const digest = digestOf(blob)
+    const other = Buffer.from("available")
+    const otherDigest = digestOf(other)
     remoteEntry(buildResult("one", [digest]))
-    remoteEntry(buildResult("two", [digest]))
-    // A cold endpoint has two transfer slots. Holding both GET and PUT
-    // would starve the second findMissing probe. Release each real request
-    // as soon as the other caller has joined that transfer.
-    const root = await workspace()
-    let joined = gate()
-    const create = Transport.createSharedOperationGroup
-    const spy = vi.spyOn(Transport, "createSharedOperationGroup").mockImplementation(<A>() => {
-      const group = create<A>()
-      return {
-        ...group,
-        runOrJoin: (key, start, waiter) =>
-          group.runOrJoin(key, start, {
-            ...waiter,
-            onJoin: () => {
-              waiter?.onJoin?.()
-              if (key === digest) joined.open()
-            }
-          })
-      } satisfies Transport.SharedOperationGroup<A>
-    })
+    remoteEntry(buildResult("two", [digest, otherDigest]), [other])
+    const download = gate()
+    const upload = gate()
     intercept = async ({ method, path }) => {
       if (path !== `/cas/${digest}`) return undefined
-      await joined.opened
+      await (method === "GET" ? download : upload).opened
       return { status: method === "GET" ? 404 : 500 }
     }
-    const { cache, warnings } = await open(root, { telemetry: true }).finally(() => spy.mockRestore())
-    expect(await Promise.all([cache.get("one"), cache.get("two")])).toEqual([null, null])
+    const root = await workspace()
+    const { cache, warnings } = await open(root, { telemetry: true })
+    const restores = [cache.get("one")]
+    try {
+      await until(() => count("GET", `/cas/${digest}`) === 1)
+      restores.push(cache.get("two"))
+      // Hydration starts missing files in manifest order. The second GET
+      // proves the second restore has already joined the first transfer.
+      await until(() => count("GET", `/cas/${otherDigest}`) === 1)
+    } finally {
+      download.open()
+    }
+    expect(await Promise.all(restores)).toEqual([null, null])
     expect(count("GET", `/cas/${digest}`)).toBe(1)
-    joined = gate()
+
     await capture(root, blob)
-    await Promise.all(["three", "four"].map((key) => cache.put(key, buildResult(key, [digest]))))
+    const publications = [cache.put("three", buildResult("three", [digest]))]
+    try {
+      await until(() => count("PUT", `/cas/${digest}`) === 1)
+      // A POST arriving does not mean its answer was consumed. The cache
+      // records the probe time and joins the upload in the same turn.
+      const probeMs = () => cache.telemetry?.().phases.findMissingMs ?? 0
+      const first = probeMs()
+      publications.push(cache.put("four", buildResult("four", [digest])))
+      await until(() => probeMs() > first)
+    } finally {
+      upload.open()
+    }
+    await Promise.all(publications)
     expect(count("POST", "/cas/findMissing")).toBe(2)
     expect(count("PUT", `/cas/${digest}`)).toBe(1)
     expect(cache.telemetry?.()).toMatchObject({
