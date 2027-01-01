@@ -199,13 +199,16 @@ export const seats = Math.max(1, Number.parseInt(process.env.SMITHERS_TUI_WORKER
 const active = (tab: Tab): boolean => tab.status === "running" || tab.status === "requested"
 const settled = (tab: Tab): boolean => Lifecycle.settled(tab.status)
 /**
- * Whether `tab` worked before and its `records` fall short or lack their header. Without `records`, checks only that
- * its file exists. A save that proves no earlier work restarts as an unstarted request.
+ * Whether `tab` worked before and its `records` fall short, lack their header or lack its completion receipt.
+ * Without `records`, checks only that its file exists. A save that proves no earlier work restarts as an
+ * unstarted request.
  */
 const historyLost = (tab: Tab, records?: ReadonlyArray<Session.Record>): boolean => {
   const least = Session.leastRecords(tab)
   return least > 0 &&
-    (records === undefined ? !existsSync(tab.file) : records.length < least || records[0]?.type !== "session")
+    (records === undefined
+      ? !existsSync(tab.file)
+      : records.length < least || records[0]?.type !== "session" || Session.receiptLost(tab, records))
 }
 const lost = {
   headline: "Worker history is missing",

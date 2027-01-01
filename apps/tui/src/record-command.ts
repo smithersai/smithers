@@ -80,7 +80,8 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       }
       const saved = restore(path, cwd, records).transcript.items
       // A shorter file holds at most the records before this run, none of the run's own work.
-      if (count < least) {
+      // A finished run's file without its receipt was cut short, so its work is incomplete.
+      if (count < least || Session.receiptLost(tab, records ?? [])) {
         workersWithoutHistory++
         continue
       }

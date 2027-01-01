@@ -253,6 +253,65 @@ it("reads a worker's torn first write as a missing file and a partly copied seed
   expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
 })
 
+it("counts a finished worker whose file lost its own receipt, even after an earlier completed run", () => {
+  const chat = Session.create(cwd)
+  const worker = Session.create(cwd, "worker")
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({
+    type: "shell",
+    at: 2,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const tab = { id: "fix", depth: 0, title: "Fix", prompt: "fix add", seat: "local", file: worker.file, startedAt: 1 }
+  const read = (
+    state: { status: "queued" | "running" | "cancelled" | "done"; launchedAt?: number; continuedFrom?: number }
+  ) => {
+    chat.append({ type: "tab", tab: { ...tab, ...state } })
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  // The worker has no file yet.
+  const evidence = read({ status: "queued" })
+  expect(evidence.turns).not.toHaveLength(0)
+
+  worker.append({ type: "user", at: 3, text: "fix add" })
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+  for (const line of events) {
+    const { at, event }: Extract<Session.Record, { type: "event" }> = JSON.parse(line)
+    if (event._tag !== "model-delta") worker.append({ type: "event", at, event })
+  }
+  const now = Date.now()
+  const firstCut = readFileSync(worker.file, "utf8")
+  worker.append({ type: "outcome", at: now, prompt: "fix add", outcome: { _tag: "done", answer: "Fixed" } })
+  const firstWhole = readFileSync(worker.file, "utf8")
+  const count = Session.load(worker.file).length
+  worker.append({ type: "user", at: now + 1, text: "check again" })
+  const secondCut = readFileSync(worker.file, "utf8")
+  worker.append({ type: "outcome", at: now + 2, prompt: "check again", outcome: { _tag: "done", answer: "Checked" } })
+  const secondWhole = readFileSync(worker.file, "utf8")
+  const requestOnly = `${firstCut.split("\n").slice(0, 2).join("\n")}\n`
+
+  for (
+    const [cut, continuedFrom] of [[requestOnly, undefined], [firstCut, undefined], [secondCut, count]] as const
+  ) {
+    writeFileSync(worker.file, cut)
+    expect(read({ status: "done", launchedAt: 2, continuedFrom })).toEqual({ ...evidence, workersWithoutHistory: 1 })
+    // An older save without a launch, or a run that never finished, promises no receipt.
+    expect(read({ status: "done", continuedFrom })).not.toHaveProperty("workersWithoutHistory")
+    expect(read({ status: "running", launchedAt: 2, continuedFrom })).not.toHaveProperty("workersWithoutHistory")
+    expect(read({ status: "cancelled", launchedAt: 2, continuedFrom })).not.toHaveProperty("workersWithoutHistory")
+    expect(readFileSync(worker.file, "utf8")).toBe(cut)
+  }
+  for (const [whole, continuedFrom] of [[firstWhole, undefined], [secondWhole, count]] as const) {
+    writeFileSync(worker.file, whole)
+    const complete = read({ status: "done", launchedAt: 2, continuedFrom })
+    expect(complete.turns).toContainEqual(expect.objectContaining({ worker: "fix" }))
+    expect(complete).not.toHaveProperty("workersWithoutHistory")
+  }
+})
+
 it("folds real saved worker calls and their patch receipts only for the selected session", () => {
   const chat = Session.create(cwd)
   const worker = Session.create(cwd, "worker")

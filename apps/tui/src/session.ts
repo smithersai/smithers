@@ -967,6 +967,17 @@ export const leastRecords = (tab: Pick<Workspace.Tab, "continuedFrom" | "launche
 }
 
 /**
+ * Whether `records` lack the receipt of a worker saved as done after its launch. The receipt is written before that
+ * save, so without it the file was cut short. Receipts before `continuedFrom` belong to earlier runs.
+ */
+export const receiptLost = (
+  tab: Pick<Workspace.Tab, "continuedFrom" | "launchedAt" | "status">,
+  records: ReadonlyArray<Record>
+): boolean =>
+  tab.status === "done" && tab.launchedAt !== undefined &&
+  !records.slice(tab.continuedFrom ?? 0).some((record) => record.type === "outcome" && record.outcome._tag === "done")
+
+/**
  * The records from the file's last prompt (a `user` record that is not a steer) to its end, as `load`
  * parses them, or undefined when it holds none. It reads back from the end in spans that double, so a
  * long conversation's earlier turns are never read; a span's first line, likely cut, is not parsed.

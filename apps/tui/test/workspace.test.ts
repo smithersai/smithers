@@ -734,6 +734,57 @@ describe("custom agents", () => {
     }
   })
 
+  it("refuses to continue a finished worker whose file lost its own completion receipt", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    first.finishes[0]!({ _tag: "done", answer: "Found the cause." })
+    await tick()
+    const finished = first.workspace.snapshot().tabs[0]!
+    const finishedText = readFileSync(finished.file, "utf8")
+    first.workspace.continue("fix", "Apply the repair.")
+    await tick()
+    first.finishes[1]!({ _tag: "done", answer: "Repair applied." })
+    await tick()
+    const continued = first.workspace.snapshot().tabs[0]!
+    const continuedText = readFileSync(continued.file, "utf8")
+    first.workspace.dispose()
+    await tick()
+    expect(continued.continuedFrom).toBeGreaterThan(1)
+
+    // The continued file keeps the first run's receipt, which must not stand in for its own.
+    for (const [tab, whole] of [[finished, finishedText], [continued, continuedText]] as const) {
+      expect(tab).toMatchObject({ status: "done", launchedAt: expect.any(Number) })
+      const lines = whole.trimEnd().split("\n")
+      expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: "outcome", outcome: { _tag: "done" } })
+      const cut = `${lines.slice(0, -1).join("\n")}\n`
+      const step = `${JSON.stringify({ type: "note", at: 1, text: "Partial step" })}\n`
+      for (const text of [cut, cut + step]) {
+        writeFileSync(tab.file, text)
+        const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+        await tick()
+        expect(() => restored.workspace.continue("fix", "Go on.")).toThrow("Worker history is missing")
+        await tick()
+        expect(restored.inputs).toHaveLength(0)
+        expect(restored.workspace.read("fix").status).toBe("done")
+        expect(readFileSync(tab.file, "utf8")).toBe(text)
+        restored.workspace.dispose()
+      }
+
+      // A whole file continues, and so does an older save that never recorded its launch.
+      for (const [saved, text] of [[tab, whole], [{ ...tab, launchedAt: undefined }, cut]] as const) {
+        writeFileSync(tab.file, text)
+        const restored = setup({ cwd: first.host.cwd, restored: { tabs: [saved], panels: [] } })
+        await tick()
+        expect(restored.workspace.continue("fix", "Go on.")).toEqual({ id: "fix", status: "requested" })
+        await tick()
+        expect(restored.inputs.map((input) => input.prompt)).toEqual(["Go on."])
+        restored.workspace.dispose()
+        await tick()
+      }
+    }
+  })
+
   it("resumes a continuation that holds only its seed unless it had launched", async () => {
     const first = setup()
     first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
