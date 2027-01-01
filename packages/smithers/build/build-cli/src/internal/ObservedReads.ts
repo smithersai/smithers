@@ -626,9 +626,8 @@ export interface Trace {
   /** Why what the run read cannot all be known, when it cannot. */
   readonly refusals: ReadonlyArray<string>
   /**
-   * Of those, the ones that say the run reached outside itself: the network,
-   * or a program it did not start. Such a run stores nothing however it is
-   * read, so the next runs of its declaration need no trace.
+   * Refusals that also warrant temporarily running misses without recording.
+   * These can omit machine-specific paths from the reason kept on disk.
    */
   readonly outside?: ReadonlyArray<string> | undefined
   /**
@@ -3252,7 +3251,18 @@ const readTrace = (
     if (unseen !== null) {
       // The native recorder marks the request before the kernel returns, including clone3.
       if (supervised && unseen[1] === privateNamespace) reach(privateNamespace)
-      else refusals.add(unseen[1]!)
+      else {
+        const reason = unseen[1]!
+        refusals.add(reason)
+        // Package managers can replace their executable links on every install.
+        // Keep the exact refusal for this run. The cooldown needs no machine path.
+        if (
+          supervised &&
+          /\/node_modules\/\.bin\/[^/]+ was created, removed or replaced during a call that could modify it$/.test(
+            reason
+          )
+        ) outside.add("a package executable in node_modules/.bin changed during a modifying call")
+      }
       continue
     }
     const asking = marked ? /^\+\+\+ rights: (.*) \+\+\+$/s.exec(rest) : null

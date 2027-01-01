@@ -175,6 +175,13 @@ keeps the most recent result independent of that variable on the same machine
 alongside the three newest run-specific results. Every candidate still goes
 through the same input and environment checks.
 
+An install can replace a package executable under `node_modules/.bin` while
+the native recorder is checking a call that could modify it. Smithers rejects
+that recording. For a day, the same declaration still runs on a miss, without
+tracing it or saving a result. The original refusal names the path. The
+cooldown stores only the reason. Other changed files still get the usual
+input checks.
+
 If the recorder reports a private namespace, it cannot verify the filesystem
 view. Smithers never caches that execution. For the next
 day, misses on that declaration run without recording, just like a step

@@ -1459,3 +1459,24 @@ exec "$@"`)
   expect(await check()).toEqual({ check: "ran" })
   expect(await Fs.readFile(calls, "utf8")).toBe("traced\ntraced\n")
 })
+
+posixIt("runs a step without storing after its package executable changed during a modifying call", async () => {
+  const { base, root, run, tracer, write } = await fixture()
+  const calls = Path.join(base, "calls")
+  const reason = "was created, removed or replaced during a call that could modify it"
+  const services = await tracer(`echo traced >> '${calls}'
+echo '100 +++ smthrs-observe 1 +++' > "$out"
+echo '100 +++ unrecorded: /w/node_modules/.bin/vite ${reason} +++' >> "$out"
+echo '100 +++ complete +++' >> "$out"
+exec "$@"`)
+  const check = () => run(["check"], services)
+  expect(await check()).toEqual({ check: "ran" })
+  expect(await check()).toEqual({ check: "ran" })
+  await write("input.txt", "fail")
+  expect(await check()).toEqual({ check: "failed" })
+  expect(await Fs.readFile(calls, "utf8")).toBe("traced\n")
+  const directory = Path.join(root, ".flows", "evidence")
+  const name = (await Fs.readdir(directory)).find((file) => file.endsWith(".outside.json"))!
+  const evidence = JSON.parse(await Fs.readFile(Path.join(directory, name), "utf8"))
+  expect(evidence.reason).toBe("a package executable in node_modules/.bin changed during a modifying call")
+})

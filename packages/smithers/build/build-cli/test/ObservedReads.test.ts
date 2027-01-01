@@ -1452,6 +1452,20 @@ describe("reading a trace", () => {
     expect(refusal.refusals).toEqual(["it made a namespace of its own"])
     expect(refusal.outside).toEqual(refusal.refusals)
     expect(read([...lines.slice(1, -1), marker].join("\n")).outside).toEqual([])
+    const changed = "was created, removed or replaced during a call that could modify it"
+    const refusalFor = (path: string, reason = changed) => {
+      const unrecorded = `100 +++ unrecorded: ${path} ${reason} +++`
+      return read([...lines.slice(0, -1), unrecorded, lines.at(-1)].join("\n"))
+    }
+    const bin = "/w/node_modules/.pnpm/pkg/node_modules/.bin/vite"
+    const raced = refusalFor(bin)
+    expect(raced.refusals).toEqual([`${bin} ${changed}`])
+    expect(raced.outside).toEqual(["a package executable in node_modules/.bin changed during a modifying call"])
+    expect(refusalFor("/w/.bin/vite").outside).toEqual([])
+    expect(refusalFor("/w/node_modules/.bin/sub/file").outside).toEqual([])
+    expect(refusalFor(bin, "was unreadable").outside).toEqual([])
+    expect(refusalFor("/w/src/a.ts").outside).toEqual([])
+    expect(read(`100 +++ unrecorded: ${bin} ${changed} +++`).outside).toEqual([])
     // A trace strace wrote has neither line.
     expect(read(lines.slice(1, -1).join("\n")).refusals).toEqual([])
   })
