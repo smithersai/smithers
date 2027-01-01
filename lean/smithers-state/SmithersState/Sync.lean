@@ -131,11 +131,11 @@ theorem known_command_preserves_state (s : ShardState) (env : Envelope) (r : Rec
     split <;> rfl
   · rfl
 
-/-- End to end: accept once, then every retry of the same envelope is a duplicate
-that reports the original sequence numbers and changes nothing. -/
-theorem resubmit_is_duplicate (s s' : ShardState) (env : Envelope) (first count : Nat)
+/-- Acceptance records the exact range returned to the writer, even for an empty event list. -/
+theorem accepted_receipt (s s' : ShardState) (env : Envelope) (first count : Nat)
     (h : submit s env = (s', .accepted first count)) :
-    submit s' env = (s', .duplicate first count) := by
+    env.epoch = s'.epoch ∧ findReceipt s'.receipts env.origin env.commandId =
+      some ⟨env.origin, env.commandId, env.command, first, count⟩ := by
   unfold submit at h
   split at h
   · rename_i hep
@@ -149,8 +149,54 @@ theorem resubmit_is_duplicate (s s' : ShardState) (env : Envelope) (first count 
         injection h with h1 h2
         injection h2 with hf hc
         subst h1 hf hc
-        simp [submit, commitAccepted, findReceipt, hep]
+        exact ⟨hep, by simp [commitAccepted, findReceipt]⟩
   · cases h
+
+/-- End to end: accept once, then every retry of the same envelope is a duplicate
+that reports the original sequence numbers and changes nothing. -/
+theorem resubmit_is_duplicate (s s' : ShardState) (env : Envelope) (first count : Nat)
+    (h : submit s env = (s', .accepted first count)) :
+    submit s' env = (s', .duplicate first count) := by
+  obtain ⟨hep, hfind⟩ := accepted_receipt s s' env first count h
+  exact (idempotent_submit s' env _ hep hfind rfl).1
+
+/-- A new receipt can never shadow an existing key. -/
+theorem submit_preserves_receipt {s : ShardState} (env : Envelope)
+    {origin commandId : String} {r : Receipt}
+    (h : findReceipt s.receipts origin commandId = some r) :
+    findReceipt (submit s env).1.receipts origin commandId = some r := by
+  unfold submit
+  split
+  · split
+    · split <;> exact h
+    · rename_i hnone
+      split
+      · exact h
+      · have hne : ¬ (env.origin = origin ∧ env.commandId = commandId) := by
+          rintro ⟨rfl, rfl⟩
+          rw [h] at hnone
+          contradiction
+        simpa [commitAccepted, findReceipt, hne] using h
+  · exact h
+
+/-- All finite histories of the authority from an arbitrary starting shard. -/
+inductive HubHistory (s : ShardState) : ShardState → Prop where
+  | initial : HubHistory s s
+  | send {t} (history : HubHistory s t) (env : Envelope) : HubHistory s (submit t env).1
+  | bump {t} (history : HubHistory s t) : HubHistory s (bumpEpoch t)
+
+/-- After any intervening submissions and generation changes, a retry with the
+current epoch still reports the original range without modifying the shard. -/
+theorem retry_after_history {s s' t : ShardState} {env : Envelope} {first count : Nat}
+    (h : submit s env = (s', .accepted first count)) (history : HubHistory s' t) :
+    submit t { env with epoch := t.epoch } = (t, .duplicate first count) := by
+  have hfind : findReceipt t.receipts env.origin env.commandId =
+      some ⟨env.origin, env.commandId, env.command, first, count⟩ := by
+    induction history with
+    | initial => exact (accepted_receipt s s' env first count h).2
+    | send _ other ih => exact submit_preserves_receipt other ih
+    | bump _ ih => exact ih
+  exact (idempotent_submit t { env with epoch := t.epoch } _ rfl hfind rfl).1
 
 /-- Same key, different payload: refused, state untouched. -/
 theorem idempotency_conflict_refused (s : ShardState) (env : Envelope) (r : Receipt)
