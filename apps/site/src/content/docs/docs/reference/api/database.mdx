@@ -257,8 +257,9 @@ from the same classifier the retry decision reads, so the code a caller is told
 and the decision to replay cannot disagree about one error.
 
 Classification, in precedence order: a lock timeout is `busy`; a constraint or
-unique violation is `constraint`; an I/O cause is `io`; a busy cause is `busy`;
-a missing table or column is `schema`; anything else is `unknown`.
+unique violation is `constraint`; an I/O cause is `io`. A lost connection is
+`unknown` even when its cause reports a lock. Otherwise a busy cause is
+`busy`, a missing table or column is `schema` and anything else is `unknown`.
 
 The busy vocabulary is `SQLITE_BUSY*`, `SQLITE_LOCKED*`, SQLSTATE `40001`,
 `40P01`, `55P03`, and the texts `database is locked`, `database is busy`,
