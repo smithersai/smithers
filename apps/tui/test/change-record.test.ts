@@ -767,6 +767,69 @@ test("a saved journal from before patch receipts still leaves its edit's checks 
   expect(rows.some((row) => row.label.startsWith("Undone"))).toBe(false)
 })
 
+test("an unconfirmed launch stays unknown whatever result it carries, and only a cancelled one reads stopped", () => {
+  const launched = Transcript.shellStart(Transcript.empty, "npm test", false, 1)
+  const id = launched.items[0]!.id
+  for (const cancelled of [true, false]) {
+    for (const exitCode of [null, 0, 1, 256]) {
+      const result = { command: "npm test", output: "", exitCode, cancelled }
+      const turn = Change.record(Transcript.shellUnconfirmed(launched, id, result).items).turns[0]!
+      expect(turn.commands[0]).toMatchObject({ outcome: "unknown", status: "unknown" })
+      expect(turn.commands[0]).not.toHaveProperty("exitCode")
+      expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
+      expect(Change.headline(turn)).toBe("unknown · no confirmed exit")
+    }
+  }
+  const cancelled = { command: "npm test", output: "", exitCode: null, cancelled: true }
+  const stopped = Change.record(Transcript.shellDone(launched, id, cancelled).items).turns[0]!
+  expect(stopped.commands[0]).toMatchObject({ outcome: "stopped" })
+  expect(Change.headline(stopped)).toBe("stopped · no confirmed exit")
+})
+
+type Journal = readonly [worker: string | undefined, calls: ReadonlyArray<Transcript.Call>]
+const raced: Transcript.Call = { ...ran("npm test", 5, 0), endedAt: 6, inputs: [{ path: "math.js", changed: false }] }
+const editAt = (at: number, path = "math.js"): Transcript.Call => ({
+  ...edited,
+  startedAt: at,
+  endedAt: at,
+  patches: [Changes.patch(path, "a\n", "b\n")!]
+})
+/** The only command's claims in both concatenation orders. Edits are named by journal, since turn numbers move. */
+const claims = (journals: ReadonlyArray<Journal>) =>
+  [journals, [...journals].reverse()].map((order) => {
+    const owners = new Map<Transcript.Item, string>()
+    const items = order.map(([worker, calls]) => {
+      const item = cellOf(worker ?? "chat", calls)
+      if (worker !== undefined) owners.set(item, worker)
+      return item
+    })
+    const { turns } = Change.record(items, undefined, owners)
+    const by = (edit?: { readonly path: string; readonly turn: number }) =>
+      edit && `${turns[edit.turn - 1]!.worker ?? "chat"}:${edit.path}`
+    const entry = turns.flatMap((turn) => turn.commands)[0]!
+    return { edited: by(entry.editedAfter), stale: by(entry.staleInput), evidence: Change.evidence(entry) }
+  })
+const unclaimed = { edited: undefined, stale: undefined, evidence: "historical · inputs unverified" }
+
+test("an edit in another journal's same millisecond is never called later, in either concatenation order", () => {
+  for (const [runner, editor] of [[undefined, "fix"], ["fix", undefined], ["fix", "docs"]] as const) {
+    expect(claims([[runner, [raced]], [editor, [editAt(5)]]])).toEqual([unclaimed, unclaimed])
+  }
+})
+
+test("a tied edit in another journal does not hide a strictly later one", () => {
+  const later = { edited: "chat:math.js", stale: "chat:math.js", evidence: "stale · math.js changed after command" }
+  for (const path of ["math.js", "lib.js"]) {
+    expect(claims([["fix", [raced]], ["docs", [editAt(5, path)]], [undefined, [editAt(7)]]])).toEqual([later, later])
+  }
+})
+
+test("a journal still orders its own ties when another journal edits in the same millisecond", () => {
+  const own = { edited: "fix:math.js", stale: "fix:math.js", evidence: "stale · math.js changed during command" }
+  expect(claims([["fix", [raced, editAt(5)]], ["docs", [editAt(5)]]])).toEqual([own, own])
+  expect(claims([["fix", [editAt(5), raced]], ["docs", [editAt(5)]]])).toEqual([unclaimed, unclaimed])
+})
+
 test("a long cell row is clipped to whole characters", () => {
   const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
   expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)

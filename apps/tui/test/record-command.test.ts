@@ -265,11 +265,54 @@ it("never certifies a !cmd whose process ended before its result, and keeps canc
     expect.objectContaining({ command: "npm test", outcome: "exited", exitCode: 0 }),
     expect.objectContaining({ command: "npm run lint", outcome: "exited", exitCode: 1 }),
     expect.objectContaining({ command: "npm run build", outcome: "stopped" }),
-    expect.objectContaining({ command: "shell script", outcome: "stopped" })
+    expect.objectContaining({ command: "shell script", outcome: "unknown" })
   ])
   expect(turn.commands.map((command: { exitCode?: number }) => command.exitCode)).toEqual([0, 1, undefined, undefined])
   expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
   expect(readFileSync(chat.file)).toEqual(before)
+})
+
+it("claims no order between saved workers sharing a millisecond, and still finds a later edit by another worker", () => {
+  const chat = Session.create(cwd)
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+    .map((line): Extract<Session.Record, { type: "event" }> => ({ ...JSON.parse(line), type: "event" }))
+  const cell = events.find(({ event }) => event._tag === "cell-produced")!
+  const work = (id: string, flow: "bash" | "edit", at: number) => {
+    const start = events.findIndex(({ event }) => event._tag === "cell-call-started" && event.call.flowName === flow)
+    const settled = events[start + 1]!
+    if (settled.event._tag !== "cell-call-settled") throw new Error("Expected a recorded settlement")
+    const call = Changes.identity(settled.event.identity)
+    const worker = Session.create(cwd, "worker")
+    worker.append({ type: "user", at: 1, text: id })
+    worker.append({ ...cell, at })
+    worker.append({ ...events[start]!, at })
+    worker.append({
+      type: "patch",
+      receipt: flow === "bash"
+        ? { call, inputs: [{ path: "math.js", changed: false }], patches: [] }
+        : { call, patches: [{ path: "math.js", patch: "--- math.js\n+++ math.js\n@@ -1 +1 @@\n-a - b\n+a + b\n" }] }
+    })
+    worker.append({ ...settled, at })
+    chat.append({
+      type: "tab",
+      tab: { id, depth: 0, title: id, prompt: id, seat: "local", file: worker.file, status: "done", startedAt: 1 }
+    })
+  }
+  const command = () => {
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json).turns[0].commands[0]
+  }
+  work("check", "bash", 5)
+  work("tied", "edit", 5)
+  expect(command()).toMatchObject({ outcome: "exited", observedInputs: ["math.js"] })
+  expect(command()).not.toHaveProperty("editedAfter")
+  expect(command()).not.toHaveProperty("staleInput")
+  work("later", "edit", 7)
+  expect(command()).toMatchObject({
+    editedAfter: { path: "math.js", turn: 3 },
+    staleInput: { path: "math.js", turn: 3, when: "after" }
+  })
 })
 
 it("refuses a !cmd result that names no open launch or differs from it, so it never certifies from its completion", () => {

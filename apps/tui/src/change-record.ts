@@ -85,9 +85,24 @@ interface Group {
   lastAttempt: number
 }
 
+interface Hit {
+  readonly edit: Edit
+  readonly at: number
+}
+
+/** The nearest later edits. Journals share a clock but no order, so edits in one millisecond are kept by journal. */
+interface Later {
+  readonly first: Hit
+  /** Each journal's first edit in the same millisecond as `first`. */
+  readonly tied: Map<string | undefined, Hit>
+  /** The first edit after that millisecond, which is later for every journal. */
+  readonly beyond: Hit | undefined
+}
+
 /**
  * Commands are ordered by when they started and edits by when they ended, so a check that began before an edit
- * finished cannot cover it. The journal supplies causal order when they share a millisecond.
+ * finished cannot cover it. When they share a millisecond, one journal supplies causal order. Two journals supply
+ * none, so a tie between them claims neither a later edit nor a stale input.
  */
 export const review = (
   items: ReadonlyArray<Transcript.Item>,
@@ -103,15 +118,30 @@ export const review = (
     const name = local(path)
     return (name.startsWith("/") ? "/" : "") + name.split("/").filter((part) => part !== "" && part !== ".").join("/")
   }
-  const later = new Map<string, { readonly edit: Edit; readonly at: number }>()
-  let next: Edit | undefined
+  // Keyed by path, with `undefined` for an edit to any path.
+  const later = new Map<string | undefined, Later>()
+  const mark = (hit: Hit, worker: string | undefined, path?: string) => {
+    const known = later.get(path)
+    later.set(
+      path,
+      known?.first.at === hit.at
+        ? { ...known, first: hit, tied: known.tied.set(worker, hit) }
+        : { first: hit, tied: new Map([[worker, hit]]), beyond: known?.first }
+    )
+  }
+  // In a shared millisecond only the command's own journal proves an edit came later, so a foreign one is skipped.
+  const firstAfter = (at: number, worker: string | undefined, path?: string): Hit | undefined => {
+    const known = later.get(path)
+    return known?.first.at === at ? known.tied.get(worker) ?? known.beyond : known?.first
+  }
   const edit = (group: Group, path: string, at: number) => {
     events.push({
       at,
       apply: (index) => {
         group.lastEdit = Math.max(index, group.lastEdit)
-        next = { turn: group.turn, path: pathOf(path) }
-        later.set(same(path), { edit: next, at })
+        const hit = { edit: { turn: group.turn, path: pathOf(path) }, at }
+        mark(hit, group.worker)
+        mark(hit, group.worker, same(path))
       }
     })
   }
@@ -138,7 +168,10 @@ export const review = (
         const verdict = ChangeRecord.evaluate(outcome === "denied" ? undefined : { exitCode }, undefined)
         const during = call.inputs?.find((input) => input.changed)
         // A journaled edit to an input that finished before the command did changed it during the run.
-        const after = call.inputs?.map((input) => later.get(same(input.path))).find((hit) => hit !== undefined)
+        const after = call.inputs
+          ?.map((input) => firstAfter(call.startedAt, group.worker, same(input.path)))
+          .find((hit) => hit !== undefined)
+        const editedAfter = firstAfter(call.startedAt, group.worker)?.edit
         const end = call.endedAt ?? call.startedAt
         const staleInput = during !== undefined
           ? { path: pathOf(during.path), turn: group.turn, when: "during" as const }
@@ -152,7 +185,7 @@ export const review = (
           ...(call.inputs === undefined ? {} : { observedInputs: call.inputs.map((input) => pathOf(input.path)) }),
           ...(exitCode === undefined ? {} : { exitCode }),
           ...(outcome === "exited" && !Inspection.checksWork(call) ? { inspection: true as const } : {}),
-          ...(outcome === "exited" && next !== undefined ? { editedAfter: next } : {}),
+          ...(outcome === "exited" && editedAfter !== undefined ? { editedAfter } : {}),
           ...(outcome === "exited" && staleInput !== undefined ? { staleInput } : {})
         }
         origins.set(entry, { call, item })
@@ -194,8 +227,9 @@ export const review = (
       command(group, {
         flow: "bash",
         subject: item.command,
-        status: item.result === undefined ? "running" : item.result.cancelled ? "stopped" : "ok",
-        exit: item.result?.exitCode ?? undefined,
+        // An unconfirmed launch carries a synthesized result: neither its cancellation nor its exit is evidence.
+        status: item.result === undefined ? "running" : item.result.cancelled && !item.unconfirmed ? "stopped" : "ok",
+        exit: item.unconfirmed ? undefined : item.result?.exitCode ?? undefined,
         startedAt: item.at ?? 0
       }, item.id)
     } else if (item.kind === "note") {
