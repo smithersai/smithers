@@ -957,6 +957,16 @@ export const load = (file: string): ReadonlyArray<Record> => {
 }
 
 /**
+ * The fewest records the file of `tab` holds while its history is intact. A continuation counts the records
+ * before it. Every launch then adds its request, after those records or after the header of a new file.
+ * Zero means the save proves no earlier work.
+ */
+export const leastRecords = (tab: Pick<Workspace.Tab, "continuedFrom" | "launchedAt">): number => {
+  const seed = tab.continuedFrom ?? 0
+  return tab.launchedAt === undefined ? seed : Math.max(seed, 1) + 1
+}
+
+/**
  * The records from the file's last prompt (a `user` record that is not a steer) to its end, as `load`
  * parses them, or undefined when it holds none. It reads back from the end in spans that double, so a
  * long conversation's earlier turns are never read; a span's first line, likely cut, is not parsed.

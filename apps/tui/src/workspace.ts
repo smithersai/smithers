@@ -199,11 +199,14 @@ export const seats = Math.max(1, Number.parseInt(process.env.SMITHERS_TUI_WORKER
 const active = (tab: Tab): boolean => tab.status === "running" || tab.status === "requested"
 const settled = (tab: Tab): boolean => Lifecycle.settled(tab.status)
 /**
- * Whether `tab` worked before and its file is gone. A launch writes the first record, and a continuation
- * counts the records before it. A save with neither proves nothing, so it restarts as an unstarted request.
+ * Whether `tab` worked before and its `records` fall short or lack their header. Without `records`, checks only that
+ * its file exists. A save that proves no earlier work restarts as an unstarted request.
  */
-const historyLost = (tab: Tab): boolean =>
-  (tab.launchedAt !== undefined || (tab.continuedFrom ?? 0) > 0) && !existsSync(tab.file)
+const historyLost = (tab: Tab, records?: ReadonlyArray<Session.Record>): boolean => {
+  const least = Session.leastRecords(tab)
+  return least > 0 &&
+    (records === undefined ? !existsSync(tab.file) : records.length < least || records[0]?.type !== "session")
+}
 const lost = {
   headline: "Worker history is missing",
   line: "Check its earlier changes before you start again."
@@ -336,8 +339,9 @@ export class Workspace {
       if (
         tab.status === "running" || tab.status === "requested" || tab.status === "waiting" || tab.status === "parked"
       ) {
-        // Prefer the worker's own receipt if the process exited before the parent saved it.
-        const header = records[0]
+        // Prefer the worker's own receipt if the process exited before the parent saved it. `continuedFrom` marks
+        // where this run's records begin; only an older seeded file, which lacks it, needs the header's time.
+        const header = tab.continuedFrom === undefined ? records[0] : undefined
         const boundary = header?.type === "session" && header.parent !== undefined &&
             records.some((record) =>
               record.type === "outcome" && record.at < header.createdAt &&
@@ -395,17 +399,19 @@ export class Workspace {
           { ...settled, status: tab.status },
           Lifecycle.ending[settled.status as keyof typeof Lifecycle.ending]
         )}
-      if (settled.status === "queued") {
+      if (!Lifecycle.settled(settled.status) && historyLost(tab, records)) {
+        // The records are already loaded here, so lost work fails without another read of its file.
+        this.failWithoutHistory(tab)
+      } else if (settled.status === "queued") {
         this.tabs.enqueue(tab.id, {
-          // An unstarted request has no file yet. Its first record must still follow a session header.
+          // An unstarted request has no file yet, or a torn one. Its first record must still follow a session header.
           writer: existsSync(tab.file)
-            ? Session.reopen(tab.file)
+            ? Session.reopen(tab.file, options.host.cwd)
             : Session.create(options.host.cwd, "worker", { file: tab.file }),
           history: tab.history ?? [],
           by: tab.by ?? "agent"
         })
-      }
-      if (settled === tab && (active(tab) || tab.status === "waiting" || tab.status === "parked")) {
+      } else if (settled === tab && (active(tab) || tab.status === "waiting" || tab.status === "parked")) {
         this.scheduleResume(tab)
       }
     }
@@ -689,7 +695,9 @@ export class Workspace {
     if (!existsSync(tab.file)) {
       return { records: [], writer: Session.create(this.options.host.cwd, "worker", { file: tab.file }) }
     }
-    return { records: Session.load(tab.file), writer: Session.reopen(tab.file) }
+    // Earlier work that cannot be read counts as no records, which `historyLost` refuses. Other damage still throws.
+    const records = Session.leastRecords(tab) > 0 ? this.priorRecords(tab) : Session.load(tab.file)
+    return { records, writer: Session.reopen(tab.file, this.options.host.cwd) }
   }
   private priorRecords(tab: Tab): ReadonlyArray<Session.Record> {
     try {
@@ -766,6 +774,11 @@ export class Workspace {
     try {
       if (tab.continuedFrom !== undefined) {
         const { records, writer } = this.workerSession(tab)
+        if (historyLost(tab, records)) {
+          this.tabs.put(tab)
+          this.failWithoutHistory(tab)
+          return
+        }
         const history = this.workerHistory(tab, records)
         const next = this.tabs.create({
           ...tab,
@@ -1712,8 +1725,8 @@ export class Workspace {
     if (!settled(tab)) throw new Error(`Only a finished worker can continue; ${id} is ${tab.status}`)
     const prompt = text.trim()
     if (prompt === "") throw new Error("Enter a message to continue")
-    if (historyLost(tab)) throw new Error(lostMessage)
     const { records, writer } = this.workerSession(tab)
+    if (historyLost(tab, records)) throw new Error(lostMessage)
     const history = this.workerHistory(tab, records)
     const {
       status: _status,

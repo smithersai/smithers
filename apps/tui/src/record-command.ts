@@ -1,12 +1,21 @@
 /** Inspect persisted evidence without opening a writer, recovering runs or starting the host. */
-import { lstatSync, realpathSync } from "node:fs"
+import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { confirmed, record } from "./change-record.ts"
 import * as Session from "./session.ts"
 
-const restore = (file: string, cwd: string) => {
+/** The whole records of a regular file, or none when its first write was cut short. */
+const load = (file: string) => {
   if (!lstatSync(file).isFile()) throw new Session.Corrupt(file, 1)
   const records = Session.load(file)
+  // `Session.load` drops an unreadable last line. Once its newline is written, that line is damage, not a torn write.
+  if (records.length === 0 && readFileSync(file, "utf8").trimStart().includes("\n")) {
+    throw new Session.Corrupt(file, 1)
+  }
+  return records
+}
+
+const restore = (file: string, cwd: string, records = load(file)) => {
   const header = records[0]
   if (
     header?.type !== "session" || header.version !== 1 || header.cwd !== cwd ||
@@ -58,16 +67,25 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       // A request is durable before the worker writes its first event.
       const pending = tab.status === "queued" || tab.status === "requested" || tab.status === "cancelled"
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
-      const started = tab.launchedAt !== undefined || (tab.continuedFrom ?? 0) > 0
-      if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
-        if (started || tab.status === "failed") {
+      const least = Session.leastRecords(tab)
+      // A file whose first write was cut short holds no more history than a missing one.
+      const records = lstatSync(path, { throwIfNoEntry: false }) === undefined ? undefined : load(path)
+      const count = records?.length ?? 0
+      if (count === 0) {
+        if (least > 0 || tab.status === "failed") {
           workersWithoutHistory++
           continue
         }
         if (pending) continue
       }
+      const saved = restore(path, cwd, records).transcript.items
+      // A shorter file holds at most the records before this run, none of the run's own work.
+      if (count < least) {
+        workersWithoutHistory++
+        continue
+      }
       // Keep each worker's turns intact. The shared projection orders calls by time.
-      for (const item of restore(path, cwd).transcript.items) {
+      for (const item of saved) {
         owners.set(item, tab.id)
         items.push(item)
       }

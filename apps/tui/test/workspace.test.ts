@@ -2,7 +2,7 @@
 import * as Seat from "@smthrs/agent/Seat"
 import { ModelError } from "@smthrs/model/ModelError"
 import { describe, expect, it } from "bun:test"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import * as Agents from "../src/agents.ts"
@@ -14,6 +14,8 @@ import * as Session from "../src/session.ts"
 import { seats, Workspace } from "../src/workspace.ts"
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+/** What a process killed during a worker's first write leaves: part of the header, and no newline. */
+const torn = `{"type":"session","vers`
 const descriptor = (overrides: Partial<Extension.Descriptor> = {}): Extension.Descriptor => ({
   name: "review",
   description: "Reviews the change.",
@@ -684,6 +686,174 @@ describe("custom agents", () => {
       await tick()
       expect(restored.inputs.map((input) => input.prompt)).toEqual(["Apply the repair."])
       restored.workspace.dispose()
+    }
+  })
+
+  it("fails launched or continued work whose history is torn, damaged, or cut short until the person retries it", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    first.finishes[0]!({ _tag: "done", answer: "Found the cause." })
+    await tick()
+    first.workspace.continue("fix", "Apply the repair.")
+    await tick()
+    const running = first.workspace.snapshot().tabs[0]!
+    expect(running.launchedAt).toBeDefined()
+    expect(running.continuedFrom).toBeGreaterThan(1)
+    first.workspace.dispose()
+    await tick()
+    const whole = readFileSync(running.file, "utf8")
+    const header = whole.split("\n")[0]!
+
+    for (
+      const tab of [
+        { ...running, continuedFrom: undefined },
+        { ...running, launchedAt: undefined, status: "requested" as const },
+        { ...running, launchedAt: undefined, status: "queued" as const }
+      ]
+    ) {
+      for (const text of ["", torn, `${header}\n{"type":"us`, `${torn}\n${whole}`]) {
+        writeFileSync(running.file, text)
+        const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+        await tick()
+        expect(restored.inputs).toHaveLength(0)
+        expect(restored.workspace.snapshot().tabs[0]).toMatchObject({
+          status: "failed",
+          message: "Worker history is missing. Check its earlier changes before you start again.",
+          failure: { headline: "Worker history is missing" }
+        })
+        expect(() => restored.workspace.continue("fix", "Go on.")).toThrow("Worker history is missing")
+        expect(readFileSync(running.file, "utf8")).toBe(text)
+
+        expect(restored.workspace.retry("fix", "user").status).toBe("requested")
+        await tick()
+        expect(restored.inputs.map((input) => input.prompt)).toEqual(["Apply the repair."])
+        restored.workspace.dispose()
+      }
+    }
+  })
+
+  it("resumes a continuation that holds only its seed unless it had launched", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    first.finishes[0]!({ _tag: "done", answer: "Found the cause." })
+    await tick()
+    first.workspace.continue("fix", "Apply the repair.")
+    await tick()
+    const running = first.workspace.snapshot().tabs[0]!
+    expect(running.launchedAt).toBeDefined()
+    first.workspace.dispose()
+    await tick()
+    const lines = readFileSync(running.file, "utf8").split("\n")
+    const seed = lines.slice(0, running.continuedFrom)
+    const step = lines[seed.length]!
+    expect(seed.length).toBeGreaterThan(2)
+    expect(JSON.parse(step)).toMatchObject({ type: "user", text: "Apply the repair." })
+
+    const restore = async (tab: typeof running, saved: ReadonlyArray<string>) => {
+      writeFileSync(running.file, saved.map((line) => `${line}\n`).join(""))
+      const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+      await tick()
+      const { status, failure } = restored.workspace.snapshot().tabs[0]!
+      const result = { status, headline: failure?.headline, launches: restored.inputs.length }
+      restored.workspace.dispose()
+      return result
+    }
+    const unlaunched = { ...running, launchedAt: undefined, status: "requested" as const }
+    for (
+      const [tab, saved] of [
+        // The launched step is gone, whatever the number of records before it.
+        [{ ...running, continuedFrom: 2 }, seed.slice(0, 2)],
+        [running, seed],
+        // Enough records are left, but not the header.
+        [running, [...seed.slice(1), step, step]],
+        [unlaunched, [...seed.slice(1), step]]
+      ] as const
+    ) {
+      expect(await restore(tab, saved)).toEqual({
+        status: "failed",
+        headline: "Worker history is missing",
+        launches: 0
+      })
+    }
+    expect(await restore(unlaunched, seed)).toEqual({ status: "running", headline: undefined, launches: 1 })
+    expect(await restore(running, [...seed, step])).toEqual({ status: "running", headline: undefined, launches: 1 })
+  })
+
+  it("restarts an unlaunched worker whose first write was torn and keeps its later records readable", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    const running = first.workspace.snapshot().tabs[0]!
+    first.workspace.dispose()
+    await tick()
+
+    for (
+      const tab of [
+        { ...running, launchedAt: undefined, status: "queued" as const },
+        { ...running, launchedAt: undefined, status: "requested" as const },
+        { ...running, launchedAt: undefined, continuedFrom: 0, status: "requested" as const }
+      ]
+    ) {
+      writeFileSync(running.file, torn)
+      const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+      await tick()
+      expect(restored.inputs.map((input) => input.prompt)).toEqual(["Find the cause."])
+      restored.finishes[0]!({ _tag: "done", answer: "Found the cause." })
+      await tick()
+      expect(restored.workspace.read("fix").status).toBe("done")
+      const records = Session.load(restored.workspace.snapshot().tabs[0]!.file)
+      expect(records[0]).toMatchObject({ type: "session", version: 1, cwd: first.host.cwd })
+      expect(records.filter((record) => record.type === "user").map((record) => record.text)).toEqual([
+        "Find the cause."
+      ])
+      expect(records.filter((record) => record.type === "outcome").map((record) => record.outcome)).toEqual([
+        { _tag: "done", answer: "Found the cause." }
+      ])
+      restored.workspace.dispose()
+    }
+  })
+
+  it("finds a retried worker's receipt by its saved offset when the clock ran backwards", async () => {
+    const first = setup()
+    first.workspace.request({ id: "fix", title: "Fix", prompt: "Find the cause." })
+    await tick()
+    first.finishes[0]!({ _tag: "failed", message: "Connection lost", detail: "" })
+    await tick()
+    first.workspace.retry("fix", "user")
+    await tick()
+    const running = first.workspace.snapshot().tabs[0]!
+    const [header, ...rest] = Session.load(running.file)
+    const seeded = running.continuedFrom! - 1
+    expect(header).toMatchObject({ type: "session", parent: expect.any(String) })
+    expect(seeded).toBeGreaterThan(0)
+    first.workspace.dispose()
+    await tick()
+
+    const restore = async (tab: typeof running, records: ReadonlyArray<unknown>) => {
+      const lines = [{ ...header, createdAt: 100 }, ...records].map((record) => `${JSON.stringify(record)}\n`)
+      writeFileSync(running.file, lines.join(""))
+      const restored = setup({ cwd: first.host.cwd, restored: { tabs: [tab], panels: [] } })
+      await tick()
+      const result = { status: restored.workspace.read("fix").status, launches: restored.inputs.length }
+      restored.workspace.dispose()
+      return result
+    }
+    for (
+      const outcome of [
+        { _tag: "cancelled" as const },
+        { _tag: "failed" as const, message: "Stopped early", headline: "Stopped early" }
+      ]
+    ) {
+      const receipt = { type: "outcome", at: 99, prompt: running.prompt, outcome }
+      expect(await restore(running, [...rest, receipt])).toEqual({ status: outcome._tag, launches: 0 })
+      // An older seeded file saved no offset, so a receipt from before its header is not this run's.
+      const legacy = [...rest.slice(0, seeded), receipt, ...rest.slice(seeded)]
+      expect(await restore({ ...running, continuedFrom: undefined }, legacy)).toEqual({
+        status: "running",
+        launches: 1
+      })
     }
   })
 

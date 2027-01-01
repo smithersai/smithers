@@ -191,6 +191,68 @@ it("keeps the conversation's evidence and counts a once-launched worker whose fi
   expect(inspect(cwd)).toHaveProperty("error")
 })
 
+it("reads a worker's torn first write as a missing file and a partly copied seed as no new evidence", () => {
+  const chat = Session.create(cwd)
+  const worker = Session.create(cwd, "worker")
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({
+    type: "shell",
+    at: 2,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const tab = { id: "fix", depth: 0, title: "Fix", prompt: "fix add", seat: "local", file: worker.file, startedAt: 1 }
+  const read = (state: { status: "queued" | "running" | "failed"; launchedAt?: number; continuedFrom?: number }) => {
+    chat.append({ type: "tab", tab: { ...tab, ...state } })
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  // The worker has no file yet.
+  const evidence = read({ status: "queued" })
+  expect(evidence.turns).not.toHaveLength(0)
+  const withoutHistory = { ...evidence, workersWithoutHistory: 1 }
+
+  worker.append({ type: "user", at: 3, text: "fix add" })
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+  for (const line of events) {
+    const { at, event }: Extract<Session.Record, { type: "event" }> = JSON.parse(line)
+    if (event._tag !== "model-delta") worker.append({ type: "event", at, event })
+  }
+  const saved = readFileSync(worker.file, "utf8")
+  const count = Session.load(worker.file).length
+
+  for (const torn of ["", "\n", saved.slice(0, 20)]) {
+    writeFileSync(worker.file, torn)
+    expect(read({ status: "queued" })).toEqual(evidence)
+    expect(read({ status: "queued", continuedFrom: count })).toEqual(withoutHistory)
+    expect(read({ status: "running", launchedAt: 2 })).toEqual(withoutHistory)
+    expect(read({ status: "failed" })).toEqual(withoutHistory)
+    expect(readFileSync(worker.file, "utf8")).toBe(torn)
+  }
+
+  writeFileSync(worker.file, saved)
+  const worked = expect.objectContaining({ worker: "fix" })
+  // The launched worker has one record of its own after its seed.
+  expect(read({ status: "running", launchedAt: 2, continuedFrom: count - 1 }).turns).toContainEqual(worked)
+  // Only the seed is left: whole before a launch, but missing the launched worker's own request.
+  expect(read({ status: "queued", continuedFrom: count }).turns).toContainEqual(worked)
+  expect(read({ status: "running", launchedAt: 2, continuedFrom: count })).toEqual(withoutHistory)
+  expect(read({ status: "running", launchedAt: 2, continuedFrom: count + 1 })).toEqual(withoutHistory)
+
+  // The same launched worker still refuses a finished unreadable line, a lone header, a foreign file and a link.
+  for (const data of ["damaged\n", saved.slice(0, saved.indexOf("\n") + 1), saved.replace(cwd, root)]) {
+    writeFileSync(worker.file, data)
+    expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+    expect(readFileSync(worker.file, "utf8")).toBe(data)
+  }
+  const empty = join(root, "empty.jsonl")
+  writeFileSync(empty, "")
+  rmSync(worker.file)
+  symlinkSync(empty, worker.file)
+  expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+})
+
 it("folds real saved worker calls and their patch receipts only for the selected session", () => {
   const chat = Session.create(cwd)
   const worker = Session.create(cwd, "worker")
