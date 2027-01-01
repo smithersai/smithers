@@ -217,8 +217,29 @@ describe("Edit anchoring", () => {
     )
     expect(failure?.code).toBe("no_match")
     expect(failure?.message).toContain("do not hold expect")
+    expect(failure?.message).not.toContain("Line counts")
     expect(failure?.message).toContain("two")
     expect(content).toBe("one\ntwo\nthree\n")
+  })
+
+  it.each(
+    [
+      ["one", 2, "expect 1, range 2"],
+      ["one\ntwo", 1, "expect 2, range 1"],
+      ["one\r\ntwo\r", 1, "expect 2, range 1"],
+      ["one\n", 1, "expect 2, range 1"],
+      ["\n", 1, "expect 2, range 1"]
+    ] as const
+  )("reports different line counts for %j without writing", async (guard, count, counts) => {
+    const file = "start\ncurrent\nlast\n"
+    const { content, failure } = await refusal(
+      { "/f": file },
+      { path: "/f", startLine: 2, endLine: 1 + count, expect: guard, newString: "wrong" }
+    )
+    expect(failure?.code).toBe("no_match")
+    expect(failure?.message).toContain(counts)
+    expect(failure?.message).toContain("current")
+    expect(content).toBe(file)
   })
 
   it.each(

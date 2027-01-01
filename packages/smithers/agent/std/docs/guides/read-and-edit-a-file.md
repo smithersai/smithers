@@ -110,10 +110,11 @@ const applied = Edit.run({
 ```
 
 `startLine` and `endLine` are both required and inclusive. `expect` is optional
-and turns the retyped copy into a checked assertion rather than a search key: if
-those lines hold anything else, the call fails with `no_match` and prints what
-they actually hold, which is what a file that moved under your line numbers looks
-like.
+and checks the exact text of that range. A mismatch leaves the file unchanged
+and returns `no_match` with the current text. If the expected lines occur exactly
+once elsewhere, check the suggested range. Otherwise, the error reports any
+difference in line counts. For example, `"one\ntwo"` needs a two-line range.
+A final `\n` in `expect` adds an empty line to the check.
 
 The two forms do not mix. Each of these is `invalid_input`:
 
