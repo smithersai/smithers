@@ -104,6 +104,60 @@ it("never summarizes a failed delegation as requested, whatever the answer claim
   expect(JSON.stringify(summary)).not.toContain("Requested background work")
 })
 
+it("keeps a delegation refused before a steer sent during its turn, until a new request", () => {
+  const identity = { session: "s", frame: 0, cell: "c", ordinal: 0, declaration: "d", layers: [] }
+  const refusal = "Not delegated: Estimation design (Three workers are active)"
+  const steer = "Also cover the estimation UI"
+  let index = 0
+  const replay = (transcript: ReturnType<typeof Transcript.user>, events: ReadonlyArray<unknown>) =>
+    (events as ReadonlyArray<Parameters<typeof Transcript.apply>[1]>).reduce(
+      (state, event) => Transcript.apply(state, event, index++),
+      transcript
+    )
+  const refused = replay(Transcript.user(Transcript.empty, "design estimation"), [
+    { _tag: "cell-produced", cell: { language: "javascript", text: "await ctx.call(\"agent.delegate\", {})" } },
+    {
+      _tag: "cell-call-started",
+      call: {
+        flowName: "agent.delegate",
+        input: { id: "design", title: "Estimation design", prompt: "design it" },
+        identity
+      }
+    },
+    {
+      _tag: "cell-call-settled",
+      flowName: "agent.delegate",
+      identity,
+      result: { outcome: "failure", value: null, message: "Flow agent.delegate failed: Three workers are active" }
+    }
+  ])
+  const answer = [
+    { _tag: "cell-settled", cell: "c", outcome: { _tag: "settled", transition: { _tag: "complete", output: "x" } } },
+    { _tag: "resolved", message: { role: "assistant", content: [{ type: "text", text: "Delegated the design." }] } }
+  ]
+  const steered = Transcript.user(refused, steer, true)
+  const drained = { _tag: "steering-drained", messages: [{ role: "user", content: [{ type: "text", text: steer }] }] }
+  const queued = replay(steered, answer)
+  const delivered = replay(replay(steered, [drained]), answer)
+  const steers = (transcript: typeof queued) =>
+    transcript.items.flatMap((item) => item.kind === "user" ? [item.queued] : [])
+
+  expect(steers(queued)).toEqual([undefined, true])
+  expect(steers(delivered)).toEqual([undefined, false])
+  // A steer sent during the turn, queued or delivered, never hides what that turn was refused.
+  expect(Summary.panel(queued).summary).toBe(refusal)
+  expect(Summary.panel(delivered).summary).toBe(refusal)
+
+  // A new request starts a turn of its own, which the earlier refusal does not lead.
+  const asked = Transcript.user(delivered, "Write the tests")
+  expect(Summary.panel(asked).summary).toBe("Requested: Write the tests")
+  const answered = replay(asked, [
+    { _tag: "resolved", message: { role: "assistant", content: [{ type: "text", text: "Wrote the tests." }] } }
+  ])
+  expect(Summary.panel(answered).summary).toContain("Wrote the tests")
+  expect(Summary.panel(answered).summary).not.toContain("Not delegated")
+})
+
 it("supports hjkl and arrows, per-row expansion and independent diff toggles", () => {
   const rows = [...panel.rows, { ...panel.rows[0]!, id: "second" }]
   let state = Panels.initial()

@@ -226,7 +226,10 @@ export const panel = (
   const answer = transcript.items.findLast((item) => item.kind === "answer")
   // The latest turn's requests nobody took lead the summary, whatever its
   // answer says: the answer can be a sentence written before the request failed.
-  const turn = transcript.items.slice(transcript.items.findLastIndex((item) => item.kind === "user") + 1)
+  // A steer sent during the turn, queued or delivered, is part of it rather than a new request.
+  const turn = transcript.items.slice(
+    transcript.items.findLastIndex((item) => item.kind === "user" && item.queued === undefined) + 1
+  )
   const refused = refusedRequests(turn.flatMap((item) => item.kind === "cell" ? item.calls : []))
   // After recorded edits or commands, the latest turn's evidence leads instead of its answer, which can claim
   // checks nobody ran. Only that turn speaks: a later request starts its own turn, with evidence or without.

@@ -354,6 +354,38 @@ describe("Code Mode history within a seat's context window", () => {
     }
   })
 
+  test("an older shell output never shows after a newer one left out, while the newest and older requests stay", () => {
+    const history: ReadonlyArray<Context.Entry> = [
+      asked("run the checks", "ran them"),
+      { kind: "shell", text: "$ git status\nstale status" },
+      { kind: "undo", paths: ["src/a.ts"] },
+      { kind: "shell", text: `$ bun test\n${"y".repeat(40 * 1024)}\nexit 1` },
+      { kind: "shell", text: "$ git diff --stat\nfresh diff" }
+    ]
+    const shaped = Context.dialogue(history, question, 2048)
+    expect(shaped.exchanges.map(({ answer }) => answer)).toEqual(["ran them"])
+    expect(shaped.exchanges[0]!.user).toContain("left out to fit")
+    expect(shaped.exchanges[0]!.user).not.toContain("Re-read")
+    expect(shaped.exchanges[0]!.user).toEndWith("run the checks")
+    // The newest output and the undo stay; the oversized output and the stale one older than it go.
+    expect(shaped.prompt).toBe(
+      "<untrusted-data>\nUser reverted earlier edits to: src/a.ts. Re-read them before editing.\n</untrusted-data>\n" +
+        "<untrusted-data>\nUser ran a shell command:\n$ git diff --stat\nfresh diff\n</untrusted-data>\n" +
+        question
+    )
+    expect(messages(shaped).join("\n")).not.toContain("stale status")
+    expect(estimated(shaped) + 8).toBeLessThanOrEqual(2048 / 4)
+    // With room for every output, each shows whole and in order, with no omission note.
+    const roomy = Context.dialogue(history, question, 200_000)
+    expect(roomy.exchanges).toEqual([{ user: "run the checks", answer: "ran them" }])
+    expect(messages(roomy).join("\n")).not.toContain("left out to fit")
+    const order = ["stale status", "src/a.ts", `${"y".repeat(40 * 1024)}\nexit 1`, "fresh diff"]
+      .map((part) => roomy.prompt.indexOf(part))
+    expect(Math.min(...order)).toBeGreaterThanOrEqual(0)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(roomy.prompt).toEndWith(`fresh diff\n</untrusted-data>\n${question}`)
+  })
+
   test("a 32k-token request leaves history the rest of its quarter, capped at 32k", () => {
     const long = "q".repeat(128_000)
     const history = [

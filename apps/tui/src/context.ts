@@ -258,8 +258,9 @@ const shape = (entry: Entry, room: number): { readonly entry: Entry; readonly to
  * guard none of them and go too. Those older than both the newest request
  * and the newest shell output leave that output room, up to `shellShare` of
  * the budget. The newest shell output after that point keeps its end in the
- * room that remains, then older shell outputs fit whole while they can, none
- * of them where none of the newest fits.
+ * room that remains, then older shell outputs fit whole until the first that
+ * does not, so none follows a newer output left out, and none of them where
+ * none of the newest fits.
  */
 const fitted = (
   history: ReadonlyArray<Entry>,
@@ -303,10 +304,9 @@ const fitted = (
     if (entry.kind !== "shell") continue
     const tokens = measure(entry, room)
     const fit = tokens <= room ? { entry, tokens } : newest ? tail(entry.text, room) : undefined
-    // An older output never stands in for the newest one.
-    if (fit === undefined && newest) break
+    // An older output never stands in for a newer one left out.
+    if (fit === undefined) break
     newest = false
-    if (fit === undefined) continue
     kept.push({ at, ...fit })
     room -= fit.tokens
   }
