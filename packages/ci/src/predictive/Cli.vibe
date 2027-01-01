@@ -39,7 +39,7 @@ const usage = [
   "  jest             Select Jest paths [--test-list FILE] [--base REF] [--model FILE] [--threshold 0..1] [--run [--audit]] [--json]",
   "  blood            Score Blood tests [--base REF | --changed PATH ...] [--trace TEST ...] [--profile FILE] [--baseline FILE] [--json] or --data FILE",
   "  blood fit        Fit static and trace models from a smithers.blood.dataset.v1 document on stdin",
-  "  blood infer      Score rows from a smithers.blood.model.v1 document on stdin",
+  "  blood infer      Predict test failure probabilities from a smithers.blood.model.v1 document on stdin",
   "  enrich           Causally enrich recorded historical observations from Git and target-index snapshots",
   "  compare          Run a paired chronological comparison of baseline and candidate observation datasets",
   "  convert-gh       Convert raw archived GitHub Actions runs JSONL into observations + exclusion accounting",
