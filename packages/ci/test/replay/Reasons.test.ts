@@ -23,6 +23,30 @@ const failed = (label: string, extra: Partial<TargetResult> = {}): TargetResult 
 })
 
 describe("why a command failed", () => {
+  it("keeps the Nix evaluation cause from the same redacted output", () => {
+    const heading = "error: evaluation aborted with the following error message: '"
+    const cause = "This version of Nixpkgs requires a newer Nix"
+    const reason = (stderr: string) => reasonOf({ exitCode: 1, stderr, stdout: "other output" })
+    expect(reason(`${heading}\n\n  ${cause}\n'`)).toBe(`Nix evaluation aborted: ${cause}`)
+    expect(reason(`${heading}\n  ${token}\n'`)).not.toContain(token)
+    expect(reason(`${heading}\n  ${"x".repeat(300)}\n'`)).toHaveLength(200)
+    expect(reason(heading)).toBe(heading)
+    expect(reason(`${heading}\nsmithers-ci: stopped`)).toBe("smithers-ci: stopped")
+    expect(reason(`${heading}\n'`)).toBe(heading)
+    expect(reason(`${heading}\n  ${cause}\n'\nfatal: later`)).toBe("fatal: later")
+  })
+
+  it.each([
+    "Script vendor/bin/phpunit --coverage-clover coverage.xml handling the ci-test event returned with error code 1",
+    "make: *** [Makefile:44: lib/lexbor] Error 2",
+    "===> Hook for compile failed!"
+  ])("prefers an underlying diagnostic to %s but keeps a lone summary", (summary) => {
+    const reason = (stderr: string) => reasonOf({ exitCode: 1, stderr, stdout: "" })
+    expect(reason(`fatal: dependency missing\n${summary}`)).toBe("fatal: dependency missing")
+    expect(reason(summary)).toBe(summary)
+    expect(reason(`smithers-ci: stopped\nfatal: dependency missing\n${summary}`)).toBe("smithers-ci: stopped")
+  })
+
   it.each([
     ["bash", "bash: line 1: docker: command not found"],
     ["a script", "./ci.sh: line 3: docker: command not found"],

@@ -334,6 +334,17 @@ const shownLines = (text: string): ReadonlyArray<string> =>
   )
     .filter((line) => line !== "")
 
+/** A wrapper reporting the status of a failed child, useful only when the child gave no diagnostic. */
+const childStatus =
+  /^(?:Script .+ handling the [^ ]+ event returned with error code \d+|make(?:\[\d+\])?: \*\*\* \[.+\] Error \d+|===> Hook for [\w-]+ failed!)$/
+
+/** Fold Nix's empty evaluation heading into its first line of detail after redaction, within one stream. */
+const nixCause = (output: string) =>
+  output.replace(
+    /^[ \t]*error: evaluation aborted with the following error message: '[ \t]*\r?\n\s*(?!smithers-ci: )([^\s'][^\r\n]*)/gm,
+    "Nix evaluation aborted: $1"
+  )
+
 /**
  * The line of an output that says why the command failed: the last line the
  * replay wrote for a step it stopped, else the last line that reports an
@@ -351,7 +362,11 @@ export const errorLine = (text: string): string => {
     !isProgress(line) && !isAround(line) && !npmAccount.test(line) && reportsError.test(line.replace(levelWord, ""))
   const own = shown.findLast((line) => ownLine.test(line))
   if (own !== undefined) return firstLine(own)
-  const last = shown.findLastIndex(reports)
+  const reported = shown.findLastIndex(reports)
+  const cause = reported >= 0 && childStatus.test(shown[reported]!)
+    ? shown.findLastIndex((line) => !childStatus.test(line) && reports(line))
+    : reported
+  const last = cause < 0 ? reported : cause
   const line = shown[last] ?? ""
   // pnpm ends a root lifecycle script with e.g. ". prepare: Failed".
   // Prefer its own error, without borrowing one from another package or an earlier run.
@@ -424,7 +439,7 @@ export const reasonOf = (output: StepOutput): string => {
   // Error output first, then what it printed: the order `smthrs` prints a failed target's output in.
   const errors = endOf(output.stderr, reasonOutputLimit)
   const printed = endOf(output.stdout, reasonOutputLimit)
-  const text = `${errors}\n${printed}`
+  const text = `${nixCause(errors)}\n${nixCause(printed)}`
   return errorLine(text) || lastLine(text) || noOutput
 }
 
