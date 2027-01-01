@@ -38,11 +38,25 @@ short transcript. Use a persistent flow runtime to recover across processes.
 On a persistent runtime, a new host continues an open run. Finished model turns
 and calls replay, and a model turn that was cut off is asked again. The engine
 refuses to repeat an unkeyed irreversible call that was cut off, and the run
-gets one attempt with no automatic retry. Releases without this support stored
-prompts differently. Reusing the execution id of one of their runs, finished or
-not, fails with `ExecutionIdentityConflict` instead of starting the work over.
-Choose a new id to run the prompt again. A flow of yours that calls the agent
-inline stores its own input, so finish its open runs before you upgrade.
+gets one attempt with no automatic retry.
+
+A stored prompt belongs to the `seat` and `system` that recorded it. Only a
+digest of those values is stored with the prompt. After either one changes,
+reusing the execution id of an earlier run, finished or not, fails with
+`ExecutionIdentityConflict`. Calling `flow.resume` on an open run settles it as
+refused with `payload_changed`. Neither path asks the model or calls a tool.
+Finish open runs before you change either value, or choose a new id to run the
+prompt again.
+
+The digest covers nothing else. Give the agent a new name when you change its
+host, its tools, the model behind its seat or its output schema.
+
+**Upgrade note:** This release stores prompts in a new format. It refuses runs
+recorded by earlier releases in the same way, even when `seat` and `system` are
+unchanged, and earlier releases refuse its runs. Finish open runs before you
+upgrade or roll back. A flow of yours that calls the agent inline stores its own
+input, so also finish its open runs before you upgrade or change the agent's
+`seat` or `system`.
 
 A cell containing only `await ctx.call(name, input)` displays the result once
 through the usual bounded print channel. Use `const result = await ctx.call(name, input)`

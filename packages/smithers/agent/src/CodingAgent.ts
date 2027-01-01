@@ -5,6 +5,7 @@
  * @since 1.0.0
  */
 
+import * as Digest from "@smthrs/core/Digest"
 import { Flow, Interpreter } from "@smthrs/flow"
 import type * as Duration from "effect/Duration"
 import * as Layer from "effect/Layer"
@@ -39,19 +40,24 @@ export interface RunOptions {
 }
 
 /**
- * A prompt, stored as `{ v1 }`. Releases whose runs could not resume stored a
- * bare string, so each side refuses the other's runs instead of starting them
- * over. A later change that recorded runs cannot resume under needs a new key.
+ * A prompt, stored as `{ v2, declaration }`. The declaration is a digest of the
+ * seat and system instructions, never their text, so a run recorded under other
+ * values is refused instead of started over. Earlier releases stored `{ v1 }` or
+ * a bare string, and each side refuses the other's runs. A later change that
+ * recorded runs cannot resume under needs a new key.
  */
-const Prompt = Schema.Struct({ v1: Schema.String }).pipe(
-  Schema.decodeTo(
-    Schema.String.check(Schema.isPattern(/\S/)),
-    SchemaTransformation.transform({
-      decode: ({ v1 }) => v1,
-      encode: (v1) => ({ v1 })
-    })
+const promptOf = (seat: string, system: ReadonlyArray<string> = []) => {
+  const declaration = Digest.digest(JSON.stringify([seat, system]))
+  return Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
+    Schema.decodeTo(
+      Schema.String.check(Schema.isPattern(/\S/)),
+      SchemaTransformation.transform({
+        decode: ({ v2 }) => v2,
+        encode: (v2) => ({ v2, declaration })
+      })
+    )
   )
-)
+}
 
 const define = <const Name extends string, Output extends Schema.Top>(
   name: Name,
@@ -59,12 +65,14 @@ const define = <const Name extends string, Output extends Schema.Top>(
   output: Output
 ) => {
   if (!options.seat.trim()) throw new TypeError("CodingAgent requires a named seat")
+  // A private copy, so the instructions sent always match the digest stored with each prompt.
+  const system = options.system && Object.freeze([...options.system])
   const flow = Flow.make(name, {
     modelInvocable: false,
     model: options.seat,
-    system: options.system,
+    system,
     deadline: options.deadline,
-    payload: { prompt: Prompt },
+    payload: { prompt: promptOf(options.seat, system) },
     prompt: ({ prompt }) => prompt,
     // Each model turn and call inside the loop is its own durable step, so a new host may re-enter it.
     resumable: true,
@@ -73,7 +81,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
   })
   const implementation = AgentAction.implement(flow.action, {
     seat: options.seat,
-    system: options.system,
+    system,
     prompt: flow.prompt
   })
   return {
