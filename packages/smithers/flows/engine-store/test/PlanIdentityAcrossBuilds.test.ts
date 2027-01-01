@@ -17,6 +17,10 @@
  * there, before any step runs: a resume finishes the plan in the layout it was
  * started in, or is refused before it dispatches.
  *
+ * The `undigested` cases record a complete plan without the whole graph's
+ * digest, as an older or custom producer does. Nothing in the first page then
+ * identifies the later ones, so a resume checks each page it rebuilds.
+ *
  * Every other case parks a run on a durable deferred, reopens the store with a new
  * engine, and resumes it. The moved cases resume it on another host, whose
  * journal source differs from the one that recorded the plan. The storage
@@ -149,6 +153,19 @@ const elsewhere = (event: JournalEvent.Input): JournalEvent.Input => ({
   sourceId: `elsewhere/${String(event.sourceId)}` as JournalEvent.Input["sourceId"]
 })
 
+/** A page written at an index past the plan's last, which leaves its own index empty. */
+const misnumbered = (event: JournalEvent.Input): JournalEvent.Input => ({
+  ...event,
+  sourceId: `${String(event.sourceId)}00` as JournalEvent.Input["sourceId"]
+})
+
+/** The event as a producer that records no whole-graph digest writes it. */
+const undigested = (event: JournalEvent.Input): JournalEvent.Input => {
+  if (event.eventType !== "flows.engine.plan-recorded") return event
+  const { digest: _digest, ...payload } = event.payload as Record<string, unknown>
+  return { ...event, payload }
+}
+
 /** Other plans whose sources end like the walk's plan slot: a verifier's observation and a scheduler's plan. */
 const lookalikes = (event: JournalEvent.Input): ReadonlyArray<JournalEvent.Input> => {
   const payload = { ...(event.payload as Record<string, unknown>), digest: "another plan" }
@@ -209,6 +226,8 @@ interface Scenario {
   readonly page?: (event: JournalEvent.Input, index: number) => JournalEvent.Input | undefined
   /** How many plan rows the first build leaves, when it does not record every page. */
   readonly rows?: number
+  /** Both builds record their plan without the whole graph's digest. */
+  readonly undigested?: boolean
   /** The resume writes the pages the first build did not. */
   readonly recovered?: boolean
   /** How the resume ends: it completes, or the rebuilt plan is refused. */
@@ -280,6 +299,28 @@ const scenarios: Record<string, Scenario> = {
     rows: 3,
     outcome: "plan_changed"
   },
+  "undigested-relocated": {
+    first: () => wide,
+    resumed: () => wide,
+    moved: true,
+    undigested: true,
+    page: (event, index) => index === 0 ? event : bundleSites(event),
+    outcome: "completed"
+  },
+  "undigested-changed-continuation": {
+    first: () => wide,
+    resumed: () => wide,
+    undigested: true,
+    page: (event, index) => index === 1 ? shortened(event) : event,
+    outcome: "plan_changed"
+  },
+  "undigested-missing-continuation": {
+    first: () => wide,
+    resumed: () => wide,
+    undigested: true,
+    page: (event, index) => index === 1 ? misnumbered(event) : event,
+    outcome: "plan_changed"
+  },
   "moved-restructured": {
     first: () => testFile,
     resumed: () => ({ ...testFile, Answer: Restructured }),
@@ -298,7 +339,10 @@ it.each(Object.keys(scenarios))(
 
     const drive = (first: boolean) =>
       Effect.scoped(Effect.gen(function*() {
-        const journal = yield* Journal.Journal
+        const stored = yield* Journal.Journal
+        const journal: Journal.Service = scenario.undigested === true
+          ? { ...stored, emitDurable: (event, owner) => stored.emitDurable(undigested(event), owner) }
+          : stored
         const recording: Journal.Service = first && scenario.bundled === true
           ? {
             ...journal,

@@ -762,13 +762,20 @@ const sourcePlan = Effect.fnUntraced(function*(store: Store, runId: string, slot
  * different plan, or a source that recorded none, fails the round with
  * `plan_changed` before any step runs: a changed declaration derives other
  * step keys, and executing them would run steps the retry promised to replay.
+ * A source plan of several pages without a whole-graph digest is refused too:
+ * its first record cannot show that the later pages are the same.
  */
 const guardRetryPlan = (store: Store, instance: Instance, record: FlowRuntime.PlanRecorded, plan: unknown) =>
   Effect.gen(function*() {
     const { retrySource } = yield* forkFacts(store, instance)
     if (retrySource === undefined) return
     const recorded = yield* sourcePlan(store, retrySource, record.sourceId)
-    if (recorded !== undefined && NodeJournal.samePlan(recorded, plan as Readonly<Record<string, unknown>>)) return
+    if (
+      recorded !== undefined &&
+      // Without the whole graph's digest, a record vouches for no page after it.
+      (typeof recorded["digest"] === "string" || (recorded["pages"] ?? 1) === 1) &&
+      NodeJournal.samePlan(recorded, plan as Readonly<Record<string, unknown>>)
+    ) return
     return yield* Effect.fail(
       new Interpreter.InterpreterError({
         code: "plan_changed",
@@ -934,10 +941,12 @@ const planChanged = (record: FlowRuntime.PlanRecorded | FlowRuntime.SubgraphAppe
 
 /**
  * Whether the journal already holds `record`, a later page of its plan. A
- * complete plan holds every page, whatever layout this build gives it. One a
- * crash cut short is finished in the layout it was started in: each page it
- * holds must match this build's, and precede every page it lacks, so nothing
- * is appended to pages it does not continue.
+ * complete plan with a whole-graph digest holds every page, whatever layout
+ * this build gives it. Without a digest nothing else identifies the later
+ * pages, so a complete plan must hold this very page. A plan a crash cut short
+ * is finished in the layout it was started in: each page it holds must match
+ * this build's, and precede every page it lacks, so nothing is appended to
+ * pages it does not continue.
  */
 const holdsPage = Effect.fnUntraced(function*(
   store: Store,
@@ -948,10 +957,10 @@ const holdsPage = Effect.fnUntraced(function*(
   const plan = planOf(record.sourceId)
   const held = yield* recordedPlan(store, instance, `${plan}/0`)
   if (held === undefined) return false
-  if (held.complete) return true
+  if (held.complete && typeof held.plan?.payload["digest"] === "string") return true
   const page = held.continuations.get(`${held.producer}/${record.sourceId}`)
   const continues = page === undefined
-    ? Number(record.sourceId.slice(plan.length + 1)) > held.continuations.size
+    ? !held.complete && Number(record.sourceId.slice(plan.length + 1)) > held.continuations.size
     : NodeJournal.samePage(page, nodeEntry(store, instance, record, scope).payload as RecordedPlan["payload"])
   if (!continues) return yield* planChanged(record)
   return page !== undefined
