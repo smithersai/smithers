@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 /**
@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import type { Ci, Inventory, Job, Step } from "../../src/contract/Inventory.vibe"
 import { labelsOf, path as targetMapPath, TargetMap } from "../../src/contract/TargetMap.vibe"
+import { mixParts, nodeParts, writesSources } from "../../src/decompose/Native.vibe"
 import { files } from "../../src/generate/index.vibe"
 import { legsPath, packagePath, renderFiles, workflowPath } from "../../src/generate/Render.ts"
 import { defaultMinWrapMs, planSteps, readDuration } from "../../src/generate/Steps.vibe"
@@ -427,7 +428,7 @@ describe("rendering script and matrix boundaries", () => {
 })
 
 describe("local download caches", () => {
-  const plan = (command: string, env = {}, downloadCache = true) =>
+  const plan = (command: string, env = {}, downloadCache?: boolean) =>
     Result.getOrThrow(planSteps(
       inventory([
         job("ci", [step("ci:1", command, { env })], { matrix: [{ runtime: "a" }, { runtime: "b" }] })
@@ -439,6 +440,8 @@ describe("local download caches", () => {
   it.each([
     ["mix deps.get", "HEX_HOME"],
     ["mix deps.get --only test", "HEX_HOME"],
+    ["bun i", "BUN_INSTALL_CACHE_DIR"],
+    ["bun install --frozen-lockfile", "BUN_INSTALL_CACHE_DIR"],
     ["composer install", "COMPOSER_CACHE_DIR"],
     ["mvn --batch-mode --update-snapshots clean package", "MAVEN_OPTS"],
     ["./mvnw --batch-mode -show-version --update-snapshots --errors package -DskipTests", "MAVEN_OPTS"]
@@ -492,9 +495,11 @@ describe("local download caches", () => {
   })
 
   it("leaves compound scripts, explicit settings and publishing alone", () => {
-    for (const command of ["mix deps.get && mix test", "mvn install", "mvn deploy", "composer update"]) {
+    const compound = ["bun i foo", "bun install && bun test", "mix deps.get && mix test"]
+    for (const command of [...compound, "mvn install", "mvn deploy", "composer update"]) {
       expect(plan(command).some((target) => target.keeps)).toBe(false)
     }
+    expect(plan("bun install", { BUN_INSTALL: "/tools" })[0]!.keeps).toBe(false)
     expect(plan("mix deps.get", { SMITHERS_CI_DOWNLOAD_CACHE: "0" })[0]!.keeps).toBe(false)
     expect(plan("mix deps.get", { SMITHERS_CI_DOWNLOAD_CACHE: "1" }, false)[0]!.keeps).toBe(true)
     expect(plan("mix deps.get", { SMITHERS_CI_CACHE: "false" })[0]!.keeps).toBe(false)
@@ -502,9 +507,85 @@ describe("local download caches", () => {
 
   it("generates an uncached build for a step that uses the local download store", () => {
     const doc = inventory([job("ci", [step("ci:1", "composer install")])])
-    const generated = Effect.runSync(files(doc, { downloadCache: true }))
+    const generated = Effect.runSync(files(doc, {}))
     const source = generated.find((file) => file.path === packagePath)!.content
     expect(declaration(source, "ci-1")).toContain("cache: false")
     expect(source).toContain("COMPOSER_CACHE_DIR")
   })
+})
+
+describe("native build and test parts", () => {
+  const install = step("ci:1", "mix deps.get")
+  const compile = step("ci:2", "mix compile --warnings-as-errors")
+  const test = step("ci:1", "npm test")
+  const tools = [{ name: "node", job: "ci", source: "workflow", version: "24" }]
+  const suite = { test: "node --test tests/*.test.js" }
+  const paths = new Set(Array.from({ length: 29 }, (_, n) => `tests/${n}.test.js`))
+  const split = (scripts = suite, run = test, files = paths) =>
+    nodeParts(job("ci", [run], { runsOn: "ubuntu-latest" }), run, tools, files, { scripts })
+
+  it("recognizes short formatter aliases without assuming a test always rewrites inputs", () => {
+    const run = step("ci:1", "bun run test")
+    const scripts = { test: "bun lint", lint: "biome check --write" }
+    expect(writesSources(run, { scripts })).toBe(true)
+    expect(writesSources(run, { scripts: { ...scripts, lint: "biome check" } })).toBe(false)
+    expect(writesSources(run, { scripts: { ...scripts, lint: "bun test" } })).toBe(false)
+    expect(writesSources(run, { scripts: { ...scripts, prelint: "build" } })).toBe(false)
+    expect(writesSources({ ...run, env: { SMITHERS_CI_CACHE: "true" } }, { scripts })).toBe(false)
+  })
+
+  it("keeps the original compiler after observed dependencies and declines aliases", () => {
+    const ci = job("ci", [install, compile])
+    const parts = mixParts(ci, compile, "defmodule Example do")
+    expect(parts?.map((part) => part.command)).toEqual(["mix deps.compile", compile.command])
+    expect(parts?.every((part) => part.inOrder && part.from === compile.id && !part.inputs)).toBe(true)
+    expect(mixParts(ci, compile, "aliases: aliases()")).toBeUndefined()
+    expect(mixParts(ci, compile, undefined)).toBeUndefined()
+    expect(mixParts(job("ci", [compile]), compile, "example")).toBeUndefined()
+  })
+
+  it("leaves hooks, options, small suites, configured shells and other versions intact", () => {
+    expect(split({ ...suite, ...{ posttest: "cleanup" } })).toBeUndefined()
+    expect(split({ test: "node --test tests/*.test.js && echo ok" })).toBeUndefined()
+    expect(split(suite, { ...test, env: { NODE_OPTIONS: "--require x" } })).toBeUndefined()
+    expect(split(suite, test, new Set([...paths].slice(0, 15)))).toBeUndefined()
+    expect(split(suite, test, new Set([...paths, ".npmrc"]))).toBeUndefined()
+    const ubuntu = job("ci", [test], { runsOn: "ubuntu-latest" })
+    expect(nodeParts(ubuntu, test, [], paths, { scripts: suite })).toBeUndefined()
+  })
+
+  it("runs every file once under npm and fails on the shard containing a failing test", () => {
+    const dir = mkdtempSync(join(tmpdir(), "node parts "))
+    try {
+      const parts = split()!
+      expect(parts).toHaveLength(4)
+      const doc = inventory([job("ci", parts, { runsOn: "ubuntu-latest" })])
+      const targets = Result.getOrThrow(planSteps(doc)).targets
+      expect(new Set(targets.map((target) => target.machine)).size).toBe(4)
+      const tests = join(dir, "tests")
+      mkdirSync(tests)
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example", scripts: suite }))
+      for (const file of paths) {
+        const check = [
+          "const assert = require(\"node:assert\")",
+          "assert.equal(process.env.npm_lifecycle_event, \"test\")",
+          "assert.ok(!process.env.NODE_OPTIONS?.includes(\"--test-shard\"))",
+          "require(\"node:fs\").appendFileSync(\"seen\", __filename + \"\\n\")",
+          file === "tests/3.test.js" ? "process.exitCode = 1" : ""
+        ]
+        writeFileSync(join(dir, file), check.join("\n"))
+      }
+      const statuses = parts.map((part) =>
+        spawnSync("bash", ["-e", "-c", part.command], {
+          cwd: dir,
+          env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir }
+        }).status
+      )
+      expect(statuses.sort()).toEqual([0, 0, 0, 1])
+      expect(readFileSync(join(dir, "seen"), "utf8").trim().split("\n").sort())
+        .toEqual([...paths].map((file) => join(dir, file)).sort())
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 30000)
 })

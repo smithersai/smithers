@@ -62,20 +62,21 @@ The installed dependencies and build outputs saved between steps can take substa
 - Failed steps run again. A step skipped by prediction has no result to save.
 - Smithers records the names of secrets used by a step. Keep secret values
   out of the files your commands write.
-- A tool's own cache starts fresh with each job unless you opt in below
-  or your workflow restores it. Files can still pass between steps of the same job.
+- Each job gets a fresh home. Selected package managers can reuse local
+  downloads across runs. Files can still pass between steps of the same job.
   See [GitHub Actions caches](github-actions.md#caches).
 
 ## Reusing downloads on a trusted runner
 
-Run `SMITHERS_CI_DOWNLOAD_CACHE=1 smithers-ci replay` to measure local
-download reuse against the original workflow. For generated targets, set
-`SMITHERS_CI_DOWNLOAD_CACHE: "1"` in the environment of the workflow step
-before running `smithers-ci apply`. The generator API also accepts
-`downloadCache: true`. The default leaves the tool cache alone.
+Smithers reuses package downloads by default on isolated job machines.
+To turn this off, run `SMITHERS_CI_DOWNLOAD_CACHE=0 smithers-ci replay`.
+For generated targets, set `SMITHERS_CI_DOWNLOAD_CACHE: "0"` in the workflow
+step before running `smithers-ci apply`. The generator API also accepts
+`downloadCache: false`. A step's explicit choice takes precedence.
 
 On a fresh job machine, Smithers directs a plain `composer install` to a
-Composer cache, `mix deps.get` (including `--only test`) to a Hex package store,
+Composer cache, `bun i` or `bun install` to a Bun package cache,
+`mix deps.get` (including `--only test`) to a Hex package store,
 and common Maven package commands to a local Maven repository. Each step,
 matrix variant and toolchain gets a separate directory under
 `downloads/v1` in the build cache. Every selected step runs, including
@@ -91,6 +92,21 @@ Package managers can store mutable metadata, private packages and executable
 code. Never carry these directories from a pull request into a trusted build.
 Remove the download directories between runs to start fresh. An ephemeral
 runner without a persistent cache starts cold.
+
+## Smaller units of work
+
+A plain `mix compile --warnings-as-errors` after `mix deps.get` in a locked
+project can record `mix deps.compile` separately. The original compiler still
+checks the project with its warnings policy. Changing a file read during
+dependency compilation invalidates the recorded output.
+
+For an isolated Ubuntu job using Node 22, 24 or 26, an `npm test` running a simple `node --test tests/*.test.js`
+suite with at least 16 files can use Node's native test shards.
+Each shard gets a fresh checkout, one worker and its own record of reads. Test hooks, custom npm settings
+and complex shell scripts keep the suite together.
+
+Small jobs that run a formatter in write mode can spend more time measuring
+the writes than doing them. Smithers runs these commands on every commit.
 
 ## When a result is reused
 

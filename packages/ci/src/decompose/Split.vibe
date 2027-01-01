@@ -13,6 +13,7 @@ import { type Ci, type Job, type Step, withSteps } from "../contract/Inventory.v
 import type { Decompose, Failure } from "../contract/Parts.vibe"
 import { withoutAliases } from "./Aliases.vibe"
 import { type Facts, followed, keepCommand, prepare, understand, type Understood } from "./Plan.vibe"
+import * as Native from "./Native.vibe"
 import * as PostInstall from "./PostInstall.ts"
 import * as Script from "./Script.vibe"
 import { extendsTargetsOf } from "./Tsconfig.ts"
@@ -513,6 +514,11 @@ export const splitWith = <R = never>(
       }
     }
     const scripts = try readScriptFiles(tree, steps)
+    const manifestAtRoot = readObject(scripts.get("package.json") ?? "")
+    const mix = tree.files.has("mix.lock") && tree.files.has("mix.exs") &&
+      steps.some((step) => step.command.trim() === "mix compile --warnings-as-errors")
+      ? try text(tree, "mix.exs")
+      : undefined
     // Vitest is split by default only where a step or the script it runs names it: the analysis reads every
     // TypeScript and Vitest configuration of the repository.
     const shards = options.vitestFileUnits === undefined && tree.files.size >= 16 &&
@@ -559,7 +565,15 @@ export const splitWith = <R = never>(
         if (made.length === 1 && made[0] === step) {
           const links = chained(step, scripts, job.steps.length > 1 && job.steps[0] === step)
           const units = links.length === 1 && links[0] === step ? vitestUnits?.(step) : undefined
-          replacedSteps.push(units ?? links)
+          const node = !relied.has(step) && step.command.trim() === "npm test" && !tree.opaque
+            ? Native.nodeParts(job, step, inventory.toolchains, tree.files, manifestAtRoot)
+            : undefined
+          if (job.source === "github-actions" && !relied.has(step) && tree.files.size <= 256 &&
+            links[0] === step && Native.writesSources(step, manifestAtRoot)) {
+            replacedSteps.push([{ ...step, alwaysRun: true }])
+          } else {
+            replacedSteps.push(units ?? node ?? Native.mixParts(job, step, mix) ?? links)
+          }
         } else if (made.length === 1 && made[0]!.command === step.command && options.vitestFileUnits === true) {
           // Only the opt-in trades a step held to its inputs for observed files; the default keeps it held.
           replacedSteps.push(vitestUnits!(step) ?? made)

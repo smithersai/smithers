@@ -130,8 +130,8 @@ export interface StepTarget {
   /** The other steps this target runs too: the same work at the same point of another job or variant. */
   readonly also: ReadonlyArray<SameStep>
   /**
-   * True for a step that is told where Smithers build keeps its cache, as a step that restores or saves a cache
-   * is. It keeps files there from one run to the next, and what it finds there is in no record of what it read,
+   * True for an always-run step, including one told where Smithers build keeps its cache. A cache step
+   * keeps files there from one run to the next, and what it finds there is in no record of what it read,
    * so its target always runs.
    */
   readonly keeps: boolean
@@ -642,9 +642,10 @@ const scriptOf = (command: string, directory: string): string =>
 
 // A tool cache is mutable. Only a step that always runs may see it. Keep the
 // job home fresh, including settings, credentials, wrappers and installed tools.
-// The user must opt in, and must not share the store across trust boundaries.
+// Keep these directories local. They are not part of the shared result cache.
 const downloadTool = (step: Step): string | undefined => {
   const command = step.command.trim()
+  if (/^bun (?:i|install)(?: --frozen-lockfile)?$/.test(command)) return "BUN_INSTALL_CACHE_DIR"
   if (command === "composer install") return "COMPOSER_CACHE_DIR"
   if (/^mix deps\.get(?: --only [a-zA-Z0-9_]+)?$/.test(command)) return "HEX_HOME"
   // Only package a project. Never put the output of install or deploy into this repository.
@@ -797,13 +798,14 @@ export const planSteps = (
       else env[name] = value
     }
     const enabled = env["SMITHERS_CI_DOWNLOAD_CACHE"] === undefined
-      ? options?.downloadCache === true
+      ? options?.downloadCache !== false
       : env["SMITHERS_CI_DOWNLOAD_CACHE"] === "1"
     const tool = enabled && machine !== undefined && step.inputs === undefined && step.outputs === undefined &&
         step.secrets.length === 0 && !Object.keys(step.secretEnv ?? {}).length && !step.withheld?.length
       ? downloadTool(step)
       : undefined
     const downloads = tool !== undefined && !Object.hasOwn(env, tool) && !Object.hasOwn(env, "SMITHERS_CI_DOWNLOAD_DIR") &&
+      (tool !== "BUN_INSTALL_CACHE_DIR" || !Object.hasOwn(env, "BUN_INSTALL")) &&
       (tool !== "HEX_HOME" || (!Object.hasOwn(env, "MIX_XDG") && !Object.hasOwn(env, "HOME"))) &&
       !Object.hasOwn(env, "SMITHERS_CI_CACHE") && env["SMITHERS_CI_PORTABLE"] !== "true"
     if (downloads) {
@@ -887,7 +889,7 @@ export const planSteps = (
     }
     const draft: Draft = {
       label: uniqueLabel(step, variant),
-      keeps: downloads || command.includes(cacheDirectoryToken),
+      keeps: downloads || step.alwaysRun === true || command.includes(cacheDirectoryToken),
       ...(env["SMITHERS_CI_PORTABLE"] === "true" ? { portableCommand: step.command } : {}),
       env,
       inheritEnv,
@@ -1016,6 +1018,10 @@ export const planSteps = (
         // machine a step is its job's alone, as each job of a workflow installs and builds for itself.
         const own = machine === undefined && job.source === "github-actions" && group.length === 1 &&
           group[0]?.step.from === undefined
+        // A machine serializes writers. Only independent shards that make
+        // up the entire job can start from separate fresh checkouts.
+        const isolated = machine !== undefined && host === "linux" && group.length === job.steps.length &&
+          group.every(({ step }) => step.atOnce && step.isolated)
         for (const { step, durationMs, absorbed } of group) {
           const alone = !(sharesTree && previous.length > 0)
           const draft = draftOf(
@@ -1028,7 +1034,7 @@ export const planSteps = (
             own,
             variantTools,
             alone,
-            machine,
+            isolated ? `${machine} shard ${sha256Text(step.id)}` : machine,
             versions,
             held,
             durationMs,

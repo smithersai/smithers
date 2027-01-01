@@ -120,8 +120,8 @@ const passedOn = (more: ReadonlyArray<string> = []): ReadonlyArray<string> =>
 // has a runner's software.
 const runGiven: ReadonlyArray<string> = [...runVariables, ...runnerSoftware].sort()
 
-const targetsOf = (document: InventoryDocument): string => {
-  const generated = generate(document)
+const targetsOf = (document: InventoryDocument, options?: GenerateOptions): string => {
+  const generated = generate(document, options)
   return `${content(generated, packagePath)}\n${content(generated, notesPath).replaceAll("\n- ", "\n// ")}`
 }
 
@@ -360,8 +360,9 @@ describe("files", () => {
 })
 
 describe("what a step becomes", () => {
-  it("observes every step, and gives a step a later step relies on no files of its own", () => {
-    const source = targetsOf(inventory([job("a", [step("a:1", "bun install"), step("a:2", "bun test")])]))
+  it("observes every step with download reuse off, giving setup no files of its own", () => {
+    const doc = inventory([job("a", [step("a:1", "bun install"), step("a:2", "bun test")])])
+    const source = targetsOf(doc, { downloadCache: false })
     // What the install left is not restored: the build runs it again when the test runs, and only then.
     expect(declaration(source, "a-1")).toContain("S.Shell.Test(")
     expect(declaration(source, "a-1")).toContain(`shell: "bash -e -c 'bun install'"`)

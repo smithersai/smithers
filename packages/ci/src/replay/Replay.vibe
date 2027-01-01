@@ -158,6 +158,7 @@ import {
   leftForRights,
   machinePaths,
   maxReruns,
+  expandedStepsOf,
   mismatchesOf,
   type NeedsRights,
   noCiBefore,
@@ -944,7 +945,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       const publishOptions = {
         cache: request.cache,
         left,
-        ...(person["SMITHERS_CI_DOWNLOAD_CACHE"] === "1" ? { downloadCache: true } : {}),
+        ...(person["SMITHERS_CI_DOWNLOAD_CACHE"] === "0" ? { downloadCache: false } : {}),
         ...(allowDocker ? { allowDocker } : {})
       }
       const generated = try parts.files(split, { ...publishOptions, inheritEnv })
@@ -967,6 +968,14 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       }
       const labels = [...new Set(targetsOf(replayed.units))]
       if (labels.length === 0) throw failure("unsupported", nothingToReplay(replayed.left))
+      // The original test process already schedules files across cores. A
+      // single split job can use that same budget for its independent parts.
+      const cores = options.cores ?? coreCount()
+      const only = split.jobs.length === 1 ? split.jobs[0] : undefined
+      const parallel = only !== undefined && only.matrix.length <= 1 && only.steps.length > 1 &&
+        only.steps.every((step) => step.isolated === true && step.atOnce === true && step.from === only.steps[0]?.from)
+        ? Math.min(only.steps.length, cores)
+        : undefined
       // Smithers build is pointed at this one file, beside the copy. A repository with a workspace file of its own
       // is replayed by its own targets and never comes here.
       const declaration = declarationOf(generated)
@@ -981,7 +990,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
         labels,
         splits: splitOf(replayed.units),
         left: [...notReplayed(inventory), ...omitted, ...variantsFailedHere(inventory, failedHere), ...replayed.left],
-        jobs: jobsFor(request.jobs, targetMap.maxJobs, options.cores ?? coreCount()),
+        jobs: jobsFor(request.jobs ?? parallel, targetMap.maxJobs, cores),
         asked: chosen.asked
       }
     }
@@ -2029,6 +2038,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
           changedFiles: changed.length,
           baseline: totalsOf(baseRecord, names, base.cpuMs),
           normal: totalsOf(normalRecord, names, ran.cpuMs),
+          ...expandedStepsOf(baseRecord, normalRecord, own.splits),
           mismatches: [
             ...mismatchesOf("normal", baseRecord, normalRecord, own.splits),
             ...(applied === undefined ? [] : applied.mismatches),

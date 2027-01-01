@@ -1128,6 +1128,39 @@ const agree = (one: Verdict, other: Verdict): boolean =>
   one === other || (one !== "fail" && one !== "skipped" && other !== "fail" && other !== "skipped")
 
 /**
+ * Account for a split only after matching every generated label to a
+ * successful result exactly once. Keep raw target counts in the report.
+ *
+ * @category report
+ * @since 1.0.0
+ */
+export const expandedStepsOf = (
+  baseline: RunRecord,
+  normal: RunRecord,
+  split: ReadonlyMap<string, ReadonlyArray<string>>
+): Pick<ReplayCommit, "expandedSteps"> => {
+  if (!split.size || !baseline.ok || !normal.ok) return {}
+  const pending = new Map(normal.results.map((result) => [result.label, result.status]))
+  if (pending.size !== normal.results.length) return {}
+  const expandedSteps = []
+  const seen = new Set<string>()
+  for (const { label: step, status } of baseline.results) {
+    if (status !== "ran" || seen.has(step)) return {}
+    seen.add(step)
+    const targets = []
+    for (const label of split.get(step) ?? [step]) {
+      const status = pending.get(label)
+      if (status !== "ran" && status !== "hit") return {}
+      pending.delete(label)
+      targets.push({ label, status } as const)
+    }
+    if (!targets.length) return {}
+    expandedSteps.push({ step, targets })
+  }
+  return pending.size === 0 && [...split.keys()].every((step) => seen.has(step)) ? { expandedSteps } : {}
+}
+
+/**
  * Every baseline step whose verdict differs in a mode. `pass` and `flaky`
  * agree; flaky verdicts are counted by `flakyOf`. A step that was split
  * (`split` names its targets) has the combined verdict of its targets, and

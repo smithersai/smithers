@@ -12,6 +12,7 @@ import {
   choose,
   cycleIn,
   defaultJobs,
+  expandedStepsOf,
   failedAt,
   failedTwice,
   failureTexts,
@@ -810,6 +811,27 @@ describe("seenIn", () => {
     expect(seenIn(undefined, written)).toBeUndefined()
     expect(seenIn("src/index.ts(1,1): error TS2322: wrong type", written)).toBeUndefined()
     expect(seenIn(`${plain}: error TS1`, [])).toBeUndefined()
+  })
+})
+
+describe("expandedStepsOf", () => {
+  const split = new Map([["test", ["a", "b"]]])
+  const baseline = record([ran("test"), ran("lint")])
+
+  it("records each part once, including cache hits and unsplit steps", () => {
+    const normal = record([ran("lint"), { ...ran("b"), status: "hit" }, ran("a")])
+    expect(expandedStepsOf(baseline, normal, split)).toEqual({
+      expandedSteps: [
+        { step: "test", targets: [{ label: "a", status: "ran" }, { label: "b", status: "hit" }] },
+        { step: "lint", targets: [{ label: "lint", status: "ran" }] }
+      ]
+    })
+  })
+
+  it("refuses missing, extra, failed, blocked and duplicate targets", () => {
+    for (const others of [[], [ran("c")], [failed("b")], [blocked("b", "a")], [ran("b"), ran("b")]]) {
+      expect(expandedStepsOf(baseline, record([ran("a"), ran("lint"), ...others]), split)).toEqual({})
+    }
   })
 })
 

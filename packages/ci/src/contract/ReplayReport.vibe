@@ -239,6 +239,12 @@ export const ReplayCommit = Schema.Struct({
   changedFiles: count,
   baseline: RunTotals,
   normal: RunTotals,
+  // Only generated for split workflows. Each row links a successful baseline
+  // step to the exact set of generated targets that answered it.
+  expandedSteps: Schema.optionalKey(Schema.Array(Schema.Struct({
+    step: Schema.NonEmptyString,
+    targets: Schema.Array(Schema.Struct({ label: Schema.NonEmptyString, status: Schema.Literals(["ran", "hit"]) }))
+  }))),
   mismatches: Schema.Array(Mismatch),
   fast: Schema.optionalKey(RunTotals),
   skipped: Schema.optionalKey(Schema.Array(PredictedSafe)),
@@ -540,8 +546,25 @@ const incomplete = (sample: Pick<ReplayCommit, keyof typeof coverage>, native: b
  * @category accessors
  * @since 1.0.0
  */
-export const differentTargetCounts = ({ baseline, normal }: ReplayCommit): boolean =>
-  baseline.counts.ran + baseline.counts.hit !== normal.counts.ran + normal.counts.hit
+export const differentTargetCounts = ({ baseline, normal, expandedSteps }: ReplayCommit): boolean => {
+  const original = baseline.counts.ran + baseline.counts.hit
+  const total = normal.counts.ran + normal.counts.hit
+  if (expandedSteps === undefined) return original !== total
+  if (total <= original || expandedSteps.length !== original || baseline.counts.hit !== 0) return true
+  const seen = new Set<string>()
+  const labels = new Set<string>()
+  let hits = 0
+  for (const { step, targets } of expandedSteps) {
+    if (seen.has(step) || targets.length === 0) return true
+    seen.add(step)
+    for (const target of targets) {
+      if (labels.has(target.label)) return true
+      labels.add(target.label)
+      if (target.status === "hit") hits++
+    }
+  }
+  return labels.size !== total || hits !== normal.counts.hit
+}
 
 /**
  * Compare identical sets of successful baseline and normal runs. A partial run,

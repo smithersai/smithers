@@ -1,0 +1,115 @@
+/**
+ * Observed parts of native test and compile commands.
+ *
+ * @since 1.0.0
+ */
+import type { Job, Step, Toolchain } from "../contract/Inventory.vibe"
+
+const plain = (step: Step) =>
+  (step.cwd === "" || step.cwd === ".") && step.from === undefined && step.inputs === undefined &&
+  step.outputs === undefined && !/^__limit=/m.test(step.runner ?? "") && step.secrets.length === 0 &&
+  !step.withheld?.length && !Object.keys(step.secretEnv ?? {}).length && step.env["SMITHERS_CI_CACHE"] === undefined
+
+// Let the recorder see the dependency compiler separately from the project.
+// A hit restores its observed outputs into this job. Mix still checks the
+// dependencies itself when running the original compiler, with all its flags.
+export const mixParts = (
+  job: Job,
+  step: Step,
+  project: string | undefined
+): ReadonlyArray<Step> | undefined => {
+  if (
+    project === undefined || /aliases|deps\.compile|umbrella|apps_path/.test(project) ||
+    job.source !== "github-actions" || job.steps[1] !== step || !plain(step) ||
+    step.command.trim() !== "mix compile --warnings-as-errors" ||
+    job.steps[0]?.command.trim() !== "mix deps.get" || !plain(job.steps[0])
+  ) return undefined
+  return [
+    { ...step, id: step.id + ":deps", command: "mix deps.compile", from: step.id, inOrder: true },
+    { ...step, id: step.id + ":project", from: step.id, inOrder: true }
+  ]
+}
+
+// Give only the top-level Node test runner a shard. NODE_OPTIONS would
+// also partition a nested test process. npm still sets up the script's
+// environment and /bin/sh expands the original glob at execution time.
+const npmShard = (body: string, shard: string) => [
+  'shell=$(mktemp "$TMPDIR/smithers-test.XXXXXXXX") || exit 1',
+  "trap 'rm -f -- \"$shell\"' EXIT",
+  'cat > "$shell" <<\'SMITHERS_NODE_TEST\'',
+  "#!/bin/sh",
+  "unset npm_config_script_shell",
+  `if [ "$#" = 2 ] && [ "$1" = -c ] && [ "$2" = '${body}' ]; then`,
+  `  exec /bin/sh -c '${body.replace("node --test ", `node --test --test-concurrency=1 --test-shard=${shard} `)}'`,
+  "fi",
+  'exec /bin/sh "$@"',
+  "SMITHERS_NODE_TEST",
+  'chmod 700 "$shell" || exit 1',
+  'npm_config_script_shell="$shell" npm test'
+].join("\n")
+
+/** Split only an isolated, hook-free npm test using Node's native process isolation. */
+export const nodeParts = (
+  job: Job,
+  step: Step,
+  tools: ReadonlyArray<Toolchain>,
+  files: ReadonlySet<string>,
+  manifest: Record<string, unknown> | undefined
+): ReadonlyArray<Step> | undefined => {
+  if (
+    job.source !== "github-actions" || job.steps.length !== 1 || job.kept?.length ||
+    !job.runsOn?.startsWith("ubuntu-") ||
+    step.command.trim() !== "npm test" || !plain(step) || files.has(".npmrc") ||
+    Object.keys(step.env).some((key) => /^(?:NODE_|NPM_|SMITHERS_CI_)/i.test(key))
+  ) return undefined
+  const node = tools.filter((tool) => tool.name === "node" && (tool.job === undefined || tool.job === job.id))
+  if (node.length !== 1 || !/^(?:22|24|26)(?:\.x|\.\d+(?:\.\d+)?)?$/.test(node[0]?.version ?? "")) return undefined
+  const scripts = manifest?.["scripts"]
+  if (
+    !scripts || typeof scripts !== "object" || !("test" in scripts) || "pretest" in scripts || "posttest" in scripts ||
+    typeof scripts.test !== "string" || manifest?.["workspaces"] !== undefined
+  ) return undefined
+  const body = scripts.test
+  const match = /^node --test (tests?\/)\*(\.test\.[cm]?js)$/.exec(body)
+  if (match === null) return undefined
+  const prefix = match[1]!
+  const suffix = match[2]!
+  let count = 0
+  for (const file of files) {
+    if (!file.startsWith(prefix) || !file.endsWith(suffix)) continue
+    const name = file.slice(prefix.length)
+    if (!name.startsWith(".") && !name.includes("/")) count++
+  }
+  if (count < 16) return undefined
+  const total = Math.min(4, Math.floor(count / 8) + 1)
+  return Array.from({ length: total }, (_, index): Step => ({
+    ...step,
+    id: `${step.id}:shard-${index + 1}-of-${total}`,
+    from: step.id,
+    command: npmShard(body, `${index + 1}/${total}`),
+    isolated: true,
+    atOnce: true
+  }))
+}
+
+// A formatter in write mode mutates its inputs. In a small checkout, measuring
+// its full read set and tracking the writes costs more than running it again.
+// Resolve only literal aliases and leave the invocation itself untouched.
+export const writesSources = (step: Step, manifest: Record<string, unknown> | undefined): boolean => {
+  if (!plain(step)) return false
+  const scripts = manifest?.["scripts"]
+  if (typeof scripts !== "object" || scripts === null) return false
+  let body = step.command.trim()
+  for (let depth = 0; depth < 8; depth++) {
+    const match = /^bun (?:run )?([\w:-]+)$/.exec(body)
+    if (match === null) return /^(?:biome (?:check|format)|prettier) --write(?: \.)?$/.test(body)
+    const key = match[1]!
+    if (!Object.hasOwn(scripts, key) || Object.hasOwn(scripts, "pre" + key) || Object.hasOwn(scripts, "post" + key)) {
+      return false
+    }
+    const script = (scripts as Record<string, unknown>)[key]
+    if (typeof script !== "string") return false
+    body = script.trim()
+  }
+  return false
+}

@@ -102,6 +102,10 @@ export const Step = Schema.Struct({
   outputs: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   from: Schema.optionalKey(Schema.NonEmptyString),
   atOnce: Schema.optionalKey(Schema.Boolean),
+  /** An independent test shard of a single-step job that needs no shared writes. */
+  isolated: Schema.optionalKey(Schema.Boolean),
+  /** A small command that rewrites its inputs, executed without recording. */
+  alwaysRun: Schema.optionalKey(Schema.Boolean),
   shares: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   inOrder: Schema.optionalKey(Schema.Boolean),
   whole: Schema.optionalKey(Schema.Struct({ feature: Schema.NonEmptyString, detail: Schema.String })),

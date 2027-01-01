@@ -449,6 +449,21 @@ describe("recommendations for normal mode", () => {
     }
     expect(recommendationOf(replaceFirst({ normal: changed(7) })).decision).toBe("trial")
   })
+  it("accepts complete split results only when every part and hit is accounted for", () => {
+    const counts = { ...first.baseline.counts, ran: 1, hit: 0 }
+    const baseline = { ...first.baseline, counts }
+    const normal = { ...first.normal, counts: { ...counts, hit: 1 } }
+    const a = { label: "test-1", status: "ran" } as const
+    const b = { label: "test-2", status: "hit" } as const
+    const expanded = (targets: ReadonlyArray<{ label: string; status: "ran" | "hit" }>) =>
+      replaceFirst({ baseline, normal, expandedSteps: [{ step: "test", targets }] })
+    expect(comparisonOf(expanded([a, b]))?.commits).toBe(3)
+    expect(comparisonOf(expanded([a]))).toBeNull()
+    expect(comparisonOf(expanded([a, a]))).toBeNull()
+    expect(comparisonOf(expanded([a, b, b]))).toBeNull()
+    expect(comparisonOf(expanded([{ ...a, label: "test-1" }, { ...a, label: "test-2" }]))).toBeNull()
+  })
+
   const withHits = (...hits: ReadonlyArray<number>) => ({
     ...gain,
     commits: hits.map((hit, index) => ({
