@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import type { Ci, Inventory, Job, Step } from "../../src/contract/Inventory.vibe"
+import { type Ci, type Inventory, type Job, Step } from "../../src/contract/Inventory.vibe"
 import { labelsOf, path as targetMapPath, TargetMap } from "../../src/contract/TargetMap.vibe"
 import { mixParts, nodeParts, writesSources } from "../../src/decompose/Native.vibe"
 import { files } from "../../src/generate/index.vibe"
@@ -515,6 +515,19 @@ describe("local download caches", () => {
 })
 
 describe("native build and test parts", () => {
+  it("preserves older steps and accepts only Boolean scheduling flags", () => {
+    const original = step("unit", "npm test")
+    const decode = Schema.decodeUnknownSync(Step)
+    expect(decode(original)).toStrictEqual(original)
+    for (const key of ["isolated", "alwaysRun"] as const) {
+      for (const value of [false, true]) {
+        const flagged = { ...original, [key]: value }
+        expect(decode(flagged)).toStrictEqual(flagged)
+      }
+      for (const invalid of ["false", 0, null]) expect(() => decode({ ...original, [key]: invalid })).toThrow()
+    }
+  })
+
   const install = step("ci:1", "mix deps.get")
   const compile = step("ci:2", "mix compile --warnings-as-errors")
   const test = step("ci:1", "npm test")

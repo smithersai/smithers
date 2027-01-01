@@ -6,7 +6,7 @@
 import * as Schema from "effect/Schema"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
-import { comparisonOf, observedTimings, type ReplayCommit, ReplayReport } from "../../src/contract/ReplayReport.vibe"
+import { comparisonOf, observedTimings, ReplayCommit, ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { coverage, failedSteps } from "../../src/report/Format.vibe"
 import { html, text } from "../../src/report/index.vibe"
 import { recommendationOf } from "../../src/report/Timing.ts"
@@ -449,6 +449,24 @@ describe("recommendations for normal mode", () => {
     }
     expect(recommendationOf(replaceFirst({ normal: changed(7) })).decision).toBe("trial")
   })
+  it("decodes older replay commits and rejects unsuccessful or unnamed split evidence", () => {
+    const decode = Schema.decodeUnknownSync(ReplayCommit)
+    const original = example.commits[0]!
+    expect(decode(original)).toStrictEqual(original)
+    expect(original).not.toHaveProperty("expandedSteps")
+    const split = (step: string, label: string, status: string) => ({
+      ...original,
+      expandedSteps: [{ step, targets: [{ label, status }] }]
+    })
+    for (const status of ["ran", "hit"]) {
+      const valid = split("test", "part", status)
+      expect(decode(valid)).toStrictEqual(valid)
+    }
+    for (const invalid of [split("", "part", "ran"), split("test", "", "hit"), split("test", "part", "failed")]) {
+      expect(() => decode(invalid)).toThrow()
+    }
+  })
+
   it("accepts complete split results only when every part and hit is accounted for", () => {
     const counts = { ...first.baseline.counts, ran: 1, hit: 0 }
     const baseline = { ...first.baseline, counts }
