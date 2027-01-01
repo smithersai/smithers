@@ -259,19 +259,25 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
       import("../adapters/HostTools.ts"),
       import("./LocalWork.ts")
     ])
-    // The tools the checks run with, asked once on the environment they run in.
-    const hostTools = await Effect.runPromise(detectHostTools(base.environment))
+    // Discovery belongs to this client and its private environment. Observations and
+    // executions share the first result even when a later commit introduces a workflow.
+    const discoverHostTools = await Effect.runPromise(Effect.cached(detectHostTools(base.environment)))
     const observation = makeLocalObservation({
       gitDir: Path.join(stateDir, "git"),
       issuer: LOCAL_ISSUER,
       platform,
-      hostTools
+      discoverHostTools
     })
-    const context: JobContext = { ...base, observation, hostTools }
-    return { jobs, context }
+    const context: JobContext = { ...base, observation }
+    return { jobs, context, discoverHostTools }
   }
   let worker: Awaited<ReturnType<typeof loadWorker>> | undefined
-  const execution = async () => worker ??= await loadWorker()
+  const execution = async (runner: boolean) => {
+    const { context, discoverHostTools, jobs } = worker ??= await loadWorker()
+    if (!runner) return { context, jobs }
+    const hostTools = await Effect.runPromise(discoverHostTools)
+    return { context: { ...context, hostTools }, jobs }
+  }
 
   const stateOf = (): State =>
     Effect.runSync(Effect.orElseSucceed(l1.journal.load(lineage), () => null)) ?? initialState(init)
@@ -408,12 +414,12 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
       switch (dispatch.method) {
         case "attach":
         case "sync": {
-          const { context, jobs } = await execution()
+          const { context, jobs } = await execution(false)
           const history = dispatch.method === "attach" ? input.history ?? DEFAULT_HISTORY : "all"
           return Effect.runPromise(jobs.syncLine(context, history, progress))
         }
         case "verify": {
-          const { context, jobs } = await execution()
+          const { context, jobs } = await execution(true)
           return Effect.runPromise(
             jobs.verifyLine(context, {
               run: ++runs,
@@ -424,7 +430,7 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
           )
         }
         case "retryRepair": {
-          const { context, jobs } = await execution()
+          const { context, jobs } = await execution(true)
           return Effect.runPromise(jobs.repairLine(context, input.id ?? "", progress))
         }
         case "unsilenceCache":

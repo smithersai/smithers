@@ -39,6 +39,7 @@ import { Observation, ObservationError, type ObservationShape } from "../ports/i
 import { commitInfo, git, readBlobs } from "./Git.ts"
 import { makeToolbelt, planUnits, type Tree } from "./Languages.ts"
 import { isActionManifest } from "./LocalActions.ts"
+import { rootManifestChecks } from "./RootManifests.ts"
 import { toolOf } from "./Toolchains.ts"
 import { type Check, checksOf, type HostTools, isRunnable, isWorkflow, machineBlocker } from "./Workflows.ts"
 
@@ -400,6 +401,8 @@ export interface LocalObservationOptions {
   readonly platform: string
   /** The host's tool versions, by tool; a setup action's version request is lifted only where they satisfy it. */
   readonly hostTools?: HostTools | undefined
+  /** Session-scoped discovery for hosts without a fixed tool list. Explicit hostTools take precedence. */
+  readonly discoverHostTools?: Effect.Effect<HostTools> | undefined
 }
 
 /**
@@ -464,10 +467,17 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
     }).pipe(
       Effect.catch((error) => Effect.as(Effect.logWarning("parent tree unreadable; no removal witnessed", error), []))
     )
+  // Only workflow setup actions and implied root checks consult the host. Decide for each
+  // requested tree, including later commits and counterfactuals, never from the checkout.
+  const toolsFor = (files: Tree) =>
+    options.hostTools !== undefined || options.discoverHostTools === undefined ||
+      (![...files.keys()].some(isWorkflow) && rootManifestChecks(files, [], undefined).length === 0)
+      ? Effect.succeed(options.hostTools)
+      : options.discoverHostTools
   const inspect: ObservationShape["inspect"] = (key, demand, commit) =>
     Effect.gen(function*() {
       const files = yield* filesOf(key, demand.tree)
-      const inspection = inspectionOf(files, options.platform, options.hostTools)
+      const inspection = inspectionOf(files, options.platform, yield* toolsFor(files))
       // Only the commit whose tree this is has a parent to compare against.
       const removals = commit === undefined || commit.tree !== demand.tree ? [] : yield* removed(commit, files)
       return answer(key, demand.tree, options.issuer, { ...inspection, removals })
@@ -481,7 +491,7 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
         }),
         () => new ObservationError({ reason: "missing_object", key })
       )
-      const units = inspectionOf(files, options.platform, options.hostTools).units
+      const units = inspectionOf(files, options.platform, yield* toolsFor(files)).units
       return answer(key, demand.graph, options.issuer, {
         diffKnown: true,
         changedFiles: changed.split("\0").filter((path) => path.length > 0),
@@ -495,7 +505,8 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
     })
   const propose: ObservationShape["proposeTools"] = (key, demand, commit) =>
     Effect.gen(function*() {
-      const inventory = inventoryOf(yield* filesOf(key, commit.tree), options.hostTools)
+      const files = yield* filesOf(key, commit.tree)
+      const inventory = inventoryOf(files, yield* toolsFor(files))
       return yield* proposeTools(key, demand, inventory, options.issuer).pipe(
         Effect.provide(Layer.succeed(Toolbelt, toolbelt))
       )

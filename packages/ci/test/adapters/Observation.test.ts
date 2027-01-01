@@ -152,6 +152,65 @@ describe("the local observation port", () => {
     ])
   })
 
+  it.effect("defers host discovery until a revision has a workflow or an implied tool check", () =>
+    Effect.gen(function*() {
+      const checkout = temp("observe-lazy")
+      try {
+        gitIn(checkout, "init", "-q", "-b", "main")
+        const gitDir = Path.join(checkout, ".git")
+        const tools = { node: "24.0.0" }
+        let probes = 0
+        const discoverHostTools = yield* Effect.cached(Effect.sync(() => {
+          probes++
+          return tools
+        }))
+        const options = { gitDir, issuer: "host", platform: "linux-x64", discoverHostTools }
+        const observation = makeLocalObservation(options)
+        const compare = (tree: string) =>
+          Effect.gen(function*() {
+            const files = yield* readTree(gitDir, tree)
+            const answer = yield* observation.inspect("inspect", { kind: "inspect", tree, rules: "r" })
+            const expected = inspectionOf(files, options.platform, tools)
+            expect(answer.payload).toEqual({ ...expected, removals: [] })
+            return expected
+          })
+        Fs.writeFileSync(Path.join(checkout, "package.json"), JSON.stringify({ scripts: { test: "node --test" } }))
+        gitIn(checkout, "add", ".")
+        const plain = gitIn(checkout, "write-tree")
+        yield* compare(plain)
+        expect(probes).toBe(0)
+        Fs.rmSync(Path.join(checkout, "package.json"))
+        Fs.writeFileSync(Path.join(checkout, "Cargo.toml"), "[package]\n")
+        gitIn(checkout, "add", "-A")
+        const cargo = yield* compare(gitIn(checkout, "write-tree"))
+        expect(cargo.workflows.map((check) => check.blocker)).toEqual(["missing_tool:cargo"])
+        expect(probes).toBe(1)
+        Fs.rmSync(Path.join(checkout, "Cargo.toml"))
+        Fs.mkdirSync(Path.join(checkout, ".github", "workflows"), { recursive: true })
+        Fs.writeFileSync(
+          Path.join(checkout, ".github", "workflows", "ci.yml"),
+          "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 24\n      - run: node --test\n"
+        )
+        gitIn(checkout, "add", "-A")
+        const workflowTree = gitIn(checkout, "write-tree")
+        const configured = yield* compare(workflowTree)
+        expect(configured.workflows.map((check) => check.blocker)).toEqual([null])
+        const fixed = makeLocalObservation({
+          ...options,
+          hostTools: {},
+          discoverHostTools: Effect.die("Explicit host tools must take precedence")
+        })
+        const fixedAnswer = yield* fixed.inspect("fixed", { kind: "inspect", tree: workflowTree, rules: "r" })
+        expect(fixedAnswer.payload).toMatchObject({
+          workflows: [{ blocker: "setup_toolchain_required:actions/setup-node:node-version=24" }]
+        })
+        yield* compare(plain)
+        expect(probes).toBe(1)
+      } finally {
+        Fs.rmSync(checkout, { recursive: true, force: true })
+      }
+    }))
+
   it.effect("inspects, analyzes and composes tools from the private repository alone", () =>
     Effect.gen(function*() {
       const checkout = temp("observe-checkout")

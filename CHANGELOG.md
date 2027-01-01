@@ -13,6 +13,9 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
   The migration export generator resolves the workspace formatter even when
   run from another directory.
 
+- Local CI now waits to check tool versions until it encounters a workflow,
+  an implied root check or a request to run checks. Each client reuses its
+  own results. Existing explicit host tool lists keep their precedence.
 - New [local factory lines](packages/ci/docs/getting-started/agents.md#local-factory-over-stdio)
   verify signed proofs before moving the safe head. Opening a line checks
   the signing identity without loading the job runner. Existing state

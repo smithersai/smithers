@@ -13565,7 +13565,7 @@
         "adapters/Languages.d.ts": "be0fede82fb0e82ceb907ff7c97cc841542f10eb1b53e300605423508263bf9b",
         "adapters/LocalActions.d.ts": "82b5d2ceaead19dfb64245abc6967055bb65dc7a5b2fd6997bd64ba3430b25e6",
         "adapters/Matrix.d.ts": "98ed66d86786c8e7e2272af6e5f28a917d9df618e7f065f456412d572358c715",
-        "adapters/Observation.d.ts": "83910360d1b110d4bde2a2d35138d50fff54c4128cae87a79dc372e5dda31d95",
+        "adapters/Observation.d.ts": "538dc76987b565e2bbfd5191efa5e6ac274b1286818522ea2bdf9974812b3e73",
         "adapters/Process.d.ts": "c3dfd978011422c08a0a06a4708342ad8604db5a92bac158dd4d8dc5d27273b6",
         "adapters/Recorder.d.ts": "e6fc84177ac681556b06a3de361c4ebc35bbc07a32e843fef14329e6eb9fb48a",
         "adapters/RefAuthority.d.ts": "816992f8b19580264dc6145c9af75afa40e2a5b339729a8a44a5c01c52ffc831",
