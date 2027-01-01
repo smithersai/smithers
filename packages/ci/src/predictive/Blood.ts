@@ -50,6 +50,66 @@ const event = Schema.Struct({
   symbol: Schema.String,
   block: Schema.Int.check(Schema.isGreaterThanOrEqualTo(-1))
 })
+
+// Function IDs distinguish compiler specializations that share a display name.
+// Keep source and target here, even though history only records the destination.
+const coverage = Schema.NonEmptyArray(
+  Schema.Struct({
+    id: count,
+    symbol: text,
+    events: count,
+    calls: count,
+    edges: Schema.Array(Schema.Struct({ source: count, target: count, hits: count }))
+  }).check(
+    Schema.makeFilter(({ edges, events, calls }) =>
+      new Set(edges.map(({ source, target }) => source + ":" + target)).size === edges.length &&
+      edges.reduce((total, edge) => total + edge.hits, calls) <= events
+    )
+  )
+).check(Schema.makeFilter((functions) => new Set(functions.map((fn) => fn.id)).size === functions.length))
+
+const coverageBySymbol = (functions: typeof coverage.Type) => {
+  const symbols = new Map<string, { events: number; calls: number; branches: Record<number, number> }>()
+  for (const { symbol, events, calls, edges } of functions) {
+    const counts = symbols.get(symbol) ?? { events: 0, calls: 0, branches: {} }
+    counts.events += events
+    counts.calls += calls
+    for (const { target, hits } of edges) counts.branches[target] = (counts.branches[target] ?? 0) + hits
+    symbols.set(symbol, counts)
+  }
+  return symbols
+}
+
+// Every retained event must have a matching counter. With an untruncated
+// history, matching the total as well leaves no unaccounted events.
+const matchesCoverage = (
+  functions: typeof coverage.Type,
+  events: number,
+  history: ReadonlyArray<typeof event.Type>,
+  selected: string
+) => {
+  if (!selected || functions.reduce((total, fn) => total + fn.events, 0) !== events) return false
+  const remaining = coverageBySymbol(functions)
+  let called = false
+  for (const [symbol, counts] of remaining) {
+    const colon = symbol.indexOf(":")
+    if (counts.calls > 0 && colon > 0 && symbol.slice(colon + 1) === selected) called = true
+    counts.events -= counts.calls + Object.values(counts.branches).reduce((total, hits) => total + hits, 0)
+  }
+  for (const { symbol, kind, block } of history) {
+    const counts = remaining.get(symbol)
+    if (!counts || (kind === "Branch") !== (block >= 0)) return false
+    if (kind === "Call") {
+      if (--counts.calls < 0) return false
+    } else if (kind === "Branch") {
+      const hits = counts.branches[block]
+      if (!hits) return false
+      counts.branches[block] = hits - 1
+    } else if (--counts.events < 0) return false
+  }
+  return called
+}
+
 // Machine profiles can include host paths, checksums, assembly and sampled stacks.
 // Import selected counters only. Entry-level wall time is never a test duration.
 const profile = Schema.Struct({
@@ -102,8 +162,14 @@ const trace = Schema.Struct({
   steps: count,
   events: count,
   truncated: flag,
-  history: Schema.Array(event)
-})
+  history: Schema.Array(event),
+  coverage: Schema.optionalKey(Schema.NullOr(coverage))
+}).check(Schema.makeFilter((run) => {
+  if (!run.coverage) return true
+  const marker = ".blood#"
+  const split = run.target.indexOf(marker)
+  return split >= 0 && matchesCoverage(run.coverage, run.events, run.history, run.target.slice(split + marker.length))
+}))
 
 /**
  * Versioned public interchange format shared with the native Blood package.
@@ -145,7 +211,8 @@ const observation = Schema.Struct({
   stop: text,
   steps: count,
   events: count,
-  history: Schema.Array(Schema.Struct({ step: count, kind: Schema.Unknown, symbol: Schema.String }))
+  history: Schema.Array(Schema.Struct({ step: count, kind: Schema.Unknown, symbol: Schema.String })),
+  coverage: Schema.optionalKey(Schema.NullOr(coverage))
 })
 const choice = Schema.Struct({
   name: text,
@@ -350,6 +417,8 @@ export const analyzeBlood = (raw: unknown): BloodEvidence => {
           engine === obs.engine && obs.history.length <= obs.events
       )
       traced.add(target)
+      const history = obs.history.map(normalize)
+      if (obs.coverage) verify(matchesCoverage(obs.coverage, obs.events, history, test.name))
       return {
         target,
         cone,
@@ -360,7 +429,8 @@ export const analyzeBlood = (raw: unknown): BloodEvidence => {
         steps: obs.steps,
         events: obs.events,
         truncated: obs.events > obs.history.length,
-        history: obs.history.map(normalize)
+        history,
+        ...(obs.coverage ? { coverage: obs.coverage } : {})
       }
     })
   }
@@ -389,12 +459,13 @@ const profileOverlap = (
   const prior = uniqueBindings(evidence.definitions)
   const current = uniqueBindings(definitions)
   const ratios = new Map<string, number>()
-  for (const { history, target } of evidence.traces) {
+  for (const { coverage, history, target } of evidence.traces) {
     const visited = new Set<string>()
     let hits = 0
-    for (const { kind, symbol } of history) {
+    const calls = coverage ? coverage.filter((fn) => fn.calls > 0) : history.filter((event) => event.kind === "Call")
+    for (const { symbol } of calls) {
       const colon = symbol.indexOf(":")
-      if (kind !== "Call" || colon <= 0 || symbol.startsWith("std:")) continue
+      if (colon <= 0 || symbol.startsWith("std:")) continue
       const name = symbol.slice(colon + 1)
       const file = prior.get(name)
       if (file && file === current.get(name) && !visited.has(name)) {
@@ -408,8 +479,8 @@ const profileOverlap = (
 }
 
 /**
- * Group recorded events by symbol and basic-block destination. Repeated calls
- * remain visible and a truncated history yields lower bounds on counts.
+ * Group events by symbol and basic-block destination. Coverage supplies full
+ * event, call and branch counts. Steps and returns reflect retained history.
  * @throws {never}
  * @category profiling
  * @since 1.0.0
@@ -418,14 +489,19 @@ export const bloodProfile = (evidence: BloodEvidence) =>
   evidence.traces.map((run) => {
     const symbols = new Map<
       string,
-      { calls: number; returns: number; steps: number; branches: Record<number, number> }
+      { events?: number; calls: number; returns: number; steps: number; branches: Record<number, number> }
     >()
+    if (run.coverage) {
+      for (const [symbol, counts] of coverageBySymbol(run.coverage)) {
+        symbols.set(symbol, { ...counts, returns: 0, steps: 0 })
+      }
+    }
     for (const { block, kind, symbol } of run.history) {
       const row = symbols.get(symbol) ?? { calls: 0, returns: 0, steps: 0, branches: {} }
-      if (kind === "Call") row.calls++
+      if (!run.coverage && kind === "Call") row.calls++
       if (kind === "Return") row.returns++
       if (kind === "Step") row.steps++
-      if (kind === "Branch") row.branches[block] = (row.branches[block] ?? 0) + 1
+      if (!run.coverage && kind === "Branch") row.branches[block] = (row.branches[block] ?? 0) + 1
       symbols.set(symbol, row)
     }
     return {

@@ -54,6 +54,25 @@ const baseline = { completedAt: 101, evidence: current }
 const next = { ...fixture, at: 102, commit: "next", traces: [], baseline }
 const plan = (evidence: BloodEvidence) => planChange(evidence.change, undefined, { stage: "local", mode: "shadow" })
 
+// Counters for the 82-event recording. Distinct edges can land at the same block.
+const edge = (source: number, target: number, hits = 1) => ({ source, target, hits })
+const entry = { id: 0, symbol: "entry.report", events: 6, calls: 0, edges: [edge(0, 1), edge(1, 2)] }
+const selected = { id: 1, symbol: "fixture:clamped", events: 21, calls: 1, edges: [] }
+const bump = { id: 2, symbol: "fixture:bump", events: 16, calls: 2, edges: [] }
+const clamp = {
+  id: 3,
+  symbol: "fixture:clamp",
+  events: 39,
+  calls: 2,
+  edges: [edge(0, 3), edge(3, 1), edge(1, 5), edge(5, 4), edge(0, 2), edge(2, 4), edge(4, 6, 2), edge(4, 7, 0)]
+}
+const unused = { id: 4, symbol: "fixture:unused", events: 0, calls: 0, edges: [] }
+const counters = [entry, selected, bump, clamp, unused]
+const measured = (coverage: unknown, fields = {}) => ({
+  ...fixture,
+  traces: [{ ...report, choices: [{ ...test, observation: { ...observation, coverage, ...fields } }] }]
+})
+
 describe("Blood compiler evidence", () => {
   it("can score both tests in one file without running them", () => {
     expect(Schema.is(BloodEvidence)(current)).toBe(true)
@@ -125,6 +144,93 @@ describe("Blood compiler evidence", () => {
       analyzeBlood({ ...next, baseline: { ...baseline, evidence: shadow } }).change.candidates[0]!.impact!
         .symbolOverlapRatio
     ).toBe(0)
+  })
+
+  it("retains all directed edges and uncalled functions without double-counting history", () => {
+    const data = analyzeBlood(measured([{ ...entry, private: "secret" }, selected, bump, clamp, unused]))
+    const trace = data.traces[0]!
+    expect(trace.coverage).toEqual(counters)
+    expect(trace.history).toEqual(current.traces[0]!.history)
+    expect(trace.truncated).toBe(false)
+    expect(data.change).toEqual(current.change)
+    expect(Schema.is(BloodEvidence)(data)).toBe(true)
+    const symbols = bloodProfile(data)[0]!.symbols
+    expect(symbols.find((s) => s.symbol === clamp.symbol)).toEqual({
+      symbol: clamp.symbol,
+      events: 39,
+      calls: 2,
+      returns: 2,
+      steps: 27,
+      branches: { 1: 1, 2: 1, 3: 1, 4: 2, 5: 1, 6: 2, 7: 0 }
+    })
+    expect(symbols.find((s) => s.symbol === unused.symbol)).toMatchObject({ calls: 0, events: 0 })
+    const split = [{ ...bump, events: 8, calls: 1 }, { ...bump, events: 8, calls: 1, id: 5 }]
+    expect(bloodProfile(analyzeBlood(measured([entry, selected, ...split, clamp, unused])))).toEqual(bloodProfile(data))
+    expect(analyzeBlood(measured(null))).toEqual(current)
+    expect(current.traces[0]).not.toHaveProperty("coverage")
+  })
+
+  it("recovers calls and branches evicted from the VM ring and uses only prior calls for overlap", () => {
+    const extra = 252
+    const history = [
+      ...Array.from({ length: extra }, (_, i) => ({ step: 74 + i, kind: "Step", symbol: selected.symbol })),
+      ...observation.history.slice(-4).map((e) => ({ ...e, step: e.step + extra }))
+    ]
+    const fields = { history, events: observation.events + extra, steps: observation.steps + extra }
+    const full = [entry, { ...selected, events: selected.events + extra }, bump, clamp, unused]
+    const map = { ...fixture.map, outline: [...fixture.map.outline, { ...fixture.map.outline[1]!, name: "unused" }] }
+    const data = analyzeBlood({ ...measured(full, fields), map })
+    const stock = analyzeBlood({ ...measured(null, fields), map })
+    expect(data.traces[0]!.history).toHaveLength(256)
+    expect(data.traces[0]!.history).toEqual(stock.traces[0]!.history)
+    expect(data.traces[0]!.truncated).toBe(true)
+    expect(data.change).toEqual(stock.change)
+    expect(bloodProfile(stock)[0]!.symbols.some((s) => s.symbol === clamp.symbol)).toBe(false)
+    expect(bloodProfile(data)[0]!.symbols.find((s) => s.symbol === clamp.symbol)).toMatchObject({
+      calls: 2,
+      events: 39,
+      steps: 0,
+      returns: 0,
+      branches: { 4: 2, 7: 0 }
+    })
+    const overlap = (evidence: BloodEvidence) =>
+      analyzeBlood({ ...next, map, baseline: { ...baseline, evidence } }).change.candidates[0]!.impact!
+        .symbolOverlapRatio
+    expect(overlap(stock)).toBe(0)
+    expect(overlap(data)).toBe(0.5)
+    expect(() =>
+      analyzeBlood(measured(full.with(1, { ...selected, events: selected.events + extra, calls: 0 }), fields))
+    )
+      .toThrow(/inconsistent/)
+  })
+
+  it("rejects impossible counters in both raw observations and previously normalized traces", () => {
+    const unsafe = Number.MAX_SAFE_INTEGER + 1
+    for (
+      const coverage of [
+        [],
+        {},
+        counters.with(4, { ...unused, symbol: "" }),
+        counters.with(4, { ...unused, id: entry.id }),
+        counters.with(4, { ...unused, id: unsafe }),
+        counters.with(4, { ...unused, calls: 1 }),
+        counters.with(4, { ...unused, events: 1 }),
+        counters.with(4, { ...unused, edges: [edge(1, 0, -1)] }),
+        counters.with(4, { ...unused, edges: [edge(unsafe, 0, 0)] }),
+        counters.with(4, { ...unused, edges: [edge(0, 1, 0), edge(0, 1, 0)] }),
+        counters.with(3, { ...clamp, edges: [edge(0, 3, 38)] }),
+        counters.with(3, { ...clamp, edges: clamp.edges.with(0, edge(0, 7)) }),
+        counters.with(3, { ...clamp, calls: 1 }),
+        counters.with(3, { ...clamp, calls: 3 }),
+        counters.with(3, { ...clamp, symbol: "other:clamp" })
+      ]
+    ) {
+      expect(() => analyzeBlood(measured(coverage))).toThrow(/inconsistent/)
+      expect(Schema.is(BloodEvidence)({ ...current, traces: [{ ...current.traces[0]!, coverage }] })).toBe(false)
+    }
+    const bad = { ...current.traces[0]!, coverage: counters.with(2, { ...bump, calls: 1 }) }
+    expect(() => analyzeBlood({ ...next, baseline: { ...baseline, evidence: { ...current, traces: [bad] } } }))
+      .toThrow(/inconsistent/)
   })
 
   it("drops package cache paths while still refusing unexpected host paths", () => {

@@ -5,6 +5,9 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- [Inspect Blood coverage](packages/ci/docs/predictive-ci.md#rank-blood-tests)
+  across a whole VM run. The plugin uses the coverage compiler's counters
+  for prior calls and branch profiles and still reads older reports.
 - [Train a Blood classifier](packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
   with `smithers-ci predict blood fit`. Compare static features with prior VM
   traces and reuse the weights with `predict blood infer` or `Predictive.inferBlood`.

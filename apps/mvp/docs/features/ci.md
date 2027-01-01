@@ -21,7 +21,9 @@ a missed failure. Required checks and cache entries keep their existing meaning.
 
 [Rank individual Blood tests](../../../../packages/ci/docs/predictive-ci.md#rank-blood-tests)
 by compiler reachability and prior calls. Capture a VM trace for a named test
-to inspect its branches and calls. [Train a Blood classifier](../../../../packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
+to inspect its branches and calls. With the coverage compiler, you can see
+how often each function and branch ran, even when its first execution has
+left the 256-event history. [Train a Blood classifier](../../../../packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
 to measure whether prior traces improve failure predictions on later
 revisions. Required checks still run.
 

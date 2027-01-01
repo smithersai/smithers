@@ -128,10 +128,23 @@ running all required checks.
 
 Only `--trace` executes tests. Repeat it with exact, unique names from the
 listing. Run it in an isolated checkout without credentials. A failing trace
-exits 1 and keeps the report. The VM can return just the last 256 events.
-When `truncated` is true, the call, return, step and branch counts in
-`profiles` are lower bounds. The symbol map also records complexity, callers,
-callees and declared contracts, effects and ownership markers.
+exits 1 and keeps the report. The VM saves the last 256 events in `history`.
+When `truncated` is true, counts from that history are lower bounds.
+
+For full function and branch counts, build the
+[coverage compiler](https://github.com/smithersai/smithers-blood/tree/main/packages/blood#collect-whole-run-coverage)
+and put its `bin` directory first on PATH before collecting the baseline.
+In `evidence.traces[].coverage`, each function has an ID, a symbol, event
+and call counts, and a list of edges with source block, target block and
+hit count. Zero hits identify untaken edges in the compiled test. IDs and
+block numbers are local to this build. A missing inventory means the compiler
+did not supply whole-run counts.
+
+With this inventory, `Predictive.bloodProfile` sums events, calls and branch
+destinations by symbol across the entire run. Steps and returns per symbol
+still describe the saved history. Keep the original evidence to distinguish
+edges that share a destination. The symbol map also records complexity,
+callers, callees and declared contracts, effects and ownership markers.
 
 On a later commit, use the earlier report as coverage evidence. To score a
 report from the [native Blood plugin](https://github.com/smithersai/smithers-blood/tree/main/packages/blood)
@@ -176,8 +189,11 @@ The output has `staticOnly` and `withTraces` results. Each includes weights
 starting with the intercept, probabilities in test order, Brier score and
 log loss. Lower scores indicate better probability estimates. The first
 model uses the nine static columns. The second uses those same columns plus
-nine VM measurements from the prior revision. A truncated trace describes
-only the retained events.
+nine VM measurements from the prior revision. To compare all three models,
+fit the frozen history matrix and the whole-run matrix separately. Use the
+same static inputs, labels and test order in both runs. The
+[paired comparison](https://github.com/smithersai/smithers-blood/blob/main/bench/BLOOD.md)
+checks both fits and exchanges the models between the two implementations.
 
 For `Predictive.inferBlood`, pass a `smithers.blood.model.v1` document with
 the same `objective`, either set of `weights` and an array of 18-number
