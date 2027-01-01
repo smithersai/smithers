@@ -5,6 +5,7 @@
  * The injected clock doubles as a deterministic interleaving point: `send`
  * reads it while holding the mutex, just before it rereads the record.
  */
+import { getEventListeners } from "node:events"
 import * as NodeFs from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -571,17 +572,16 @@ describe("CobuildLocalStore file boundaries", () => {
     await Fs.writeFile(record, liveText)
     const controller = new AbortController()
     const signal = controller.signal
-    const register = signal.addEventListener.bind(signal)
-    // Freeze only the retry clock. Cancel once the real listener is installed,
-    // so neither file system latency nor the first retry can win the race.
+    // Let the real file operations finish without advancing the retry clock.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     try {
-      vi.spyOn(signal, "addEventListener").mockImplementationOnce((type, listener, options) => {
-        register(type, listener, options)
-        controller.abort()
-      })
-      expect(await store.send(id, "renew", owner, signal)).toEqual(aborted)
+      const renewal = store.send(id, "renew", owner, signal)
+      await expect.poll(() => getEventListeners(signal, "abort"), { interval: 0 }).toHaveLength(1)
+      expect(vi.getTimerCount()).toBe(1)
+      controller.abort()
+      expect(await renewal).toEqual(aborted)
       expect(vi.getTimerCount()).toBe(0)
+      expect(getEventListeners(signal, "abort")).toHaveLength(0)
     } finally {
       vi.useRealTimers()
     }
