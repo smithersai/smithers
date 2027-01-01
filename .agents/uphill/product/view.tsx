@@ -21,14 +21,32 @@ const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const repo = "https://github.com/smithersai/smithers"
 const fixed = (n: number) => String(Number(n.toFixed(n < 1 ? 3 : 2)))
 const format = (value: number, unit: string) => unit !== "ns"
-  ? fixed(value) + (unit === "%" ? "%" : " " + unit)
+  ? fixed(value) + (unit === "%" ? "%" : unit === "transactions/step" ? " tx/step" : " " + unit)
   : value >= 1e9 ? fixed(value / 1e9) + " s" : fixed(value / 1e6) + " ms"
+
+function WarmRuns({ metric }: { metric: Report["categories"][number]["metrics"][number] }) {
+  const { samples, unit, target } = metric
+  if (!samples.length) return null
+  const scale = Math.max(...samples, target)
+  return <div className="runs">
+    <h3>Warm runs <span>Target {format(target, unit)}</span></h3>
+    {samples.map((value, index) => <div key={index}>
+      <span>Run {index + 1}</span>
+      <span className="track" aria-hidden="true">
+        <span style={{ width: 100 * value / scale + "%" }}/>
+        <span className="tick" style={{ left: 100 * target / scale + "%" }}/>
+      </span>
+      <span>{format(value, unit)}</span>
+    </div>)}
+  </div>
+}
 
 function Page({ data }: { data: Artifact }) {
   const { report, commit, updatedAt, environment } = data
   const { categories, opportunities } = report
-  const rows = categories.flatMap(c => c.metrics.map(m => ({ c, m })))
-    .sort((a, b) => a.m.score - b.m.score)
+  const rows = categories.flatMap(c => c.metrics.map(m => ({
+    c, m, gap: opportunities.find(o => o.category === c.name && o.metric === m.name)
+  }))).sort((a, b) => (b.gap?.gain ?? 0) - (a.gap?.gain ?? 0))
   const exportUrl = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data, null, 2))
   return <>
     <header><div className="wrap bar">
@@ -36,7 +54,7 @@ function Page({ data }: { data: Artifact }) {
         <img alt="" width="30" height="30" src={"data:image/svg+xml," + encodeURIComponent(file("../../../apps/mvp/scripts/factory/web/mark.svg"))}/>
         Smithers <span>/</span> <span>Uphill</span>
       </div>
-      <button id="help"><CircleHelp aria-hidden="true"/> Scoring</button>
+      <button id="help" aria-haspopup="dialog"><CircleHelp aria-hidden="true"/> Scoring</button>
     </div></header>
     <main className="wrap">
       <div className="heading">
@@ -71,7 +89,7 @@ function Page({ data }: { data: Artifact }) {
           <span><i data-band="good"/>90–100</span>
         </div>
       </section>
-      <section aria-label="Measurements">
+      <section aria-label="Measurements" className="measurements">
         <div className="tools">
           <h2 id="selection">Metrics</h2>
           <button hidden id="reset">Clear filter <X aria-hidden="true"/></button>
@@ -81,14 +99,13 @@ function Page({ data }: { data: Artifact }) {
           </div>
         </div>
         <div className="panel table">
-          <div className="grid labels" aria-hidden="true"><span>Metric</span><span>Measured</span><span>Target</span><span>Score</span></div>
-          {rows.map(({ c, m }) => {
-            const gap = opportunities.find(o => o.category === c.name && o.metric === m.name)
+          <div className="grid labels" aria-hidden="true"><span>Metric</span><span>Measured</span><span>Target</span><span>Score</span><span>Potential gain</span></div>
+          {rows.map(({ c, m, gap }) => {
             const band = uphillScoreBand(m.score)
             return <details key={m.name} data-group={c.name} data-key={m.name} data-gap={Boolean(gap)}
               hidden={opportunities.length > 0 && !gap}>
               <summary className="grid">
-                <div className="name"><i data-band={band}/><div><b>{m.title}</b><small>{c.title}{m.variable && " · High spread"}</small></div></div>
+                <div className="name"><i data-band={band}/><div><b>{m.title}</b><small>{c.title}{m.variable && <span className="spread">High spread</span>}</small></div></div>
                 <div className="actual">
                   <span className="sr-only">Measured </span>{format(m.value, m.unit)}
                   <small className="delta"/>
@@ -97,15 +114,20 @@ function Page({ data }: { data: Artifact }) {
                 <div className="score" data-band={band}>
                   <span className="sr-only">Score </span><div><div style={{width: m.score + "%"}}/></div>{m.score}
                 </div>
+                <div className="gain">{gap
+                  ? <><span className="sr-only">Potential gain in {c.title} </span>+{fixed(gap.gain)} pts</>
+                  : <><Check aria-hidden="true"/>Met</>}</div>
                 <ChevronDown aria-hidden="true"/>
               </summary>
               <div className="more">
                 <div><h3>Measurement</h3><p>{m.description}</p>
-                  {m.samples.length > 0 && <p>Warm runs · {m.samples.map(n => format(n, m.unit)).join(" / ")}</p>}
+                  <WarmRuns metric={m}/>
                   <a href={repo + "/blob/" + commit + "/" + c.source}>Method <ExternalLink aria-hidden="true"/></a>
                 </div>
                 <div><h3>{gap ? <><ArrowRight aria-hidden="true"/> Potential gain · +{fixed(gap.gain)} in {c.title}</> : <><Check aria-hidden="true"/> Target met</>}</h3>
                   <p>{m.note}</p>
+                  {m.variable && <p className="caution">The slowest run took over 1.5× the fastest. Recheck before optimizing.</p>}
+                  <p className="comparison" hidden/>
                 </div>
               </div>
             </details>
@@ -117,11 +139,12 @@ function Page({ data }: { data: Artifact }) {
     <dialog aria-labelledby="about">
       <div className="bar"><h2 id="about">How scoring works</h2><button aria-label="Close" id="close"><X aria-hidden="true"/></button></div>
       <p>Each metric earns up to 100 points. Lower is better for time and SQL counts. Divide the target by the measured value. For pass rates, divide the measured value by the target. Multiply by 100.</p>
-      <p>Each gauge averages the scores of its metrics. Opportunities rank by the points a category could gain if one metric reached its target. Select a gauge to filter, then expand a row to see its evidence.</p>
+      <p>Each gauge averages its metric scores. Potential gain is the number of category points one metric could add by reaching its target, before rounding. The largest gains appear first.</p>
+      <p>In the warm runs chart, the vertical line marks the target. Each row uses the same scale within that chart. Write transactions are shown as tx/step.</p>
       <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>
       <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 5 transaction, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
       <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. The CI score tracks restored and warm runners against the December 25 warm median. The empty runner is a comparison only. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
-      <p>Use Compare with a previous JSON export from the same machine. Differences are descriptive. Reproduce timing changes before drawing conclusions.</p>
+      <p>Compare uses a previous JSON export from matching hardware and workloads. Gauge changes are in points. The table shows relative changes or percentage points for rates. High spread or high host load can make a change uncertain.</p>
     </dialog>
   </>
 }

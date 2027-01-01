@@ -11,17 +11,30 @@ const data = JSON.parse(readFileSync(join(dir, "product.json"), "utf8"))
 const total = data.report.categories.flatMap(c => c.metrics).length
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
 try {
-  for (const [width, colorScheme] of [[1280, "light"], [390, "dark"], [320, "light"]]) {
+  for (const [width, colorScheme] of [[1280, "light"], [768, "dark"], [390, "dark"], [320, "light"]]) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, offline: true, reducedMotion: "reduce" })
     const errors = []
     page.on("pageerror", e => errors.push(e.message))
     page.setDefaultTimeout(5000)
     await page.goto(pathToFileURL(join(dir, "product.html")).href)
     const visible = () => page.locator("details:visible").count()
-    const fits = async () => assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth), "Overflow at " + width)
+    const fits = async () => assert(await page.evaluate(() =>
+      document.body.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll("summary, .actual, .target, .gain, .runs")].every(
+        el => el.scrollWidth <= el.clientWidth + 1
+      )), "Overflow at " + width)
     await fits()
     assert.equal(await page.getByRole("img").count(), 4)
     assert.equal(await visible(), data.report.opportunities.length || total)
+    const gaps = page.locator('details[data-gap="true"]')
+    assert.deepEqual(await gaps.evaluateAll(rows => rows.map(r => r.dataset.key)),
+      data.report.opportunities.map(o => o.metric))
+    const measured = page.locator('details[data-key="serial"]')
+    await page.getByRole("button", { name: /All metrics/ }).click()
+    await measured.locator("summary").press("Space")
+    assert.equal(await measured.locator(".runs .tick").count(), 3)
+    await fits()
+    await measured.locator("summary").press("Space")
     await page.getByRole("button", { name: "Scoring" }).click()
     assert(await page.getByRole("dialog").isVisible())
     await page.keyboard.press("Escape")
@@ -55,22 +68,68 @@ try {
     }
     await compare(path)
     await page.getByText(/Measured values vs/).waitFor()
-    assert.equal(await page.getByText("Unchanged").count(), total)
+    assert.deepEqual(await page.locator(".delta").allTextContents(), Array(total).fill("Unchanged"))
+    assert.equal(await page.locator(".gauge .change").count(), data.report.categories.length)
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    assert.equal(await visible(), data.report.opportunities.length)
+    assert.equal(await page.locator(".gauge .change").count(), 0)
+    assert.equal(await page.locator(".delta:not(:empty)").count(), 0)
     const previous = structuredClone(data)
-    previous.report.categories[2].metrics[0].value *= 2
+    const ciGroup = previous.report.categories.find(c => c.name === "ci")
+    const time = ciGroup.metrics.find(m => m.name === "restoreTime")
+    time.value *= 2
+    time.score = time.target >= time.value ? 100 : Math.min(99, Math.round(time.target / time.value * 100))
+    const mean = ciGroup.metrics.reduce((sum, m) => sum + m.score, 0) / ciGroup.metrics.length
+    ciGroup.score = mean === 100 ? 100 : Math.min(99, Math.round(mean))
     const file = value => ({ name: "test.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) })
     await compare(file(previous))
-    await page.getByText("−50.0%").waitFor()
+    await row.getByText("−50.0% · improved").waitFor()
+    const gain = data.report.categories.find(c => c.name === "ci").score - ciGroup.score
+    assert.equal(await ci.locator(".change").textContent(), (gain > 0 ? "+" : gain < 0 ? "−" : "") +
+      Math.abs(gain) + (Math.abs(gain) === 1 ? " pt" : " pts"))
+    assert.match(await row.locator(".comparison").textContent(), /Previous [\d.]+ s/)
+    assert.match(await page.getByRole("status").textContent(), /1 improved/)
+    const busy = structuredClone(previous)
+    busy.busy = true
+    for (const m of busy.report.categories[0].metrics) {
+      m.value *= 2
+      m.samples = m.samples.map(n => n * 2)
+    }
+    await compare(file(busy))
+    await measured.getByText(/uncertain/).waitFor()
+    assert.equal(await measured.locator(".delta").getAttribute("data-band"), "same")
+    const writes = page.locator('[data-key="transactions"]')
+    if (!busy.report.categories[0].metrics.find(m => m.name === "transactions").variable)
+      assert.equal(await writes.locator(".delta").getAttribute("data-band"), "good")
+    assert.equal(await row.locator(".delta").getAttribute("data-band"), "good")
     await fits()
-    await compare(file({ ...previous, version: 1 }))
+    const invalid = structuredClone(previous)
+    invalid.report.categories[0].metrics[0].value *= 2
+    await compare(file(invalid))
+    await page.getByText(/Warm runs do not match/).waitFor()
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    const duplicate = structuredClone(previous)
+    duplicate.report.categories[0].metrics.push(duplicate.report.categories[0].metrics[0])
+    await compare(file(duplicate))
     await page.getByText(/Incompatible report/).waitFor()
+    assert.equal(await page.locator(".gauge .change").count(), 0)
+    assert.equal(await page.locator(".delta:not(:empty)").count(), 0)
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    await compare(file({ ...previous, version: 1 }))
+    await page.getByText(/Use a v2 JSON export/).waitFor()
     await page.getByRole("button", { name: "Clear", exact: true }).click()
     await compare(file({ ...previous, workload: "mismatch" }))
-    await page.getByText(/Incompatible report/).waitFor()
+    await page.getByText(/Hardware, fixtures or scoring differ/).waitFor()
     assert.equal(await page.getByText("Unchanged").count(), 0)
     await page.getByRole("button", { name: "Clear", exact: true }).click()
+    await ci.click()
+    assert.equal(await visible(), 3)
     await compare(path)
     await page.getByText(/Measured values vs/).waitFor()
+    assert.equal(await visible(), total)
+    await page.getByRole("button", { name: "Clear", exact: true }).click()
+    assert.equal(await visible(), 3)
+    assert.equal(await ci.getAttribute("aria-pressed"), "true")
     assert.deepEqual(errors, [])
     await page.close()
     console.log("Report passed", width, colorScheme)

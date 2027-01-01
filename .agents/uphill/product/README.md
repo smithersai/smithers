@@ -28,6 +28,10 @@ For time and SQL cost, points equal 100 × target / observed. For rates they equ
 
 Timings use three warm runs after a cold run and a discarded warmup, each with fresh storage. The median of three per-run nearest-rank p95s keeps the runs separate. Expand the row for all three values. High spread flags a slowest value over 1.5 times the fastest and suppresses directional colors in comparisons. High host load means the one-minute system load exceeded available CPU slots after at least two warm runs. When either report has this warning, local timing differences stay neutral. Neither warning establishes statistical significance. Check timing changes on the same machine under comparable load. Compare shows raw changes relative to the imported run and percentage-point differences for rates. Version 2 checks CPU model and capacity, platform, runtime versions, fixture and replay definitions, baseline, corpus, scripted cases, expectations, scorer and targets. Production implementation changes remain comparable. Older reports still open offline. Generate a new baseline to compare with version 2. Changes in the machine load or runner configuration can still distort results.
 
+Read **Potential gain** as points on the named gauge. A metric score of 40 leaves 60 points available. Reaching the target adds 20 points to a three-metric gauge or 15 points to a four-metric gauge. The largest gains appear first. Expand a row to see the suggested investigation and, for measured fixtures, all three warm runs on one scale. The vertical line marks the target. The table abbreviates write transactions per step as tx/step.
+
+**Compare** shows the change in each gauge and counts improved, regressed, uncertain and unchanged measurements across the report. Expand a row to see its previous value. A high load warning applies to local timings only. SQL counts and transaction counts remain comparable under load. **Clear** removes all changes and restores the previous metrics view. Duplicate entries, inconsistent scores or warm runs that disagree with their median invalidate a comparison.
+
 The scheduler uses arithmetic actions and test filesystem boundaries. CI timing excludes transfer, queue and prediction time. The predictor was tuned on these public job histories. An agent pass means the loop met a scripted expectation. None of these metrics estimates active users or live model success.
 
 ## Evidence and troubleshooting
@@ -47,4 +51,4 @@ node --test packages/repo-targets/contracts/reliability-workflow.test.mjs
 node .agents/uphill/product/browser.mjs "$destination"
 ```
 
-The browser check uses Playwright Chromium. Install it with `pnpm exec playwright install chromium` or set `CHROMIUM_PATH` to an existing Chromium executable. It runs offline at 320, 390 and 1280 pixels and checks filtering, keyboard controls, JSON export, comparison and recovery after an incompatible file.
+The browser check uses Playwright Chromium. Install it with `pnpm exec playwright install chromium` or set `CHROMIUM_PATH` to an existing Chromium executable. It runs offline at 320, 390, 768 and 1280 pixels and checks ranking, charts, cell overflow, filtering, keyboard controls, export, comparison and recovery after incompatible files.
