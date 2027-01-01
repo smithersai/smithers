@@ -162,6 +162,11 @@ child flows and retries a flaky action; `examples/audit.vibe` fails.
 Each save that compiles writes `scripts/<id>/r<n>/flow.vibe`. A run records the
 revision it ran, and the debugger always shows that revision's text.
 
+Script and skill saves report `invalid_revision_history` if their `meta.json`
+is unreadable or disagrees with the saved revision files. The save leaves
+those files in place. Restore the matching `meta.json` and revision files
+from backup before saving again.
+
 ## What a script can reach
 
 A script is code in the debugger's process. Treat saving a script like letting

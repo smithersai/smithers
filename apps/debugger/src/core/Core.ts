@@ -142,21 +142,25 @@ export const make = (options: Options): Core => {
       if (policy.length > 0) return { id, saved: false, revision: null, digest: null, diagnostics: policy }
       const digest = Store.digestOf(source)
       const previous = store.script(id)?.revisions.at(-1)
-      if (previous?.digest === digest) return { id, saved: true, revision: previous.revision, digest, diagnostics: [] }
-      const revision = store.stageRevision(id, source)
-      const diagnostics = engine.compile(id, revision)
-      if (diagnostics.length > 0) {
-        store.discardRevision(id, revision)
-        return { id, saved: false, revision: null, digest: null, diagnostics }
+      if (previous?.digest === digest) {
+        store.verifyScriptHistory(id)
+        return { id, saved: true, revision: previous.revision, digest, diagnostics: [] }
       }
-      store.commitRevision(id, {
-        revision,
-        digest,
-        savedAt: new Date().toISOString(),
-        note: note ?? null,
-        description: Source.outline(source).description
-      })
-      return { id, saved: true, revision, digest, diagnostics: [] }
+      const revision = store.stageRevision(id, source)
+      try {
+        const diagnostics = engine.compile(id, revision)
+        if (diagnostics.length > 0) return { id, saved: false, revision: null, digest: null, diagnostics }
+        store.commitRevision(id, {
+          revision,
+          digest,
+          savedAt: new Date().toISOString(),
+          note: note ?? null,
+          description: Source.outline(source).description
+        })
+        return { id, saved: true, revision, digest, diagnostics: [] }
+      } finally {
+        store.discardRevision(id, revision)
+      }
     },
 
     "script/open": async ({ id, revision }: { id: string; revision?: number }) => {

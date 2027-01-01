@@ -188,6 +188,8 @@ describe("MCP over Streamable HTTP", () => {
 
   it("keeps each revision's source, and a run keeps the revision it ran", async () => {
     const first = await call("run_list", { script: "release" })
+    const metadata = path.join(dataDir, "scripts", "release", "meta.json")
+    const firstIndex = fs.readFileSync(metadata)
     const revised = example("release").replace("published ${bundle}", "shipped ${bundle}")
     expect(await call("script_save", { id: "release", source: revised, note: "say shipped" })).toMatchObject({ saved: true, revision: 2 })
     expect((await call("script_open", { id: "release", revision: 1 })).source).toBe(example("release"))
@@ -198,6 +200,16 @@ describe("MCP over Streamable HTTP", () => {
     expect(old.revision).toBe(1)
     expect(old.source.text).toBe(example("release"))
     await expect(call("script_open", { id: "release", revision: 9 })).rejects.toThrow("revision_not_found")
+
+    const currentIndex = fs.readFileSync(metadata)
+    try {
+      fs.writeFileSync(metadata, firstIndex)
+      await expect(call("script_save", { id: "release", source: example("release") })).rejects.toThrow("invalid_revision_history")
+      expect(fs.readFileSync(path.join(path.dirname(metadata), "r2", "flow.vibe"), "utf8")).toBe(revised)
+      expect(fs.readFileSync(metadata)).toEqual(firstIndex)
+    } finally {
+      fs.writeFileSync(metadata, currentIndex)
+    }
   })
 
   it("records a failing run: the failed step, its attempts and the message", async () => {

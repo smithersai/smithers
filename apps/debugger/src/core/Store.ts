@@ -7,19 +7,20 @@ import { createHash, randomUUID } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
+import { Schema } from "effect"
 
-export interface RevisionRecord {
-  readonly revision: number
-  readonly digest: string
-  readonly savedAt: string
-  readonly note: string | null
-  readonly description: string | null
-}
+const scriptRevision = Schema.Struct({
+  revision: Schema.Int,
+  digest: Schema.String,
+  savedAt: Schema.String,
+  note: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String)
+})
 
-export interface ScriptRecord {
-  readonly id: string
-  readonly revisions: ReadonlyArray<RevisionRecord>
-}
+const scriptRecord = Schema.Struct({ id: Schema.String, revisions: Schema.Array(scriptRevision) })
+const isScriptRecord = Schema.is(scriptRecord)
+export type RevisionRecord = typeof scriptRevision.Type
+export type ScriptRecord = typeof scriptRecord.Type
 
 export interface RunRecord {
   readonly runId: string
@@ -30,18 +31,18 @@ export interface RunRecord {
   readonly retryOf: string | null
 }
 
-export interface SkillRevision {
-  readonly revision: number
-  readonly savedAt: string
-  readonly description: string
-  readonly scriptId: string
-  readonly scriptRevision: number | null
-}
+const skillRevision = Schema.Struct({
+  revision: Schema.Int,
+  savedAt: Schema.String,
+  description: Schema.String,
+  scriptId: Schema.String,
+  scriptRevision: Schema.NullOr(Schema.Int)
+})
 
-export interface SkillRecord {
-  readonly name: string
-  readonly revisions: ReadonlyArray<SkillRevision>
-}
+const skillRecord = Schema.Struct({ name: Schema.String, revisions: Schema.Array(skillRevision) })
+const isSkillRecord = Schema.is(skillRecord)
+export type SkillRevision = typeof skillRevision.Type
+export type SkillRecord = typeof skillRecord.Type
 
 export interface Config {
   readonly ui: boolean
@@ -55,17 +56,70 @@ const readJson = <A>(file: string): A | undefined => {
   }
 }
 
-/** Writes through a unique sibling temporary file, so concurrent writes and crashes never corrupt the target. */
-const writeAtomic = (file: string, text: string): void => {
+/** Publishes a complete file, optionally requiring that the destination be unoccupied. */
+const writeAtomic = (file: string, text: string, mode: "replace" | "create" = "replace"): void => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = `${file}.${process.pid}.${randomUUID()}.tmp`
   fs.writeFileSync(temporary, text)
-  fs.renameSync(temporary, file)
+  if (mode === "replace") {
+    fs.renameSync(temporary, file)
+    return
+  }
+  try {
+    fs.linkSync(temporary, file)
+  } finally {
+    fs.rmSync(temporary, { force: true })
+  }
 }
 
 const writeJson = (file: string, value: unknown): void => writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`)
 
 export const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex")
+
+export class RevisionHistoryError extends Error {
+  readonly code = "invalid_revision_history"
+
+  constructor(file: string) {
+    super(`Revision history for "${path.basename(path.dirname(file))}" is missing or damaged. Restore its meta.json and revision files from backup.`)
+  }
+}
+
+const isMissing = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "ENOENT"
+
+type RevisionIndex = { readonly revisions: ReadonlyArray<{ readonly revision: number }> }
+
+const readRevisionIndex = <A extends RevisionIndex>(file: string, matches: (data: unknown) => data is A, strict: boolean): A | undefined => {
+  let data: unknown
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"))
+  } catch (error) {
+    if (strict && !isMissing(error)) throw new RevisionHistoryError(file)
+    return undefined
+  }
+  if (matches(data) && data.revisions.length > 0) return data
+  if (strict) throw new RevisionHistoryError(file)
+  return undefined
+}
+
+const verifyRevisionFiles = (file: string, index: RevisionIndex | undefined, pattern: RegExp, staged?: number, currentDocument?: string): void => {
+  let files: Array<string>
+  try {
+    files = fs.readdirSync(path.dirname(file))
+  } catch (error) {
+    if (!isMissing(error)) throw new RevisionHistoryError(file)
+    files = []
+  }
+
+  // Match names even when an unexpected file type occupies a revision's path.
+  const stored = new Set(files.flatMap((entry) => pattern.exec(entry)?.[1] ?? []))
+  const revisions = index?.revisions ?? []
+  if ((index === undefined && currentDocument !== undefined && files.includes(currentDocument)) ||
+    (staged !== undefined && !stored.delete(String(staged))) ||
+    stored.size !== revisions.length ||
+    revisions.some(({ revision }, offset) => revision !== offset + 1 || !stored.has(String(revision)))) {
+    throw new RevisionHistoryError(file)
+  }
+}
 
 const baseTsconfig = {
   compilerOptions: {
@@ -89,6 +143,7 @@ export interface Store {
   readonly scriptFile: (id: string, revision: number) => string
   readonly scripts: () => ReadonlyArray<ScriptRecord>
   readonly script: (id: string) => ScriptRecord | undefined
+  readonly verifyScriptHistory: (id: string) => void
   readonly source: (id: string, revision: number) => string | undefined
   /** Writes the next revision's files and returns its number. Not recorded until `commitRevision`. */
   readonly stageRevision: (id: string, text: string) => number
@@ -154,13 +209,26 @@ export const open = (root: string): Store => {
     return path.join(scriptsDir, safe(id), `r${revision}`)
   }
   const scriptFile = (id: string, revision: number) => path.join(revisionDir(id, revision), "flow.vibe")
-  const script = (id: string) => readJson<ScriptRecord>(metaFile(id))
+  const readScript = (id: string, strict: boolean, staged?: number) => {
+    const file = metaFile(id)
+    const index = readRevisionIndex(file, (data): data is ScriptRecord => isScriptRecord(data) && data.id === id, strict)
+    if (strict) verifyRevisionFiles(file, index, /^r([1-9]\d*)$/, staged)
+    return index
+  }
+  const script = (id: string) => readScript(id, false)
   const names = (directory: string) =>
     fs.readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
   const skillDir = (name: string) => path.join(skillsDir, safe(name))
   const skillMeta = (name: string) => path.join(skillDir(name), "meta.json")
   const runFile = (runId: string) => path.join(runsDir, `${safe(runId)}.json`)
-  const skill = (name: string) => readJson<SkillRecord>(skillMeta(name))
+  const readSkill = (name: string, strict: boolean) => {
+    const file = skillMeta(name)
+    const index = readRevisionIndex(file, (data): data is SkillRecord => isSkillRecord(data) && data.name === name, strict)
+    if (strict) verifyRevisionFiles(file, index, /^SKILL\.r([1-9]\d*)\.md$/, undefined, "SKILL.md")
+    return index
+  }
+  const skill = (name: string) => readSkill(name, false)
+  const stagedRevisions = new Map<string, number>()
 
   return {
     root,
@@ -169,6 +237,7 @@ export const open = (root: string): Store => {
     scriptFile,
     scripts: () => names(scriptsDir).flatMap((id) => script(id) ?? []),
     script,
+    verifyScriptHistory: (id) => { readScript(id, true) },
     source: (id, revision) => {
       const file = scriptFile(id, revision)
       try {
@@ -178,16 +247,33 @@ export const open = (root: string): Store => {
       }
     },
     stageRevision: (id, text) => {
-      const revision = (script(id)?.revisions.at(-1)?.revision ?? 0) + 1
+      const revision = (readScript(id, true)?.revisions.length ?? 0) + 1
       const directory = revisionDir(id, revision)
-      fs.rmSync(directory, { force: true, recursive: true })
-      fs.mkdirSync(directory, { recursive: true })
-      fs.writeFileSync(path.join(directory, "flow.vibe"), text)
-      writeJson(path.join(directory, "tsconfig.json"), { extends: "../../../tsconfig.base.json", include: ["flow.vibe"] })
+      fs.mkdirSync(path.dirname(directory), { recursive: true })
+      fs.mkdirSync(directory)
+      try {
+        fs.writeFileSync(path.join(directory, "flow.vibe"), text)
+        writeJson(path.join(directory, "tsconfig.json"), { extends: "../../../tsconfig.base.json", include: ["flow.vibe"] })
+      } catch (error) {
+        fs.rmSync(directory, { force: true, recursive: true })
+        throw error
+      }
+      stagedRevisions.set(id, revision)
       return revision
     },
-    commitRevision: (id, record) => writeJson(metaFile(id), { id, revisions: [...(script(id)?.revisions ?? []), record] }),
-    discardRevision: (id, revision) => fs.rmSync(revisionDir(id, revision), { force: true, recursive: true }),
+    commitRevision: (id, record) => {
+      const file = metaFile(id)
+      if (stagedRevisions.get(id) !== record.revision) throw new RevisionHistoryError(file)
+      const previous = readScript(id, true, record.revision)?.revisions ?? []
+      writeJson(file, { id, revisions: [...previous, record] })
+      stagedRevisions.delete(id)
+    },
+    discardRevision: (id, revision) => {
+      const directory = revisionDir(id, revision)
+      if (stagedRevisions.get(id) !== revision) return
+      fs.rmSync(directory, { force: true, recursive: true })
+      stagedRevisions.delete(id)
+    },
     runs: () =>
       fs.readdirSync(runsDir).filter((name) => name.endsWith(".json")).flatMap((name) => readJson<RunRecord>(path.join(runsDir, name)) ?? [])
         .sort((left, right) => right.startedAt.localeCompare(left.startedAt)),
@@ -206,9 +292,9 @@ export const open = (root: string): Store => {
       }
     },
     saveSkill: (name, text, revision) => {
-      const previous = skill(name)?.revisions ?? []
-      const next: SkillRevision = { ...revision, revision: (previous.at(-1)?.revision ?? 0) + 1, savedAt: new Date().toISOString() }
-      writeAtomic(path.join(skillDir(name), `SKILL.r${next.revision}.md`), text)
+      const previous = readSkill(name, true)?.revisions ?? []
+      const next: SkillRevision = { ...revision, revision: previous.length + 1, savedAt: new Date().toISOString() }
+      writeAtomic(path.join(skillDir(name), `SKILL.r${next.revision}.md`), text, "create")
       writeAtomic(path.join(skillDir(name), "SKILL.md"), text)
       writeJson(skillMeta(name), { name, revisions: [...previous, next] })
       return next
