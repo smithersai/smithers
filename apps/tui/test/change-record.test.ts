@@ -967,6 +967,81 @@ test("calls in one cell keep their time order after the clock goes back", () => 
   expect(before.commands.at(-1)).not.toHaveProperty("editedAfter")
 })
 
+type Clocked = ReadonlyArray<readonly [record: typeof cell, at: number]>
+/** The turn a real journal restores when one cell's recorded call events carry these wall-clock times. */
+const clocked = (events: Clocked) => {
+  const writer = Session.create(mkdtempSync(join(tmpdir(), "change-clock-")), "worker")
+  writer.append({ type: "user", at: 1, text: "fix" })
+  writer.append({ ...cell, at: 90 })
+  for (const [record, at] of events) {
+    if (record === edit.settled) writer.append({ type: "patch", receipt: { call: edit.id, patches: [patch] } })
+    if (record === bash.settled) {
+      const inputs = [{ path: "math.js", changed: false }]
+      writer.append({ type: "patch", receipt: { call: bash.id, inputs, patches: [] } })
+    }
+    writer.append({ ...record, at })
+  }
+  return Change.record(Session.restore(Session.load(writer.file)).transcript.items).turns[0]!
+}
+
+test("a check journaled after an edit covers it when the clock goes back during their cell", () => {
+  // The clock goes back between the calls, or already during the edit.
+  const orders: ReadonlyArray<Clocked> = [
+    [[edit.started, 100], [edit.settled, 101], [bash.started, 50], [bash.settled, 51]],
+    [[edit.started, 100], [edit.settled, 50], [bash.started, 51], [bash.settled, 52]]
+  ]
+  for (const events of orders) {
+    const turn = clocked(events)
+    expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: 1 }, undefined))
+    expect(turn.commands).toHaveLength(1)
+    expect(turn.commands[0]).not.toHaveProperty("editedAfter")
+    expect(turn.commands[0]).not.toHaveProperty("staleInput")
+  }
+})
+
+test("an edit journaled after a check is not hidden when the clock goes back during their cell", () => {
+  // The clock goes back between the calls, or already during the check.
+  const orders: ReadonlyArray<Clocked> = [
+    [[bash.started, 100], [bash.settled, 101], [edit.started, 50], [edit.settled, 51]],
+    [[bash.started, 100], [bash.settled, 50], [edit.started, 51], [edit.settled, 52]]
+  ]
+  for (const events of orders) {
+    const turn = clocked(events)
+    expect(turn.checks.status).toBe("not-run")
+    expect(turn.commands).toHaveLength(1)
+    expect(turn.commands[0]!.editedAfter).toEqual({ path: "math.js", turn: 1 })
+    expect(turn.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
+  }
+})
+
+test("a check that overlaps an edit never covers it when the clock goes back during their cell", () => {
+  const orders: ReadonlyArray<readonly [when: "during" | "after", events: Clocked]> = [
+    ["during", [[edit.started, 100], [bash.started, 50], [edit.settled, 51], [bash.settled, 52]]],
+    ["after", [[edit.started, 100], [bash.started, 50], [bash.settled, 51], [edit.settled, 52]]],
+    ["during", [[bash.started, 100], [edit.started, 50], [edit.settled, 51], [bash.settled, 52]]],
+    ["after", [[bash.started, 100], [edit.started, 50], [bash.settled, 51], [edit.settled, 52]]]
+  ]
+  for (const [when, events] of orders) {
+    const turn = clocked(events)
+    expect(turn.checks.status).toBe("not-run")
+    expect(turn.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when })
+  }
+})
+
+test("live call times keep event order when the clock goes back, including a call the turn's end settles", () => {
+  const resolved = fixture.find(({ event }) => event._tag === "resolved")!
+  const events: Clocked = [
+    [cell, 90],
+    [bash.started, 100],
+    [bash.settled, 50],
+    [edit.started, 40],
+    [resolved, 30]
+  ]
+  const live = events.reduce((state, [record, at]) => Transcript.apply(state, record.event, at), Transcript.empty)
+  const calls = live.items.flatMap((item) => item.kind === "cell" ? item.calls : [])
+  expect(calls.map((entry) => [entry.startedAt, entry.endedAt])).toEqual([[100, 101], [102, 103]])
+})
+
 test("a shell launched after the clock goes back keeps its time against the cell it can overlap", () => {
   const statusOf = (at: number) =>
     Change.record([

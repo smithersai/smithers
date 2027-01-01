@@ -412,21 +412,31 @@ const updateCell = (transcript: Transcript, update: (cell: CellItem) => CellItem
   return { ...transcript, items: transcript.items.map((item) => (item === cell ? update(cell) : item)) }
 }
 
+/**
+ * When the cell's next call event happened. Events arrive in journal order, so after the wall clock goes back, each one
+ * lands a millisecond past the latest call time. Repeating that time would tie calls that overlap and lose their order.
+ */
+const callTime = (cell: CellItem, at: number): number => {
+  const latest = Math.max(...cell.calls.map((call) => call.endedAt ?? call.startedAt))
+  return at < latest ? latest + 1 : at
+}
+
 /** Settles the open cell; a stop settles its open calls as stopped, anything else as failed. */
 const settleOpen = (transcript: Transcript, at: number, status: "failed" | "done" | "stopped"): Transcript =>
-  updateCell(transcript, (cell) =>
-    cell.status === "writing" || cell.status === "running"
-      ? {
-        ...cell,
-        status,
-        endedAt: at,
-        calls: cell.calls.map((call) =>
-          call.status === "running"
-            ? { ...call, status: status === "stopped" ? "stopped" : "failed", endedAt: at }
-            : call
-        )
-      }
-      : cell)
+  updateCell(transcript, (cell) => {
+    if (cell.status !== "writing" && cell.status !== "running") return cell
+    const callsEndedAt = callTime(cell, at)
+    return {
+      ...cell,
+      status,
+      endedAt: at,
+      calls: cell.calls.map((call) =>
+        call.status === "running"
+          ? { ...call, status: status === "stopped" ? "stopped" : "failed", endedAt: callsEndedAt }
+          : call
+      )
+    }
+  })
 
 const streamInto = (transcript: Transcript, text: string, at: number): Transcript => {
   const streaming = transcript.streaming + text
@@ -651,7 +661,7 @@ const applyEvent = (transcript: Transcript, event: Activity.Observed, at: number
     case "cell-call-started":
       return updateCell(transcript, (cell) => ({
         ...cell,
-        calls: [...cell.calls, started(event.call, at)]
+        calls: [...cell.calls, started(event.call, callTime(cell, at))]
       }))
     case "cell-call-settled":
       return updateCell(transcript, (cell) => {
@@ -673,7 +683,7 @@ const applyEvent = (transcript: Transcript, event: Activity.Observed, at: number
           ...(calls[at_]!.change === undefined || startLine(event.result.value) === undefined
             ? {}
             : { change: { ...calls[at_]!.change, line: startLine(event.result.value)! } }),
-          endedAt: at
+          endedAt: callTime(cell, at)
         }
         return { ...cell, calls }
       })
