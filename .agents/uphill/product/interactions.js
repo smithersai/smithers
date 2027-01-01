@@ -2,28 +2,35 @@ const byId = id => document.getElementById(id)
 const gauges = [...document.querySelectorAll(".gauge")]
 const rows = [...document.querySelectorAll("details")]
 let selected = null
-let gaps = byId("gaps").ariaPressed === "true"
+let mode = byId("gaps").ariaPressed === "true" ? "gaps" : "all"
+const modes = ["all", "gaps", "regressions"]
 function filter() {
   const matches = rows.filter(row => !selected || row.dataset.group === selected)
-  const below = matches.filter(row => row.dataset.gap === "true")
+  const groups = {
+    all: matches,
+    gaps: matches.filter(row => row.dataset.gap === "true"),
+    regressions: matches.filter(row => row.dataset.change === "regressed")
+  }
   for (const button of gauges) button.ariaPressed = String(button.dataset.category === selected)
-  byId("gaps").ariaPressed = String(gaps)
-  byId("all").ariaPressed = String(!gaps)
-  byId("all").querySelector("span").textContent = matches.length
-  byId("gaps").querySelector("span").textContent = below.length
+  for (const key of modes) {
+    byId(key).ariaPressed = String(mode === key)
+    byId(key).querySelector("span").textContent = groups[key].length
+  }
   byId("selection").textContent = document.querySelector('.gauge[aria-pressed="true"] strong')?.textContent || "Metrics"
   byId("reset").hidden = !selected
-  byId("empty").hidden = !gaps || below.length > 0
-  for (const row of rows) row.hidden = !(gaps ? below : matches).includes(row)
+  byId("empty").hidden = groups[mode].length > 0
+  byId("empty").textContent = mode === "regressions"
+    ? "No regressions in this view. Check All metrics for uncertain changes."
+    : "All targets met in this view."
+  for (const row of rows) row.hidden = !groups[mode].includes(row)
 }
 for (const button of gauges) button.onclick = () => {
   selected = selected === button.dataset.category ? null : button.dataset.category
-  if (selected) gaps = false
+  if (selected && mode === "gaps") mode = "all"
   filter()
 }
 byId("reset").onclick = () => { selected = null; filter(); gauges[0].focus() }
-byId("all").onclick = () => { gaps = false; filter() }
-byId("gaps").onclick = () => { gaps = true; filter() }
+for (const key of modes) byId(key).onclick = () => { mode = key; filter() }
 byId("help").onclick = () => byId("about").closest("dialog").showModal()
 byId("close").onclick = () => document.querySelector("dialog").close()
 
@@ -36,7 +43,7 @@ function requireMatch(ok, reason = "Choose an unedited Smithers JSON export.") {
 function previousValue(metric) {
   const { value, unit } = metric
   const divisor = unit !== "ns" ? 1 : value >= 1e9 ? 1e9 : 1e6
-  const label = unit !== "ns" ? unit : divisor === 1e9 ? "s" : "ms"
+  const label = unit === "transactions/step" ? "tx/step" : unit !== "ns" ? unit : divisor === 1e9 ? "s" : "ms"
   const n = value / divisor
   return Number(n.toFixed(n < 1 ? 3 : 2)) + (label === "%" ? "%" : " " + label)
 }
@@ -86,7 +93,7 @@ function changes(previous) {
       const text = delta === 0 ? "Unchanged" : signed(percent, label) + " · " + kind
       const band = kind === "improved" ? "good" : kind === "regressed" ? "poor" : "same"
       const note = "Previous " + previousValue(a) + (reason ? " · " + reason + ". Repeat before drawing conclusions." : "")
-      values.set(group.name + "/" + b.name, { text, band, note })
+      values.set(group.name + "/" + b.name, { text, band, note, kind })
     }
     scores.set(group.name, {
       text: signed(change, Math.abs(change) + (Math.abs(change) === 1 ? " pt" : " pts")),
@@ -100,7 +107,9 @@ const upload = byId("upload")
 const message = byId("message")
 let savedView
 function clearComparison() {
+  byId("regressions").hidden = true
   for (const row of rows) {
+    delete row.dataset.change
     const cell = row.querySelector(".delta")
     cell.textContent = ""
     delete cell.dataset.band
@@ -110,7 +119,7 @@ function clearComparison() {
   }
   for (const button of gauges) button.querySelector(".change")?.remove()
   if (savedView) {
-    gaps = savedView.gaps
+    mode = savedView.mode
     selected = savedView.selected
     savedView = undefined
     filter()
@@ -122,6 +131,7 @@ function showComparison(data) {
   const { values, scores, counts } = changes(data)
   for (const row of rows) {
     const result = values.get(row.dataset.group + "/" + row.dataset.key)
+    row.dataset.change = result.kind
     const cell = row.querySelector(".delta")
     cell.textContent = result.text
     cell.dataset.band = result.band
@@ -137,8 +147,9 @@ function showComparison(data) {
     badge.textContent = change.text
     button.append(badge)
   }
-  savedView = { gaps, selected }
-  gaps = false
+  savedView = { mode, selected }
+  byId("regressions").hidden = false
+  mode = "all"
   selected = null
   filter()
   message.textContent = ["Measured values vs " + data.commit.slice(0, 8),

@@ -95,6 +95,7 @@ function Page({ data }: { data: Artifact }) {
           <button hidden id="reset">Clear filter <X aria-hidden="true"/></button>
           <div className="switch">
             <button id="gaps" aria-pressed={opportunities.length > 0}>Opportunities <span>{opportunities.length}</span></button>
+            <button id="regressions" hidden aria-pressed="false">Regressions <span>0</span></button>
             <button id="all" aria-pressed={opportunities.length === 0}>All metrics <span>{rows.length}</span></button>
           </div>
         </div>
@@ -132,7 +133,7 @@ function Page({ data }: { data: Artifact }) {
               </div>
             </details>
           })}
-          <p id="empty" hidden>All targets met in this category.</p>
+          <p id="empty" aria-live="polite" hidden>All targets met in this view.</p>
         </div>
       </section>
     </main>
@@ -144,7 +145,7 @@ function Page({ data }: { data: Artifact }) {
       <h3><FlaskConical aria-hidden="true"/> Lab benchmarks</h3>
       <p>Execution and journal timings use the median of three warm runs with fresh SQLite files. Each p95 uses nearest rank within a run. High spread means the slowest run exceeded 1.5 times the fastest. The 5 ms, 75 SQL, 5 transaction, 0.5 ms and 10 ms budgets are proposed engineering goals.</p>
       <p>CI replays 565 held-out changes from 18 repositories. The timing sample covers 90 changes with new failures across 17 repositories. The CI score tracks restored and warm runners against the December 25 warm median. The empty runner is a comparison only. The scheduler was tuned on this corpus. Agent checks use scripted replies and an in-memory engine.</p>
-      <p>Compare uses a previous JSON export from matching hardware and workloads. Gauge changes are in points. The table shows relative changes or percentage points for rates. High spread or high host load can make a change uncertain.</p>
+      <p>Compare uses a previous JSON export from matching hardware and workloads. Gauge changes are in points. The table shows relative changes or percentage points for rates. Choose Regressions to see metrics that got worse even if they still meet their target. Choose All metrics to check changes flagged as uncertain due to high spread or host load.</p>
     </dialog>
   </>
 }

@@ -175,7 +175,12 @@ dialog::backdrop { background: #0c101765 }
   .switch button { min-height: 36px }
   dialog { padding-inline: 16px }
 }
+@media (max-width: 520px) {
+  .switch:has(#regressions:not([hidden])) { display: grid; grid-template-columns: 1.15fr 1fr 1fr }
+  .switch:has(#regressions:not([hidden])) button { flex-direction: column; font-size: 12px; padding-inline: 1px; gap: 0 }
+  .measurements:has(#regressions:not([hidden])) { --toolbar: 132px }
+}
 @media (max-height: 520px) {
   .tools { position: static }
-  .measurements { --toolbar: 8px }
+  .measurements :is(summary, a) { scroll-margin-block-start: 8px }
 }

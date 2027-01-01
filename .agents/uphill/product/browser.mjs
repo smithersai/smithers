@@ -70,7 +70,12 @@ try {
     await page.getByText(/Measured values vs/).waitFor()
     assert.deepEqual(await page.locator(".delta").allTextContents(), Array(total).fill("Unchanged"))
     assert.equal(await page.locator(".gauge .change").count(), data.report.categories.length)
+    const regressions = page.getByRole("button", { name: /Regressions/ })
+    await regressions.click()
+    assert.equal(await visible(), 0)
+    assert(await page.getByText(/No regressions in this view/).isVisible())
     await page.getByRole("button", { name: "Clear", exact: true }).click()
+    assert(await regressions.isHidden())
     assert.equal(await visible(), data.report.opportunities.length)
     assert.equal(await page.locator(".gauge .change").count(), 0)
     assert.equal(await page.locator(".delta:not(:empty)").count(), 0)
@@ -89,6 +94,22 @@ try {
       Math.abs(gain) + (Math.abs(gain) === 1 ? " pt" : " pts"))
     assert.match(await row.locator(".comparison").textContent(), /Previous [\d.]+ s/)
     assert.match(await page.getByRole("status").textContent(), /1 improved/)
+    // A slower metric can still meet its target, leaving the gauge unchanged.
+    const faster = structuredClone(data)
+    const priorCi = faster.report.categories.find(c => c.name === "ci")
+    const priorWarm = priorCi.metrics.find(m => m.name === "warm")
+    priorWarm.value = Math.min(priorWarm.value, priorWarm.target) / 2
+    priorWarm.score = 100
+    const priorMean = priorCi.metrics.reduce((sum, m) => sum + m.score, 0) / priorCi.metrics.length
+    priorCi.score = priorMean === 100 ? 100 : Math.min(99, Math.round(priorMean))
+    await compare(file(faster))
+    await page.getByText(/1 regressed/).waitFor()
+    await regressions.click()
+    assert.equal(await visible(), 1)
+    assert(await page.locator('[data-key="warm"]').isVisible())
+    await ci.click()
+    assert.equal(await visible(), 1)
+    await fits()
     const busy = structuredClone(previous)
     busy.busy = true
     for (const m of busy.report.categories[0].metrics) {
@@ -103,10 +124,13 @@ try {
       assert.equal(await writes.locator(".delta").getAttribute("data-band"), "good")
     assert.equal(await row.locator(".delta").getAttribute("data-band"), "good")
     await fits()
+    await regressions.click()
+    assert.equal(await visible(), 0)
     const invalid = structuredClone(previous)
     invalid.report.categories[0].metrics[0].value *= 2
     await compare(file(invalid))
     await page.getByText(/Warm runs do not match/).waitFor()
+    assert(await regressions.isHidden())
     await page.getByRole("button", { name: "Clear", exact: true }).click()
     const duplicate = structuredClone(previous)
     duplicate.report.categories[0].metrics.push(duplicate.report.categories[0].metrics[0])
