@@ -1320,6 +1320,108 @@ describe("CellTurn steering boundaries", () => {
     expect(resolvedText(events)).toBe("done")
   })
 
+  describe("a code-mode seat switch", () => {
+    const workspace = [descriptor("read"), descriptor("edit"), check]
+    const lessonModel = "qwen3.5-9b"
+    const genericModel = "generic-model"
+
+    /** The code-mode contract, with its example, taught to one model. */
+    const contractFor = (modelId: string): string =>
+      ContextWindow.render(CellTurn.teach(ContextWindow.empty(modelId), workspace, undefined, undefined, "code"))
+        .system[0]!.text
+
+    const contractsIn = (request: { readonly system: ReadonlyArray<{ readonly text: string }> }) =>
+      request.system.map((part) => part.text).filter((text) => text.startsWith("You run JavaScript in a REPL."))
+
+    const said = (message: ModelRequest.Message): string =>
+      message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n")
+
+    const answered = (request: { readonly messages: ReadonlyArray<ModelRequest.Message> }) =>
+      request.messages.filter((message) => message.role === "assistant").map(said)
+
+    const shown = (request: { readonly messages: ReadonlyArray<ModelRequest.Message> }) =>
+      request.messages.map(said).join("\n")
+
+    /**
+     * Three cells and a completion, steered from `from` to `to` with a message
+     * at the boundary after the second cell. The window is the one `Agent`
+     * builds in code mode: the teaching, the host's prefix, then the task.
+     */
+    const switched = async (from: string, to: string, refresh: boolean) => {
+      const model = ScriptedModel.make([
+        emits(`console.log("cell one")`),
+        emits(`console.log("cell two")`),
+        emits(`console.log("cell three")`),
+        emits(`ctx.done("done")`)
+      ])
+      let steered = false
+      const steering = source(() => {
+        if (steered || model.recorder.requests.length < 2) return nothing
+        steered = true
+        return {
+          ...nothing,
+          inserts: [ModelRequest.Message.user("steer: keep going")],
+          seatChanges: [{ _tag: "SeatChange", delivery: "steer", admittedAt: 1, seat: `openai:${to}` }]
+        }
+      })
+      const contextWindow = CellTurn.teach(
+        ContextWindow.make({
+          modelId: from,
+          segments: [
+            { kind: "system", zone: "prefix", content: [ModelRequest.SystemPart.make({ text: "host rules" })] },
+            { kind: "instructions", zone: "prefix", content: [ModelRequest.Message.user("Fix the failing test.")] }
+          ]
+        }),
+        workspace,
+        undefined,
+        undefined,
+        "code"
+      )
+      const { failure } = await collect({
+        state: state({ seat: `openai:${from}`, contextWindow, maxFrames: 6 }),
+        flows: workspace,
+        profile: "code",
+        refreshFlows: refresh ? Effect.succeed(workspace) : undefined
+      }, { engine: ScriptedEngine.make(model.model).layer, steering })
+      expect(failure).toBeUndefined()
+      const { requests } = model.recorder
+      expect(requests.map((request) => request.modelId)).toEqual([from, from, to, to])
+      return requests
+    }
+
+    it.each([false, true])(
+      "teaches the generic model one contract and only the latest cell (refreshFlows: %s)",
+      async (refresh) => {
+        const requests = await switched(lessonModel, genericModel, refresh)
+        const lesson = contractFor(lessonModel)
+        const generic = contractFor(genericModel)
+        expect(lesson).not.toBe(generic)
+        expect(requests.map(contractsIn)).toEqual([[lesson], [lesson], [generic], [generic]])
+        // The first generic request keeps the host's prefix, the task, the
+        // latest cell and the steer, and none of the lesson's earlier cells.
+        const after = requests[2]!
+        expect(after.system.map((part) => part.text)).toContain("host rules")
+        expect(answered(after)).toEqual([expect.stringContaining("cell two")])
+        expect(shown(after)).not.toContain("cell one")
+        expect(shown(after)).toContain("Fix the failing test.")
+        expect(shown(after)).toContain("steer: keep going")
+        // Later frames stay on the generic model's contract and history.
+        expect(answered(requests[3]!)).toEqual([expect.stringContaining("cell three")])
+        expect(shown(requests[3]!)).not.toContain("cell two")
+      }
+    )
+
+    it.each([false, true])(
+      "teaches only the lesson after switching to its model (refreshFlows: %s)",
+      async (refresh) => {
+        const requests = await switched(genericModel, lessonModel, refresh)
+        const lesson = contractFor(lessonModel)
+        const generic = contractFor(genericModel)
+        expect(requests.map(contractsIn)).toEqual([[generic], [generic], [lesson], [lesson]])
+      }
+    )
+  })
+
   it("tells the model a cell held by a person's message did not run", async () => {
     const queue = steeringQueue()
     queue.steer("Use the release branch.")

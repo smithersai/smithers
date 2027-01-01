@@ -1787,6 +1787,27 @@ const windowOn = (
   })
 
 /**
+ * A code-mode window taught for the model it was re-keyed to.
+ *
+ * The contract and its worked example depend on the model, so the teaching
+ * for `taughtFor` is replaced rather than left beside the new model's. Like
+ * the frame's re-teach, it keeps the host's prefix and the transcript.
+ */
+const retaught = (
+  window: ContextWindow.ContextWindow,
+  taughtFor: string,
+  input: Input
+): ContextWindow.ContextWindow => {
+  if (window.modelId === taughtFor) return window
+  const teaching = (on: ContextWindow.ContextWindow): ContextWindow.ContextWindow =>
+    teach(on, input.flows, undefined, input.stance, input.profile, input.codeModeLanguage)
+  const stale = new Set(teaching(ContextWindow.empty(taughtFor)).segments.map((segment) => segment.digest))
+  return teaching(
+    ContextWindow.make({ ...window, segments: window.segments.filter((segment) => !stale.has(segment.digest)) })
+  )
+}
+
+/**
  * The property name a thrown TypeError says could not be read, if it says one.
  *
  * Every realm this harness runs cells in words the same failure differently —
@@ -3928,9 +3949,15 @@ const resumed = (
     if (settling.input.profile === "code") {
       const output = ask === undefined ? text : [text, ask].filter(Boolean).join("\n")
       const cell = elide.middle(assistantText(settling.answer), echo, "clipped")
+      // History and teaching follow the model the next frame runs on, not the one it left.
+      const moved = retaught(
+        windowOn(state, settings.seat, settling.contextWindow),
+        settling.contextWindow.modelId,
+        settling.input
+      )
       const recent = settling.input.codeModeLanguage === undefined &&
-        CodeMode.usesWorkspaceExample(settling.contextWindow.modelId, settling.input.flows.map((flow) => flow.name))
-      const window = CodeMode.next(settling.contextWindow, cell, output, inserts, recent)
+        CodeMode.usesWorkspaceExample(moved.modelId, settling.input.flows.map((flow) => flow.name))
+      const window = CodeMode.next(moved, cell, output, inserts, recent)
       return {
         _tag: "Continue",
         state: advance(state, {
@@ -3938,7 +3965,7 @@ const resumed = (
           ...settling.facts,
           ...changes,
           frame: state.frame + 1,
-          contextWindow: windowOn(state, settings.seat, window)
+          contextWindow: window
         })
       }
     }
