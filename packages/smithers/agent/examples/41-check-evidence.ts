@@ -1,0 +1,168 @@
+/**
+ * Checks that each named file holds one JSON object, reusing results from the production step cache.
+ * Run with node examples/41-check-evidence.ts <private-scratch-dir> a.json b.json
+ */
+import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
+import { Action, Flow, Interpreter } from "@smthrs/flow"
+import { NodeRuntime } from "@smthrs/platform-node"
+import { Effect, Exit, Layer, Schema } from "effect"
+import * as References from "effect/References"
+import { createHash, randomUUID } from "node:crypto"
+import { lstatSync, mkdirSync, readFileSync } from "node:fs"
+import { join, resolve, sep } from "node:path"
+
+/** The whole rule, a pure function of the payload bytes. Its source text is its version. */
+const validate = (content: string) => {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(content, "base64"))
+    const value: unknown = JSON.parse(text)
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? { valid: true, reason: "Top-level JSON object" }
+      : { valid: false, reason: "Top-level value is not a JSON object" }
+  } catch (cause) {
+    return { valid: false, reason: cause instanceof SyntaxError ? "Not valid JSON" : "Not UTF-8 text" }
+  }
+}
+
+const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex")
+const VERSION = sha256(validate.toString())
+const IMPLEMENTATION = `check-evidence/json-object@${VERSION}`
+/** What validate depends on beyond its source and payload, for the step cache and the record. */
+const LAYERS = [`node/${process.versions.node}`, `os/${process.platform}-${process.arch}`]
+const ENVIRONMENT = LAYERS.join(" ")
+
+type Input = { readonly path: string; readonly digest: string; readonly content: string }
+const input = { path: Schema.String, digest: Schema.String, content: Schema.String }
+const Finding = Schema.Struct({ valid: Schema.Boolean, reason: Schema.String })
+
+/** Sealed, keyed and reading no file, so the engine may serve it from the step cache. */
+const Validate = Action.make("check-evidence/json-object", {
+  payload: input,
+  success: Finding,
+  implementationVersion: VERSION,
+  fileBoundary: { readSet: [], writeSet: [], boundaryMode: "hard" },
+  idempotencyKey: ({ path, digest }: Input) => JSON.stringify([IMPLEMENTATION, ENVIRONMENT, path, digest])
+})
+
+const Check = Flow.make("check-evidence/check", {
+  payload: input,
+  success: Finding,
+  body: (payload) => Validate.call(payload)
+})
+
+/** Bodies entered by one run of main. Only this counter says whether a check ran. */
+type Counter = { bodies: number }
+
+/** A fresh counter and Interpreter layer per run, so concurrent runs never count each other's bodies. */
+const makeFlows = () => {
+  const counter: Counter = { bodies: 0 }
+  const flows = Interpreter.layer(Check).pipe(
+    Layer.provideMerge(Validate.toLayer(({ content }: Input) =>
+      Effect.sync(() => {
+        counter.bodies += 1
+        return validate(content)
+      }), { implementationVersion: VERSION })),
+    Layer.provideMerge(Action.layerImplementations)
+  )
+  return { counter, flows }
+}
+
+const read = (path: string) => {
+  try {
+    return readFileSync(path)
+  } catch {
+    return undefined
+  }
+}
+
+const identity = (path: string, bytes: Uint8Array | undefined): ChangeRecord.Identity | undefined =>
+  bytes === undefined
+    ? undefined
+    : { implementation: IMPLEMENTATION, environment: ENVIRONMENT, inputs: { [path]: sha256(bytes) } }
+
+/** NodeDatabase picks PostgreSQL from the environment even for a local filename, and this example stays local. */
+const selectsPostgres = () =>
+  process.env.SMITHERS_BACKEND === "postgres" ||
+  (process.env.SMITHERS_BACKEND !== "sqlite" && (process.env.SMITHERS_POSTGRES_URL ?? "").trim() !== "")
+
+/** Engine state lives in a private scratch directory apart from the inputs and the current directory. */
+const prepare = (scratch: string, files: ReadonlyArray<string>) =>
+  Effect.try({
+    try: () => {
+      const root = resolve(scratch)
+      const paths = files.map((file) => resolve(file))
+      const within = (path: string) => path === root || path.startsWith(root + sep)
+      if (paths.length === 0 || [process.cwd(), ...paths].some(within)) {
+        throw new Error("Pass a scratch directory, then input files outside it, and run from outside it")
+      }
+      mkdirSync(root, { recursive: true, mode: 0o700 })
+      const stat = lstatSync(root)
+      const uid = process.getuid?.()
+      if (!stat.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o077) !== 0))) {
+        throw new Error(`${root} must be a directory you own with mode 0700`)
+      }
+      mkdirSync(join(root, "workspace"), { recursive: true, mode: 0o700 })
+      return { root, paths }
+    },
+    catch: (cause) => cause
+  })
+
+/** One flow per file under a fresh execution id, so a success with no body run is a step cache hit. */
+const check = (counter: Counter, path: string) =>
+  Effect.gen(function*() {
+    const bytes = read(path)
+    if (bytes === undefined) return { name: path, attempt: undefined, ran: 0, finding: "Unreadable input" }
+    const before = counter.bodies
+    const exit = yield* Effect.exit(Check.execute(
+      { path, digest: sha256(bytes), content: bytes.toString("base64") },
+      { executionId: `check-evidence-${randomUUID()}` }
+    ))
+    const ran = counter.bodies - before
+    const finding = Exit.isSuccess(exit) ? exit.value : undefined
+    const attempt: ChangeRecord.Attempt = {
+      started: identity(path, bytes),
+      finished: identity(path, read(path)),
+      exitCode: finding === undefined ? undefined : finding.valid ? 0 : 1,
+      reused: finding?.valid === true && ran === 0
+    }
+    return { name: path, attempt, ran, finding: finding?.reason ?? "Check did not settle" }
+  })
+
+/** One process run. The engine closes with the scope, so the next call is a real restart. */
+export const main = (scratch: string, files: ReadonlyArray<string>) =>
+  Effect.scoped(Effect.gen(function*() {
+    if (selectsPostgres()) {
+      return yield* Effect.fail(
+        new Error("This example is local-only. Set SMITHERS_BACKEND=sqlite explicitly to run it")
+      )
+    }
+    const { root, paths } = yield* prepare(scratch, files)
+    const { counter, flows } = makeFlows()
+    const context = yield* Layer.build(NodeRuntime.layerHost({
+      filename: join(root, "engine.sqlite"),
+      workspaceRoot: join(root, "workspace"),
+      owner: { hostId: "check-evidence" },
+      signals: [],
+      cacheEnvironment: { layers: LAYERS, capabilities: {} }
+    }, flows))
+    const runs = yield* Effect.forEach(paths, (path) => check(counter, path).pipe(Effect.provide(context)))
+    // Reread every file, so each check is judged against the bytes there now.
+    const required = runs.map(({ name, attempt }) => ({ name, attempt, current: identity(name, read(name)) }))
+    const record = ChangeRecord.assess(required)
+    const notes = runs.map(({ ran, finding }) => ({ ran, finding }))
+    const checks = record.checks.map((verdict, index) => ({ ...verdict, ...notes[index] }))
+    return { version: record.version, verified: record.verified, bodies: counter.bodies, checks }
+  }))
+
+if (import.meta.main) {
+  const [scratch = "", ...files] = process.argv.slice(2)
+  // Silence Effect logs for the command only, so stdout carries the JSON report and nothing else.
+  const program = Effect.provideService(main(scratch, files), References.MinimumLogLevel, "None")
+  await Effect.runPromise(program).then((report) => {
+    console.log(JSON.stringify(report, null, 2))
+    process.exitCode = report.verified ? 0 : 1
+  }, (error: unknown) => {
+    console.error(error instanceof Error ? error.message : error)
+    process.exitCode = 2
+  })
+}

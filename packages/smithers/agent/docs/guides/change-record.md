@@ -80,3 +80,10 @@ instead of secrets. If inputs are incomplete, omit the identity. Use
 The decision is read-only. For an unknown outcome, inspect the effects before
 deciding whether to retry. To build a typed agent that executes work, see
 [Embed a coding agent](./coding-agent.md).
+
+To see which checks actually run, try the
+[offline example](https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/examples#check-evidence).
+It checks two JSON files, restarts with the same local database, then checks
+again after one file changes. Watch the count of executed checks go from two
+to zero to one. This works because each check depends only on its own file
+and a known validation rule.

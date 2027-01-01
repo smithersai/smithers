@@ -129,3 +129,53 @@ do not provide an OS boundary against another process of the same user racing
 filesystem mutations. QuickJS bounds cell evaluation; the supplied host service confines
 tool access. The optional third `main` argument supplies a model for exercising
 other cells; the default model is scripted and requires no API key.
+
+## Check evidence
+
+`41-check-evidence.ts` checks that each named file is UTF-8 text holding one
+top-level JSON object. The host reads the bytes and passes them to a pure action
+with an empty file boundary. Every file runs as its own flow under a fresh
+execution id through `NodeRuntime.layerHost`, so a success without a body run
+can only come from the production step cache. The step key and the
+`ChangeRecord` identity both carry the path, the content digest, a digest of the
+`validate` source, the Node version and the platform.
+
+The first argument is a private scratch directory for engine state. The example
+creates it with mode `0700` and refuses it when another user owns it, when its
+mode is looser or when it contains an input or the current directory. It never
+deletes anything. To try it in a fresh directory, start in
+`packages/smithers/agent`.
+
+```sh
+EXAMPLES="$PWD/examples"
+cd "$(mktemp -d)"
+printf '{"name":"a"}\n' > a.json
+printf '{"port":8080}\n' > b.json
+node "$EXAMPLES/41-check-evidence.ts" .check-evidence a.json b.json
+node "$EXAMPLES/41-check-evidence.ts" .check-evidence a.json b.json
+printf '{"port":8081}\n' > b.json
+node "$EXAMPLES/41-check-evidence.ts" .check-evidence a.json b.json
+```
+
+The three runs report `bodies` of 2, 0 and 1. A check reads `reused` only when
+its body did not run, its cached result is a pass and the file still matches. A
+missing file is `not-run` and a malformed one stays `failed` even from the
+cache. Either keeps `verified` false. The process exits 0 when verified, 1 when
+not and 2 when it refuses its arguments or backend. The test rebuilds the engine
+on one database for each restart.
+
+The evidence is narrow. It covers the bytes each check read, reread after the
+check and again before the report. Only `validate` is digested, so keep the rule
+inside it. The environment names Node and the platform, not the installed
+Smithers packages. Use one process per scratch directory at a time.
+
+The example is local-only. `NodeDatabase` selects PostgreSQL from environment
+settings even for a local filename, which would send your files' bytes to a
+remote store. Before it reads an input, creates state or builds the host, the
+example refuses with exit 2 when `SMITHERS_BACKEND=postgres`, or when
+`SMITHERS_POSTGRES_URL` is nonblank and `SMITHERS_BACKEND` is not `sqlite`. Set
+`SMITHERS_BACKEND=sqlite` explicitly to run it there. Each step payload carries
+its file's full bytes, so any sensitive values they hold stay in the local
+SQLite database in the scratch directory. Check only files you may store there,
+and never use secrets as fixtures. The CLI tests run their children with
+`SMITHERS_BACKEND=sqlite` and no PostgreSQL URL.
