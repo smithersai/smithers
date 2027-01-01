@@ -167,9 +167,18 @@ export function PanelView(
           </box>
         ) :
         (
+          // Zero basis sizes details from leftover space, so long output scrolls instead of shrinking the wrapped header.
           <scrollbox
             ref={scroll}
-            style={{ flexGrow: 1, flexShrink: 1, minHeight: 0, marginTop: 1, border: ["left"], paddingLeft: 1 }}
+            style={{
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: 0,
+              minHeight: 0,
+              marginTop: 1,
+              border: ["left"],
+              paddingLeft: 1
+            }}
             borderColor={color.element}
             customBorderChars={bar}
           >

@@ -546,6 +546,46 @@ test("Ctrl+S on a resumed conversation under the workspace plugin leads with its
   expect(readFileSync(checked.file, "utf8")).toBe(before)
 })
 
+test.each([["l", 54, 24], ["ARROW_RIGHT", 108, 34]] as const)(
+  "Ctrl+S keeps the saved !cmd header whole when %s opens a long failed row 1 at %d×%d, running nothing",
+  async (press, width, height) => {
+    const saved = Session.create(cwd)
+    const shell = (at: number, command: string, exitCode: number, output: string) =>
+      saved.append({ type: "shell", at, excluded: false, result: { command, exitCode, output, cancelled: false } })
+    // Row 1 failed with more output than its detail can show; rows 2 and 3 then exited 0.
+    const output = [
+      "✔ keeps column order (0.3ms)",
+      "✖ keeps quoted cells (0.8ms)",
+      "ℹ fail 1",
+      ...Array.from({ length: 60 }, (_, line) => `ℹ trace ${line + 1}`)
+    ].join("\n")
+    shell(100, "REVISION=1 node --test import.test.mjs", 1, output)
+    shell(101, "node --test import.test.mjs", 0, "ℹ pass 3")
+    shell(102, "node --test import.test.mjs", 0, "ℹ pass 3")
+    const before = readFileSync(saved.file, "utf8")
+    await mount({ host: { ...host, plugin: "workspace" }, resume: saved.file })
+    await act(async () => setup!.renderer.resize(width, height))
+    await waitFor(() => setup!.captureCharFrame().includes("import.test.mjs"))
+    await key("s", { ctrl: true })
+    await waitFor(() => setup!.captureCharFrame().includes("Earlier exit 1"))
+    // The header wraps with the width, so its words are read across lines.
+    const words = async () => (await draw()).replace(/\s+/g, " ")
+    const header = ["Earlier exit 1 on row 1", "latest exit 0", "inputs unverified", "command in Chat."]
+    const collapsed = await words()
+    for (const part of header) expect(collapsed).toContain(part)
+    // Ctrl+S leaves the composer focused, so a letter key needs Tab to reach the rows first.
+    if (press === "l") await key("TAB")
+    await key(press)
+    await waitFor(() => setup!.captureCharFrame().includes("keeps quoted cells"))
+    const opened = await words()
+    for (const part of header) expect(opened).toContain(part)
+    expect(opened).toContain("1 ▾")
+    expect(opened).toContain("✖ keeps quoted cells")
+    expect(turns).toHaveLength(0)
+    expect(readFileSync(saved.file, "utf8")).toBe(before)
+  }
+)
+
 test("continuing a conversation a print run still has open says so and starts another", async () => {
   const saved = Session.create(cwd)
   saved.append({ type: "user", at: 100, text: "Still printing" })
