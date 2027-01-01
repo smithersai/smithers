@@ -239,7 +239,8 @@ describe("creating a worktree", () => {
     const worktrees = await opened(join(outer, "clone"))
     const made = await worktrees.create("existing")
     expect(git(made.path, "rev-parse", "--abbrev-ref", "@{upstream}")).toBe("origin/existing")
-    git(made.path, "commit", "--quiet", "--allow-empty", "-m", "more")
+    // Detached Git maintenance can still be working in this directory when clean checks for processes.
+    git(made.path, "-c", "maintenance.autoDetach=false", "commit", "--quiet", "--allow-empty", "-m", "more")
     await worktrees.clean("existing")
     // The commit keeps the branch, and the branch keeps the commit.
     const again = await worktrees.create("existing")
