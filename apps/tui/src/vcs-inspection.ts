@@ -31,3 +31,26 @@ export const exited = (call: Attempt): call is Attempt & { readonly exit: number
 
 /** A call that exited, unless it was a successful plain VCS inspection. */
 export const checksWork = (call: Attempt): boolean => exited(call) && !inspects(call.subject, call.exit)
+
+/** An attempt with the flow that ran it and when it started, so attempts can be ordered. */
+export interface Started extends Attempt {
+  readonly flow: string
+  readonly startedAt: number
+}
+
+/** Whether a flow runs a shell command. Any other call without an exit is not an attempt at a check. */
+export const runsCommand = (flow: string): boolean => flow === "bash" || flow === "test" || flow === "shell_command"
+
+/** A call that checked the work, or a permitted command whose exit was never confirmed. */
+const decides = (call: Started): boolean =>
+  checksWork(call) || (runsCommand(call.flow) && !call.denied && !exited(call))
+
+/**
+ * The deciding call that started last; recorded order breaks a tie, as in change records. It may have no
+ * confirmed exit: the checks are then uncertain, and an earlier exit must not stand in for it.
+ */
+export const latest = <A extends Started>(calls: ReadonlyArray<A>): A | undefined =>
+  calls.reduceRight<A | undefined>(
+    (last, call) => (last === undefined || call.startedAt > last.startedAt) && decides(call) ? call : last,
+    undefined
+  )

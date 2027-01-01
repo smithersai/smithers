@@ -20,7 +20,9 @@ const tab: Tab = {
   status: "running",
   startedAt: 0
 }
-const history = (commands: ReadonlyArray<readonly [string, number | undefined]>): Transcript.Transcript => ({
+const history = (
+  commands: ReadonlyArray<readonly [string, number | undefined, "denied"?]>
+): Transcript.Transcript => ({
   ...Transcript.empty,
   items: [{
     kind: "cell",
@@ -31,12 +33,13 @@ const history = (commands: ReadonlyArray<readonly [string, number | undefined]>)
     status: "done",
     startedAt: 0,
     printed: "original output",
-    calls: commands.map(([subject, exit], index) => ({
+    calls: commands.map(([subject, exit, denied], index) => ({
       flow: "bash",
       subject,
       status: "ok",
       startedAt: index,
-      ...(exit === undefined ? {} : { exit })
+      ...(exit === undefined ? {} : { exit }),
+      ...(denied === undefined ? {} : { denied: true })
     }))
   }]
 })
@@ -154,9 +157,21 @@ test.each(multiline)("command source and live/settled cards preserve %j", (comma
   expect(transcript).toEqual(original)
 })
 
-test("pending or refused commands cannot invent an exit or replace a prior check", () => {
-  expect(Subagents.result(history([["node check.mjs", 1], ["git diff | grep x", undefined]])).check)
-    .toEqual({ command: "node check.mjs", exit: 1 })
+test.each([0, 1])("a permitted command with no exit masks the prior exit %d, kept in the transcript", (exit) => {
+  const command = "git diff | grep x"
+  const transcript = history([["node check.mjs", exit], [command, undefined]])
+  const card = RunCard.worker({ ...tab, status: "done", endedAt: 10 }, transcript, 99)
+  expect(Subagents.result(transcript).check).toBeUndefined()
+  expect(card.receipts).toEqual([])
+  expect(card.evidence).toBe("shell script · unknown · no confirmed exit")
+  expect(transcript.items).toMatchObject([{ calls: [{ subject: "node check.mjs", exit }, { subject: command }] }])
+})
+
+test("a denied command never ran, so the prior exit 1 stays the receipt", () => {
+  const transcript = history([["node check.mjs", 1], ["git diff | grep x", undefined, "denied"]])
+  const card = RunCard.worker({ ...tab, status: "done", endedAt: 10 }, transcript, 99)
+  expect(Subagents.result(transcript).check).toEqual({ command: "node check.mjs", exit: 1 })
+  expect(card.receipts).toEqual(["node check.mjs exit 1"])
 })
 
 let setup: Awaited<ReturnType<typeof testRender>> | undefined

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import stringWidth from "string-width"
+import * as Change from "../src/change-record.ts"
 import type { Run } from "../src/flows.ts"
 import * as RunCard from "../src/run-card.ts"
 import * as Subagents from "../src/subagents.ts"
@@ -169,6 +170,69 @@ test("a confirmed exit stays on the step, the receipt and the worker result", ()
 test("a settled worker does not fall back to an earlier pass when its last exit is unconfirmed", () => {
   const history = transcript([bash({ exit: 0 }), bash({ exit: -1, startedAt: 4_000 })])
   expect(RunCard.worker({ ...tab, status: "done", endedAt: 6_000 }, history, 9_000).receipts).toEqual([])
+})
+
+/** Every view of one worker's checks: its live and settled cards, its result and its change record. */
+const projections = (calls: ReadonlyArray<Transcript.Call>) => {
+  const history = transcript(calls)
+  const settled = RunCard.worker({ ...tab, status: "done", endedAt: 6_000 }, history, 9_000)
+  return {
+    live: RunCard.worker(tab, history, 5_000).receipts,
+    receipts: settled.receipts,
+    evidence: settled.evidence,
+    result: Subagents.result(history),
+    headline: Change.headline(Change.turns(history.items)[0]!)
+  }
+}
+const status = bash({ subject: "git status --porcelain", exit: 0, startedAt: 5_000 })
+
+test("a state display after an uncertain retry does not revive the earlier pass", () => {
+  const pass = bash({ exit: 0 })
+  const cases: ReadonlyArray<readonly [string, Partial<Transcript.Call>]> = [
+    ["failed", { status: "failed" }],
+    ["stopped", { status: "stopped", exit: 143 }],
+    ["unfinished", { status: "running" }],
+    ["unknown", { exit: 256 }]
+  ]
+  for (const [outcome, fields] of cases) {
+    const retry = bash({ ...fields, startedAt: 4_000 })
+    // The start time decides, so the order the calls were recorded in does not matter.
+    for (const calls of [[pass, retry, status], [retry, pass, status]]) {
+      const shown = projections(calls)
+      expect(shown.live).toEqual([])
+      expect(shown.receipts).toEqual([])
+      expect(shown.evidence).toBe(`node check.mjs · ${outcome} · no confirmed exit`)
+      expect(shown.result).toEqual({ files: [] })
+      expect(shown.headline).toContain(`${outcome} · no confirmed exit`)
+    }
+  }
+})
+
+test("the latest confirmed check stays the receipt in every projection", () => {
+  const cases: ReadonlyArray<readonly [number, ReadonlyArray<Transcript.Call>]> = [
+    // A confirmed retry settles an earlier uncertain attempt.
+    [0, [bash({ status: "failed" }), bash({ exit: 0, startedAt: 4_000 }), status]],
+    [1, [bash({ exit: 0 }), bash({ status: "failed", exit: 1, startedAt: 4_000 }), status]],
+    // A denied retry never ran.
+    [0, [bash({ exit: 0 }), bash({ status: "failed", denied: true, startedAt: 4_000 }), status]],
+    // Calls that are not commands are not attempts at a check.
+    [0, [
+      bash({ exit: 0 }),
+      { flow: "edit", subject: "math.js", status: "failed", startedAt: 4_000 },
+      { flow: "read", subject: "math.js", status: "running", startedAt: 4_500 }
+    ]],
+    // The last start wins over recorded order, which only breaks a tie.
+    [1, [bash({ exit: 1, startedAt: 4_000 }), bash({ exit: 0 })]],
+    [1, [bash({ exit: 0 }), bash({ exit: 1 })]]
+  ]
+  for (const [exit, calls] of cases) {
+    const shown = projections(calls)
+    expect(shown.live).toEqual([`node check.mjs exit ${exit}`])
+    expect(shown.receipts).toEqual([`node check.mjs exit ${exit}`])
+    expect(shown.evidence).toBe("historical · inputs unverified")
+    expect(shown.result).toEqual({ files: [], check: { command: "node check.mjs", exit } })
+    expect(shown.headline).toContain(`exit ${exit} · historical`)
+  }
 })
 
 test("a successful inspection shows its exit as a step but is not check evidence", () => {

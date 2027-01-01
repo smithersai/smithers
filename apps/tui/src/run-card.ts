@@ -96,14 +96,15 @@ export const worker = (
   const cells = Undo.run(transcript)
   const calls = cells.flatMap((cell) => cell.calls)
   const files = Undo.changes(cells)
-  const command = calls.findLast(Subagents.checksWork)
+  const attempt = Inspection.latest(calls)
+  const command = attempt !== undefined && Subagents.checksWork(attempt) ? attempt : undefined
   const settled = Lifecycle.settled(tab.status)
   const commands = settled ? Change.turns(transcript.items).flatMap((turn) => turn.commands) : []
   const last = commands.findLast((entry) => entry.outcome !== "denied") ?? commands.at(-1)
   const uncertain = last !== undefined && last.outcome !== "exited"
-  const shown = uncertain ? last : command === undefined ?
+  const shown = uncertain ? last : attempt === undefined ?
     undefined :
-    commands.findLast((entry) => Change.belongsTo(entry, command))
+    commands.findLast((entry) => Change.belongsTo(entry, attempt))
   const evidence = shown === undefined
     ? settled && files.length > 0 ? "checks not run" : undefined
     : shown.outcome !== "exited" ?

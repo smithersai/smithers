@@ -27,31 +27,30 @@ export const checksWork = (call: Transcript.Call): call is Transcript.Call & { r
 
 /**
  * A worker's result from its transcript: files summed per path in first-seen order, undone changes left
- * out, and its last command that checked the work.
+ * out, and its latest attempt at a check when that attempt has a confirmed exit.
  */
 export const result = (transcript: Transcript.Transcript): Result => {
   const byPath = new Map<string, SubagentCard.File>()
-  let check: Result["check"]
-  for (const item of transcript.items) {
-    if (item.kind !== "cell") continue
-    for (const call of item.calls) {
-      const command = call.subject
-      if (checksWork(call)) {
-        check = { command: oneLine(command), exit: call.exit }
-      }
-      for (const patch of call.patches ?? []) {
-        if (patch.undone === true) continue
-        const counts = SubagentCard.diffCounts(patch.patch)
-        const seen = byPath.get(patch.path)
-        byPath.set(patch.path, {
-          path: patch.path,
-          added: (seen?.added ?? 0) + counts.added,
-          removed: (seen?.removed ?? 0) + counts.removed
-        })
-      }
+  const calls = transcript.items.flatMap((item) => item.kind === "cell" ? item.calls : [])
+  for (const call of calls) {
+    for (const patch of call.patches ?? []) {
+      if (patch.undone === true) continue
+      const counts = SubagentCard.diffCounts(patch.patch)
+      const seen = byPath.get(patch.path)
+      byPath.set(patch.path, {
+        path: patch.path,
+        added: (seen?.added ?? 0) + counts.added,
+        removed: (seen?.removed ?? 0) + counts.removed
+      })
     }
   }
-  return { files: [...byPath.values()], ...(check === undefined ? {} : { check }) }
+  const attempt = Inspection.latest(calls)
+  return {
+    files: [...byPath.values()],
+    ...(attempt !== undefined && checksWork(attempt)
+      ? { check: { command: oneLine(attempt.subject), exit: attempt.exit } }
+      : {})
+  }
 }
 
 /** Workers one parent requested between the same two rows of its transcript. */

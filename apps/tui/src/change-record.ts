@@ -181,7 +181,7 @@ export const review = (
       group.cells.push(item)
       for (const call of item.calls) {
         // The journal decides a tie: a command starts before the patches it produced.
-        if (call.flow === "bash" || call.flow === "test" || call.flow === "shell_command") command(group, call, item.id)
+        if (Inspection.runsCommand(call.flow)) command(group, call, item.id)
         for (const patch of call.denied ? [] : call.patches ?? []) {
           for (const path of Changes.ends(patch)) edit(group, path, call.endedAt ?? call.startedAt)
         }
