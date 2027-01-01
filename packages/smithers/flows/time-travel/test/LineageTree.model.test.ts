@@ -15,9 +15,7 @@ const edge = (parentRunId: string, parentSeq: number, childRunId: string, attach
 const model = (edges: ReadonlyArray<LineageEdge>, seq: number) => {
   const first = edges.filter((e) => e.parentRunId === "root" && e.parentSeq > seq && e.childRunId !== "root")
   const extend = (paths: ReadonlyArray<LineageEdge>) =>
-    edges.filter((e) =>
-      e.childRunId !== "root" && paths.some((p) => p.attached && p.childRunId === e.parentRunId)
-    )
+    edges.filter((e) => e.childRunId !== "root" && paths.some((p) => p.attached && p.childRunId === e.parentRunId))
   const second = extend(first)
   const reached = [...first, ...second, ...extend(second)]
   const ids = (attached: boolean) => new Set(reached.filter((e) => e.attached === attached).map((e) => e.childRunId))

@@ -5,14 +5,16 @@ import * as WriteRetry from "../src/internal/WriteRetry.ts"
 
 // The model ranks the set of reachable diagnostics, independent of traversal order.
 const precedence = ["constraint", "io", "busy", "schema"] as const
-const diagnostics = Object.entries({
-  SQLITE_CONSTRAINT_UNIQUE: "constraint",
-  SQLITE_IOERR_FSYNC: "io",
-  SQLITE_BUSY_SNAPSHOT: "busy",
-  "40001": "busy",
-  "42P01": "schema",
-  SQLITE_ERROR: "unknown"
-} as const)
+const diagnostics = Object.entries(
+  {
+    SQLITE_CONSTRAINT_UNIQUE: "constraint",
+    SQLITE_IOERR_FSYNC: "io",
+    SQLITE_BUSY_SNAPSHOT: "busy",
+    "40001": "busy",
+    "42P01": "schema",
+    SQLITE_ERROR: "unknown"
+  } as const
+)
 
 type Diagnostic = typeof diagnostics[number]
 
