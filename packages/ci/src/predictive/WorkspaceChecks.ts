@@ -5,6 +5,7 @@
  */
 
 import { matchesGlob } from "@smthrs/targets/Analysis"
+import { canonicalDigest, compareText } from "../chain/Math.ts"
 
 /**
  * Only a packages decision is a filter. An empty argument list can mean
@@ -53,10 +54,53 @@ const sharedInputs = new Set([
   "turbo.jsonc"
 ])
 
-const globalInput = (path: string) => {
-  if (/(^|\/)\.{0,2}(\/|$)|[\\\0]|^[a-z]:/i.test(path)) return true
+const invalidPath = (path: string) => /(^|\/)\.{0,2}(\/|$)|[\\\0]|^[a-z]:/i.test(path)
+
+const sharedInput = (path: string) => {
   const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase()
   return sharedInputs.has(name) || /^(?:ts|js)config(?:\..+)?\.json$/.test(name)
+}
+
+const globalInput = (path: string) => invalidPath(path) || sharedInput(path)
+
+const installTrees = /(?:^|\/)(?:scripts?|patches|\.yarn|\.husky|\.github\/actions)(?:\/|$)/i
+
+/**
+ * Identify a prepared Bun or npm workspace across revisions. Supply a complete
+ * snapshot of repository-relative paths to identities that cover mode and
+ * content, and an environment identity covering the repository, toolchain,
+ * platform, install command and relevant settings. List additional lifecycle
+ * inputs explicitly. Use only for self-contained installs on trusted workers.
+ *
+ * A missing key always requires installation. A match predicts reuse only
+ * while the worker still has the intact output of a successful install.
+ * It never supplies evidence for a test or a required check.
+ *
+ * @category inference
+ * @since 1.0.0
+ */
+export const workspaceInstallKey = (options: {
+  readonly files: ReadonlyMap<string, string>
+  readonly manager: "bun" | "npm"
+  readonly environment: string
+  readonly extraInputs: ReadonlyArray<string>
+}): string | undefined => {
+  const { files, manager, environment, extraInputs } = options
+  const locks = manager === "bun" ? ["bun.lock", "bun.lockb"] : ["package-lock.json", "npm-shrinkwrap.json"]
+  if (!environment.trim() || !files.has("package.json") || !locks.some((path) => files.has(path))) return undefined
+  const inputs: Array<[string, string]> = []
+  for (const [path, identity] of files) {
+    if (invalidPath(path)) return undefined
+    if (
+      sharedInput(path) || installTrees.test(path) || /(?:^|\/)binding\.gyp$/i.test(path) ||
+      extraInputs.some((glob) => matchesGlob(glob, path))
+    ) {
+      if (!identity) return undefined
+      inputs.push([path, identity])
+    }
+  }
+  inputs.sort(([a], [b]) => compareText(a, b))
+  return canonicalDigest(["workspace-install-v1", manager, environment, inputs])
 }
 
 interface CheckInputs {

@@ -151,6 +151,36 @@ that check. Never turn an empty selection into an unfiltered invocation.
 Undeclared imports, generated inputs and repository-wide lint rules can
 invalidate a prediction. Audit with the full command before relying on it.
 
+## Reuse a prepared Bun or npm workspace
+
+On the same trusted worker, keep a record of the last successful installation.
+`Predictive.workspaceInstallKey` lets source-only commits share that setup.
+Pass a complete snapshot with file identities that include mode and content,
+such as Git tree entries. Use the same representation on every call.
+
+```ts
+const key = Predictive.workspaceInstallKey({
+  files: snapshot,
+  manager: "bun",
+  environment: JSON.stringify([repository, imageDigest, platform, bunVersion, installCommand, settingsDigest]),
+  extraInputs: ["native/**", "tools/postinstall.ts"]
+})
+
+if (!key || key !== worker.installedKey || !worker.hasIntactDependencies()) {
+  worker.installedKey = undefined
+  await worker.install()
+  worker.installedKey = key
+}
+```
+
+The key covers workspace manifests, lockfiles, package manager and compiler
+settings, patches, scripts, actions, Husky hooks and native binding manifests.
+Include all other inputs to lifecycle scripts, local dependencies and generated
+files in `extraInputs`. Use a clean install when those inputs are unknown,
+outputs can be mutated, or a trust boundary changes. Keep credentials outside
+the key. Never share mutable dependency directories between concurrent jobs.
+Always run the selected checks. This prediction gives no test result.
+
 ## Rank Blood tests
 
 Put Blood 0.0.30 on your PATH and install the project's dependencies. From a

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { selectCheckFiles, selectWorkspaceChecks } from "../../src/predictive/WorkspaceChecks.ts"
+import { selectCheckFiles, selectWorkspaceChecks, workspaceInstallKey } from "../../src/predictive/WorkspaceChecks.ts"
 
 const manifest = (name: string, extra = {}) =>
   JSON.stringify({ name, scripts: { typecheck: "tsc --noEmit" }, ...extra })
@@ -120,6 +120,65 @@ describe("independent file checks", () => {
   it("falls back on removals, configuration, unknown inputs and lockfile changes", () => {
     for (const other of ["missing.js", "eslint.config.js", "rules/README.md", "unknown.ts", "package-lock.json"]) {
       expect(select("src/b.js", other)).toEqual({ scope: "all" })
+    }
+  })
+})
+
+describe("prepared workspace identity", () => {
+  const files = new Map([
+    ["package.json", "root"],
+    ["bun.lock", "lock"],
+    ["packages/app/package.json", "app"],
+    ["packages/app/main.ts", "main"]
+  ])
+  const options = { files, manager: "bun" as const, environment: "repo/linux/bun@1", extraInputs: ["native/**"] }
+  const key = workspaceInstallKey(options)
+
+  it("allows source changes and enumeration order to differ without changing the install", () => {
+    expect(key).toMatch(/^[a-f0-9]{64}$/)
+    expect(workspaceInstallKey({ ...options, files: new Map([...files].reverse()).set("packages/app/main.ts", "v2") }))
+      .toBe(key)
+    expect(workspaceInstallKey({ ...options, environment: "repo/darwin/bun@1" })).not.toBe(key)
+  })
+  it.each([
+    "package.json",
+    "packages/app/package.json",
+    "bun.lock",
+    "bunfig.toml",
+    "packages/app/.npmrc",
+    "patches/lib.patch",
+    "packages/app/script/fix.ts",
+    "scripts/install.sh",
+    ".github/actions/install/action.yml",
+    "native/build.c",
+    "packages/lib/binding.gyp"
+  ])("tracks changes, additions and removals for %s", (path) => {
+    const changed = new Map(files).set(path, "changed")
+    const next = workspaceInstallKey({ ...options, files: changed })
+    expect(next).toBeDefined()
+    expect(next).not.toBe(key)
+    changed.delete(path)
+    expect(workspaceInstallKey({ ...options, files: changed })).not.toBe(next)
+  })
+  it("separates package managers and accepts native lock formats", () => {
+    for (const path of ["npm-shrinkwrap.json", "package-lock.json"]) {
+      const both = new Map(files).set(path, "lock")
+      const npm = workspaceInstallKey({ ...options, files: both, manager: "npm" })
+      expect(npm).toBeDefined()
+      expect(npm).not.toBe(workspaceInstallKey({ ...options, files: both }))
+    }
+    const binary = new Map(files).set("bun.lockb", "binary")
+    binary.delete("bun.lock")
+    expect(workspaceInstallKey({ ...options, files: binary })).toBeDefined()
+  })
+  it("requires the matching lock, environment, root manifest and unambiguous input identities", () => {
+    expect(workspaceInstallKey({ ...options, manager: "npm" })).toBeUndefined()
+    expect(workspaceInstallKey({ ...options, environment: "  " })).toBeUndefined()
+    const missing = new Map(files)
+    missing.delete("package.json")
+    expect(workspaceInstallKey({ ...options, files: missing })).toBeUndefined()
+    for (const [path, value] of [["bun.lock", ""], ["bad/../package.json", "a"]] as const) {
+      expect(workspaceInstallKey({ ...options, files: new Map(files).set(path, value) })).toBeUndefined()
     }
   })
 })
