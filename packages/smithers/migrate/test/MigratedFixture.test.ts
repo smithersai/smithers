@@ -24,7 +24,7 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import * as Options from "../src/flow/Options.ts"
 import * as Transform from "../src/flow/Transform.ts"
 import * as Mapping from "../src/Mapping.ts"
@@ -57,7 +57,9 @@ describe("the migrated fixture's flow module", () => {
     const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, root)
 
     expect(parsed.errors).toEqual([])
-    expect(parsed.fileNames).toEqual([join(root, Options.defaultFlowsDir, "simple-workflow", "flow.ts")])
+    // TypeScript spells every path with `/`, on Windows too.
+    const flow = join(root, Options.defaultFlowsDir, "simple-workflow", "flow.ts")
+    expect(parsed.fileNames).toEqual([flow.replaceAll(sep, "/")])
   })
 
   it("default-exports the flow the registry reads", () => {

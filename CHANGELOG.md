@@ -5,6 +5,14 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- On Windows, generator checks now restore a directory's read-only attribute
+  through the native filesystem helper. Update the helper with the CLI. If
+  the directory has changed identity or the helper predates this operation,
+  restoration stops and the error gives the recovery backup's location.
+- Migration checkpoints now load the action and filesystem modules directly.
+  The migration export generator resolves the workspace formatter even when
+  run from another directory.
+
 - New [local factory lines](packages/ci/docs/getting-started/agents.md#local-factory-over-stdio)
   verify signed proofs before moving the safe head. Opening a line checks
   the signing identity without loading the job runner. Existing state

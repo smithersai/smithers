@@ -97,7 +97,13 @@ export interface PublicationRequest {
  * @since 1.0.0
  * @private
  */
-export type HostRequest = KernelFileSystem.AtomicRequest | PublicationRequest
+export type HostRequest =
+  | KernelFileSystem.AtomicRequest
+  | PublicationRequest
+  | (Omit<PublicationRequest, "operation" | "data"> & {
+    readonly operation: "chmodDirectory"
+    readonly options: { readonly mode: number; readonly directoryIdentity: string }
+  })
 
 /**
  * One bounded host request or an atomic kernel request batch.
@@ -530,6 +536,7 @@ export const convert = <A>(
     request.operation === "writeFile" ||
     request.operation === "writeFileString" ||
     request.operation === "chmod" ||
+    request.operation === "chmodDirectory" ||
     request.operation === "chown" ||
     request.operation === "makeDirectory" ||
     request.operation === "remove" ||

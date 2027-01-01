@@ -23,8 +23,8 @@
  * @since 1.0.0-rc.0
  */
 
-import { Action } from "@smthrs/flow"
-import { NodeHost } from "@smthrs/platform-node"
+import * as Action from "@smthrs/flow/Action"
+import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -296,7 +296,7 @@ const privateDirectory = (
   directory: string
 ): Effect.Effect<string, MigrateError, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function*() {
-    const owner = yield* NodeHost.AtomicFileSystem.ownerPrivate
+    const owner = yield* AtomicFileSystem.ownerPrivate
     return yield* owner.directory(root, directory).pipe(
       Effect.mapError(io(`could not prepare private backup directory ${directory}`))
     )
@@ -315,7 +315,7 @@ const writeBackup = (
       return yield* Effect.fail(make("checkpoint-failed", `invalid backup path: ${file}`))
     }
     const target = path.join(directory, ...file.split("/"))
-    const owner = yield* NodeHost.AtomicFileSystem.ownerPrivate
+    const owner = yield* AtomicFileSystem.ownerPrivate
     yield* owner.write(root, target, bytes).pipe(Effect.mapError(io(`could not back up ${file}`)))
   })
 

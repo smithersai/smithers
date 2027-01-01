@@ -418,6 +418,32 @@ export const layerWith = (options: Options): Layer.Layer<FileSystem.FileSystem> 
  */
 export const layer: Layer.Layer<FileSystem.FileSystem> = layerWith({})
 
+/**
+ * Restore the Windows read-only attribute of the directory inspected through
+ * an open handle. An older helper must reject the distinct operation rather
+ * than applying a file chmod to a replacement.
+ *
+ * @since 1.0.0
+ * @category effects
+ */
+export const restoreWindowsDirectoryMode = (
+  root: string,
+  path: string,
+  directoryIdentity: string,
+  mode: number
+): Effect.Effect<void, PlatformError.PlatformError> =>
+  Effect.gen(function*() {
+    const rootIdentity = yield* Native.identifyRoot(Native.nodeHost)(root)
+    yield* executeFramed({}, resolveSettings({}))({
+      operation: "chmodDirectory",
+      boundaryRoot: root,
+      logicalRoot: root,
+      rootIdentity,
+      path,
+      options: { directoryIdentity, mode }
+    })
+  })
+
 const defaultOwner = OwnerPrivate.make(
   executeFramed({}, resolveSettings({})),
   privateFailure

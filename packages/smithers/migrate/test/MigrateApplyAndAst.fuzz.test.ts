@@ -3,6 +3,7 @@ import { Fuzz } from "@smthrs/fuzz"
 import { Capability, GrantStore, Workspace } from "@smthrs/kernel"
 import { Arbitrary, Effect, Layer, Schema } from "effect"
 import { CliConfig, Command } from "effect/cli"
+import { createHash } from "node:crypto"
 import * as FsSync from "node:fs"
 import * as Fs from "node:fs/promises"
 import * as Os from "node:os"
@@ -573,10 +574,25 @@ describe("@smthrs/migrate AST, Archive, Checkpoint, Lock, Verify, Command, Cli &
                   "FsInternal walk non-empty"
                 )
                 if (hasSymlink) {
-                  const lt = yield* FsInternal.linkTarget(Path.join(dir, "demo-link.tsx"))
-                  assertInv(lt === "workflows/demo.tsx", "linkTarget exact")
+                  // A relative link round-trips with native separators, even when created with slashes.
+                  const link = Path.join(dir, "demo-link.tsx")
+                  const linkText = FsSync.readlinkSync(link)
+                  assertInv(
+                    linkText === Path.join("workflows", "demo.tsx"),
+                    `native target: ${JSON.stringify(linkText)}`
+                  )
+                  const lt = yield* FsInternal.linkTarget(link)
+                  assertInv(lt === linkText, `linkTarget exact: ${JSON.stringify(lt)}`)
                   const lop = yield* FsInternal.linkOnPath(dir, "demo-link.tsx")
-                  assertInv(lop !== undefined, "linkOnPath detects symlink")
+                  assertInv(lop === "demo-link.tsx", `linkOnPath names the symlink: ${JSON.stringify(lop)}`)
+                  // The digest covers the link's own text, never a respelled target or the bytes behind it.
+                  const linkDigests = yield* Checkpoint.digest(dir, ["demo-link.tsx"])
+                  const linkDigest = createHash("sha256").update(`symlink:${linkText}`).digest("hex")
+                  assertInv(
+                    linkDigests.length === 1 && linkDigests[0]!.path === "demo-link.tsx" &&
+                      linkDigests[0]!.digest === linkDigest,
+                    "Checkpoint.digest records the link's own text"
+                  )
                 }
                 const pos = FsInternal.positionAt(wfSource, 20)
                 assertInv(pos.line >= 1 && pos.column >= 1, "positionAt positive")

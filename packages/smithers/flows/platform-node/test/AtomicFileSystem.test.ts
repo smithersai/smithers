@@ -80,6 +80,20 @@ const run = <A, E>(root: string, effect: Effect.Effect<A, E, FileSystem.FileSyst
   effect.pipe(Effect.provide(guarded(root, host)))
 
 describe("Node atomic filesystem", () => {
+  it.live("never restores the read-only bit through a stale directory identity", () =>
+    Effect.gen(function*() {
+      const root = yield* Effect.promise(() => temporaryDirectory())
+      const path = join(root, "out")
+      yield* Effect.promise(() => mkdir(path))
+      const before = yield* Effect.promise(() => lstat(path))
+      // Non-Windows helpers must refuse the Windows-only operation as well.
+      const refusal = yield* Effect.flip(AtomicFileSystem.restoreWindowsDirectoryMode(root, path, "0:0", 0o555))
+      expect(refusal._tag).toBe("PlatformError")
+      const after = yield* Effect.promise(() => lstat(path))
+      expect(after.mode).toBe(before.mode)
+      expect(after.ino).toBe(before.ino)
+    }))
+
   it.live("accepts its own realPath result under a workspace alias", () =>
     Effect.gen(function*() {
       const parent = yield* Effect.promise(() => temporaryDirectory())

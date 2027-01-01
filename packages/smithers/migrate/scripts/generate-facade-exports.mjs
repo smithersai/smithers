@@ -347,7 +347,10 @@ ${propLines.join(",\n")}
 // dprint owns the layout of every file in this package, the generated one
 // included, so the script hands its output to dprint before comparing or
 // writing. Otherwise `run lint` and `--check` disagree forever.
-const formatted = execFileSync(join(here, "../node_modules/.bin/dprint"), ["fmt", "--stdin", "FacadeExports.ts"], {
+// Run the pinned package's Node entry point. The Windows .cmd shim cannot
+// be started by execFileSync and the caller may be in another checkout.
+const dprint = fileURLToPath(import.meta.resolve("dprint/bin.cjs"))
+const formatted = execFileSync(process.execPath, [dprint, "fmt", "--stdin", "FacadeExports.ts"], {
   cwd: join(here, ".."),
   input: body,
   encoding: "utf8"

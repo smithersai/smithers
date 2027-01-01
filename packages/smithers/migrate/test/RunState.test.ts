@@ -15,7 +15,7 @@ import {
   writeFileSync
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { isAbsolute, join, relative, sep } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { pathToFileURL } from "node:url"
 import * as Detect from "../src/Detect.ts"
@@ -381,16 +381,20 @@ describe("RunState.scan", () => {
       const outside = join(externalDir, "outside.db")
       const absolute = join(externalDir, "absolute.db")
       const outsideDeclared = relative(root, outside)
+      // `declared` is the text the configuration holds. In TypeScript source a
+      // native Windows path has its separators escaped.
+      const absoluteLiteral = JSON.stringify(absolute)
+      const absoluteDeclared = absoluteLiteral.slice(1, -1)
       for (const path of [outside, absolute]) {
-        expect(path.startsWith(`${externalDir}/`)).toBe(true)
-        expect(path.startsWith(`${root}/`)).toBe(false)
+        expect(path.startsWith(`${externalDir}${sep}`)).toBe(true)
+        expect(path.startsWith(`${root}${sep}`)).toBe(false)
       }
-      expect(outsideDeclared.startsWith("../")).toBe(true)
+      expect(outsideDeclared.startsWith(`..${sep}`)).toBe(true)
       writeFileSync(outside, "")
       writeFileSync(join(root, ".env"), `SMITHERS_DB=${outsideDeclared}\n`)
       writeFileSync(
         join(root, "smithers.config.ts"),
-        `export default { dbPath: ${JSON.stringify(absolute)} }\n`
+        `export default { dbPath: ${absoluteLiteral} }\n`
       )
       writeFileSync(absolute, "")
 
@@ -399,18 +403,24 @@ describe("RunState.scan", () => {
 
         expect(result.external.map((entry) => entry.declared).sort()).toEqual([
           outsideDeclared,
-          absolute
+          absoluteDeclared
         ].sort())
+        // Each spelling names the real file, whatever separators it is written in.
+        expect(Object.fromEntries(result.external.map((entry) => [entry.declared, entry.resolved]))).toEqual({
+          [outsideDeclared]: realpathSync(outside),
+          [absoluteDeclared]: realpathSync(absolute)
+        })
         for (const entry of result.external) {
-          expect(entry.resolved.startsWith(`${root}/`)).toBe(false)
+          expect(entry.resolved.startsWith(`${root}${sep}`)).toBe(false)
+          expect(entry.resolved.startsWith(`${realpathSync(root)}${sep}`)).toBe(false)
         }
         // Nothing outside the root reaches a consumer that would join it back on.
         for (const database of result.databases) {
-          expect(database.path.startsWith("/")).toBe(false)
+          expect(isAbsolute(database.path)).toBe(false)
           expect(database.path.includes("..")).toBe(false)
         }
         for (const walked of RunState.roots(result)) {
-          expect(walked.startsWith("/")).toBe(false)
+          expect(isAbsolute(walked)).toBe(false)
           expect(walked.includes("..")).toBe(false)
         }
         expect(result.verdict).toBe("blocked")

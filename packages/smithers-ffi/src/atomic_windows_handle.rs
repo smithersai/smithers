@@ -804,6 +804,34 @@ impl Directory {
         Ok(file)
     }
 
+    /// Reopen a directory relative to its pinned parent. The read-only handle
+    /// used to inspect an output lacks FILE_WRITE_ATTRIBUTES. Verify the new
+    /// handle names the same directory before changing its read-only bit.
+    pub(super) fn set_directory_readonly(
+        &self,
+        name: &OsStr,
+        identity: &str,
+        readonly: bool,
+    ) -> io::Result<()> {
+        let directory = open_with(
+            Some(&self.0),
+            name_units(name)?,
+            FILE_WRITE_ATTRIBUTES,
+            true,
+            FILE_SHARE_READ,
+            None,
+        )?;
+        if no_reparse(&directory)?.identity() != identity {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "directory identity changed",
+            ));
+        }
+        let mut permissions = directory.metadata()?.permissions();
+        permissions.set_readonly(readonly);
+        directory.set_permissions(permissions)
+    }
+
     /// Windows chmod changes the readonly attribute. It must preserve the
     /// existing DACL and must never follow an alias to another file.
     pub(super) fn set_readonly(&self, name: &OsStr, readonly: bool) -> io::Result<()> {

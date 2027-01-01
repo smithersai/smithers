@@ -638,13 +638,18 @@ pub(super) fn run_observed(
             from_dir.rename(from, &to_dir, to)?;
             Ok(Value::Null)
         }
-        "chmod" => {
+        "chmod" | "chmodDirectory" => {
             let mode = options["mode"]
                 .as_u64()
                 .filter(|mode| *mode <= 0o7777)
                 .ok_or_else(|| invalid("invalid mode"))?;
             let (dir, name) = parent(&root, request, field(request, "path")?, false)?;
-            dir.set_readonly(name, mode & 0o200 == 0)?;
+            let readonly = mode & 0o200 == 0;
+            if operation == "chmodDirectory" {
+                dir.set_directory_readonly(name, field(options, "directoryIdentity")?, readonly)?;
+            } else {
+                dir.set_readonly(name, readonly)?;
+            }
             Ok(Value::Null)
         }
         "chown" => {
@@ -958,6 +963,39 @@ mod tests {
         }
         fn refusal(&self, request: Value) -> Value {
             rejection(&request, &run(&request, 16_384, 1_048_576).unwrap_err())
+        }
+    }
+
+    #[test]
+    fn directory_chmod_checks_the_open_identity_and_preserves_children() {
+        let fixture = Fixture::new();
+        let path = fixture.root.join("out");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("child"), "retained").unwrap();
+        let identity = Directory::root(&path).unwrap().identity().unwrap();
+        let mut request = fixture.request("chmodDirectory", "out");
+        request["options"] = json!({"mode":0o555, "directoryIdentity":identity});
+        fixture.execute(request.clone());
+        assert!(fs::metadata(&path).unwrap().permissions().readonly());
+        request["options"]["mode"] = json!(0o755);
+        fixture.execute(request.clone());
+        assert!(!fs::metadata(&path).unwrap().permissions().readonly());
+        assert_eq!(fs::read_to_string(path.join("child")).unwrap(), "retained");
+
+        let moved = fixture.root.join("original");
+        fs::rename(&path, &moved).unwrap();
+        fs::create_dir(&path).unwrap();
+        request["options"]["mode"] = json!(0o555);
+        assert!(run(&request, 16_384, 1_048_576).is_err());
+        assert!(!fs::metadata(&path).unwrap().permissions().readonly());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, "replacement").unwrap();
+        assert!(run(&request, 16_384, 1_048_576).is_err());
+        assert!(!fs::metadata(&path).unwrap().permissions().readonly());
+        fs::remove_file(&path).unwrap();
+        if std::os::windows::fs::symlink_dir(&moved, &path).is_ok() {
+            assert!(run(&request, 16_384, 1_048_576).is_err());
+            assert!(!fs::metadata(&moved).unwrap().permissions().readonly());
         }
     }
 

@@ -41,11 +41,23 @@ const acquire = (root: string, reportDir = ".smithers-migrate") =>
 const release = (held: Lock.Held) => Lock.release(held).pipe(Effect.provide(platform))
 const lockPath = (root: string) => join(root, ".smithers-migrate", "apply.lock")
 const guardPath = (root: string) => `${lockPath(root)}.sqlite`
+/**
+ * The operating system's own spelling of a directory. On Windows the plain
+ * `realpathSync` resolves links but keeps a DOS short name such as `RUNNER~1`,
+ * so it names one directory two ways. The lock must be keyed on only one.
+ */
+const canonical = (root: string): string => realpathSync.native(root)
+/** The exact file behind a path. NTFS file ids do not fit a double, so they are read as BigInt. */
+const identity = (path: string) => {
+  const { dev, ino } = statSync(path, { bigint: true })
+  return { dev, ino }
+}
 const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid
 
 interface Message {
   readonly phase: string
   readonly code?: string
+  readonly details?: string
   readonly message?: string
   readonly record?: Lock.Record
   readonly reclaimed?: Lock.Record
@@ -79,11 +91,19 @@ const worker = (root: string, reportDir = ".smithers-migrate", mode = "normal") 
         reject(new Error(`worker ${child.pid} did not send ${phase ?? "an outcome"}: ${stderr}`))
       }, 15_000)
       const check = () => {
-        const index = messages.findIndex((message) => phase === undefined || message.phase === phase)
+        // A refusal ends the worker. Surface the actual cause before the phase deadline.
+        const index = messages.findIndex((message) =>
+          phase === undefined || message.phase === phase || message.phase === "refused"
+        )
         if (index < 0) return
         clearTimeout(timer)
         waiters.delete(check)
-        resolve(messages.splice(index, 1)[0]!)
+        const message = messages.splice(index, 1)[0]!
+        if (phase !== undefined && message.phase !== phase) {
+          reject(new Error(`worker refused before ${phase}: ${message.message} ${message.details ?? ""}`))
+        } else {
+          resolve(message)
+        }
       }
       waiters.add(check)
       check()
@@ -114,17 +134,43 @@ describe("Lock.acquire", () => {
       const root = scratch()
       const held = yield* acquire(root)
       const written = JSON.parse(readFileSync(lockPath(root), "utf8"))
-      expect(written).toMatchObject({ pid: process.pid, root: realpathSync(root), reportDir: ".smithers-migrate" })
+      expect(written).toMatchObject({ pid: process.pid, root: canonical(root), reportDir: ".smithers-migrate" })
+      // The recorded spelling still names the directory the caller passed.
+      expect(identity(written.root)).toEqual(identity(root))
       expect(typeof written.startedAt).toBe("string")
       expect(written.token).toMatch(/^[a-f0-9-]+$/)
       expect(held.reclaimed).toBeUndefined()
-      const inode = statSync(guardPath(root)).ino
+      const guard = identity(guardPath(root))
       yield* release(held)
       expect(existsSync(lockPath(root))).toBe(false)
-      expect(statSync(guardPath(root)).ino).toBe(inode)
+      expect(identity(guardPath(root))).toEqual(guard)
       const next = yield* acquire(root, "audit")
-      expect(statSync(guardPath(root)).ino).toBe(inode)
+      expect(identity(guardPath(root))).toEqual(guard)
       yield* release(next)
+    }))
+
+  it.effect("refuses, reclaims and releases one lock through either spelling of the project", () =>
+    Effect.gen(function*() {
+      const root = join(scratch(), "project alias")
+      symlinkSync(scratch(), root, "dir")
+      const spelled = canonical(root)
+      expect(spelled).not.toBe(root)
+      const held = yield* acquire(root)
+      expect(held.file).toBe(lockPath(spelled))
+      const guard = identity(guardPath(root))
+      const refused = yield* Effect.flip(acquire(spelled))
+      expect(refused.code).toBe("apply-in-progress")
+      expect(refused.message).toContain(held.file)
+      yield* release(held)
+      expect(existsSync(lockPath(spelled))).toBe(false)
+      writeFileSync(lockPath(root), JSON.stringify(held.record))
+      const next = yield* acquire(spelled)
+      expect(next.file).toBe(held.file)
+      expect(next.record.root).toBe(held.record.root)
+      expect(next.reclaimed).toEqual(held.record)
+      expect(identity(guardPath(spelled))).toEqual(guard)
+      yield* release(next)
+      expect(existsSync(lockPath(root))).toBe(false)
     }))
 
   it.effect("refuses another connection in the same process, including another report layout", () =>
@@ -159,7 +205,7 @@ describe("Lock.acquire", () => {
     await second.next("ready")
     second.send("acquire")
     expect(await second.next()).toMatchObject({ phase: "refused", code: "apply-in-progress" })
-    expect(owned.file).toBe(join(realpathSync(root), ".smithers-migrate", "apply.lock"))
+    expect(owned.file).toBe(lockPath(canonical(root)))
     expect(existsSync(join(root, "audit"))).toBe(false)
     first.send("release")
     await first.next("released")
@@ -303,7 +349,7 @@ describe("Lock.acquire", () => {
       )
       expect(failed.code).toBe("io")
       expect(failed.details).toBe("Error: disk I/O error")
-      expect(asked).toEqual([guardPath(realpathSync(root))])
+      expect(asked).toEqual([guardPath(canonical(root))])
       // Busy with no published record: the owner is still initializing.
       const initializing = yield* Effect.flip(
         Lock.acquire({ root, reportDir: ".smithers-migrate" }).pipe(faulty("busy"), Effect.provide(NodeServices.layer))
@@ -362,7 +408,8 @@ describe("Lock.release", () => {
         await retry.next("ready")
         retry.send("acquire")
         const outcome = await retry.next()
-        expect(outcome).toMatchObject({ phase: "refused", code: "checkpoint-failed" })
+        // An engine refusal here is `io`; its details name the SQLite error.
+        expect(outcome, outcome.details).toMatchObject({ phase: "refused", code: "checkpoint-failed" })
         expect(outcome.message).toContain("pending-unit.json")
         expect(JSON.parse(readFileSync(lockPath(root), "utf8"))).toEqual(original.record)
         expect(readFileSync(pending)).toEqual(markerBytes)

@@ -40,14 +40,21 @@ import {
   writeFileSync
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { copyFixture, hashTree, journeyHost, nodeLayer, sandboxAvailable } from "../fixtures/helpers.ts"
 
 /** Node's services with the confinement a real composition gives verification. */
 const hostVerification = Layer.merge(NodeServices.layer, Layers.layerVerificationConfinement(journeyHost))
 
-const root = Effect.runSync(Layers.migrationRoot("/tmp/project"))
+// Resolved, so the root has the host's own separator and drive. The rules build
+// native patterns and the matcher compares text: on Windows a probe spelled
+// `/tmp/project/...` matches no rule, so every allow fails and every refusal
+// passes without a deny having matched.
+const root = Effect.runSync(Layers.migrationRoot(resolve("/tmp/project")))
+
+/** A path inside the project, in the host's own spelling. */
+const inside = (path: string): string => join(root, path)
 
 const commands: Contract.Commands = {
   install: "pnpm install --frozen-lockfile",
@@ -89,16 +96,30 @@ it.effect("protects report and run-state paths with native Windows separators", 
     for (
       const file of [
         "C:\\project\\.git\\hooks\\pre-commit",
+        "C:\\project\\.GIT\\hooks\\pre-commit",
         "C:\\project\\.smithers\\runs\\logs.db",
         "C:\\project\\.smithers-migrate\\pending-unit.json",
         "C:\\project\\nested\\.ENV",
+        "C:\\project\\apps\\web\\.eNV.production",
         "D:\\runtime\\state.db"
       ]
     ) {
       const exit = yield* Effect.result(grants.check(Capability.make("fs:read", file)))
-      expect(exit._tag).toBe("Failure")
+      expect(exit._tag, file).toBe("Failure")
     }
-    yield* grants.check(Capability.make("fs:read", "C:\\project\\src\\flow.ts"))
+    // Names that only resemble a denied one stay the agent's, so the refusals
+    // above come from the denials and not from a root that matches nothing.
+    for (
+      const file of [
+        "C:\\project\\src\\flow.ts",
+        "C:\\project\\.GITIGNORE",
+        "C:\\project\\src\\ENVIRONMENT.ts",
+        "C:\\project\\src\\environment.ts"
+      ]
+    ) {
+      const exit = yield* Effect.result(grants.check(Capability.make("fs:read", file)))
+      expect(exit._tag, file).toBe("Success")
+    }
   }).pipe(Effect.provide(layer))
 })
 
@@ -281,8 +302,8 @@ describe("Layers.rules over a real grant store", () => {
 
   it.effect("lets a unit write inside the project", () =>
     Effect.gen(function*() {
-      expect(yield* permitted("fs:write", `${root}/flows/simple/flow.ts`)).toBe(true)
-      expect(yield* permitted("fs:read", `${root}/simple-workflow.jsx`)).toBe(true)
+      expect(yield* permitted("fs:write", inside("flows/simple/flow.ts"))).toBe(true)
+      expect(yield* permitted("fs:read", inside("simple-workflow.jsx"))).toBe(true)
     }))
 
   it.effect("lets a unit write the project root itself, which is a file's parent", () =>
@@ -294,14 +315,14 @@ describe("Layers.rules over a real grant store", () => {
       // rewrite. The refusal reached the model as "Could not write
       // package.json", with nothing to say it was a permission.
       expect(yield* permitted("fs:write", root)).toBe(true)
-      expect(yield* permitted("fs:write", `${root}/package.json`)).toBe(true)
+      expect(yield* permitted("fs:write", inside("package.json"))).toBe(true)
     }))
 
   it.effect("refuses a write to the project's 0.x run state", () =>
     Effect.gen(function*() {
-      expect(yield* permitted("fs:write", `${root}/.smithers/smithers.db`)).toBe(false)
-      expect(yield* permitted("fs:write", `${root}/.smithers/executions/run-1/stdout.log`)).toBe(false)
-      expect(yield* permitted("fs:write", `${root}/.smithers/claude-mirror-subscriptions.json`)).toBe(false)
+      expect(yield* permitted("fs:write", inside(".smithers/smithers.db"))).toBe(false)
+      expect(yield* permitted("fs:write", inside(".smithers/executions/run-1/stdout.log"))).toBe(false)
+      expect(yield* permitted("fs:write", inside(".smithers/claude-mirror-subscriptions.json"))).toBe(false)
     }))
 
   it.effect("keeps migration-owned lock state outside every agent filesystem grant", () =>
@@ -310,7 +331,7 @@ describe("Layers.rules over a real grant store", () => {
         for (
           const target of [".smithers-migrate", ".smithers-migrate/apply.lock", ".smithers-migrate/apply.lock.sqlite"]
         ) {
-          expect([action, target, yield* permitted(action, `${root}/${target}`)]).toEqual([action, target, false])
+          expect([action, target, yield* permitted(action, inside(target))]).toEqual([action, target, false])
         }
       }
     }))
@@ -320,19 +341,19 @@ describe("Layers.rules over a real grant store", () => {
       // The contract says "do not read", and a sentence is not an enforcement.
       // Every filesystem action on the exact path and on everything under it
       // is vetoed, and the veto is configured, so no envelope lifts it.
-      expect(yield* permitted("fs:read", `${root}/.smithers/smithers.db`)).toBe(false)
-      expect(yield* permitted("fs:read", `${root}/.smithers/executions`)).toBe(false)
-      expect(yield* permitted("fs:read", `${root}/.smithers/executions/run-1/stdout.log`)).toBe(false)
-      expect(yield* permitted("fs:read", `${root}/.smithers/claude-mirror-subscriptions.json`)).toBe(false)
+      expect(yield* permitted("fs:read", inside(".smithers/smithers.db"))).toBe(false)
+      expect(yield* permitted("fs:read", inside(".smithers/executions"))).toBe(false)
+      expect(yield* permitted("fs:read", inside(".smithers/executions/run-1/stdout.log"))).toBe(false)
+      expect(yield* permitted("fs:read", inside(".smithers/claude-mirror-subscriptions.json"))).toBe(false)
       // The sibling that is source, not state, stays readable and writable.
-      expect(yield* permitted("fs:read", `${root}/.smithers/workflows/review.tsx`)).toBe(true)
-      expect(yield* permitted("fs:write", `${root}/.smithers/workflows/review.tsx`)).toBe(true)
-      expect(yield* permitted("fs:read", `${root}/.smithers`)).toBe(true)
+      expect(yield* permitted("fs:read", inside(".smithers/workflows/review.tsx"))).toBe(true)
+      expect(yield* permitted("fs:write", inside(".smithers/workflows/review.tsx"))).toBe(true)
+      expect(yield* permitted("fs:read", inside(".smithers"))).toBe(true)
     }))
 
   it.effect("refuses a write outside the project entirely", () =>
     Effect.gen(function*() {
-      expect(yield* permitted("fs:write", "/etc/hosts")).toBe(false)
+      expect(yield* permitted("fs:write", resolve("/etc/hosts"))).toBe(false)
     }))
 
   it.effect("refuses agent execution even for configured verification commands", () =>
@@ -441,7 +462,7 @@ describe("Layers.rules over a real grant store", () => {
 })
 
 describe("Layers.rules over run-state paths outside the project", () => {
-  const gateway = "/tmp/smithers-gateway/workspaces.json"
+  const gateway = resolve("/tmp/smithers-gateway/workspaces.json")
 
   it.effect("carries a gateway state file from the scan to a deny on its own absolute path", () =>
     Effect.gen(function*() {
@@ -461,7 +482,7 @@ describe("Layers.rules over run-state paths outside the project", () => {
       const file = join(temporary, "smithers-gateway", "gateway.json")
       expect(paths).toContain(file)
       expect(denied).toContain(file)
-      expect(denied).toContain(`${file}/**`)
+      expect(denied).toContain(join(file, "**"))
     }).pipe(Effect.provide(nodeLayer)))
 
   it("denies an absolute gateway state path by its own path, not by one joined under the root", () => {
@@ -472,8 +493,10 @@ describe("Layers.rules over run-state paths outside the project", () => {
     // nothing: the file would sit outside every rule while the report calls
     // it covered.
     expect(denied).toContain(gateway)
-    expect(denied).toContain(`${gateway}/**`)
+    expect(denied).toContain(join(gateway, "**"))
     expect(denied.some((resource) => resource.includes("//tmp"))).toBe(false)
+    // The same claim in either separator: no other pattern names the file.
+    expect(denied.filter((resource) => resource.includes("smithers-gateway"))).toEqual([gateway, join(gateway, "**")])
   })
 
   it.effect("keeps the store's answer for the gateway file a refusal", () =>
@@ -521,22 +544,22 @@ describe("Layers.rules over host-owned and secret paths", () => {
             ".smithers-migrate/apply.lock.sqlite"
           ]
         ) {
-          expect([action, target, yield* probe("build/migrate", action, `${root}/${target}`)])
+          expect([action, target, yield* probe("build/migrate", action, inside(target))])
             .toEqual([action, target, false])
         }
       }
-      expect(yield* probe("build/migrate", "fs:write", `${root}/build/other.ts`)).toBe(true)
+      expect(yield* probe("build/migrate", "fs:write", inside("build/other.ts"))).toBe(true)
     }))
 
   it.effect("denies version-control metadata, so a rewrite cannot plant a hook", () =>
     Effect.gen(function*() {
       for (const action of ["fs:read", "fs:write"] as const) {
         for (const target of [".git", ".git/hooks/pre-commit", ".git/config", ".jj", ".jj/repo/config.toml"]) {
-          expect([action, target, yield* probe(undefined, action, `${root}/${target}`)])
+          expect([action, target, yield* probe(undefined, action, inside(target))])
             .toEqual([action, target, false])
         }
       }
-      expect(yield* probe(undefined, "fs:write", `${root}/.gitignore`)).toBe(true)
+      expect(yield* probe(undefined, "fs:write", inside(".gitignore"))).toBe(true)
     }))
 
   it.effect("denies every case spelling of the fixed names, which a case-insensitive volume resolves to one file", () =>
@@ -556,27 +579,27 @@ describe("Layers.rules over host-owned and secret paths", () => {
             "apps/web/.eNV.production"
           ]
         ) {
-          expect([action, target, yield* probe(undefined, action, `${root}/${target}`)])
+          expect([action, target, yield* probe(undefined, action, inside(target))])
             .toEqual([action, target, false])
         }
       }
-      expect(yield* probe(undefined, "fs:write", `${root}/.GITIGNORE`)).toBe(true)
-      expect(yield* probe(undefined, "fs:write", `${root}/src/ENVIRONMENT.ts`)).toBe(true)
+      expect(yield* probe(undefined, "fs:write", inside(".GITIGNORE"))).toBe(true)
+      expect(yield* probe(undefined, "fs:write", inside("src/ENVIRONMENT.ts"))).toBe(true)
     }))
 
   it.effect("denies every dotenv file, at the root and nested, so injected text cannot read a key", () =>
     Effect.gen(function*() {
       for (const action of ["fs:read", "fs:write"] as const) {
         for (const target of [".env", ".env.local", "apps/web/.env", "apps/web/.env.production"]) {
-          expect([action, target, yield* probe(undefined, action, `${root}/${target}`)])
+          expect([action, target, yield* probe(undefined, action, inside(target))])
             .toEqual([action, target, false])
         }
       }
       // `*` crosses `/`, so a directory whose name starts with `.env` is
       // denied whole. That over-deny is deliberate and fails closed.
-      expect(yield* probe(undefined, "fs:read", `${root}/.envoy/config.ts`)).toBe(false)
-      expect(yield* probe(undefined, "fs:read", `${root}/src/environment.ts`)).toBe(true)
-      expect(yield* probe(undefined, "fs:read", `${root}/.envrc.example.md`)).toBe(false)
+      expect(yield* probe(undefined, "fs:read", inside(".envoy/config.ts"))).toBe(false)
+      expect(yield* probe(undefined, "fs:read", inside("src/environment.ts"))).toBe(true)
+      expect(yield* probe(undefined, "fs:read", inside(".envrc.example.md"))).toBe(false)
     }))
 })
 

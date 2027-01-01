@@ -95,6 +95,22 @@ export function facadeFunction() {}
 export type RalphProps = LoopProps
 `
   )
+  // Its row is wider than dprint's 120 columns, so only formatted output wraps it.
+  write(
+    root,
+    "packages/components/src/components/Approval/ApprovalProps.ts",
+    `export interface ApprovalProps {
+  readonly allowedScopes?: ReadonlyArray<string>
+  readonly allowedUsers?: ReadonlyArray<string>
+  readonly autoApprove?: boolean
+  readonly continueOnFail?: boolean
+  readonly heartbeatTimeout?: string
+  readonly heartbeatTimeoutMs?: number
+  readonly outputSchema?: unknown
+  readonly retryPolicy?: unknown
+}
+`
+  )
   return root
 }
 
@@ -120,10 +136,26 @@ describe("the generated catalog", () => {
       execFileSync(
         process.execPath,
         [join(packageRoot, "scripts/generate-facade-exports.mjs"), checkout, "--out", generated],
-        { cwd: packageRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
+        // The checkout has no `node_modules`, so the generator has to find dprint
+        // and its configuration in this package, not in the caller's directory.
+        { cwd: checkout, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }
       )
 
       const catalog = readFileSync(generated, "utf8")
+      // The file is dprint's output and nothing else: no shell text ahead of it,
+      // and the one row past the line width wrapped.
+      expect(catalog.startsWith("/**\n * Every value the Smithers 0.x facade exports")).toBe(true)
+      expect(catalog).toContain(`  "Approval": [
+    "allowedScopes",
+    "allowedUsers",
+    "autoApprove",
+    "continueOnFail",
+    "heartbeatTimeout",
+    "heartbeatTimeoutMs",
+    "outputSchema",
+    "retryPolicy"
+  ],
+`)
       // The root barrel's own declarations, the workspace package it re-exports
       // through, and the module a named re-export names.
       expect(catalog).toContain(`{ name: "facadeConstant", subpath: "", module: "smthrs" }`)

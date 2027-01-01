@@ -28,6 +28,10 @@ const info = {
 }
 
 describe("atomic helper response validation", () => {
+  it("accepts only a null directory mode acknowledgement", () => {
+    expect(Effect.runSync(convert("chmodDirectory", null))).toBeUndefined()
+  })
+
   it.each([
     { label: undefined, bytes: [104, 105], text: "hi" },
     { label: "utf8", bytes: [239, 187, 191, 104, 105], text: "hi" },
@@ -200,6 +204,7 @@ describe("atomic helper response validation", () => {
       ["readDirectory", {}, "invalid readDirectory"],
       ["glob", ["a", "a"], "duplicate glob"],
       ["exists", "true", "non-boolean exists"],
+      ["chmodDirectory", true, "non-null chmodDirectory"],
       ["writeFileString", true, "non-null writeFileString"],
       ["link", null, "unsupported operation link"]
     ] as const

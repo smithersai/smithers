@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, expect, it } from "vitest"
 import * as Compose from "../src/Compose.ts"
 import * as Exec from "../src/Exec.ts"
-import { PublicationFileSystem } from "../src/internal/PublicationFileSystem.ts"
+import { PublicationFileSystem, restoreDirectoryMode } from "../src/internal/PublicationFileSystem.ts"
 
 let root: string
 const retained: Array<string> = []
@@ -84,6 +84,27 @@ it("retains a recovery backup when restoration cannot open the destination", asy
   const backup = error.message.split("backup retained at ")[1]!
   retained.push(backup)
   expect(await Fs.readdir(backup)).toContain("manifest.json")
+})
+
+it("sends the exact open directory identity and never falls back after a native refusal", async () => {
+  const path = join(root, "out")
+  await Fs.mkdir(path)
+  // Stand in for a libuv directory descriptor on every test host.
+  const info = { dev: 41n, ino: 9007199254740993n }
+  const handle = await Fs.open(join(root, "value"), "r")
+  try {
+    const descriptor = Object.assign(handle, { stat: () => Promise.resolve(info) })
+    const configuration: Array<unknown> = []
+    const before = (await Fs.stat(join(root, "value"))).mode
+    await expect(restoreDirectoryMode(root, path, descriptor, 0o555, undefined, "win32", (...args) => {
+      configuration.push(...args)
+      return Effect.die(new Error("directory identity changed"))
+    })).rejects.toThrow("directory identity changed")
+    expect(configuration).toEqual([root, path, "41:9007199254740993", 0o555])
+    expect((await Fs.stat(join(root, "value"))).mode).toBe(before)
+  } finally {
+    await handle.close()
+  }
 })
 
 it("reports directory permission drift and restores its original mode", async () => {

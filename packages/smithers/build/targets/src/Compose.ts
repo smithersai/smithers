@@ -30,7 +30,7 @@ import { ClosureFile, ClosureIssue, ClosureResult } from "./internal/analysis/Im
 import * as DriftText from "./internal/DriftText.ts"
 import * as GeneratorOutputPath from "./internal/GeneratorOutputPath.ts"
 import { GeneratorScanLimits } from "./internal/GeneratorScanLimits.ts"
-import { PublicationFileSystem } from "./internal/PublicationFileSystem.ts"
+import { PublicationFileSystem, restoreDirectoryMode } from "./internal/PublicationFileSystem.ts"
 import * as Reference from "./Reference.ts"
 import * as SafeFs from "./SafeFs.ts"
 import * as Shell from "./Shell.ts"
@@ -666,7 +666,10 @@ const generatorOperations = (
         (previous.kind === "directory" && !stats.isDirectory()) ||
         (previous.kind === "file" && !stats.isFile())
       ) throw new Error(`declared output changed while its mode was being restored: ${path}`)
-      if ((stats.mode & 0o7777) !== previous.mode) await handle.chmod(previous.mode)
+      if ((stats.mode & 0o7777) !== previous.mode) {
+        if (previous.kind === "directory") await restoreDirectoryMode(root, absolute, handle, previous.mode, signal)
+        else await handle.chmod(previous.mode)
+      }
     } finally {
       await handle.close()
     }

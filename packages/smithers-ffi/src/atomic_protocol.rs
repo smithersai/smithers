@@ -103,7 +103,7 @@ pub(super) fn syscall(operation: &str) -> &'static str {
         "readDirectory" | "glob" => "scandir",
         "remove" => "unlink",
         "rename" => "rename",
-        "chmod" => "fchmod",
+        "chmod" | "chmodDirectory" => "fchmod",
         "chown" => "fchown",
         _ => "",
     }
