@@ -12,9 +12,10 @@
 import { describe, expect, it } from "vitest"
 import type { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { observedFixture } from "./observedFixture.ts"
+import { replayPath } from "./replayPath.ts"
 import { bin, commit, git, observes, spawn } from "./repo.ts"
 
-const { repository } = observedFixture()
+const { repository, scratch } = observedFixture()
 
 describe("a repository whose CI is npm ci, then npm run lint and npm test", () => {
   it.skipIf(!observes)(
@@ -29,7 +30,10 @@ describe("a repository whose CI is npm ci, then npm run lint and npm test", () =
       })
 
       // The newest commit fails on purpose, and its verdict is what is compared: nothing is left out.
-      const outcome = await spawn(bin, ["--commits", "5", "--no-apply-check", "--json", "--no-trial"], root)
+      const outcome = await spawn(bin, ["--commits", "5", "--no-apply-check", "--json", "--no-trial"], root, {
+        ...process.env,
+        PATH: replayPath(process.env.PATH ?? "", scratch("replay-tools"))
+      })
       expect(outcome.stderr).not.toContain("reads are not observed")
       expect(outcome.stdout.trim(), outcome.stderr).not.toBe("")
       const report = JSON.parse(outcome.stdout) as ReplayReport
