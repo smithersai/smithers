@@ -20,9 +20,9 @@
  *     than a commit that does not hold the bytes that were loaded.
  *
  * Nothing here invents a revision. A host with neither tool, a tool that
- * fails, a directory the named commit does not hold, or a git tree that has moved
- * answers `undefined`, which the readers downstream state as an absent Code
- * tab rather than a file they cannot bind.
+ * fails, or a git tree that has moved answers `undefined`, which the readers
+ * downstream state as an absent Code tab rather than a file they cannot
+ * bind.
  *
  * @since 1.0.0
  */
