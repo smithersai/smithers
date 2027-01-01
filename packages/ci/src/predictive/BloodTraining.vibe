@@ -1,0 +1,29 @@
+/**
+ * Standard-input interface to portable Blood models.
+ * @since 1.0.0
+ */
+
+import { fitBlood, inferBlood } from "./BloodLearning.ts"
+
+error BloodTrainingError { message: string }
+
+const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))
+
+/**
+ * Read one JSON document and emit predictions without accessing a repository or store.
+ * @category commands
+ * @since 1.0.0
+ */
+export effect function bloodTraining(command: "fit" | "infer") {
+  const io = try Stdio.Stdio
+  const raw = try Stream.mkString(Stream.decodeText(io.stdin))
+  const input = decode(raw) catch effect () => {
+    throw new BloodTrainingError({ message: "Expected one Blood JSON document on stdin." })
+  }
+  const result = try Effect.try({
+    try: () => command === "fit" ? fitBlood(input) : inferBlood(input),
+    catch: (cause) => new BloodTrainingError({ message: (cause as Error).message })
+  })
+  try Console.log(JSON.stringify(result))
+  return 0
+}

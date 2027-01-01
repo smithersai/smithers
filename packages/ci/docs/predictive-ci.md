@@ -153,6 +153,41 @@ Both implementations emit `smithers.blood.v1` evidence. The TypeScript CLI
 scores it using the local predictive store in shadow mode by default. Store
 reports privately because they include test names, paths and symbols.
 
+### Train a Blood classifier
+
+Compare a static model with a model that also sees a previous passing VM
+trace. Both the TypeScript API and the native Blood CLI use the same JSON
+documents. The [Blood benchmark](https://github.com/smithersai/smithers-blood/tree/main/bench)
+includes a pinned regression dataset, the feature extractor and portable weights.
+
+```sh
+smithers-ci predict blood fit < dataset.json > fit.json
+smithers-ci predict blood infer < model.json
+```
+
+Pass `Predictive.fitBlood` a `smithers.blood.dataset.v1` document with a
+nonempty `objective` string and two nonempty arrays, `train` and `test`. Each
+example has `x` (18 numbers between zero and one inclusive) and `y` (1 for
+an assertion failure or 0 for a pass). Include both outcomes in training.
+Split by revision before training. Keep every test from a revision on the
+same side and reserve the newest revisions for evaluation.
+
+The output has `staticOnly` and `withTraces` results. Each includes weights
+starting with the intercept, probabilities in test order, Brier score and
+log loss. Lower scores indicate better probability estimates. The first
+model uses the nine static columns. The second uses those same columns plus
+nine VM measurements from the prior revision. A truncated trace describes
+only the retained events.
+
+For `Predictive.inferBlood`, pass a `smithers.blood.model.v1` document with
+the same `objective`, either set of `weights` and an array of 18-number
+vectors in `rows`. In both documents, set `schema` to the document name.
+Use the benchmark's column order and scaling. The commands read one JSON
+document from standard input. They leave live scheduling and the local
+predictive store unchanged. The benchmark estimates risk when reverting a
+fix with its regression tests in place. Measure forward failures in your
+own repository before using those probabilities in CI.
+
 ## What changes in a live check
 
 In trusted Smithers workspaces, Predictive CI changes the order of ready jobs. Dependencies still run first, and normal cache rules

@@ -21,7 +21,9 @@ a missed failure. Required checks and cache entries keep their existing meaning.
 
 [Rank individual Blood tests](../../../../packages/ci/docs/predictive-ci.md#rank-blood-tests)
 by compiler reachability and prior calls. Capture a VM trace for a named test
-to inspect its branches and calls. Required checks still run.
+to inspect its branches and calls. [Train a Blood classifier](../../../../packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
+to measure whether prior traces improve failure predictions on later
+revisions. Required checks still run.
 
 ## Target dependencies
 

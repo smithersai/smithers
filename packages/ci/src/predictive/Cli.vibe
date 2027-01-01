@@ -17,6 +17,7 @@ import { auditEvidence, evaluateColdStartCurve } from "./Audit.ts"
 import { compareBenchmarkReportFiles, convertGhRunsFile, runHistoricalCorpusBenchmark } from "./BenchmarkCli.ts"
 import { bloodProfile } from "./Blood.ts"
 import { bloodCommand } from "./BloodCommand.vibe"
+import { bloodTraining } from "./BloodTraining.vibe"
 import { fileTestCommand } from "./FileTestCommand.ts"
 import { trainPredictiveModel } from "./Calibrate.ts"
 import { parsePredictArgs, type PredictCliOptions } from "./CliArgs.ts"
@@ -37,6 +38,8 @@ const usage = [
   "  bun              Select Bun files [--base REF] [--model FILE] [--threshold 0..1] [--package-scripts] [--targets DIR,...] [--run [--audit]] [--json]",
   "  jest             Select Jest paths [--test-list FILE] [--base REF] [--model FILE] [--threshold 0..1] [--run [--audit]] [--json]",
   "  blood            Score Blood tests [--base REF | --changed PATH ...] [--trace TEST ...] [--profile FILE] [--baseline FILE] [--json] or --data FILE",
+  "  blood fit        Fit static and trace models from a smithers.blood.dataset.v1 document on stdin",
+  "  blood infer      Score rows from a smithers.blood.model.v1 document on stdin",
   "  enrich           Causally enrich recorded historical observations from Git and target-index snapshots",
   "  compare          Run a paired chronological comparison of baseline and candidate observation datasets",
   "  convert-gh       Convert raw archived GitHub Actions runs JSONL into observations + exclusion accounting",
@@ -523,6 +526,10 @@ export async function predict(
   return await runPromise(effect {
     provide NodeServices.layer {
       return (effect {
+        if (args[0] === "blood" && (args[1] === "fit" || args[1] === "infer")) {
+          if (args.length !== 2) throw new PredictUsage({ message: "predict blood fit and infer read stdin and take no options." })
+          return try mapCliError(bloodTraining(args[1]))
+        }
         const parsed = try Effect.try({
           try: () => parsePredictArgs(args),
           catch: (cause) => new PredictUsage({ message: (cause as Error).message })

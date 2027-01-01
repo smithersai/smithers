@@ -5,6 +5,9 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- [Train a Blood classifier](packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
+  with `smithers-ci predict blood fit`. Compare static features with prior VM
+  traces and reuse the weights with `predict blood infer` or `Predictive.inferBlood`.
 - [Rank Blood tests](packages/ci/docs/predictive-ci.md#rank-blood-tests) with
   `smithers-ci predict blood`. Inspect per-test VM traces and reuse reports
   collected by the native Blood plugin.
