@@ -753,7 +753,13 @@ describe("generated fields, cache, and refresh", () => {
     const path = NodePath.join(root, "fake-claude.mjs")
     await Fs.writeFile(
       path,
-      `#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({ result: ${JSON.stringify(answer)} }))\n`,
+      `#!/usr/bin/env node
+import { writeFileSync } from "node:fs"
+process.stdin.setEncoding("utf8")
+let prompt = ""
+for await (const chunk of process.stdin) prompt += chunk
+writeFileSync(new URL("./received-prompt.txt", import.meta.url), prompt)
+process.stdout.write(JSON.stringify({ result: ${JSON.stringify(answer)} }))\n`,
       "utf8"
     )
     await Fs.chmod(path, 0o755)
@@ -864,10 +870,16 @@ describe("generated fields, cache, and refresh", () => {
   })
 
   it("refresh calls the model, caches the answer, and later checks offline", async () => {
+    // A prompt larger than the pipe buffer exposes a fixture that exits before reading stdin.
+    const readme = "# widget\n" + "large input λ\n".repeat(32_768) + "end of README\n"
+    await Fs.writeFile(NodePath.join(root, "README.md"), readme, "utf8")
     const executable = await fakeClaude(
       `{"description": "a widget", "keywords": ["widget", "test", "typescript"]}`
     )
     await run(withGenerated({ mode: "refresh" }), executable)
+    const prompt = await Fs.readFile(NodePath.join(root, "received-prompt.txt"), "utf8")
+    expect(prompt).toContain(readme)
+    expect(prompt).toContain("=== SOURCE FILES ===\nsrc/index.ts")
     const written = JSON.parse(await Fs.readFile(NodePath.join(root, "package.json"), "utf8")) as {
       description: string
       keywords: ReadonlyArray<string>
