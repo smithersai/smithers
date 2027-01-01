@@ -1087,9 +1087,6 @@ const executeWith = (
       },
       put: (key, entry, putOptions) => outermost.put(key, entry, putOptions),
       close: () => outermost.close(),
-      ...(outermost.recordExecutionCost === undefined
-        ? {}
-        : { recordExecutionCost: (observation) => outermost.recordExecutionCost!(observation) }),
       ...(outermost.telemetry === undefined ? {} : { telemetry: () => outermost.telemetry!() }),
       ...(outermost.fenced === undefined ? {} : { fenced: (key) => outermost.fenced!(key) })
     }

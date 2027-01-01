@@ -17,7 +17,7 @@ import * as Os from "node:os"
 import * as NodePath from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import * as Build from "../src/Build.ts"
-import { openCache } from "../src/Cache.ts"
+import { type CacheTelemetryEvent, openCache } from "../src/Cache.ts"
 import * as CacheQuarantine from "../src/CacheQuarantine.ts"
 import type * as Executor from "../src/Executor.ts"
 import * as EvidenceLedger from "../src/internal/EvidenceLedger.ts"
@@ -298,14 +298,15 @@ describe("Build.runWithEvidence", () => {
   }, 180_000)
 })
 
-/** The real planner and executor, with the real cache behind a counter of every read. */
+/** The real planner and executor, counting every read and collecting the live cache’s events. */
 const execute = async (
   root: string,
   options: {
     readonly readCache?: boolean
     readonly quarantine?: PackageExec.ExecuteOptions["quarantine"]
     readonly patterns?: ReadonlyArray<string>
-  } = {}
+  } = {},
+  exec: Runner.ExecutionServices["exec"] = Runner.executionServicesLive.exec
 ) => {
   const run = {
     index: PackageIndex.make(await PackageLoader.load(await PackageDiscovery.discover(root)), root),
@@ -318,13 +319,18 @@ const execute = async (
   } as const
   const plan = await PackageExec.plan(run)
   const reads: Array<string> = []
+  const events: Array<CacheTelemetryEvent> = []
   const summary = await Effect.runPromise(
     Runner.executeEffect(plan, run).pipe(
       Effect.provideService(Runner.ExecutionServices, {
         ...Runner.executionServicesLive,
+        exec,
         cache: (cacheOptions) =>
           Effect.promise(async () => {
-            const store = await openCache(cacheOptions)
+            const store = await openCache({
+              ...cacheOptions,
+              telemetry: { enabled: true, onEvent: (event) => events.push(event) }
+            })
             return {
               ...store,
               get: (key, getOptions) => {
@@ -338,7 +344,7 @@ const execute = async (
       })
     )
   )
-  return { summary, reads }
+  return { summary, reads, events }
 }
 
 const evidenceOf = (summary: Executor.Summary, cold: boolean) =>
@@ -398,6 +404,46 @@ describe("structured cache lookup emission at execution time", () => {
     // No cold compile cache is left behind.
     const scratch = await Fs.readdir(NodePath.join(root, ".flows", "tmp")).catch(() => [])
     expect(scratch.filter((name) => name.startsWith("cold-go-cache-"))).toEqual([])
+  }, 120_000)
+
+  it("records one execution cost for a cold build and none when reusing it", async () => {
+    const root = await fixture()
+    const patterns = ["//:build"]
+    const cold = await execute(root, { patterns, readCache: false })
+    expect(cold.summary.results).toMatchObject([{ label: "//:build", status: "ran" }])
+    expect(cold.reads).toEqual([])
+    const target = { key: cold.summary.results[0]!.key, label: "//:build", target: "Shell.Build" }
+    expect(cold.events).toMatchObject([
+      { kind: "execution_recorded", ...target },
+      { kind: "put", ...target }
+    ])
+    expect(Number.isFinite(cold.events[0]!.durationMs)).toBe(true)
+    expect(cold.events[0]!.durationMs).toBeGreaterThan(0)
+    const warm = await execute(root, { patterns })
+    expect(warm.summary.results).toMatchObject([{ label: "//:build", key: target.key, status: "hit" }])
+    expect(warm.events).toMatchObject([{ kind: "local_hit", ...target }])
+  }, 120_000)
+
+  it("keeps the cold command's result when its scratch directory has been replaced by a file", async () => {
+    const root = await fixture()
+    const scratch = NodePath.join(root, ".flows", "tmp")
+    // A concurrent move after the command exits leaves its cache under a non-directory.
+    // Even forced recursive removal now fails with ENOTDIR on POSIX.
+    const exec: Runner.ExecutionServices["exec"] = (settings, payload) =>
+      Runner.executionServicesLive.exec(settings, payload).pipe(Effect.tap(() =>
+        Effect.promise(async () => {
+          await Fs.mkdir(scratch, { recursive: true })
+          await Fs.rename(scratch, NodePath.join(root, ".flows", "moved"))
+          await Fs.writeFile(scratch, payload.env["GOCACHE"]!)
+        })
+      ))
+    const { summary, reads } = await execute(root, { readCache: false, patterns: ["//:hello"] }, exec)
+    expect(summary.results).toMatchObject([{ label: "//:hello", status: "ran" }])
+    expect(summary.ok).toBe(true)
+    expect(reads).toEqual([])
+    const cache = await Fs.readFile(scratch, "utf8")
+    expect(NodePath.dirname(cache)).toBe(scratch)
+    expect(NodePath.basename(cache)).toMatch(/^cold-go-cache-/)
   }, 120_000)
 
   it("fences a quarantined key on read before cleanup, and a delayed writer cannot resurrect it", async () => {
