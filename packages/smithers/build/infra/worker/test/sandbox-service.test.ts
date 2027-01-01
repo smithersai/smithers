@@ -51,12 +51,39 @@ const spawner = Effect.runSync(
   )
 )
 
+// The guest needs lockf -k -t for session and destination locks. Git Bash
+// can have neither lockf nor flock. Put a real Perl flock at the end of
+// this guest's PATH so native utilities always win. Keep the descriptor
+// open across exec, even if the parent of the critical section exits.
+const bin = join(root, "bin")
+mkdirSync(bin)
+writeFileSync(join(bin, "lockf"), String.raw`#!/usr/bin/perl
+use strict;
+use warnings;
+use Errno qw(EAGAIN EWOULDBLOCK);
+use Fcntl qw(:flock F_SETFD);
+use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
+
+@ARGV == 7 && $ARGV[0] eq '-k' && $ARGV[1] eq '-t' && $ARGV[2] =~ /^(0|5)$/
+  && $ARGV[4] eq 'sh' && $ARGV[5] eq '-c' or die "unexpected lockf arguments";
+my (undef, undef, $seconds, $path) = splice @ARGV, 0, 4;
+open my $lock, '>>', $path or die "open: $!";
+my $deadline = clock_gettime(CLOCK_MONOTONIC) + $seconds;
+until (flock($lock, LOCK_EX | LOCK_NB)) {
+  die "flock: $!" unless $! == EAGAIN || $! == EWOULDBLOCK;
+  exit 75 if clock_gettime(CLOCK_MONOTONIC) >= $deadline;
+  sleep 0.01;
+}
+fcntl($lock, F_SETFD, 0) or die "keep descriptor: $!";
+exec { $ARGV[0] } @ARGV or die "exec: $!";
+`, { mode: 0o700 })
+
 const runSh = (command: string, cwd: string | undefined, env: Record<string, string | undefined> | undefined) =>
   Effect.runPromise(
     Effect.scoped(
       Effect.gen(function*() {
         const child = yield* spawner.spawn(
-          ChildProcess.make("sh", ["-c", command], {
+          ChildProcess.make("sh", ["-c", 'export PATH="$PATH:$1"; shift\n' + command, "sh", guestRoot + "/bin"], {
             cwd: cwd === undefined ? undefined : hostPath(cwd),
             env: env ?? {},
             extendEnv: true
@@ -158,6 +185,18 @@ const decoder = new TextDecoder()
 const encoder = new TextEncoder()
 
 describe("sandbox service", () => {
+  it("holds the guest lock through exec, refuses a competing writer and releases it on exit", async () => {
+    const env = { LOCKF: guestRoot + "/bin/lockf", LOCK: guestRoot + "/fixture lock" }
+    const blocked = await runSh(
+      `"$LOCKF" -k -t 5 "$LOCK" sh -c '"$LOCKF" -k -t 0 "$LOCK" sh -c "echo entered"'`,
+      guestRoot,
+      env
+    )
+    expect(blocked).toEqual({ exitCode: 75, stdout: "", stderr: "" })
+    const next = await runSh(`"$LOCKF" -k -t 0 "$LOCK" sh -c 'printf acquired; exit 23'`, guestRoot, env)
+    expect(next).toEqual({ exitCode: 23, stdout: "acquired", stderr: "" })
+  })
+
   it("acquires, runs, polls, moves files and destroys a machine through HttpSandbox.make", async () => {
     const { env, large, small } = bindings()
     const outcome = await Effect.runPromise(
