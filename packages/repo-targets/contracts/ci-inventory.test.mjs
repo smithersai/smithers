@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os"
 import { basename, dirname, join, posix, sep, win32 } from "node:path"
 import { test } from "node:test"
+import { isDeepStrictEqual } from "node:util"
 import { parseWorkflow } from "../../../.smithers/flows/release/release-rehearsal.mjs"
 import { planned, plannedInProcess, resolveInventory, root, runnerFor, runnerHost, targetInvocation } from "./ci-inventory.mjs"
 import { createPlanner, plannerEnvironment, requestPlan } from "./ci-planner.mjs"
@@ -1004,6 +1005,44 @@ test("the default inventory artifact lives in a fresh private directory", () => 
   }
 })
 
+// A runner may contain environment values or full shell scripts. Name the
+// differing fields without copying them into an assertion or annotation.
+function assertPlatformAction(owner, row) {
+  const lane = (plan) => `${plan.job} (${plan.platform})`
+  for (const plan of [owner, row]) {
+    assert.ok(typeof plan.actionKey === "string" && plan.actionKey.length > 0,
+      `${plan.label} has no action key in ${lane(plan)}`)
+  }
+  if (owner.actionKey === row.actionKey) return
+  const fields = ["rule", "runner", "cwd", "config", "inputs", "coverage", "cacheable", "declaredCache"]
+  const changed = fields.filter((field) => !isDeepStrictEqual(owner[field], row[field]))
+  const detail = changed.length ? `differing fields: ${changed.join(", ")}` : "recorded action fields match"
+  assert.equal(owner.actionKey, row.actionKey,
+    `${row.label} would execute a different action in ${lane(row)} than in ${lane(owner)} (${detail})`)
+}
+
+test("platform action mismatches identify both jobs without dumping the runner or inputs", () => {
+  const owner = { label: "//pkg:test", actionKey: "first", job: "test-4", platform: "ubuntu-latest" }
+  const row = { ...owner, job: "packages-platform-9", platform: "windows-latest" }
+  assertPlatformAction(owner, row)
+  for (const actionKey of ["", undefined, 1]) {
+    assert.throws(() => assertPlatformAction(owner, { ...row, actionKey }), /no action key in packages-platform-9/)
+    assert.throws(() => assertPlatformAction({ ...owner, actionKey }, row), /no action key in test-4/)
+  }
+  const different = { ...row, actionKey: "second" }
+  assert.throws(() => assertPlatformAction(owner, different), /recorded action fields match/)
+  assert.throws(() => assertPlatformAction(owner, {
+    ...different, runner: ["private-argument"], inputs: [{ path: "private-path" }]
+  }), (error) => {
+    assert.match(error.message, /packages-platform-9 .*windows-latest.*test-4 .*ubuntu-latest/)
+    assert.match(error.message, /differing fields: runner, inputs/)
+    assert.doesNotMatch(error.message, /private-/)
+    assert.equal(error.actual, "first")
+    assert.equal(error.expected, "second")
+    return true
+  })
+})
+
 test("required CI resolves package, app, script and evaluation suites to real runners", async () => {
   const inventory = await resolveInventory()
   const artifact = inventoryArtifact()
@@ -1110,8 +1149,7 @@ test("required CI resolves package, app, script and evaluation suites to real ru
     assert.ok(!row.required && ["macos-latest", "windows-latest"].includes(row.platform))
     const owners = selected(row.label, "test")
     assert.equal(owners.length, 1, `${row.label} must have one required workspace owner`)
-    assert.ok(row.actionKey, `${row.label} has no action key`)
-    assert.equal(owners[0].actionKey, row.actionKey, `${row.label} would execute a different action`)
+    assertPlatformAction(owners[0], row)
   }
   assert.deepEqual(
     inventory.rows.filter((row) => row.job === "e2e-faults"),
