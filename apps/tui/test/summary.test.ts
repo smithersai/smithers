@@ -30,9 +30,27 @@ test.each(
     status === "done"
       ? "exit 0 · historical · inputs unverified"
       : status === "failed"
-      ? `failed: ${label}`
+      ? `failed: ${label}${exitCode === null ? "" : " · historical · inputs unverified"}`
       : label
   )
+})
+
+test.each(
+  [
+    ["failed", { exitCode: 1, cancelled: false }, "failed: Ran node … (exit 1) · historical · inputs unverified"],
+    ["cancelled", { exitCode: 130, cancelled: true }, "Ran node … (stopped)"],
+    ["running", undefined, "Ran node …"]
+  ] as const
+)("a %s !cmd keeps its arguments in its row and out of the header", (status, ending, summary) => {
+  const command = "node test.mjs --customer=example"
+  const transcript = ending === undefined
+    ? Transcript.shellStart(Transcript.empty, command, false)
+    : Transcript.shell(Transcript.empty, { command, output: "", ...ending }, false)
+  const result = Summary.panel(transcript)
+  expect(result.summary).toBe(summary)
+  expect(result.rows[0]!.status).toBe(status)
+  expect(result.rows[0]!.label).toContain(command)
+  expect(result.rows[0]!.details[0]).toEqual({ kind: "code", code: command, language: "bash" })
 })
 
 test("a live shell remains running with its accumulated output", () => {

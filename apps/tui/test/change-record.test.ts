@@ -476,7 +476,8 @@ test("a !cmd's confirmed exit 0 leads the summary; a failed one or a plain inspe
   expect(chat(replayed([shelled("npm test", 1, 0)])).summary).toBe(
     `exit 0 · historical · inputs unverified. ${recheck}`
   )
-  expect(chat(replayed([...claimed, shelled("npm test", 6, 1)])).summary).toBe("failed: Ran npm test (exit 1)")
+  expect(chat(replayed([...claimed, shelled("npm test", 6, 1)])).summary)
+    .toBe("failed: Ran npm test (exit 1) · historical · inputs unverified")
   expect(chat(replayed([...claimed, shelled("git status", 6, 0)])).summary).toBe(`1 file · checks not run. ${recheck}`)
 })
 
@@ -645,7 +646,8 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
   const flipped = [shelled("npm test", 1, 1), shelled("npm test", 2, 0)]
   expect(chat(replayed([...flipped, asked("why?", 3), ...answered("why?", "It was flaky.", 4)])).summary)
     .toBe("It was flaky.")
-  expect(chat(replayed([...flipped, shelled("npm test", 3, 1)])).summary).toBe("failed: Ran npm test (exit 1)")
+  expect(chat(replayed([...flipped, shelled("npm test", 3, 1)])).summary)
+    .toBe("failed: Ran npm test (exit 1) · historical · inputs unverified")
   expect(chat(replayed([...flipped, shelled("npm test", 3, 1, true)])).summary).toBe("Ran npm test (stopped)")
   // A successful plain inspection neither flags nor hides the failure before it.
   expect(chat(replayed([shelled("npm test", 1, 1), shelled("git status", 2, 0)])).summary)
@@ -728,6 +730,11 @@ test("a saved journal from before patch receipts still leaves its edit's checks 
   expect(rows[0]!.label.startsWith("checks not run · exit 0 · historical · ")).toBe(true)
   expect(rows.some((row) => row.details.some((block) => block.kind === "diff"))).toBe(true)
   expect(rows.some((row) => row.label.startsWith("Undone"))).toBe(false)
+})
+
+test("a long cell row is clipped to whole characters", () => {
+  const items = [cellOf("long", [ran(`echo ${"a".repeat(210)}😀`, 1, 0)])]
+  expect(chat({ ...Transcript.empty, items }).rows[0]!.label).toBe(`Ran echo ${"a".repeat(210)}…`)
 })
 
 test("only a safe integer exit from 0 to 255 is confirmed, in cell and !cmd rows and records", () => {

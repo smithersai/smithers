@@ -75,7 +75,7 @@ const cellLabel = (cell: Extract<Transcript.Item, { kind: "cell" }>): string => 
     if (chosen.every((call) => call.flow === "read" && call.status === "ok") && chosen.length > 2) {
       return `Read ${chosen.length} files`
     }
-    return chosen.slice(0, 2).map(callLabel).join("; ").slice(0, 220)
+    return clip(chosen.slice(0, 2).map(callLabel).join("; "), 220)
   }
   if (cell.prose.trim() !== "") return sentence(cell.prose)
   if (cell.status === "writing") return "Preparing the next step"
@@ -90,6 +90,26 @@ const recorded = (turn: Change.Turn, earlier?: Parameters<typeof Change.headline
   return `${count}${Change.headline(turn, earlier)}`
 }
 const clip = (text: string, max: number): string => text.length > max ? `${head(text, max - 1).trimEnd()}…` : text
+/**
+ * A `!cmd`'s line under the given name. A stopped command has no confirmed exit, whatever code it reported, nor has
+ * one without a code from 0 to 255.
+ */
+const shellLabel = (item: Extract<Transcript.Item, { kind: "shell" }>, name: string): string => {
+  const code = item.result?.exitCode
+  const ending = item.result?.cancelled ? " (stopped)" : Change.confirmed(code) ? ` (exit ${code})` : ""
+  return clip(`Ran ${name}${ending}`, 240)
+}
+/**
+ * The header's words for the last row. A `!cmd` leads by its sanitized name, so its arguments stay in its row, and a
+ * confirmed nonzero exit is history rather than a standing failure.
+ */
+const heading = (row: Panels.Row, item: Transcript.Item | undefined): string => {
+  if (item?.kind !== "shell") return row.label
+  const label = shellLabel(item, Change.commandName(item.command))
+  return row.status === "failed" && Change.confirmed(item.result?.exitCode)
+    ? `${label} · historical · inputs unverified`
+    : label
+}
 /**
  * Static text, never an action or a command: the user checks again with their
  * own `!cmd`, under their authority. Only the workspace's own Chat Summary says it.
@@ -198,16 +218,9 @@ export const panel = (
         details: [{ kind: "text", text: item.text }]
       })
     } else if (item.kind === "shell") {
-      // A stopped command has no confirmed exit, whatever code it reported, nor has one without a code from 0 to 255.
-      const code = item.result?.exitCode
-      const ending = item.result?.cancelled ?
-        " (stopped)" :
-        Change.confirmed(code) ?
-        ` (exit ${code})` :
-        ""
       rows.push({
         id: item.id,
-        label: clip(`Ran ${sentence(item.command)}${ending}`, 240),
+        label: shellLabel(item, sentence(item.command)),
         status: item.result === undefined
           ? "running"
           : item.result.cancelled
@@ -223,6 +236,7 @@ export const panel = (
     transcript.items.flatMap((item) => item.kind === "error" && item.background === true ? [item.id] : [])
   )
   const last = rows.findLast((row) => !background.has(row.id))
+  const lastItem = transcript.items.findLast((item) => item.id === last?.id)
   // The latest turn's requests nobody took lead the summary, whatever its
   // answer says: the answer can be a sentence written before the request failed.
   // A steer sent during the turn, queued or delivered, is part of it rather than a new request.
@@ -241,11 +255,11 @@ export const panel = (
   const summary = transcript.items.at(-1)?.kind === "user"
     ? `Requested: ${sentence((transcript.items.at(-1) as Extract<Transcript.Item, { kind: "user" }>).text)}`
     : last?.status === "failed"
-    ? `failed: ${last.label}`
+    ? `failed: ${heading(last, lastItem)}`
     : last?.status === "cancelled"
-    ? last.label
+    ? heading(last, lastItem)
     : last?.status === "running"
-    ? last.label
+    ? heading(last, lastItem)
     : refused.length > 0
     ? refused.map((call) => refusedRequest(call)!).join("; ")
     : evidence !== undefined
