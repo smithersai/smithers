@@ -1,6 +1,7 @@
 /** The public Bun composition loads under Bun and discovers without importing flow modules. */
 import { Effect, Layer } from "effect"
 import { execFile } from "node:child_process"
+import { existsSync, statSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -114,6 +115,41 @@ it("discovers a real Bun flow descriptor without the guarded filesystem helper",
       bodyTag: "Markdown",
       path: join(root, ".smithers", "flows", "review", "SKILL.md")
     }])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}, 125_000)
+
+// Source always runs; the ESM package build runs with its sibling vendor adapters
+// only when its public wrapper and internal implementation are each present and
+// at least as new as the source they were built from.
+const builtFile = (path: string) => new URL(`../dist/esm/${path}.js`, import.meta.url)
+const sourceFile = (path: string) => new URL(`../src/${path}.ts`, import.meta.url)
+const builtIsCurrent = ["BunControl", "internal/BunControl"].every((path) =>
+  existsSync(builtFile(path)) && statSync(builtFile(path)).mtimeMs >= statSync(sourceFile(path)).mtimeMs
+)
+const controlModules: Array<[string, string]> = builtIsCurrent
+  ? [["source", module], ["built", builtFile("BunControl").href]]
+  : [["source", module]]
+
+it.each(controlModules)("builds and closes the %s Bun control layer for an empty root", async (_, href) => {
+  const root = await mkdtemp(join(tmpdir(), "bun-control-layer-"))
+  try {
+    const script = `
+      import * as BunControl from ${JSON.stringify(href)}
+      import { Effect } from "effect"
+      process.chdir(${JSON.stringify(root)})
+      await Effect.runPromise(Effect.void.pipe(
+        Effect.provide(BunControl.layerControl({ root: ${JSON.stringify(root)} }))
+      ))
+      console.log(JSON.stringify({ closed: true }))
+    `
+    const { stdout } = await execute("bun", ["--eval", script], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      env: { ...process.env, SMITHERS_WORKSPACE_JJ_EXPORT_BINARY: join(root, "missing-helper") },
+      timeout: 120_000
+    })
+    expect(JSON.parse(stdout.trim().split("\n").at(-1)!)).toEqual({ closed: true })
   } finally {
     await rm(root, { recursive: true, force: true })
   }

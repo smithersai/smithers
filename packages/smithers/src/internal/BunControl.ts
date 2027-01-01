@@ -5,7 +5,6 @@
 import * as BunChildProcessSpawner from "@effect/platform-bun/BunChildProcessSpawner"
 import * as BunCrypto from "@effect/platform-bun/BunCrypto"
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem"
-import * as BunHttpClient from "@effect/platform-bun/BunHttpClient"
 import * as BunPath from "@effect/platform-bun/BunPath"
 import * as BunStdio from "@effect/platform-bun/BunStdio"
 import * as Database from "@smthrs/database/bun/BunDatabase"
@@ -14,6 +13,7 @@ import * as Jj from "@smthrs/jj/bun/BunJj"
 import * as RequestExecutor from "@smthrs/model/RequestExecutor"
 import { BunRuntime as Runtime } from "@smthrs/platform-bun"
 import { Layer } from "effect"
+import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as ControlFileSystem from "./ControlFileSystem.ts"
 import * as NativeControl from "./NativeControl.ts"
 import * as NativeControlDatabase from "./NativeControlDatabase.ts"
@@ -42,8 +42,10 @@ export const platform: NativeControl.Platform = {
   jj: Jj.layerAt,
   // Bun's fetch client exposes no replaceable dispatcher. The existing fixed
   // RequestExecutor transport is explicit about that platform limitation.
-  httpClient: () => BunHttpClient.layer,
-  requestExecutor: RequestExecutor.layer.pipe(Layer.provide(BunHttpClient.layer)),
+  // The fetch client is imported directly because the packaged Bun adapter's
+  // FetchHttpClient re-export does not survive bundling.
+  httpClient: () => FetchHttpClient.layer,
+  requestExecutor: RequestExecutor.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   gateway: Gateway.layer,
   bearerPrincipal: Gateway.bearerPrincipal
 }
