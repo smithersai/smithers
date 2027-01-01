@@ -1914,7 +1914,13 @@ export function App(props: AppProps) {
         }
         // A reopened conversation drops by this count, so the file must hold the same entries as the screen.
         if (writer.current.hasGap()) {
-          setStatus("Reopen this conversation before using /compact. Some of it was not saved", "warning")
+          // A conversation whose first record was refused has no file to reopen.
+          setStatus(
+            durableWriter.current.held?.() === false
+              ? "Start another conversation with /new once storage works. This one cannot be saved"
+              : "Reopen this conversation before using /compact. Some of it was not saved",
+            "warning"
+          )
           return true
         }
         if (!writer.current.append({ type: "compact", at: Date.now(), dropped })) {

@@ -229,6 +229,35 @@ test(
 )
 
 test(
+  "/compact in a new conversation whose first write failed points to /new, where it works",
+  async () => {
+    spyOn(Context, "compactable").mockReturnValue(1)
+    const refused: Session.Writer = {
+      ...Session.create(cwd),
+      append: () => {
+        throw new Error("No space left on device")
+      }
+    }
+    const recovered = Session.create(cwd)
+    await mount()
+    spyOn(Session, "create").mockReturnValueOnce(refused).mockReturnValueOnce(recovered)
+    await command("/new")
+    await command("Unsaved request")
+    await finish(0, "Unsaved answer")
+    await command("/compact")
+    expect(frame()).toContain("Start another conversation with /new")
+    expect(frame()).not.toContain("Reopen this conversation")
+
+    await command("/new")
+    await command("Saved request")
+    await finish(1, "Saved answer")
+    await command("/compact")
+    expect(Session.load(recovered.file).filter((record) => record.type === "compact")).toMatchObject([{ dropped: 1 }])
+  },
+  30_000
+)
+
+test(
   "/compact that cannot be saved drops nothing, live or after reopening",
   async () => {
     spyOn(Context, "compactable").mockReturnValue(1)
