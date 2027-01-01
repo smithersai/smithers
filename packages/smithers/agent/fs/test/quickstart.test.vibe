@@ -1,7 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices"
-import { expect, it } from "@effect/vitest"
+import { expect, it, vi } from "@effect/vitest"
+import { FileRouter } from "@smthrs/fs"
 import { flowsRoot } from "../examples/agent-command.platform.ts"
-import { execute, main } from "../examples/quickstart.vibe"
+import { execute, main, routeNames } from "../examples/quickstart.vibe"
 import { failureOf } from "./helpers.vibe"
 
 it.effect("scans the review route, lists it, and decodes the command-line number", effect () => {
@@ -10,6 +11,22 @@ it.effect("scans the review route, lists it, and decodes the command-line number
     listed: [{ name: "review", description: "Review a pull request." }],
     output: { accepted: true, number: 42 }
   })
+})
+
+it.effect("uses one discovery for the route names and the executed command", effect () => {
+  const scan = vi.spyOn(FileRouter, "scan")
+  try ensuring(effect {
+    try main(flowsRoot)
+    expect(scan).toHaveBeenCalledTimes(1)
+  }, effect {
+    scan.mockRestore()
+  })
+})
+
+it.effect("can list routes without executing a command", effect () => {
+  provide NodeServices.layer {
+    expect(try routeNames(flowsRoot)).toEqual(["review"])
+  }
 })
 
 it.effect("refuses a command the flow's own schema rejects", effect () => {

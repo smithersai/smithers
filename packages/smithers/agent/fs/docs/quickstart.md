@@ -129,7 +129,9 @@ constructor's synchronous `TypeError` into the Effect error channel.
 `provide FlowInvoker.FlowInvoker = try invoker`
 replaces `Effect.provide(Layer.succeed(…))`, and `main` provides
 `NodeServices.layer` for the `FileSystem` and `Path` services the scan needs.
-The caller passes the flows root, because a `.vibe` file has no `process.cwd()`.
+The walkthrough lists and executes commands from the same scan, even if the
+files change between steps. The caller passes the flows root because
+a `.vibe` file has no `process.cwd()`.
 
 This is `examples/quickstart.vibe`. `test/quickstart.test.vibe` runs it, and
 the package's docs check fails if this block and the file differ.
@@ -149,20 +151,25 @@ export effect function routeNames(root: string) {
   return routes.map((route) => route.name)
 }
 
-/** Builds the command surface and executes one command string through the stub. */
-export effect function execute(root: string, commandString: string) {
+effect function runCommand(routes: FileRouter.ScanResult["routes"], commandString: string) {
   provide FlowInvoker.FlowInvoker = try invoker {
-    const { routes } = try FileRouter.scan({ root })
     const commands = try Command.make(routes)
     return { listed: commands.list(), output: try commands.execute(commandString) }
   }
 }
 
-/** The walkthrough on Node's filesystem: scan, then run `review --number 42`. */
+/** Builds the command surface and executes one command string through the stub. */
+export effect function execute(root: string, commandString: string) {
+  const { routes } = try FileRouter.scan({ root })
+  return try runCommand(routes, commandString)
+}
+
+/** The walkthrough on Node's filesystem: scan once, then run `review --number 42`. */
 export effect function main(root: string) {
   provide NodeServices.layer {
-    const names = try routeNames(root)
-    const { listed, output } = try execute(root, "review --number 42")
+    const { routes } = try FileRouter.scan({ root })
+    const names = routes.map((route) => route.name)
+    const { listed, output } = try runCommand(routes, "review --number 42")
     return { names, listed, output }
   }
 }
