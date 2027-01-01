@@ -321,6 +321,7 @@ function palettes(css: string): { readonly light: Palette; readonly dark: Palett
 
 // ---------------------------------------------------------------------------------------------------------------
 // The real browser, when one is installed.
+// See packages/repo-targets/contracts/test-pins.md for the eight browser checks and how to run them.
 
 const canary = "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
 const executablePath = process.env.CHROMIUM_EXECUTABLE_PATH ?? (existsSync(canary) ? canary : undefined)
