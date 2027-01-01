@@ -27,10 +27,13 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
   with `Predictive.selectWorkspaceChecks` and `Predictive.selectCheckFiles`
   from `smithers-ci`. Shared compiler and package manager inputs keep the
   full check, even when an exclusion matches. Predictions are advisory.
-- Check `ReplayReport.differentTargetCounts` in `smithers-ci` to find
-  revisions where the baseline and normal runs covered different numbers
-  of targets. Cache hits count toward the total. A mismatch on any
-  revision withholds the speedup comparison.
+- CI steps can now declare `isolated` or `alwaysRun`. Both flags are optional.
+  The replay report can record each split step and its targets in
+  `expandedSteps`. Without that field, `ReplayReport.differentTargetCounts`
+  still compares raw counts. A split must account for every target exactly
+  once, with matching hit counts, before the comparison accepts it.
+- Code Mode now prefers fences explicitly tagged `cell` when a reply also
+  contains ordinary code examples. The block marker is internal to the parser.
 - [Follow a repository with the local CI factory](packages/ci/docs/concepts/heads.md)
   using `Factory.open` from `smithers-ci`. Use `verify` to request a proof for a
   revision and `verify --cold` when reuse would invalidate the result.
