@@ -6,8 +6,9 @@
  * revision fails. Each job reads and writes the line only through the Layer 1 journal and the Layer 2 store, so a
  * crash leaves the last committed step and the operation's last recorded state.
  *
- * A verification settles `done` only with a complete proof of the requested revision (cold when asked); anything
- * else settles `failed` or `blocked` with the reason. A sync settles `done` only when every new commit was derived
+ * A verification settles `done` only with a complete proof of the requested revision, signed with the line's key and,
+ * when a cold run was asked, measurably cold: its evidence counted no cache read and no reuse, whatever was asked.
+ * Anything else settles `failed` or `blocked` with the reason. A sync settles `done` only when every new commit was derived
  * and the line's cursor reached the checkout's tip.
  *
  * A local line follows the user's branch, which a repair never rewrites. After a repair drops a culprit the line's
@@ -22,9 +23,9 @@
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { loadBuildEngine } from "../adapters/Build.ts"
-import { commitInfo, firstParents, isolate, patchOf } from "../adapters/Git.ts"
+import { commitInfo, firstParents, git, isolate, patchOf } from "../adapters/Git.ts"
 import type { Commit, Proof as CoreProof, State } from "../chain/index.ts"
-import { canonicalDigest, currentFor, denials, requiredOf, spineIndex } from "../chain/index.ts"
+import { canonicalDigest, currentFor, denials, requiredOf, spineIndex, verify } from "../chain/index.ts"
 import * as DeriveFlow from "../execution/DeriveFlow.ts"
 import { applyEvent } from "../execution/Line.ts"
 import * as RepairFlow from "../execution/RepairFlow.ts"
@@ -33,6 +34,7 @@ import { historyWindow } from "../factory/Attach.ts"
 import { proofView } from "../factory/Projection.ts"
 import type { RunnerShape } from "../ports/index.ts"
 import { Journal, ManagedRefs, Observation, Runner, RunnerError } from "../ports/index.ts"
+import { blockedChecks, NO_COMMITS } from "./Blockers.ts"
 import {
   AuditFlow,
   engine,
@@ -42,7 +44,9 @@ import {
   loadLedger,
   loadState,
   refAuthorityOf,
-  runtimeOf
+  runtimeOf,
+  signingKeyOf,
+  signingOf
 } from "./LocalRuntime.ts"
 import type { Measurement } from "./LocalStore.ts"
 import type { Issue, Operation, Proof } from "./Wire.ts"
@@ -93,6 +97,8 @@ const blockersOf = (state: State, managed: string | null): ReadonlyArray<Issue> 
   if (tip !== undefined && requiredOf(tip.obligations).length === 0) {
     out.push(issue("no_checks", "No checks found on the unsafe head.", "Add a test script or a GitHub workflow."))
   }
+  // Every blocked required check of the unsafe head, each with the remedy for its kind.
+  if (tip !== undefined) out.push(...blockedChecks(tip.obligations))
   if (managed !== null) {
     out.push(issue("managed_ref", `The managed head could not follow the line: ${managed}.`, "Reattach the line."))
   }
@@ -109,6 +115,7 @@ const repairIssue = (state: State): Issue =>
 type Folded =
   | { readonly ok: true; readonly tip: string; readonly held: boolean }
   | { readonly ok: false; readonly issue: Issue }
+  | { readonly ok: "empty" }
 
 // A rejoin never measures or probes: a sync incident only takes the lease, replaces and releases.
 const noRunner: RunnerShape = {
@@ -167,6 +174,13 @@ const rejoin = (context: JobContext, chain: ReadonlyArray<string>, state: State)
 const fold = (context: JobContext, history: "all" | number, progress: Progress): Effect.Effect<Folded, unknown> =>
   Effect.gen(function*() {
     const gitDir = gitDirOf(context)
+    // An unborn HEAD in a readable repository is one waiting for its first commit, not a failure.
+    const born = yield* Effect.option(git(["rev-parse", "--verify", "-q", "HEAD"], { cwd: context.checkout }))
+    if (born._tag === "None") {
+      yield* git(["rev-parse", "--git-dir"], { cwd: context.checkout })
+      progress.blockers([NO_COMMITS])
+      return { ok: "empty" } as const
+    }
     const tip = yield* isolate(gitDir, context.checkout, "origin")
     const chain = yield* firstParents(gitDir, null, tip)
     let before = yield* loadState(context)
@@ -243,6 +257,7 @@ export const syncLine = (
 ): Effect.Effect<void> =>
   Effect.gen(function*() {
     const folded = yield* fold(context, history, progress)
+    if (folded.ok === "empty") return progress.settle({ state: "done", issue: NO_COMMITS })
     if (!folded.ok) return progress.settle({ state: "blocked", issue: folded.issue })
     if (folded.held) {
       const state = yield* loadState(context)
@@ -312,6 +327,7 @@ export const verifyLine = (context: JobContext, request: VerifyRequest, progress
       })
     }
     const folded = yield* fold(context, "all", progress)
+    if (folded.ok === "empty") return progress.settle({ state: "blocked", issue: NO_COMMITS })
     if (!folded.ok) return progress.settle({ state: "blocked", issue: folded.issue })
     let state = yield* loadState(context)
     const oid = request.oid ?? state.unsafeHead
@@ -331,11 +347,14 @@ export const verifyLine = (context: JobContext, request: VerifyRequest, progress
           : issue("blocked_check", "A check of the revision cannot run here.", "Inspect the revision.")
       })
     }
+    const signer = yield* signingKeyOf(context)
+    const signing = signingOf(signer)
     const measured = new Map<string, CoreProof>()
     const layer = runtimeOf(
       context,
       loaded.success,
       ledger,
+      signer,
       state,
       (proof) => measured.set(proof.subject.oid, proof),
       request.cold
@@ -355,12 +374,22 @@ export const verifyLine = (context: JobContext, request: VerifyRequest, progress
       const last = runs.findLast((run) => run.oid === oid) ?? runs.at(-1)
       state = yield* loadState(context)
       const proof = measured.get(oid)
-      const promoted = state.safeHead?.oid === oid && proof !== undefined && state.safeHead.proof === proof.id
-      if (proof !== undefined) progress.measured(measurementOf(proof, promoted, now, request.cold))
-      if (promoted) {
-        const view = proofView(proof, now, request.cold)
+      const promoted = state.safeHead?.oid === oid && proof !== undefined && state.safeHead.proof === proof.id &&
+        verify(proof, signing) === null
+      // A cold request is answered cold only by a proof whose run measurably read no cache.
+      const cold = request.cold && proof?.fresh === true
+      if (proof !== undefined) progress.measured(measurementOf(proof, promoted && cold === request.cold, now, cold))
+      if (promoted && cold === request.cold) {
+        const view = proofView(proof, now, cold)
         progress.verified(view)
         return progress.settle({ state: "done", oid, proof: view })
+      }
+      if (promoted) {
+        return progress.settle({
+          state: "failed",
+          oid,
+          issue: issue("not_cold", "The cold run read the cache.", "Verify it cold again.")
+        })
       }
       state = yield* reconcile(context, layer)
       const denied = last?.facts.filter((fact) => fact.startsWith("denied:") || fact.startsWith("refused:")) ?? []
@@ -406,8 +435,14 @@ export const verifyLine = (context: JobContext, request: VerifyRequest, progress
     const proof = audited.success
     state = yield* loadState(context)
     const current = currentFor(state, oid)
-    const refused = current === null ? ["off_line"] : denials(proof, current).map((d) => `${d.condition}:${d.detail}`)
-    progress.measured(measurementOf(proof, refused.length === 0, now, request.cold))
+    const refused = [
+      ...(current === null
+        ? ["off_line"]
+        : denials(proof, { ...current, signing }).map((d) => `${d.condition}:${d.detail}`)),
+      // A cold audit's proof is cold only when its run measurably read no cache.
+      ...(request.cold && !proof.fresh ? ["fresh_means_fresh:not_cold"] : [])
+    ]
+    progress.measured(measurementOf(proof, refused.length === 0, now, request.cold && proof.fresh))
     if (refused.length === 0) {
       return progress.settle({ state: "done", oid, proof: proofView(proof, now, request.cold) })
     }
@@ -487,7 +522,8 @@ export const repairLine = (context: JobContext, id: string, progress: Progress):
       })
     }
     const before = yield* loadState(context)
-    const layer = runtimeOf(context, loaded.success, ledger, before, () => undefined)
+    const signer = yield* signingKeyOf(context)
+    const layer = runtimeOf(context, loaded.success, ledger, signer, before, () => undefined)
     const state = yield* reconcile(context, layer)
     progress.settle(
       state.incident === null

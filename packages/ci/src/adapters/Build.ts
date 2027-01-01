@@ -20,6 +20,7 @@ import * as Result from "effect/Result"
 import { createHash, randomUUID } from "node:crypto"
 import * as Fs from "node:fs"
 import { createRequire } from "node:module"
+import * as Os from "node:os"
 import * as Path from "node:path"
 import { pathToFileURL } from "node:url"
 import type {
@@ -30,6 +31,7 @@ import type {
   Proof,
   ProofRecord,
   Result as Row,
+  SigningKey,
   Subject
 } from "../chain/index.ts"
 import {
@@ -38,7 +40,8 @@ import {
   decodeStrict,
   EMPTY_OUTPUTS,
   failureFingerprint,
-  proofId
+  proofId,
+  sign
 } from "../chain/index.ts"
 import { type Bundle, lowerGraph } from "../generate/Render.ts"
 
@@ -191,7 +194,53 @@ export const materializeBundle = (
 const decodeEvidence = decodeStrict(ExecutionEvidence.ExecutionEvidence)
 
 /**
- * Run a bundle's targets against a checkout, never reading the checkout's own declarations.
+ * The environment variables of the compiler, package and test caches a cold run gives a directory of its own, so
+ * nothing a tool cached on an earlier run can answer a cold measurement.
+ *
+ * @category runs
+ * @since 1.0.0
+ */
+export const COLD_TOOL_CACHES = [
+  "GOCACHE",
+  "GOMODCACHE",
+  "CARGO_TARGET_DIR",
+  "UV_CACHE_DIR",
+  "PIP_CACHE_DIR",
+  "BUN_INSTALL_CACHE_DIR",
+  "npm_config_cache"
+] as const
+
+/**
+ * The environment of a cold run: `environment` with every tool cache of {@link COLD_TOOL_CACHES} moved into its own
+ * directory under `directory`, the attempt's fresh one.
+ *
+ * @category runs
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const coldEnvironment = (
+  environment: Readonly<Record<string, string>>,
+  directory: string
+): Readonly<Record<string, string>> => ({
+  ...environment,
+  ...Object.fromEntries(COLD_TOOL_CACHES.map((name) => [name, Path.join(directory, name.toLowerCase())]))
+})
+
+/**
+ * A fresh, private directory for one cold attempt's tool caches, removed when the attempt's scope closes whatever
+ * its outcome.
+ */
+const coldCaches = Effect.acquireRelease(
+  Effect.try({
+    try: () => Fs.mkdtempSync(Path.join(Os.tmpdir(), "smithers-ci-cold-")),
+    catch: (cause) => new BuildError({ reason: "io", detail: String(cause) })
+  }),
+  (directory) => Effect.sync(() => Fs.rmSync(directory, { recursive: true, force: true }))
+)
+
+/**
+ * Run a bundle's targets against a checkout, never reading the checkout's own declarations. A cold run (`cache:
+ * false`) runs with its tool caches in a fresh directory of its own, removed when the run ends.
  *
  * @category runs
  * @since 1.0.0
@@ -223,9 +272,10 @@ export const runSynthesized = (
     const fenced = quarantine === undefined
       ? undefined
       : { ledger: quarantine.ledger, scope: yield* Effect.tryPromise({ try: quarantine.scope, catch: unavailable }) }
+    const environment = options.cache ? options.environment : coldEnvironment(options.environment, yield* coldCaches)
     const attested = yield* Effect.tryPromise({
       try: () =>
-        engine.runWithEvidence({ workspace: options.checkout, environment: options.environment }, {
+        engine.runWithEvidence({ workspace: options.checkout, environment }, {
           targets: options.targets,
           workspaceFile: options.bundle.path,
           ignoreRepoDeclarations: true,
@@ -237,7 +287,7 @@ export const runSynthesized = (
     const decoded = decodeEvidence(attested.evidence)
     if (!decoded.ok) return yield* new BuildError({ reason: "evidence", detail: "contradictory execution evidence" })
     return { ...decoded.value, generation: fenced?.scope.generation ?? null }
-  })
+  }).pipe(Effect.scoped)
 
 const unitOf = (label: string): string => label.slice(label.lastIndexOf(":") + 1)
 
@@ -347,6 +397,48 @@ export interface ProofContext {
   readonly observed: ReadonlyMap<string, string>
   /** The line's unrevoked proofs, where a cache hit finds the proof that produced what it replayed. */
   readonly proofs: ReadonlyArray<ProofRecord>
+  /** The issuer's signing key; every proof is signed with it when present. */
+  readonly signer?: SigningKey | undefined
+}
+
+/**
+ * Whether a run measurably read no cache: it asked for none, counted zero cache reads, reused no target and looked
+ * nothing up in a cache. A run whose reads were not counted is never cold.
+ *
+ * @category evidence
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const measuredCold = (evidence: ExecutionEvidence.ExecutionEvidence): boolean =>
+  evidence.cold && evidence.cacheReads === 0 && evidence.targets.every((target) => target.status !== "reused") &&
+  evidence.lookups.every((lookup) => lookup.outcome !== "hit" && lookup.outcome !== "miss")
+
+const tryOf = { passed_fresh: "pass", reused: "pass", failed: "fail", cancelled: "infra" } as const
+
+type Target = ExecutionEvidence.ExecutionEvidence["targets"][number]
+
+/**
+ * The attempts of a target as a proof row's tries and exit: each attempt the engine recorded (a skipped attempt ran
+ * nothing and is no try), and the exit of the one it settled with. Evidence without attempts says only how the
+ * target settled.
+ */
+const attemptsOf = (target: Target): { readonly tries: Row["tries"]; readonly exit: number } => {
+  const failed = target.status === "failed" ? 1 : 0
+  if (target.attempts === undefined) {
+    return {
+      tries: target.status === "passed_fresh" || target.status === "reused"
+        ? ["pass"]
+        : target.status === "failed"
+        ? ["fail"]
+        : [],
+      exit: failed
+    }
+  }
+  return {
+    tries: target.attempts.flatMap((attempt) => attempt.status === "skipped" ? [] : [tryOf[attempt.status]]),
+    // Decoded evidence has at least one attempt, the last being the one the target settled with.
+    exit: target.attempts.at(-1)!.exitCode ?? failed
+  }
 }
 
 /**
@@ -371,7 +463,9 @@ export const sourceOf = (
  * the executed checkout (the engine's own effective-input digest when the unit was not observed, which no plan
  * matches), the resolved key and status the engine recorded, and the outputs it stored or replayed. A target that
  * stored nothing carries `EMPTY_OUTPUTS`, which the engine attests with an explicit `null`. A hit names the proof
- * that produced what it replayed. `complete(p, current)` decides what the proof proves.
+ * that produced what it replayed. Each row's tries and exit are the attempts the engine recorded. The proof is
+ * fresh only when the run was asked to be and measurably read no cache, whatever was asked, and it is signed when
+ * the context carries the issuer's key. `complete(p, current)` decides what the proof proves.
  *
  * @category evidence
  * @since 1.0.0
@@ -387,12 +481,7 @@ export const proofOf = (evidence: ExecutionEvidence.ExecutionEvidence, context: 
       key: target.key,
       status: target.status,
       attempt: evidence.session,
-      tries: target.status === "passed_fresh" || target.status === "reused"
-        ? ["pass" as const]
-        : target.status === "failed"
-        ? ["fail" as const]
-        : [],
-      exit: target.status === "failed" ? 1 : 0,
+      ...attemptsOf(target),
       outputs,
       witness: target.witness ?? NO_WITNESS,
       sourceProof: target.status === "reused"
@@ -411,10 +500,10 @@ export const proofOf = (evidence: ExecutionEvidence.ExecutionEvidence, context: 
     receipt: { digest: evidence.receipt, ok: evidence.ok, units: rows.length },
     coverage: coverageOf(rows),
     recorder: canonicalDigest(["evidence", evidence.request, evidence.session]),
-    fresh: context.fresh,
+    fresh: context.fresh && measuredCold(evidence),
     processExit: evidence.ok ? 0 : 1,
     issuer: context.issuer,
     issuedSeq: context.issuedSeq
   }
-  return { ...body, id: proofId(body) }
+  return context.signer === undefined ? { ...body, id: proofId(body) } : sign(body, context.signer)
 }

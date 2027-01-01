@@ -36,6 +36,7 @@ import {
 import { Journal } from "../ports/index.ts"
 import { connect, type FactoryClient, type Reply } from "./Client.ts"
 import { noteIncident, noteSignals, noteSilences, silenceMetas } from "./LocalRecords.ts"
+import { signingKeyOf } from "./LocalRuntime.ts"
 import { type LineRecord, type LocalStore, openLocalStore } from "./LocalStore.ts"
 import { type DecisionRecord, viewOf } from "./LocalView.ts"
 import type { JobContext, Progress } from "./LocalWork.ts"
@@ -222,7 +223,17 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
   const repo = slug(options.repo ?? Path.basename(checkout), "repo")
   const line = slug(options.line ?? (branch || "main"), "main")
   const principal: Principal = { id: options.principal ?? "local", scopes: options.scopes ?? SCOPES }
-  const init: LineInit = { tenant: "local", repo, line, issuers: [ISSUER] }
+  // A new line records its signing key by id, so the reducer verifies every proof before the safe head moves.
+  const signer = await Effect.runPromise(
+    Effect.mapError(signingKeyOf({ stateDir, issuer: LOCAL_ISSUER }), (reason) => new Error(reason))
+  )
+  const init: LineInit = {
+    tenant: "local",
+    repo,
+    line,
+    issuers: [ISSUER],
+    signing: { required: true, keys: [{ issuer: signer.issuer, keyId: signer.keyId }] }
+  }
   const lineage = lineageOf(init.tenant, repo, line)
   const l1 = await Effect.runPromise(openState(Path.join(stateDir, "l1")))
   const l2: LocalStore = openLocalStore(stateDir, repo, line, clock)

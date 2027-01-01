@@ -12,12 +12,16 @@
  * graph planned over that tree. A commit whose re-planned graph is not the one
  * it was derived with is never run under another.
  *
+ * Every cold run (a fresh measurement, every probe) gets tool caches of its
+ * own from `runSynthesized`, and a measurement's proof is fresh only when its
+ * evidence shows it read no cache. With a signing key, every proof is signed.
+ *
  * @since 1.0.0
  */
 
 import * as Effect from "effect/Effect"
 import type * as Scope from "effect/Scope"
-import type { CacheLookupRecord, Graph, Inspection, Obligation, State } from "../chain/index.ts"
+import type { CacheLookupRecord, Graph, Inspection, Obligation, SigningKey, State } from "../chain/index.ts"
 import {
   answer,
   failureFingerprint,
@@ -49,6 +53,8 @@ import { inspectionOf, readTree } from "./Observation.ts"
 export interface BuildRunnerOptions {
   readonly engine: BuildEngine
   readonly issuer: string
+  /** The issuer's proof signing key; every measurement's proof is signed with it when present. */
+  readonly signer?: SigningKey | undefined
   /** The host's platform (`<os>-<arch>`, such as `darwin-arm64`) every checkout is inspected on. */
   readonly platform: string
   readonly hostStateDir: string
@@ -179,7 +185,8 @@ export const makeBuildRunner = (options: BuildRunnerOptions): RunnerShape => {
         issuedSeq: state.seq,
         fresh: demand.fresh,
         observed,
-        proofs: state.proofs.filter((proof) => !state.revoked.includes(proof.id))
+        proofs: state.proofs.filter((proof) => !state.revoked.includes(proof.id)),
+        signer: options.signer
       })
       return answer(key, demand.subject, options.issuer, proof)
     }).pipe(Effect.scoped)

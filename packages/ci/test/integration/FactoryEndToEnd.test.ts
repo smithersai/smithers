@@ -472,7 +472,8 @@ describe("P33 the factory MCP server over stdio", () => {
 })
 
 describe("the eval runner", () => {
-  it("passes the boundary slug and refuses an unknown or unimplemented slug with exit 2", () => {
+  // Every slug now names its test (test/integration/ChainEval.test.ts covers an entry with none).
+  it("passes the boundary slug and refuses an unknown slug or an absent manifest with exit 2", () => {
     const out = temp("chain-eval")
     const run = (...args: Array<string>) =>
       spawnSync(process.execPath, [evalRunner, ...args, "--out", out], {
@@ -487,7 +488,6 @@ describe("the eval runner", () => {
       expect(receipt).toMatchObject({ v: 1, seed: 6301, slug: "boundary", exit: 0 })
       expect(receipt.results[0].passed).toBeGreaterThan(0)
       expect(run("no-such-slug", "--seed", "6301").status).toBe(2)
-      expect(run("queue", "--seed", "6301").status).toBe(2)
       expect(run("rrg-1000", "--manifest", Path.join(out, "absent.json")).status).toBe(2)
     } finally {
       Fs.rmSync(out, { recursive: true, force: true })

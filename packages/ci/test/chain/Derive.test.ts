@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import {
   answer,
+  appendSpine,
   armAssumptions,
   type Assumption,
   closure,
@@ -11,6 +12,7 @@ import {
   derive,
   effectiveDeps,
   EnrichmentInput,
+  frameDigest,
   isStrict,
   makeGraph,
   mergeEnrichment,
@@ -18,6 +20,7 @@ import {
   reduce,
   resume,
   scopeDigestOf,
+  spineDigest,
   State,
   stateDigest,
   type Unit,
@@ -177,6 +180,40 @@ describe("P04 resume admits only the exact reply", () => {
 
   it("ignores undecodable events", () => {
     expect(reduce(state, { tag: "Nope" }).facts).toEqual(["invalid_event"])
+  })
+})
+
+describe("P41 a frame's digest does not grow with the line", () => {
+  const world = simpleWorld()
+  const grown = foldAll(line(), history(12), world)
+  const copy = roundTrip(grown)
+
+  it("folds the spine's rolling digest, equal for a decoded copy and for one entry appended at a time", () => {
+    expect(copy).not.toBe(grown)
+    expect(copy.spine).not.toBe(grown.spine)
+    expect(spineDigest(copy.spine)).toBe(spineDigest(grown.spine))
+    expect(frameDigest(copy)).toBe(frameDigest(grown))
+    expect(stateDigest(copy)).toBe(stateDigest(grown))
+    const rebuilt = copy.spine.reduce(appendSpine, [] as State["spine"])
+    expect(rebuilt).toEqual(copy.spine)
+    expect(spineDigest(rebuilt)).toBe(spineDigest(grown.spine))
+    expect(spineDigest([])).not.toBe(spineDigest(grown.spine))
+  })
+
+  it("changes when any spine entry or any other field changes", () => {
+    const [first, ...rest] = copy.spine
+    const edited = { ...copy, spine: [{ ...first!, decision: d("other") }, ...rest] }
+    expect(spineDigest(edited.spine)).not.toBe(spineDigest(copy.spine))
+    expect(frameDigest(edited)).not.toBe(frameDigest(copy))
+    expect(frameDigest({ ...copy, seq: copy.seq + 1 })).not.toBe(frameDigest(copy))
+    expect(spineDigest([...copy.spine].reverse())).not.toBe(spineDigest(copy.spine))
+    // A frame cut from the edited state never resumes against the original.
+    const commit = commitAt(12)
+    const need = derive(edited, commit)
+    if (need.tag !== "need") throw new Error("expected need")
+    expect(need.resume.before).toBe(frameDigest(edited))
+    expect(resume(copy, need.resume, answer(need.key, commit.tree, HOST, inspectionOf(world, commit))))
+      .toMatchObject({ reason: "stale_frame", unchanged: stateDigest(copy) })
   })
 })
 

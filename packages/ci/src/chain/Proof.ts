@@ -9,9 +9,9 @@
  * @since 1.0.0
  */
 
-import { canonicalDigest, compareText } from "./Math.ts"
+import { canonicalDigest, compareText, constantTimeEqual, hmacSha256Hex } from "./Math.ts"
 import type { Obligation } from "./ModelCore.ts"
-import type { Proof, Result, Subject } from "./ModelProof.ts"
+import type { Proof, ProofSigning, Result, SigningKey, Subject } from "./ModelProof.ts"
 import type { Issuer, PlannedUnit, ProofRecord } from "./ModelState.ts"
 import { plannedUnitIds, requiredOf } from "./Obligations.ts"
 
@@ -62,7 +62,8 @@ export interface Denial {
 /**
  * The authority a proof is checked against. `admissible` holds the unrevoked proofs of the line: a reused row must
  * name one of them as its source, and that source must have proved the same unit on the same inputs under the same
- * key and outputs.
+ * key and outputs. `signing`, when the line has a signing policy, holds the issuer keys a proof's signature is checked
+ * against.
  *
  * @category proof
  * @since 1.0.0
@@ -76,6 +77,7 @@ export interface Current {
   readonly revoked: ReadonlyArray<string>
   readonly taint: ReadonlyArray<string>
   readonly admissible: ReadonlyArray<ProofRecord>
+  readonly signing?: ProofSigning | undefined
 }
 
 /**
@@ -140,15 +142,52 @@ export const basisOf = (subject: Subject): string =>
   ])
 
 /**
- * The content id of a proof: the canonical digest of everything but `id`.
+ * The content id of a proof: the canonical digest of everything but `id` and `signature`. The signing key's id is
+ * content, so a signature cannot be moved to another key.
  *
  * @category proof
  * @since 1.0.0
  * @throws {never}
  */
 export const proofId = (proof: Omit<Proof, "id"> & { readonly id?: string }): string => {
-  const { id: _id, ...body } = proof
+  const { id: _id, signature: _signature, ...body } = proof
   return canonicalDigest(body)
+}
+
+/**
+ * Sign a proof with `key`: name the key, re-address the proof and attach the `hmacSha256Hex` of its content id.
+ *
+ * @category signing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const sign = (proof: Omit<Proof, "id" | "signature" | "issuerKeyId">, key: SigningKey): Proof => {
+  const body = { ...proof, issuerKeyId: key.keyId }
+  const id = proofId(body)
+  return { ...body, id, signature: hmacSha256Hex(key.secret, id) }
+}
+
+/**
+ * Why `p`'s signature does not authenticate its issuer under `signing`, or `null`. Without a policy nothing is
+ * checked. Under one, a proof that carries no signature passes only when signing is not required; a signature must
+ * come from a key of the proof's own issuer and be the HMAC of the proof's content id recomputed from its content,
+ * so a forgery that edits and re-seals a signed proof is refused.
+ *
+ * @category signing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const verify = (
+  p: Proof,
+  signing: ProofSigning | undefined
+): "missing_signature" | "unknown_key" | "invalid_signature" | null => {
+  if (signing === undefined) return null
+  if (p.signature === undefined || p.issuerKeyId === undefined) {
+    return signing.required || p.signature !== undefined || p.issuerKeyId !== undefined ? "missing_signature" : null
+  }
+  const key = signing.keys.find((candidate) => candidate.issuer === p.issuer && candidate.keyId === p.issuerKeyId)
+  if (key === undefined) return "unknown_key"
+  return constantTimeEqual(p.signature, hmacSha256Hex(key.secret, proofId(p))) ? null : "invalid_signature"
 }
 
 /**
@@ -193,6 +232,8 @@ export const denials = (p: Proof, current: Current): ReadonlyArray<Denial> => {
   if (!current.issuers.some((issuer) => issuer.id === p.issuer && issuer.capabilities.includes("proof"))) {
     deny("issuer_authenticated", p.issuer)
   }
+  const unsigned = verify(p, current.signing)
+  if (unsigned !== null) deny("issuer_authenticated", unsigned)
   for (const field of SUBJECT_FIELDS) {
     if (canonicalDigest(p.subject[field]) !== canonicalDigest(current.subject[field])) deny("subject_matches", field)
   }

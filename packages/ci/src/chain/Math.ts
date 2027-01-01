@@ -1,7 +1,7 @@
 /**
  * Pure deterministic math for Layer 1: ordinal text comparison, canonical JSON,
- * SHA-256 content digests, the Wilson lower bound, risk density, logistic
- * helpers and the population stability index.
+ * SHA-256 content digests, HMAC-SHA256 proof signatures, the Wilson lower
+ * bound, risk density, logistic helpers and the population stability index.
  *
  * Every function here is total, clock-free and host-free, so `chain/` never
  * reaches `predictive/Rules.ts`, a host crypto module or a `TextEncoder` global. The
@@ -216,6 +216,62 @@ export const sha256Bytes = (message: Uint8Array): string => {
   let hex = ""
   for (let i = 0; i < 8; i++) hex += hash[i]!.toString(16).padStart(8, "0")
   return hex
+}
+
+/**
+ * SHA-256 of `message` (text as its UTF-8 bytes) as 64 lowercase hexadecimal characters.
+ *
+ * @category hashing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const sha256Hex = (message: string | Uint8Array): string =>
+  sha256Bytes(typeof message === "string" ? utf8(message) : message)
+
+const hexToBytes = (hex: string): Uint8Array => {
+  const bytes = new Uint8Array(hex.length / 2)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+  return bytes
+}
+
+const joined = (left: Uint8Array, right: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(left.length + right.length)
+  out.set(left)
+  out.set(right, left.length)
+  return out
+}
+
+/**
+ * HMAC-SHA256 (RFC 2104) of `message` under `key`, each text as its UTF-8 bytes, as 64 lowercase hexadecimal
+ * characters.
+ *
+ * @category hashing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const hmacSha256Hex = (key: string | Uint8Array, message: string | Uint8Array): string => {
+  const raw = typeof key === "string" ? utf8(key) : key
+  const block = new Uint8Array(64)
+  block.set(raw.length > 64 ? hexToBytes(sha256Hex(raw)) : raw)
+  const pad = (byte: number): Uint8Array => block.map((value) => value ^ byte)
+  const inner = hexToBytes(sha256Hex(joined(pad(0x36), typeof message === "string" ? utf8(message) : message)))
+  return sha256Hex(joined(pad(0x5c), inner))
+}
+
+/**
+ * Whether two texts are equal, comparing every code unit whatever the first difference, so the time a signature
+ * check takes does not say how much of a forgery was right.
+ *
+ * @category hashing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const constantTimeEqual = (left: string, right: string): boolean => {
+  let difference = left.length ^ right.length
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    difference |= (left.charCodeAt(i) | 0) ^ (right.charCodeAt(i) | 0)
+  }
+  return difference === 0
 }
 
 /**

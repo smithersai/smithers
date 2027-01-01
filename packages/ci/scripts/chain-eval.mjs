@@ -3,18 +3,25 @@
 // campaign, with a structured JSON receipt per run.
 //
 //   node packages/ci/scripts/chain-eval.mjs list
-//   node packages/ci/scripts/chain-eval.mjs <slug> --seed 6301 [--out DIR]
-//   node packages/ci/scripts/chain-eval.mjs all --seed 6301 [--out DIR]
-//   node packages/ci/scripts/chain-eval.mjs rrg-1000 --manifest PATH [--seed N] [--out DIR]
+//   node packages/ci/scripts/chain-eval.mjs <slug> --seed 6301 [--out DIR] [--profile release]
+//   node packages/ci/scripts/chain-eval.mjs all --seed 6301 [--out DIR] [--profile release]
+//   node packages/ci/scripts/chain-eval.mjs rrg-1000 --manifest PATH [--seed N] [--out DIR] [--profile release]
 //
 // Exit codes: 0 every assertion and negative control passed; 1 an assertion failed; 2 missing evidence, fixture,
 // tool or test, an unknown slug, or an empty collection (no green by absence). A skipped case counts as missing
 // evidence, never as a pass. When an assertion fails and evidence is missing, the receipt records both and the exit
 // code is 1.
 //
+// `--profile release` refuses simulated evidence (PRD §0.1: simulated fixtures verify mechanics only and never
+// authorize production claims). A case whose name carries `[simulated]`, or a campaign receipt marked
+// `simulated: true`, is missing evidence under it; `rrg-1000` also needs a real sandbox attestation, one that states
+// `simulated: false` and names the digest of the pin receipts it attests. Without the profile both are scored as
+// mechanics.
+//
 // A slug passes only when its vitest run exits 0, reports `success`, and every file of the slug passed: a file that
 // failed to import fails the slug even when the cases of its other files passed. Each run writes its report to a
-// fresh temporary file that is removed afterwards, so no earlier run's report can stand in for it.
+// fresh temporary file that is removed afterwards, so no earlier run's report can stand in for it. A `node:` slug
+// passes only when `node --test` exits 0 and its TAP plan, summary and parsed cases agree on a non-zero count.
 //
 // `rrg-1000` scores RRG-00 (PRD §1) only over complete evidence: the manifest, every pin's terminal receipt, the
 // sandbox attestation, the hack audit, the paired-performance and incident-recovery receipts and both review receipts
@@ -31,16 +38,19 @@ import { fileURLToPath } from "node:url"
 const packageDir = fileURLToPath(new URL("..", import.meta.url))
 const repoRoot = resolve(packageDir, "../..")
 
-/** Every slug of PRD §3, the test that implements it and the case names that select it. `files: []` has none yet. */
+/**
+ * Every slug of PRD §3, the test that implements it and the case names that select it. A `node:` file runs whole
+ * under `node --test` and has no pattern.
+ */
 export const SLUGS = [
   ["attach", "P01", ["test/integration/FactoryEndToEnd.test.ts"], "P01"],
   ["untouched", "P02", ["test/integration/FactoryEndToEnd.test.ts", "test/adapters/StateAndBuild.test.ts"], "P02"],
-  ["coverage", "P03", [], null],
+  ["coverage", "P03", ["test/stage7/Coverage.test.ts"], "P03"],
   ["history", "P04", ["test/chain/Derive.test.ts"], "P04"],
   ["enrichment", "P05", ["test/chain/Derive.test.ts"], "P05"],
   ["restart", "P06", ["test/adapters/StateAndBuild.test.ts"], "P06"],
   ["boundary", "P07", ["test/chain/Boundary.test.ts", "test/factory/BoundaryDeletion.test.ts"], "P07"],
-  ["split", "P08", [], null],
+  ["split", "P08", ["test/stage7/Split.test.ts"], "P08"],
   ["belt", "P09", ["test/execution/Flows.test.ts"], "P09"],
   ["recorder", "P10", ["test/adapters/Adapters.test.ts"], "P10"],
   ["dynamic-key", "P11", ["test/adapters/VmGuard.test.ts"], "P11"],
@@ -58,13 +68,13 @@ export const SLUGS = [
   ["nonmonotone", "P18", ["test/chain/Reconcile.test.ts"], "P18"],
   ["fence", "P19", ["test/chain/Reconcile.test.ts", "test/adapters/RefAuthority.test.ts"], "P19"],
   ["offline", "P20", ["test/execution/Flows.test.ts"], "P20"],
-  ["queue", "P21", [], null],
+  ["queue", "P21", ["test/stage7/Queue.test.ts"], "P21"],
   ["cold", "P22", ["test/factory/AuditAndSettlement.test.ts"], "P22"],
   ["settle", "P23", ["test/factory/AuditAndSettlement.test.ts"], "P23"],
   ["revocation", "P24", ["test/factory/AuditAndSettlement.test.ts"], "P24"],
-  ["flaky", "P25", [], null],
-  ["trust", "P26", [], null],
-  ["isolation", "P27", [], null],
+  ["flaky", "P25", ["test/stage7/Flaky.test.ts"], "P25"],
+  ["trust", "P26", ["test/stage7/Trust.test.ts"], "P26"],
+  ["isolation", "P27", ["test/stage7/Isolation.test.ts"], "P27"],
   ["ultra", "P28", ["test/factory/Schedule.test.ts"], "P28"],
   ["pressure", "P29", ["test/factory/Schedule.test.ts"], "P29"],
   ["budget", "P30", ["test/factory/Budget.test.ts"], "P30"],
@@ -77,19 +87,27 @@ export const SLUGS = [
     "P33"
   ],
   ["delivery", "P34", ["test/api/WireContract.test.ts", "test/api/Surfaces.test.ts"], "P34"],
-  ["access", "P35", [], null],
+  ["access", "P35", ["test/stage7/Access.test.ts"], "P35"],
   ["public", "P36", ["node:apps/ci-site/content.eval.mjs"], null],
-  ["privacy", "P37", [], null],
-  ["upgrade", "P38", [], null],
-  ["release", "P39", [], null],
-  ["invariants", "P40", [], null],
-  ["latency", "P41", [], null]
+  ["privacy", "P37", ["test/stage7/Privacy.test.ts"], "P37"],
+  ["upgrade", "P38", ["test/stage7/Upgrade.test.ts"], "P38"],
+  ["release", "P39", ["test/stage7/Release.test.ts"], "P39"],
+  ["invariants", "P40", ["test/stage7/Invariants.test.ts"], "P40"],
+  ["latency", "P41", ["test/stage7/Latency.test.ts"], "P41"]
 ].map(([slug, id, files, pattern]) => ({ slug, id, files, pattern }))
 
 /** The campaign slug, which reads a manifest of the stratified corpus instead of a test. */
 export const CAMPAIGN = "rrg-1000"
 
-const usage = "usage: chain-eval.mjs list | <slug> --seed N [--out DIR] | all --seed N | rrg-1000 --manifest PATH"
+/** The profiles `--profile` accepts; any other value is refused, never ignored. */
+export const PROFILES = ["release"]
+
+/** The token a case name carries when its evidence is simulated: mechanics only, never a release claim. */
+export const SIMULATED = "[simulated]"
+
+const usage =
+  "usage: chain-eval.mjs list | <slug> --seed N [--out DIR] [--profile release] | all --seed N [--profile release]" +
+  " | rrg-1000 --manifest PATH [--profile release]"
 
 /** The flags each mode reads; any other flag is refused, never ignored. */
 const flagsOf = (target) =>
@@ -112,6 +130,9 @@ export const parseArgs = (argv) => {
     i++
   }
   if (flags.seed !== undefined && !/^\d+$/.test(flags.seed)) return { error: "--seed must be a whole number" }
+  if (flags.profile !== undefined && !PROFILES.includes(flags.profile)) {
+    return { error: `unknown profile ${flags.profile}: expected ${PROFILES.join(" or ")}` }
+  }
   return { target, seed: Number(flags.seed ?? 6301), out: flags.out, manifest: flags.manifest, profile: flags.profile }
 }
 
@@ -195,23 +216,59 @@ export const runVitest = (
   }
 }
 
+/**
+ * The cases of a `node --test` TAP stream and why it is not a pass: a non-zero exit, a missing or disagreeing plan
+ * and summary, or a count of parsed cases that is not the count the runner reported. Zero tests is an empty
+ * collection, never a pass.
+ */
+export const tapVerdict = (status, tap, file) => {
+  const cases = [...tap.matchAll(/^(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$/gm)].map((match) => ({
+    file,
+    name: match[2],
+    status: match[3] !== undefined ? "skipped" : match[1] === "ok" ? "passed" : "failed"
+  }))
+  const failures = []
+  const missing = []
+  if (status !== 0) failures.push(`node --test exited ${status}`)
+  const count = (name) => {
+    const found = tap.match(new RegExp(`^# ${name} (\\d+)$`, "m"))
+    return found === null ? undefined : Number(found[1])
+  }
+  const plan = tap.match(/^1\.\.(\d+)$/m)
+  const tests = count("tests")
+  const pass = count("pass")
+  if (plan === null || tests === undefined || pass === undefined) {
+    missing.push("node --test reported no plan or summary")
+  } else {
+    if (Number(plan[1]) !== tests) failures.push(`TAP plan 1..${plan[1]} disagrees with # tests ${tests}`)
+    if (tests !== cases.length) failures.push(`node --test counted ${tests} tests but ${cases.length} were reported`)
+    const passed = cases.filter((c) => c.status === "passed").length
+    if (pass !== passed) failures.push(`node --test counted ${pass} passing but ${passed} were reported`)
+    if (tests === 0) missing.push("node --test ran 0 tests (empty collection)")
+  }
+  return { cases, failures, missing }
+}
+
 const runNodeTest = (entry, seed, out) => {
   const file = join(repoRoot, entry.files[0].slice("node:".length))
   if (!existsSync(file)) return { ran: false, missing: [`missing test file ${file}`] }
   const started = Date.now()
+  // A runner started inside another `node --test` inherits NODE_TEST_CONTEXT, which turns the child's TAP into the
+  // parent's binary protocol: the child must report to this runner, not to whatever runs it.
+  const { NODE_TEST_CONTEXT: _parent, ...env } = process.env
   const ran = spawnSync(process.execPath, ["--test", "--test-reporter=tap", file], {
     cwd: repoRoot,
     encoding: "utf8",
-    env: { ...process.env, CHAIN_EVAL_SEED: String(seed), TZ: "UTC" },
+    env: { ...env, CHAIN_EVAL_SEED: String(seed), TZ: "UTC" },
     maxBuffer: 64 * 1024 * 1024
   })
   writeFileSync(join(out, `${entry.slug}-${seed}.tap`), ran.stdout)
-  const cases = [...ran.stdout.matchAll(/^(not ok|ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$/gm)].map((match) => ({
-    file: entry.files[0],
-    name: match[2],
-    status: match[3] !== undefined ? "skipped" : match[1] === "ok" ? "passed" : "failed"
-  }))
-  return { ran: true, elapsedMs: Date.now() - started, cases, command: `node --test ${file}` }
+  return {
+    ran: true,
+    elapsedMs: Date.now() - started,
+    ...tapVerdict(ran.status, ran.stdout ?? "", entry.files[0]),
+    command: `node --test ${file}`
+  }
 }
 
 /** The verdict of one slug's cases: failed assertions, run-level failures and missing evidence, all kept. */
@@ -223,13 +280,26 @@ export const verdictOf = (cases, missing, failures = []) => {
   return { passed: cases.filter((c) => c.status === "passed").length, failed, missing: gaps, exit: failed.length > 0 ? 1 : gaps.length > 0 ? 2 : 0 }
 }
 
-const runSlug = (entry, seed, out) => {
+/** Under `--profile release`, each simulated case is missing evidence: it verified mechanics, not the release. */
+export const releaseGaps = (cases, profile) =>
+  profile === "release"
+    ? cases.filter((c) => c.name.includes(SIMULATED)).map((c) => `simulated case cannot authorize --profile release: ${c.name}`)
+    : []
+
+/**
+ * Run one slug and judge it. `options.at` points a vitest slug at a fixture suite; an entry with no file is missing
+ * evidence, never a pass.
+ */
+export const runSlug = (entry, seed, out, options = {}) => {
   if (entry.files.length === 0) {
     return { ...verdictOf([], [`no test implements ${entry.id} (${entry.slug}) yet`]), cases: [] }
   }
-  const result = entry.files[0].startsWith("node:") ? runNodeTest(entry, seed, out) : runVitest(entry, seed)
+  const result = entry.files[0].startsWith("node:")
+    ? runNodeTest(entry, seed, out)
+    : runVitest(entry, seed, options.at)
   const cases = result.ran ? result.cases : []
-  const verdict = verdictOf(cases, result.missing ?? [], result.ran ? result.failures ?? [] : [])
+  const missing = [...(result.missing ?? []), ...releaseGaps(cases, options.profile)]
+  const verdict = verdictOf(cases, missing, result.ran ? result.failures ?? [] : [])
   return { ...verdict, cases, elapsedMs: result.elapsedMs, command: result.command }
 }
 
@@ -274,7 +344,10 @@ const reject = (at, message) => {
   throw new Undecodable(`${at}: ${message}`)
 }
 
-/** Strict decoders: an unknown field, a missing field or a wrong type rejects the whole document. */
+/** A record field that may be absent; present, it decodes strictly like any other. */
+const optional = (decode) => Object.assign((v, at) => decode(v, at), { optional: true })
+
+/** Strict decoders: an unknown field, a missing required field or a wrong type rejects the whole document. */
 const D = {
   literal: (...values) => (v, at) =>
     values.includes(v) ? v : reject(at, `expected ${values.map((x) => JSON.stringify(x)).join(" or ")}`),
@@ -294,7 +367,10 @@ const D = {
     for (const key of Object.keys(v)) if (!Object.hasOwn(shape, key)) reject(at, `unknown field ${key}`)
     const out = {}
     for (const [key, decode] of Object.entries(shape)) {
-      if (!Object.hasOwn(v, key)) reject(at, `missing field ${key}`)
+      if (!Object.hasOwn(v, key)) {
+        if (decode.optional === true) continue
+        reject(at, `missing field ${key}`)
+      }
       out[key] = decode(v[key], `${at}.${key}`)
     }
     return out
@@ -339,7 +415,8 @@ const PinReceipt = D.record({
   internalError: D.boolean,
   falseGreens: D.count,
   checkoutWrites: D.count,
-  sandbox: D.record({ provider: D.text, container: D.text })
+  sandbox: D.record({ provider: D.text, container: D.text }),
+  simulated: optional(D.boolean)
 })
 const SandboxReceipt = D.record({
   v: D.literal(1),
@@ -349,10 +426,21 @@ const SandboxReceipt = D.record({
   count: D.count,
   hostSecrets: D.count,
   sharedCaches: D.count,
-  cloneInsideContainer: D.boolean
+  cloneInsideContainer: D.boolean,
+  /** The digest of the pin receipts the sandbox attests ({@link evidenceDigest}); `--profile release` requires it. */
+  evidence: optional(sha256Hex),
+  /** `--profile release` requires an attestation that states `false`. */
+  simulated: optional(D.boolean)
 })
 const bound = (kind, fields) =>
-  D.record({ v: D.literal(1), kind: D.literal(kind), candidate: D.text, pins: sha256Hex, ...fields })
+  D.record({
+    v: D.literal(1),
+    kind: D.literal(kind),
+    candidate: D.text,
+    pins: sha256Hex,
+    ...fields,
+    simulated: optional(D.boolean)
+  })
 const Audit = bound("hack-audit", { perRepoHacks: D.count })
 const Interval = D.record({ lower95: D.positive, upper95: D.positive, repositories: D.count })
 const Performance = bound("paired-performance", {
@@ -410,6 +498,30 @@ const readJson = (file, label) => {
 /** The digest every receipt names to bind it to this manifest's pins, in manifest order. */
 export const pinsDigest = (pins) =>
   sha256(JSON.stringify(pins.map((pin) => [pin.index, pin.repo, pin.sha, pin.stratum, pin.sealed])))
+
+/** The digest of the pin receipts' bytes, in manifest order, that a real sandbox attestation names. */
+export const evidenceDigest = (pins, dir) =>
+  sha256(pins.map((pin) => `${pin.index} ${sha256(readFileSync(join(dir, `${pin.index}.json`)))}`).join("\n"))
+
+/**
+ * What `--profile release` refuses in complete campaign evidence: any receipt marked simulated, and a sandbox
+ * attestation that does not state it is real and name the pin receipts it attests.
+ */
+const releaseGapsOf = (receipts, sandbox, documents) => {
+  const gaps = []
+  const simulatedPins = receipts.filter((r) => r.simulated === true).length
+  if (simulatedPins > 0) gaps.push(`${simulatedPins} simulated pin receipt(s) cannot authorize --profile release`)
+  for (const [label, body] of documents) {
+    if (body.simulated === true) gaps.push(`simulated ${label} cannot authorize --profile release`)
+  }
+  if (sandbox.simulated !== false) {
+    gaps.push("--profile release needs a real sandbox attestation: it does not state simulated: false")
+  }
+  if (sandbox.evidence === undefined) {
+    gaps.push("--profile release needs a real sandbox attestation: it names no evidence digest")
+  }
+  return gaps
+}
 
 const permille = (part, whole) => (whole === 0 ? "n/a" : `${((part * 100) / whole).toFixed(1)}%`)
 
@@ -599,7 +711,7 @@ const floorsOf = (manifest, receipts, sandbox, audit, performance, recovery, rev
  * Score RRG-00 from a campaign manifest and its evidence. Exit 2 when any evidence is missing or undecodable (no
  * floor is scored over a partial campaign), 1 when complete evidence violates a floor, 0 only when every floor holds.
  */
-export const campaign = (manifestPath) => {
+export const campaign = (manifestPath, options = {}) => {
   const incomplete = (missing) => ({ exit: 2, missing, failed: [], passed: 0, floors: [] })
   if (manifestPath === undefined) return incomplete(["--manifest PATH is required"])
   const path = resolve(manifestPath)
@@ -650,6 +762,20 @@ export const campaign = (manifestPath) => {
   const review = (file, i) => loadBound(within(file), Review, `review ${i + 1}`, binding, missing)
   const reviews = manifest.reviews.map(review)
   if (missing.length > 0) return incomplete(missing)
+  if (sandbox.evidence !== undefined && sandbox.evidence !== evidenceDigest(manifest.pins, within(manifest.evidence))) {
+    return incomplete(["sandbox attestation names other evidence than these pin receipts"])
+  }
+  if (options.profile === "release") {
+    const documents = [
+      ["sandbox attestation", sandbox],
+      ["hack audit", audit],
+      ["paired performance", performance],
+      ["incident recovery", recovery],
+      ...reviews.map((body, i) => [`review ${i + 1}`, body])
+    ]
+    const gaps = releaseGapsOf(receipts, sandbox, documents)
+    if (gaps.length > 0) return incomplete(gaps)
+  }
   const floors = floorsOf(manifest, receipts, sandbox, audit, performance, recovery, reviews)
   const failed = floors.filter((f) => f.held !== true).map((f) => `${f.floor}: ${f.value} (floor ${f.required})`)
   // No floor passes by absence: every mandatory floor must have been scored, exactly once.
@@ -685,6 +811,8 @@ const main = (argv) => {
       process.stdout.write(`${entry.slug.padEnd(20)} ${entry.id}  ${entry.files.length === 0 ? "missing" : entry.files.join(" ")}\n`)
     }
     process.stdout.write(`${CAMPAIGN.padEnd(20)} RRG-00  --manifest PATH\n`)
+    const unimplemented = SLUGS.filter((entry) => entry.files.length === 0).length
+    process.stdout.write(`${SLUGS.length} slugs · ${unimplemented} unimplemented\n`)
     return 0
   }
   const out = resolve(args.out ?? join(tmpdir(), "smithers-ci-chain-eval"))
@@ -705,7 +833,7 @@ const main = (argv) => {
     process.stdout.write(`receipt ${file}\n`)
   }
   if (args.target === CAMPAIGN) {
-    const result = campaign(args.manifest)
+    const result = campaign(args.manifest, { profile: args.profile })
     const counts = `${result.passed} passed · ${result.failed.length} failed · ${result.missing.length} missing`
     process.stdout.write(`${CAMPAIGN.padEnd(20)} RRG-00  exit ${result.exit} · ${counts}\n`)
     write(CAMPAIGN, { slug: CAMPAIGN, id: "RRG-00", ...result })
@@ -720,7 +848,7 @@ const main = (argv) => {
     return 2
   }
   const results = chosen.map((entry) => {
-    const result = runSlug(entry, args.seed, out)
+    const result = runSlug(entry, args.seed, out, { profile: args.profile })
     process.stdout.write(
       `${entry.slug.padEnd(20)} ${entry.id}  exit ${result.exit} · ${result.passed} passed · ${result.failed.length} failed · ${result.missing.length} missing\n`
     )

@@ -2106,6 +2106,7 @@ const executeWith = (
         if (failure !== undefined) shellFailures.set(node.label, failure)
         // Exec.run fails only with ExecError; render whatever the cause carries.
         const value: unknown = Cause.squash(exit.cause)
+        tap?.exited(node.label, ExecutionTap.exitCodeOf(value))
         if (
           typeof value === "object" && value !== null &&
           (value as { readonly _tag?: unknown })._tag === "smithers-build/ExecError"
@@ -2890,6 +2891,11 @@ const executeWith = (
         // Measure only the discarded body. The fallback and a remembered
         // failure must never contribute to this run's failed attempt time.
         const failedMs = performance.now() - attemptStarted
+        tap?.discarded(node.label, {
+          status: "failed",
+          exitCode: ExecutionTap.exitCodeOf(Cause.squash(attempt.cause)),
+          durationMs: failedMs
+        })
         const exit = yield* runDeclared(node, run, live)
         if (Exit.isSuccess(exit)) {
           parts.spend(node.label, "failedConfinement", failedMs)
@@ -3351,6 +3357,7 @@ const executeWith = (
      */
     const outcomeOfTargetFailure = (label: string, cause: Cause.Cause<unknown>): Outcome => {
       const value: unknown = Cause.squash(cause)
+      tap?.exited(label, ExecutionTap.exitCodeOf(value))
       const review = reviewFailureText(value)
       if (review !== undefined) return fail(review)
       if (!engineCliMissing(value)) return fail(Executor.describeFailure(value))

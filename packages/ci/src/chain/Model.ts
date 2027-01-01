@@ -6,6 +6,7 @@
 
 import { initialClassifier } from "./Classifier.ts"
 import { canonicalDigest } from "./Math.ts"
+import type { LineSigning } from "./ModelProof.ts"
 import type { Issuer, State } from "./ModelState.ts"
 import { lineageOf } from "./ModelState.ts"
 
@@ -16,7 +17,8 @@ export * from "./ModelProof.ts"
 export * from "./ModelState.ts"
 
 /**
- * What a new line needs: its identity, trusted issuers, and the trust partition, rules and toolset digests.
+ * What a new line needs: its identity, trusted issuers, and the trust partition, rules and toolset digests. With
+ * `signing`, the line promotes only proofs whose signatures its keyring verifies, its first proof included.
  *
  * @category state
  * @since 1.0.0
@@ -29,6 +31,7 @@ export interface LineInit {
   readonly trust?: string
   readonly rules?: string
   readonly toolset?: string
+  readonly signing?: LineSigning
 }
 
 /**
@@ -88,6 +91,7 @@ export const initialState = (init: LineInit): State => {
     incident: null,
     closed: [],
     held: [],
-    replaced: []
+    replaced: [],
+    ...(init.signing === undefined ? {} : { signing: init.signing })
   }
 }

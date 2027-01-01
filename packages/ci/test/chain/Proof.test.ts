@@ -1,20 +1,29 @@
 import { describe, expect, it } from "vitest"
 import {
   complete,
+  constantTimeEqual,
   coverageOf,
   type Current,
   currentFor,
   denials,
   EMPTY_OUTPUTS,
+  hmacSha256Hex,
   isStrict,
   promote,
   type Proof,
   Proof as ProofSchema,
   PROOF_CONDITIONS,
+  proofId,
+  type ProofSigning,
   recordOf,
   type Result,
   revokeTransitive,
-  type State
+  sha256Hex,
+  sign,
+  type SigningKey,
+  type State,
+  State as StateSchema,
+  verify
 } from "../../src/chain/index.ts"
 import {
   commitAt,
@@ -335,5 +344,182 @@ describe("P16 promotion through the reducer", () => {
     expect(revokeTransitive([source], [], [good.rows[3]!.key])).toEqual([good.id])
     const red = recordOf(recover(rows((r) => r.map((x, i) => i === 0 ? { ...x, status: "failed" } : x))))
     expect(red.keys).not.toContain(good.rows[0]!.key)
+  })
+})
+
+describe("P16 signing primitives are pure RFC 4231 HMAC-SHA256", () => {
+  const bytes = (length: number, value: number) => new Uint8Array(length).fill(value)
+  it.each(
+    [
+      ["short key", bytes(20, 0x0b), "Hi There", "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"],
+      [
+        "text key",
+        "Jefe",
+        "what do ya want for nothing?",
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+      ],
+      [
+        "key longer than a block",
+        bytes(131, 0xaa),
+        "Test Using Larger Than Block-Size Key - Hash Key First",
+        "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+      ]
+    ] as const
+  )("matches the %s vector", (_name, key, message, expected) => {
+    expect(hmacSha256Hex(key, message)).toBe(expected)
+  })
+
+  it("hashes text and bytes alike and compares in full", () => {
+    expect(sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    expect(sha256Hex(new Uint8Array([0x61, 0x62, 0x63]))).toBe(sha256Hex("abc"))
+    expect(hmacSha256Hex("k", new Uint8Array([0x6d]))).toBe(hmacSha256Hex("k", "m"))
+    expect(constantTimeEqual("abc", "abc")).toBe(true)
+    expect(constantTimeEqual("abc", "abd")).toBe(false)
+    expect(constantTimeEqual("abc", "ab")).toBe(false)
+    expect(constantTimeEqual("", "")).toBe(true)
+  })
+})
+
+describe("P16 signed proofs: the issuer's key authenticates every proof", () => {
+  const key: SigningKey = { issuer: HOST, keyId: "line-key-1", secret: "a".repeat(64) }
+  const signing: ProofSigning = { required: true, keys: [key] }
+  const { id: _id, ...body } = good
+  const signed = sign(body, key)
+  const first = schedule(state)
+  const reasons = (proof: Proof, policy: ProofSigning | undefined = signing) =>
+    denials(proof, { ...current, signing: policy }).map((x) => `${x.condition}:${x.detail}`)
+
+  it("signs the content id with HMAC-SHA256 and binds the key id into it", () => {
+    expect(signed.issuerKeyId).toBe(key.keyId)
+    expect(signed.id).toBe(proofId(signed))
+    expect(signed.id).not.toBe(good.id)
+    expect(signed.signature).toBe(hmacSha256Hex(key.secret, signed.id))
+    expect(isStrict(ProofSchema, signed)).toBe(true)
+    expect(isStrict(ProofSchema, { ...signed, signature: "not-hex" })).toBe(false)
+  })
+
+  it("promotes a valid signed proof as the line's first proof", () => {
+    expect(verify(signed, signing)).toBeNull()
+    expect(reasons(signed)).toEqual([])
+    expect(complete(signed, { ...current, signing })).toBe(true)
+    const promoted = reduce(first.state, measureReply(first.state, signed))
+    expect(promoted.facts).toEqual(["promoted:c1"])
+    expect(promoted.state.safeHead).toMatchObject({ oid: "c1", proof: signed.id })
+  })
+
+  it("denies a re-sealed forgery that swaps keys or outputs under the original signature", () => {
+    const forge = (edit: (row: Result) => Result): Proof =>
+      recover(reseal({ ...signed, rows: signed.rows.map((row, i) => i === 0 ? edit(row) : row) }))
+    const swappedKey = forge((row) => ({ ...row, key: d(["forged-key", row.unit]) }))
+    const swappedOutputs = forge((row) => ({ ...row, outputs: d(["forged-outputs", row.unit]) }))
+    for (const forged of [swappedKey, swappedOutputs]) {
+      // The forgery is content-addressed and otherwise complete: only the signature gives it away.
+      expect(forged.id).toBe(proofId(forged))
+      expect(forged.signature).toBe(signed.signature)
+      expect(verify(forged, signing)).toBe("invalid_signature")
+      expect(reasons(forged)).toEqual(["issuer_authenticated:invalid_signature"])
+    }
+    // Re-signing with a guessed secret, or under a key the issuer does not hold, is refused as well.
+    expect(verify(sign(body, { ...key, secret: "b".repeat(64) }), signing)).toBe("invalid_signature")
+    expect(verify(sign(body, { ...key, keyId: "other-key" }), signing)).toBe("unknown_key")
+    expect(verify(reseal({ ...signed, issuer: "mallory" }), signing)).toBe("unknown_key")
+    // A swapped signature from another valid proof is refused too.
+    const other = sign({ ...body, issuedSeq: body.issuedSeq + 1 }, key)
+    expect(verify({ ...signed, signature: other.signature! }, signing)).toBe("invalid_signature")
+  })
+
+  it("fails closed on a proof with no signature when the issuer must sign", () => {
+    expect(verify(good, signing)).toBe("missing_signature")
+    expect(reasons(good)).toEqual(["issuer_authenticated:missing_signature"])
+    const { signature: _signature, ...stripped } = signed
+    expect(verify(stripped, signing)).toBe("missing_signature")
+    const { issuerKeyId: _keyId, ...keyless } = signed
+    // A half-signed proof never passes, even where signing is optional.
+    expect(verify(keyless, { ...signing, required: false })).toBe("missing_signature")
+    expect(verify(good, { ...signing, required: false })).toBeNull()
+    expect(verify(good, { required: true, keys: [] })).toBe("missing_signature")
+  })
+
+  it("keeps unsigned proofs valid on a line with no signing policy", () => {
+    expect(verify(good, undefined)).toBeNull()
+    expect(verify(signed, undefined)).toBeNull()
+    expect(denials(good, current)).toEqual([])
+    expect(proofId(good)).toBe(good.id)
+  })
+})
+
+describe("P16 the reducer verifies signatures before the safe head moves", () => {
+  const key: SigningKey = { issuer: HOST, keyId: "line-key-1", secret: "a".repeat(64) }
+  const signingLine = foldAll(
+    line("acme", { signing: { required: true, keys: [{ issuer: HOST, keyId: key.keyId }] } }),
+    [commitAt(0), commitAt(1)],
+    world
+  )
+  const first = schedule(signingLine)
+  const unsigned = proofFor(first.state, "c1")
+  const { id: _id, ...body } = unsigned
+  const signed = sign(body, key)
+  const refusedBy = (proof: Proof, keyring: ReadonlyArray<SigningKey> = [key]) => {
+    const step = reduce(first.state, measureReply(first.state, proof), keyring)
+    expect(first.state.safeHead).toBeNull()
+    expect(step.state.safeHead).toBeNull()
+    expect(step.state.anchors).toEqual([])
+    expect(step.state.proofs).toEqual([])
+    expect(step.state.incident).toBeNull()
+    return step.facts
+  }
+
+  it("records the policy by key id, never the secret, and keeps it through a strict round trip", () => {
+    expect(signingLine.signing).toEqual({ required: true, keys: [{ issuer: HOST, keyId: key.keyId }] })
+    expect(JSON.stringify(signingLine)).not.toContain(key.secret)
+    expect(isStrict(StateSchema, JSON.parse(JSON.stringify(signingLine)))).toBe(true)
+    expect(isStrict(StateSchema, { ...signingLine, signing: { required: true, keys: [{ issuer: HOST }] } })).toBe(false)
+    expect(line()).not.toHaveProperty("signing")
+  })
+
+  it("promotes the line's first proof only when its signature verifies under the keyring", () => {
+    const promoted = reduce(first.state, measureReply(first.state, signed), [key])
+    expect(promoted.facts).toEqual(["promoted:c1"])
+    expect(promoted.state.safeHead).toMatchObject({ oid: "c1", proof: signed.id })
+    expect(currentFor(first.state, "c1", [key])?.signing).toEqual({ required: true, keys: [key] })
+  })
+
+  it("refuses a forged first proof without moving the safe head", () => {
+    expect(refusedBy(unsigned)).toEqual(["denied:issuer_authenticated:missing_signature"])
+    const forged = recover({
+      ...signed,
+      rows: signed.rows.map((row, i) => i === 0 ? { ...row, key: d("forged") } : row)
+    })
+    expect(forged.signature).toBe(signed.signature)
+    expect(refusedBy(forged)).toEqual(["denied:issuer_authenticated:invalid_signature"])
+    expect(refusedBy(sign(body, { ...key, secret: "b".repeat(64) }))).toEqual([
+      "denied:issuer_authenticated:invalid_signature"
+    ])
+  })
+
+  it("refuses a red forgery without opening a repair, so a forged failure cannot blame a commit", () => {
+    const red = reseal({
+      ...signed,
+      rows: signed.rows.map((row, i) => i === 0 ? { ...row, status: "failed", tries: ["fail"], failure: d("f") } : row)
+    })
+    const facts = refusedBy(red)
+    expect(facts.some((fact) => fact.startsWith("denied:issuer_authenticated:invalid_signature"))).toBe(true)
+    expect(facts.some((fact) => fact.startsWith("incident:"))).toBe(false)
+  })
+
+  it("fails closed without the keyring, or with a key the line does not name", () => {
+    expect(refusedBy(signed, [])).toEqual(["denied:issuer_authenticated:unknown_key"])
+    const stranger: SigningKey = { ...key, keyId: "stranger" }
+    expect(refusedBy(sign(body, stranger), [key, stranger])).toEqual(["denied:issuer_authenticated:unknown_key"])
+    expect(currentFor(first.state, "c1", [stranger])?.signing).toEqual({ required: true, keys: [] })
+    expect(promote(first.state, signed).refused).toEqual(["issuer_authenticated:unknown_key"])
+    expect(promote(first.state, signed, [key]).refused).toEqual([])
+  })
+
+  it("leaves a line with no policy unchecked, the keyring notwithstanding", () => {
+    const open = schedule(state)
+    const plain = reduce(open.state, measureReply(open.state, good), [key])
+    expect(plain.facts).toEqual(["promoted:c1"])
+    expect(currentFor(open.state, "c1", [key])).not.toHaveProperty("signing")
   })
 })

@@ -13,7 +13,7 @@ import { spineIndex } from "./Commit.ts"
 import { keyOf } from "./Evidence.ts"
 import { canonicalDigest, sortedUnique } from "./Math.ts"
 import type { Requested } from "./ModelEvents.ts"
-import type { Proof, Subject } from "./ModelProof.ts"
+import type { Proof, ProofSigning, SigningKey, Subject } from "./ModelProof.ts"
 import type { SpineEntry, State } from "./ModelState.ts"
 import type { Current } from "./Proof.ts"
 import { denials, recordOf, revokeTransitive, subjectDigest } from "./Proof.ts"
@@ -34,10 +34,15 @@ export const subjectAt = (state: State, entry: SpineEntry): Subject => ({ ...ent
  * @since 1.0.0
  * @throws {never}
  */
-export const currentFor = (state: State, oid: string): Current | null => {
+export const currentFor = (
+  state: State,
+  oid: string,
+  keyring: ReadonlyArray<SigningKey> = []
+): Current | null => {
   const entry = state.spine.find((candidate) => candidate.oid === oid)
   if (entry === undefined) return null
   const revoked = new Set(state.revoked)
+  const signing = signingFor(state, keyring)
   return {
     subject: subjectAt(state, entry),
     obligations: entry.obligations,
@@ -46,8 +51,26 @@ export const currentFor = (state: State, oid: string): Current | null => {
     openTraps: state.openTraps,
     revoked: state.revoked,
     taint: state.taint,
-    admissible: state.proofs.filter((proof) => !revoked.has(proof.id))
+    admissible: state.proofs.filter((proof) => !revoked.has(proof.id)),
+    ...(signing === undefined ? {} : { signing })
   }
+}
+
+/**
+ * The policy a line's proofs are verified under: the line's recorded policy with the secrets of the keyring's keys
+ * it names. A key the line does not name never verifies, and one it names that the keyring lacks verifies nothing.
+ *
+ * @category heads
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const signingFor = (state: State, keyring: ReadonlyArray<SigningKey>): ProofSigning | undefined => {
+  const policy = state.signing
+  if (policy === undefined) return undefined
+  const keys = keyring.filter((key) =>
+    policy.keys.some((named) => named.issuer === key.issuer && named.keyId === key.keyId)
+  )
+  return { required: policy.required, keys }
 }
 
 /**
@@ -125,7 +148,8 @@ export const requestMismatch = (
 }
 
 /**
- * Compare-and-set `safeHead` to the proof's commit, or the reasons it may not move.
+ * Compare-and-set `safeHead` to the proof's commit, or the reasons it may not move. On a line with a signing policy
+ * the proof's signature must verify under `keyring`, the host's signing keys, or nothing moves.
  *
  * @category heads
  * @since 1.0.0
@@ -133,7 +157,8 @@ export const requestMismatch = (
  */
 export const promote = (
   state: State,
-  proof: Proof
+  proof: Proof,
+  keyring: ReadonlyArray<SigningKey> = []
 ): { readonly state: State; readonly refused: ReadonlyArray<string> } => {
   const refused: Array<string> = []
   if (state.headLock !== null) refused.push("locked")
@@ -142,7 +167,8 @@ export const promote = (
   const from = state.safeHead === null ? -1 : spineIndex(state, state.safeHead.oid)
   // Re-proving the safe head's own commit moves forward only under a newer epoch (a same-oid repair).
   if (to < from || (to === from && state.safeHead?.epoch === state.epoch)) refused.push("not_forward")
-  const current = currentFor(state, proof.subject.oid)
+  // On a signing line the proof's signature is verified here, before `safeHead` can move.
+  const current = currentFor(state, proof.subject.oid, keyring)
   if (current === null) refused.push("off_line")
   else for (const denial of denials(proof, current)) refused.push(`${denial.condition}:${denial.detail}`)
   if (refused.length > 0) return { state, refused }

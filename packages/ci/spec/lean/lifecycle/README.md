@@ -10,22 +10,26 @@ table and the corresponding production test together. The ordinary Vitest suite 
 digest and compares the tables with production even on machines without Lean. It also rechecks the proofs when
 Lean is available. A fixture comparison alone cannot establish a theorem.
 
-| Model       | Safety property                                                                                         | Production observations |
-| ----------- | ------------------------------------------------------------------------------------------------------- | ----------------------: |
-| Activity    | A new replay clears old jobs. Ending a pass hides progress.                                             |                     140 |
-| Framing     | A rejected coordinator stream stays rejected. Every emitted payload fits its byte limit.                |                     648 |
-| Live        | Green requires a fresh checkout and successful, unique results covering the plan.                       |                   2,920 |
-| Mcp         | An oversized UTF-16 frame stays invalid through the next newline. The next frame starts clean.          |                     864 |
-| Policy      | The requested stage cannot lower the detected stage. Shadow decisions cannot drop a live target.        |                     618 |
-| Progress    | A repeated pass earns no extra credit. The first failure stops risk updates.                            |                      16 |
-| Recovery    | Terminal receipts override liveness. Reportable runs cannot resume.                                     |                     324 |
-| Reporting   | GitHub success requires matching job, revision and complete receipt.                                    |                   1,000 |
-| Retries     | Mixed attempts are flaky. Merging shards preserves a failure.                                           |                     593 |
-| SavedWorker | A verified report is required for success. The controller starts only readable attempt numbers.         |                     106 |
-| Stall       | Work or output resets the quiet window. Missing readings cannot establish a stall.                      |                   1,600 |
-| Summary     | Counts cover all rows. A green report requires live success on the same revision and a successful job.  |                      98 |
-| Worker      | Only an accepted handshake can enqueue work. Cancellation preserves order and shutdown seals the queue. |                       7 |
-| Worktree    | Edits, ignored files, sessions, another HEAD or hidden index flags prevent cleanup.                     |                     432 |
+| Model       | Safety property                                                                                                | Production observations |
+| ----------- | -------------------------------------------------------------------------------------------------------------- | ----------------------: |
+| Activity    | A new replay clears old jobs. Ending a pass hides progress.                                                    |                     140 |
+| CacheTriage | A catastrophic cache signal quarantines first and overrides any silence. Only an inherent recurrence silences. |                      32 |
+| Chain       | The safe head moves forward only on a current-epoch, complete proof with every label and no open trap.         |                      96 |
+| Entitlement | Tier 2 omits checks only with 268 support, no drift, incident or release stage and confidence below 100%.      |                     192 |
+| Framing     | A rejected coordinator stream stays rejected. Every emitted payload fits its byte limit.                       |                     648 |
+| Live        | Green requires a fresh checkout and successful, unique results covering the plan.                              |                   2,920 |
+| Lock        | Only the current holder, lease, generation and fence publish. Each `(epoch, intent)` is replaced once.         |                      36 |
+| Mcp         | An oversized UTF-16 frame stays invalid through the next newline. The next frame starts clean.                 |                     864 |
+| Policy      | The requested stage cannot lower the detected stage. Shadow decisions cannot drop a live target.               |                     618 |
+| Progress    | A repeated pass earns no extra credit. The first failure stops risk updates.                                   |                      16 |
+| Recovery    | Terminal receipts override liveness. Reportable runs cannot resume.                                            |                     324 |
+| Reporting   | GitHub success requires matching job, revision and complete receipt.                                           |                   1,000 |
+| Retries     | Mixed attempts are flaky. Merging shards preserves a failure.                                                  |                     593 |
+| SavedWorker | A verified report is required for success. The controller starts only readable attempt numbers.                |                     106 |
+| Stall       | Work or output resets the quiet window. Missing readings cannot establish a stall.                             |                   1,600 |
+| Summary     | Counts cover all rows. A green report requires live success on the same revision and a successful job.         |                      98 |
+| Worker      | Only an accepted handshake can enqueue work. Cancellation preserves order and shutdown seals the queue.        |                       7 |
+| Worktree    | Edits, ignored files, sessions, another HEAD or hidden index flags prevent cleanup.                            |                     432 |
 
 For Recovery, the owner input represents worker liveness. After a stale heartbeat and a stop request, the
 controller checks the SQLite lease. A released lease supplies a dead owner even if the PID has been reused.
@@ -35,3 +39,7 @@ Theorems quantify over the inputs specified in each module. The executable examp
 including boundary values and reachable success and failure cases. They test the connection to TypeScript and
 VibeLang. They do not prove that all possible executions of the implementation match the models. In particular,
 the models abstract away process scheduling, filesystem atomicity, model training and transport delivery.
+
+`test/stage7/Invariants.test.ts` (P40) maps Chain, Lock, Entitlement and CacheTriage onto `Heads.promote`, the
+lease and replacement events, `eligibility` and `CacheTriage.triage`, explores every bounded schedule and runs six
+mutants against them. Its header states the event alphabet, equivalence classes and the I/O the models leave out.

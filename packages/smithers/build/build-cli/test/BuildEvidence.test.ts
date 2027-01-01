@@ -125,6 +125,7 @@ describe("Build.runWithEvidence", () => {
     expect(second.evidence.session).toBe(session.id)
     for (const row of second.evidence.targets) {
       const before = rowOf(first.evidence, row.label)!
+      expect(row.attempts).toEqual([{ attempt: 1, status: "reused", exitCode: null, durationMs: row.durationMs }])
       expect(row).toMatchObject({ runStatus: "hit", status: "reused", fresh: false, key: before.key })
       // A reuse replays exactly the output the fresh run stored.
       expect(row.outputs).toBe(before.outputs)
@@ -278,6 +279,13 @@ describe("Build.runWithEvidence", () => {
       witness: null
     })
     expect(lookupOf(failed.evidence, "//:broken")).toMatchObject({ outcome: "miss", publication: "not_applicable" })
+    // The failing attempt is recorded with the exit its process ended with.
+    expect(rowOf(failed.evidence, "//:broken")!.attempts).toEqual([
+      { attempt: 1, status: "failed", exitCode: 3, durationMs: expect.any(Number) }
+    ])
+    for (const row of a.evidence.targets) {
+      expect(row.attempts).toEqual([{ attempt: 1, status: "passed_fresh", exitCode: 0, durationMs: row.durationMs }])
+    }
     // One session still runs one request at a time.
     const session = Build.open({ workspace: left })
     const running = session.runWithEvidence({ targets: ["//:check"] })
@@ -577,8 +585,14 @@ describe("ExecutionTap", () => {
   it("takes a reuse's digests from its hit, a fresh run's from its store, and none otherwise", () => {
     const tap = ExecutionTap.make()
     const planned = { keyPreview: "p", dependencies: ["//:d"], cacheable: true }
-    const report = (status: Executor.TargetReport["status"]) => ({ label: "//:a", key: "k", status })
-    expect(tap.of(report("ran"), planned)).toEqual({ plannedKey: "p", dependencies: ["//:d"], lookup: "none" })
+    const report = (status: Executor.TargetReport["status"]) => ({ label: "//:a", key: "k", status, durationMs: 5 })
+    const ran = [{ attempt: 1, status: "passed_fresh", exitCode: 0, durationMs: 5 }]
+    expect(tap.of(report("ran"), planned)).toEqual({
+      plannedKey: "p",
+      dependencies: ["//:d"],
+      lookup: "none",
+      attempts: ran
+    })
     tap.lookedUp("//:a", "hit", "k", { value: 1 })
     expect(tap.of(report("hit"), planned)).toMatchObject({
       lookup: "hit",
@@ -590,13 +604,19 @@ describe("ExecutionTap", () => {
     expect(tap.of(report("hit"), planned)).not.toHaveProperty("outputDigest")
     tap.stored("//:a", "k", { kind: "evidence", reads: [], result: 2 })
     expect(tap.of(report("ran"), planned)).toMatchObject({ lookup: "miss", witnessDigest: expect.stringMatching(hex) })
-    expect(tap.of(report("failed"), planned)).toEqual({ plannedKey: "p", dependencies: ["//:d"], lookup: "miss" })
+    expect(tap.of(report("failed"), planned)).toEqual({
+      plannedKey: "p",
+      dependencies: ["//:d"],
+      lookup: "miss",
+      attempts: [{ attempt: 1, status: "failed", exitCode: null, durationMs: 5 }]
+    })
     // The plan's word on cacheability wins over any lookup, and a target the plan never named predicted its own key.
     expect(tap.of(report("ran"), { ...planned, cacheable: false })).toMatchObject({ lookup: "not_cacheable" })
-    expect(tap.of({ label: "//:other", key: "k", status: "skipped" }, undefined)).toEqual({
+    expect(tap.of({ label: "//:other", key: "k", status: "skipped", durationMs: 0 }, undefined)).toEqual({
       plannedKey: "k",
       dependencies: [],
-      lookup: "none"
+      lookup: "none",
+      attempts: [{ attempt: 1, status: "skipped", exitCode: null, durationMs: 0 }]
     })
   })
 
@@ -605,26 +625,67 @@ describe("ExecutionTap", () => {
     const planned = { keyPreview: "p", dependencies: [], cacheable: true }
     // An observed target looks up and stores under its observed key, not its planned preview.
     tap.lookedUp("//:o", "miss", "observed")
-    expect(tap.of({ label: "//:o", key: "p", status: "failed" }, planned)).toMatchObject({ key: "observed" })
+    expect(tap.of({ label: "//:o", key: "p", status: "failed", durationMs: 1 }, planned)).toMatchObject({
+      key: "observed"
+    })
     tap.stored("//:o", "observed", { kind: "evidence", reads: [], result: 1 })
-    expect(tap.of({ label: "//:o", key: "p", status: "ran" }, planned)).toMatchObject({
+    expect(tap.of({ label: "//:o", key: "p", status: "ran", durationMs: 1 }, planned)).toMatchObject({
       key: "observed",
       outputDigest: expect.stringMatching(hex)
     })
     // The same key as the report's is not repeated.
     tap.lookedUp("//:p", "miss", "p")
-    expect(tap.of({ label: "//:p", key: "p", status: "ran" }, planned)).not.toHaveProperty("key")
+    expect(tap.of({ label: "//:p", key: "p", status: "ran", durationMs: 1 }, planned)).not.toHaveProperty("key")
     // A publication the quarantine refused stored nothing.
     tap.lookedUp("//:f", "miss", "f")
     tap.stored("//:f", "f", { value: 1 })
     tap.publicationFenced("//:f", "f")
-    const fenced = tap.of({ label: "//:f", key: "f", status: "ran" }, planned)
+    const fenced = tap.of({ label: "//:f", key: "f", status: "ran", durationMs: 1 }, planned)
     expect(fenced).toMatchObject({ publicationFenced: true })
     expect(fenced).not.toHaveProperty("outputDigest")
     // Only a fresh run publishes.
-    expect(tap.of({ label: "//:f", key: "f", status: "failed" }, planned)).not.toHaveProperty("publicationFenced")
+    expect(tap.of({ label: "//:f", key: "f", status: "failed", durationMs: 1 }, planned)).not.toHaveProperty(
+      "publicationFenced"
+    )
     tap.stored("//:f", "f", { value: 2 })
-    expect(tap.of({ label: "//:f", key: "f", status: "ran" }, planned)).not.toHaveProperty("publicationFenced")
+    expect(tap.of({ label: "//:f", key: "f", status: "ran", durationMs: 1 }, planned)).not.toHaveProperty(
+      "publicationFenced"
+    )
+  })
+})
+
+describe("ExecutionTap attempts", () => {
+  const planned = { keyPreview: "p", dependencies: [], cacheable: true }
+
+  it("records a discarded failed attempt before the run the target settled with", () => {
+    const tap = ExecutionTap.make()
+    tap.discarded("//:a", { status: "failed", exitCode: 3, durationMs: 4 })
+    expect(tap.of({ label: "//:a", key: "k", status: "ran", durationMs: 10 }, planned).attempts).toEqual([
+      { attempt: 1, status: "failed", exitCode: 3, durationMs: 4 },
+      { attempt: 2, status: "passed_fresh", exitCode: 0, durationMs: 6 }
+    ])
+    // A target never charges a negative time to its settling attempt.
+    tap.discarded("//:b", { status: "cancelled", exitCode: null, durationMs: 9 })
+    expect(tap.of({ label: "//:b", key: "k", status: "cancelled", durationMs: 2 }, planned).attempts).toEqual([
+      { attempt: 1, status: "cancelled", exitCode: null, durationMs: 9 },
+      { attempt: 2, status: "cancelled", exitCode: null, durationMs: 0 }
+    ])
+  })
+
+  it("takes a failure's exit from the process it ran, and none from a reuse", () => {
+    const tap = ExecutionTap.make()
+    tap.exited("//:a", 7)
+    tap.exited("//:a", null)
+    expect(tap.of({ label: "//:a", key: "k", status: "failed", durationMs: 1 }, planned).attempts).toEqual([
+      { attempt: 1, status: "failed", exitCode: 7, durationMs: 1 }
+    ])
+    expect(tap.of({ label: "//:a", key: "k", status: "hit", durationMs: 1 }, planned).attempts).toEqual([
+      { attempt: 1, status: "reused", exitCode: null, durationMs: 1 }
+    ])
+    expect(ExecutionTap.exitCodeOf({ _tag: "smithers-build/ExecError", exitCode: 2 })).toBe(2)
+    for (const none of [{ exitCode: 0 }, { exitCode: 1.5 }, { exitCode: "1" }, {}, null, "exit 1", 1]) {
+      expect(ExecutionTap.exitCodeOf(none)).toBeNull()
+    }
   })
 })
 
@@ -711,6 +772,31 @@ describe("EvidenceLedger keys and contradictions", () => {
     expect(() => attest([bypassed], { cold: true, cacheReads: 3 })).toThrow("read the cache 3 times")
     // Only a cold execution bypasses for being cold.
     expect(() => attest([bypassed])).toThrow("//:t bypassed the cache for a cold execution that is not cold")
+  })
+
+  it("carries each recorded attempt into its row, and refuses attempts its status contradicts", () => {
+    const report = (attempts: ReadonlyArray<unknown>): Executor.TargetReport => {
+      const evidence = { plannedKey: planned, dependencies: [], lookup: "miss" as const, outputDigest: planned }
+      return {
+        label: "//:t",
+        target: "ShellTest",
+        status: "ran",
+        durationMs: 9,
+        key: planned,
+        evidence: Object.assign(evidence, { attempts })
+      }
+    }
+    const flaky = [
+      { attempt: 1, status: "failed", exitCode: 1, durationMs: 4 },
+      { attempt: 2, status: "passed_fresh", exitCode: 0, durationMs: 5 }
+    ]
+    expect(attest([report(flaky)]).targets[0]!.attempts).toEqual(flaky)
+    expect(() => attest([report([{ attempt: 1, status: "failed", exitCode: 1, durationMs: 9 }])])).toThrow(
+      "The execution's evidence contradicts itself"
+    )
+    expect(() => attest([report([])])).toThrow("The execution's evidence contradicts itself")
+    // Evidence recorded without a tap carries no attempts.
+    expect(attest([{ ...report([]), evidence: undefined }]).targets[0]).not.toHaveProperty("attempts")
   })
 
   it("refuses a stored publication without its output", () => {

@@ -8,9 +8,10 @@
 
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import type { CoreEvent, Requested, State, Transition } from "../chain/index.ts"
 import { reduce, stateDigest } from "../chain/index.ts"
-import { Journal, type JournalError } from "../ports/index.ts"
+import { Journal, type JournalError, Keyring } from "../ports/index.ts"
 
 /**
  * Why an interpreter could not work on a line.
@@ -80,7 +81,7 @@ export const commitStep = (
   })
 
 /**
- * Reduce one core event over `state` and commit the transition.
+ * Reduce one core event over `state` with the host's `Keyring`, when it provides one, and commit the transition.
  *
  * @category lines
  * @since 1.0.0
@@ -88,7 +89,8 @@ export const commitStep = (
  */
 export const applyEvent = (state: State, event: CoreEvent): Effect.Effect<Transition, LineError, Journal> =>
   Effect.gen(function*() {
-    const transition = reduce(state, event)
+    const keyring = Option.getOrElse(yield* Effect.serviceOption(Keyring), () => [])
+    const transition = reduce(state, event, keyring)
     yield* commitStep(state, transition)
     return transition
   })

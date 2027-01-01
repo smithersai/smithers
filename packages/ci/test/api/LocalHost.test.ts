@@ -7,7 +7,13 @@ import * as Observation from "../../src/adapters/Observation.ts"
 import { openState } from "../../src/adapters/State.ts"
 import { FactoryError } from "../../src/api/Client.ts"
 import { defaultStateDir, isInside, LOCAL_ISSUER, type LocalClient, open } from "../../src/api/LocalHost.ts"
-import { emptyFacts, openLocalStore } from "../../src/api/LocalStore.ts"
+import {
+  emptyFacts,
+  LOCAL_STORE_VERSION,
+  type LocalStore,
+  LocalStoreVersionError,
+  openLocalStore
+} from "../../src/api/LocalStore.ts"
 import { viewOf } from "../../src/api/LocalView.ts"
 import { decodeOutput } from "../../src/api/SemanticDecode.ts"
 import type { Operation, Proof } from "../../src/api/Wire.ts"
@@ -590,5 +596,40 @@ describe("the local Layer 2 store", () => {
       }>).map((row) => row.name)
     expect(tables.every((name) => name.startsWith("l2_"))).toBe(true)
     store.close()
+  })
+
+  it("stamps its schema version, adopts an unstamped store and refuses a newer one untouched", () => {
+    const directory = temp("l2")
+    const file = Path.join(directory, "l2.sqlite")
+    const version = (store: LocalStore) =>
+      (store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version
+    const fresh = openLocalStore(directory, "repo", "main", () => 1)
+    expect(version(fresh)).toBe(LOCAL_STORE_VERSION)
+    fresh.update((record) => ({ record: { ...record, attachedAt: 3 }, result: null }))
+    fresh.db.exec("PRAGMA user_version = 0")
+    fresh.close()
+    // A store written before versions were stamped keeps its data and is stamped.
+    const adopted = openLocalStore(directory, "repo", "main", () => 1)
+    expect(version(adopted)).toBe(LOCAL_STORE_VERSION)
+    expect(adopted.read().attachedAt).toBe(3)
+    adopted.db.exec(`PRAGMA journal_mode = DELETE; PRAGMA user_version = ${LOCAL_STORE_VERSION + 1}`)
+    adopted.close()
+    const bytes = Fs.readFileSync(file)
+    let refused: unknown
+    try {
+      openLocalStore(directory, "repo", "main", () => 1)
+    } catch (error) {
+      refused = error
+    }
+    expect(refused).toBeInstanceOf(LocalStoreVersionError)
+    expect(refused).toMatchObject({
+      _tag: "LocalStoreVersionError",
+      file,
+      found: LOCAL_STORE_VERSION + 1,
+      supported: LOCAL_STORE_VERSION
+    })
+    expect(String(refused)).toContain("Upgrade smithers-ci")
+    expect(Fs.readFileSync(file).equals(bytes)).toBe(true)
+    expect(Fs.existsSync(file + "-wal")).toBe(false)
   })
 })

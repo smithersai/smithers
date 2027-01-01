@@ -3,6 +3,8 @@
  * durable quarantine ledger, every lookup recorded into Layer 1 cache triage through `CacheFlow`), the cache
  * authority over that ledger, the managed-ref authority in the host's private repository, and the audit flow that
  * measures one named revision outside the leapfrog verifier (an interior revision, or a cold run of a safe one).
+ * Every proof the line's runner issues is signed with the line's own signing key, made once and kept private under
+ * the host's state directory.
  *
  * @since 1.0.0
  */
@@ -15,7 +17,8 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
+import * as Fs from "node:fs"
 import { createRequire } from "node:module"
 import * as Path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -25,12 +28,13 @@ import { commitInfo, git, materialize, readRef, removeWorktree } from "../adapte
 import { makeRefAuthority, type RefAuthority, refsOf } from "../adapters/RefAuthority.ts"
 import { makeBuildRunner } from "../adapters/Runner.ts"
 import type { StateStore } from "../adapters/State.ts"
-import type { LineInit, Proof as CoreProof, State } from "../chain/index.ts"
+import type { LineInit, Proof as CoreProof, ProofSigning, SigningKey, State } from "../chain/index.ts"
 import {
   canonicalDigest,
   decodeStrict,
   initialState,
   Proof as ProofSchema,
+  sha256Hex,
   subjectAt,
   subjectDigest,
   trustScopeOf
@@ -43,6 +47,7 @@ import {
   CacheAuthorityError,
   Journal,
   type JournalError,
+  Keyring,
   ManagedRefs,
   Observation,
   type ObservationShape,
@@ -130,6 +135,58 @@ export const loadLedger = (from: string, directory: string): Effect.Effect<Quara
     },
     catch: (cause) => String(cause)
   })
+
+const StoredKey = Schema.Struct({ keyId: Schema.NonEmptyString, secret: Schema.String.check(Schema.isMinLength(64)) })
+const decodeKey = decodeStrict(Schema.fromJsonString(StoredKey))
+
+/**
+ * The line's proof signing key for its issuer: made once from 32 random bytes and kept in a file only the host's
+ * user can read, so every later job of the line signs and verifies with the same key. Two jobs making it at once
+ * keep whichever was linked first. Fails when the key cannot be read, made or decoded; never answers a new key for a
+ * line that has one.
+ *
+ * @category signing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const signingKeyOf = (
+  context: Pick<JobContext, "stateDir" | "issuer">
+): Effect.Effect<SigningKey, string> =>
+  Effect.try({
+    try: () => {
+      const directory = Path.join(context.stateDir, "keys")
+      const file = Path.join(directory, "proof-signing.json")
+      if (!Fs.existsSync(file)) {
+        Fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
+        const secret = randomBytes(32).toString("hex")
+        const temporary = `${file}.${randomUUID()}.tmp`
+        Fs.writeFileSync(temporary, JSON.stringify({ keyId: `proof-key-${sha256Hex(secret).slice(0, 24)}`, secret }), {
+          mode: 0o600,
+          flag: "wx"
+        })
+        try {
+          Fs.linkSync(temporary, file)
+        } catch (cause) {
+          if (!(cause instanceof Error && "code" in cause && cause.code === "EEXIST")) throw cause
+        } finally {
+          Fs.rmSync(temporary, { force: true })
+        }
+      }
+      const stored = decodeKey(Fs.readFileSync(file, "utf8"))
+      if (!stored.ok) throw new Error("the line's signing key is unreadable")
+      return { issuer: context.issuer, ...stored.value }
+    },
+    catch: (cause) => `signing_key:${cause instanceof Error ? cause.message : String(cause)}`
+  })
+
+/**
+ * The signing policy a line's proofs are verified under: every proof signed with the line's key.
+ *
+ * @category signing
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const signingOf = (key: SigningKey): ProofSigning => ({ required: true, keys: [key] })
 
 /**
  * The managed-ref authority of the line, in the host's private repository.
@@ -251,6 +308,7 @@ export const runtimeOf = (
   context: JobContext,
   build: BuildEngine,
   ledger: QuarantineLedger,
+  signer: SigningKey,
   scope: State,
   measured: (proof: CoreProof) => void,
   cold = false
@@ -267,13 +325,15 @@ export const runtimeOf = (
   const ports = Layer.mergeAll(
     engine,
     Layer.succeed(Journal, context.l1.journal),
-    Layer.succeed(CacheAuthority, authority)
+    Layer.succeed(CacheAuthority, authority),
+    Layer.succeed(Keyring, [signer])
   )
   const cacheLayer = CacheFlow.layer.pipe(Layer.provideMerge(ports))
   const decode = decodeStrict(ProofSchema)
   const base = makeBuildRunner({
     engine: build,
     issuer: context.issuer,
+    signer,
     hostStateDir: context.stateDir,
     environment: context.environment,
     quarantine: { ledger, scope: () => readScope(generationsOf(context), trustScopeOf(scope)) },

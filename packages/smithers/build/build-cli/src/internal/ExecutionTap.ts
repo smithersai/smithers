@@ -1,6 +1,7 @@
 /**
- * Records, as an execution runs, what each target's cache lookup answered and
- * the digests of what it stored or replayed, for `TargetReport.evidence`.
+ * Records, as an execution runs, what each target's cache lookup answered,
+ * the digests of what it stored or replayed and every attempt it took, for
+ * `TargetReport.evidence`.
  *
  * A tap is made only when an execution asks for evidence, so an ordinary run
  * pays for no digest.
@@ -8,6 +9,7 @@
  * @since 1.0.0
  */
 
+import * as ExecutionEvidence from "@smthrs/targets/ExecutionEvidence"
 import { createHash } from "node:crypto"
 import type * as Executor from "../Executor.ts"
 import * as CacheEvidence from "./CacheEvidence.ts"
@@ -35,6 +37,43 @@ export interface Planned {
 }
 
 /**
+ * An attempt a target discarded before the one it settled with, such as a
+ * confined run that failed before its declared run.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export interface Discarded {
+  readonly status: "failed" | "cancelled"
+  readonly exitCode: number | null
+  readonly durationMs: number
+}
+
+/**
+ * What a tap says of one settled target: the report's evidence and each
+ * attempt it took, in order, the last being the one it settled with.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type Evidence = Executor.TargetEvidence & {
+  readonly attempts: ReadonlyArray<ExecutionEvidence.TargetAttempt>
+}
+
+/**
+ * The nonzero process exit a failure carries, such as a failed command's
+ * `ExecError`; `null` when it carries none.
+ *
+ * @category attempts
+ * @since 1.0.0
+ */
+export const exitCodeOf = (failure: unknown): number | null =>
+  typeof failure === "object" && failure !== null && "exitCode" in failure &&
+    typeof failure.exitCode === "number" && Number.isInteger(failure.exitCode) && failure.exitCode !== 0
+    ? failure.exitCode
+    : null
+
+/**
  * One execution's evidence recorder.
  *
  * @category models
@@ -51,15 +90,22 @@ export interface Tap {
   readonly stored: (label: string, key: string, output: unknown) => void
   /** A quarantine refused `label`'s publication under `key`: nothing was stored. */
   readonly publicationFenced: (label: string, key: string) => void
+  /** `label` discarded an attempt and ran again. */
+  readonly discarded: (label: string, attempt: Discarded) => void
+  /** `label`'s settling attempt failed with `exitCode`; an unknown exit never replaces a known one. */
+  readonly exited: (label: string, exitCode: number | null) => void
   /**
    * The evidence of a target as it settles: its report so far and its planned
    * node. A target whose rule reuses no result is `not_cacheable` whether or
    * not it was looked up. A target with no planned node predicted its own key.
+   * Its attempts are the ones it discarded, then the one its report settled:
+   * a run that passed exited 0, a failure exited as it was told, and a reuse,
+   * skip or cancellation ran no process.
    */
   readonly of: (
-    report: Pick<Executor.TargetReport, "label" | "key" | "status">,
+    report: Pick<Executor.TargetReport, "label" | "key" | "status" | "durationMs">,
     planned: Planned | undefined
-  ) => Executor.TargetEvidence
+  ) => Evidence
 }
 
 /**
@@ -118,6 +164,23 @@ export const make = (): Tap => {
   const storedOutputs = new Map<string, unknown>()
   const storedKeys = new Map<string, string>()
   const fenced = new Map<string, string>()
+  const discards = new Map<string, Array<Discarded>>()
+  const exits = new Map<string, number | null>()
+  const attemptsOf = (
+    { durationMs, label, status }: Pick<Executor.TargetReport, "label" | "status" | "durationMs">
+  ): ReadonlyArray<ExecutionEvidence.TargetAttempt> => {
+    const earlier = discards.get(label) ?? []
+    const spent = earlier.reduce((total, attempt) => total + attempt.durationMs, 0)
+    return [
+      ...earlier.map((attempt, index) => ({ attempt: index + 1, ...attempt })),
+      {
+        attempt: earlier.length + 1,
+        status: ExecutionEvidence.statusOf(status),
+        exitCode: status === "ran" ? 0 : status === "failed" ? exits.get(label) ?? null : null,
+        durationMs: Math.max(0, durationMs - spent)
+      }
+    ]
+  }
   return {
     lookedUp: (label, lookup, key, output) => {
       lookups.set(label, lookup)
@@ -135,7 +198,14 @@ export const make = (): Tap => {
       storedOutputs.delete(label)
       storedKeys.delete(label)
     },
-    of: ({ label, key, status }, planned) => {
+    discarded: (label, attempt) => {
+      discards.set(label, [...(discards.get(label) ?? []), attempt])
+    },
+    exited: (label, exitCode) => {
+      // A failure reported again without its exit, such as rendered text, keeps the exit its process gave.
+      if (exitCode !== null || !exits.has(label)) exits.set(label, exitCode)
+    },
+    of: ({ durationMs, key, label, status }, planned) => {
       const outputs = status === "hit" ? replayed : status === "ran" ? storedOutputs : undefined
       const output = outputs?.has(label) === true ? { value: outputs.get(label) } : undefined
       const witness = output === undefined ? undefined : witnessOf(output.value)
@@ -150,7 +220,8 @@ export const make = (): Tap => {
         ...(used === undefined || used === key ? {} : { key: used }),
         ...(status === "ran" && fenced.has(label) ? { publicationFenced: true as const } : {}),
         ...(output === undefined ? {} : { outputDigest: digestOf(output.value) }),
-        ...(witness === undefined ? {} : { witnessDigest: witness })
+        ...(witness === undefined ? {} : { witnessDigest: witness }),
+        attempts: attemptsOf({ label, status, durationMs })
       }
     }
   }

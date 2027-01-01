@@ -1,16 +1,21 @@
 /** Build the predictor, validate frozen inputs, evaluate schedules and publish the measured report.
  * See packages/ci/docs/predictive-benchmark.md for commands and limitations.
+ *
+ * `mode: "chain-eval"` runs the Smithers CI chain eval instead (PRD §0.1): one durable step that delegates to
+ * `packages/ci/scripts/chain-eval.mjs` for one slug, every slug (`all`) or the `rrg-1000` campaign, whose exit code
+ * is the step's verdict.
  */
 import { Action, Flow } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import { Layer, Schema } from "effect"
 import { ModuleFailed, runModule } from "../../automation/run-module.ts"
 
-const Mode = Schema.Literals(["historical-replay", "fresh-paired"])
+const Mode = Schema.Literals(["historical-replay", "fresh-paired", "chain-eval"])
 const Scope = Schema.Literals(["fast", "full"])
 const Stage = Schema.Literals(["agent", "local", "draft", "pr", "merge", "release"])
 const Backend = Schema.Literal("container")
 const CachePolicy = Schema.Literal("cold-cold")
+const Profile = Schema.Literal("release")
 
 /**
  * Request schema for the `bench/predictive-ci` durable flow.
@@ -23,8 +28,18 @@ export const Request = Schema.Struct({
   out: Schema.NonEmptyString,
   /** Path to pinned corpus manifest (default: `packages/ci/benchmarks/predictive-repos.json`). */
   corpus: Schema.optionalKey(Schema.NonEmptyString),
-  /** Benchmark mode (default: `historical-replay`). Neither replay nor a package build certifies release. */
+  /**
+   * Benchmark mode (default: `historical-replay`). Neither replay nor a package build certifies release.
+   * `chain-eval` runs `packages/ci/scripts/chain-eval.mjs` and reads only `out`, `seed`, `slug`, `manifest` and
+   * `profile`.
+   */
   mode: Schema.optionalKey(Mode),
+  /** `chain-eval` target: a slug, `all` or `rrg-1000` (default: `all`). */
+  slug: Schema.optionalKey(Schema.NonEmptyString),
+  /** `chain-eval` campaign manifest; `rrg-1000` requires it and every other target refuses it. */
+  manifest: Schema.optionalKey(Schema.NonEmptyString),
+  /** `chain-eval` profile: `release` refuses simulated evidence and an unattested sandbox. */
+  profile: Schema.optionalKey(Profile),
   /** Corpus scope (default: `fast`). */
   scope: Schema.optionalKey(Scope),
   /** Delivery stage policy to evaluate (default: `pr`). */
@@ -122,6 +137,36 @@ export const EvaluateReport = Action.make("bench/predictive-ci/evaluate-report",
 })
 
 /**
+ * Step for `mode: "chain-eval"`: run the chain eval runner for one target.
+ *
+ * @since 1.0.0
+ * @category actions
+ */
+export const ChainEval = Action.make("bench/predictive-ci/chain-eval", {
+  implementationVersion,
+  payload: Request,
+  success: Schema.Void,
+  error: ModuleFailed,
+  nondeterministic: true
+})
+
+/**
+ * Serialize a `chain-eval` request into `chain-eval.mjs`'s argument vector. The runner validates it and refuses a
+ * flag its target does not read, such as `--manifest` for a slug.
+ *
+ * @since 1.0.0
+ * @category utils
+ */
+export const chainEvalArgv = (request: typeof Request.Type): ReadonlyArray<string> => [
+  request.slug ?? "all",
+  "--out",
+  request.out,
+  ...(request.seed === undefined ? [] : ["--seed", String(request.seed)]),
+  ...(request.manifest === undefined ? [] : ["--manifest", request.manifest]),
+  ...(request.profile === undefined ? [] : ["--profile", request.profile])
+]
+
+/**
  * Serialize a flow request into a canonical CLI argument vector shared across
  * all four durable step modules.
  *
@@ -156,8 +201,10 @@ export const stepArgv = (request: typeof Request.Type): ReadonlyArray<string> =>
   ]
 }
 
+const chainEvalRunner = new URL("../../../../packages/ci/scripts/chain-eval.mjs", import.meta.url)
+
 /**
- * Action implementation layer binding all four durable benchmark steps.
+ * Action implementation layer binding all four durable benchmark steps and the chain eval step.
  *
  * @since 1.0.0
  * @category layers
@@ -178,12 +225,31 @@ export const layer = Layer.mergeAll(
   EvaluateReport.toLayer(
     (request) => runModule(new URL("./report-step.mjs", import.meta.url), stepArgv(request)),
     { implementationVersion }
+  ),
+  ChainEval.toLayer(
+    (request) => runModule(chainEvalRunner, chainEvalArgv(request)),
+    { implementationVersion }
   )
 )
 
+/** The four benchmark steps, in order. */
+const benchmark = (request: typeof Request.Type) =>
+  BuildSmithers.call(request).pipe(
+    Node.andThen(PrepareCorpus.call(request)),
+    Node.andThen(ExecuteBenchmark.call(request)),
+    Node.andThen(EvaluateReport.call(request))
+  )
+
+/** Either branch of the flow: the four benchmark steps or the single chain eval step. */
+type Body = Node.Node<
+  void,
+  ModuleFailed,
+  Node.Services<ReturnType<typeof benchmark>> | Node.Services<ReturnType<typeof ChainEval.call>>
+>
+
 export default Flow.make("bench/predictive-ci", {
   description:
-    "Build Smithers from scratch and benchmark Predictive CI across pinned TypeScript repositories in historical-replay or isolated fresh-paired mode against hard product release gates.",
+    "Build Smithers from scratch and benchmark Predictive CI across pinned TypeScript repositories in historical-replay or isolated fresh-paired mode against hard product release gates, or run the Smithers CI chain eval in chain-eval mode.",
   capabilities: [
     "fs:read:**",
     "fs:write:**",
@@ -197,10 +263,8 @@ export default Flow.make("bench/predictive-ci", {
   payload: Request,
   success: Schema.Void,
   error: ModuleFailed,
-  body: Node.capture({ implementationVersion }, (request) =>
-    BuildSmithers.call(request).pipe(
-      Node.andThen(PrepareCorpus.call(request)),
-      Node.andThen(ExecuteBenchmark.call(request)),
-      Node.andThen(EvaluateReport.call(request))
-    ))
+  body: Node.capture(
+    { implementationVersion },
+    (request): Body => request.mode === "chain-eval" ? ChainEval.call(request) : benchmark(request)
+  )
 })

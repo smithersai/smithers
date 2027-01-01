@@ -28,7 +28,7 @@ import {
   Ppm,
   UserHint
 } from "./ModelCore.ts"
-import { Subject } from "./ModelProof.ts"
+import { LineSigning, Subject } from "./ModelProof.ts"
 
 /**
  * Every demand kind a Layer 1 reducer can emit.
@@ -342,7 +342,8 @@ export const State = Schema.Struct({
   incident: Schema.NullOr(Incident),
   closed: Schema.Array(Closed),
   held: Schema.Array(Commit),
-  replaced: Schema.Array(Digest)
+  replaced: Schema.Array(Digest),
+  signing: Schema.optionalKey(LineSigning)
 })
 
 /**
@@ -465,14 +466,73 @@ export type ProofRecord = typeof ProofRecord.Type
  */
 export type State = typeof State.Type
 
+// Digests of immutable values, memoized by identity: each is a pure function of content, so a hit answers exactly
+// what computing it again would.
+const stateDigests = new WeakMap<State, string>()
+const frameDigests = new WeakMap<State, string>()
+const spineDigests = new WeakMap<ReadonlyArray<SpineEntry>, string>()
+const entryDigests = new WeakMap<SpineEntry, string>()
+
+const memo = <K extends object>(cache: WeakMap<K, string>, key: K, compute: (key: K) => string): string => {
+  const known = cache.get(key)
+  if (known !== undefined) return known
+  const digest = compute(key)
+  cache.set(key, digest)
+  return digest
+}
+
 /**
- * Content digest of a state; a frame resumes only against the state it was cut from.
+ * Content digest of a state, as the journal stores it beside each step.
  *
  * @category state
  * @since 1.0.0
  * @throws {never}
  */
-export const stateDigest = (state: State): string => canonicalDigest(state)
+export const stateDigest = (state: State): string => memo(stateDigests, state, canonicalDigest)
+
+const SPINE_ROOT = canonicalDigest(["spine"])
+
+const entryDigest = (entry: SpineEntry): string => memo(entryDigests, entry, canonicalDigest)
+
+/**
+ * Rolling content digest of a spine: each entry's digest folded onto the digest of the entries before it. A spine
+ * built with `appendSpine` carries its digest, so a commit costs one entry's digest whatever the line's length.
+ *
+ * @category state
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const spineDigest = (spine: ReadonlyArray<SpineEntry>): string =>
+  memo(
+    spineDigests,
+    spine,
+    (all) => all.reduce((before, entry) => canonicalDigest([before, entryDigest(entry)]), SPINE_ROOT)
+  )
+
+/**
+ * `spine` with `entry` appended, its rolling digest computed from the digest of `spine`.
+ *
+ * @category state
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const appendSpine = (spine: ReadonlyArray<SpineEntry>, entry: SpineEntry): ReadonlyArray<SpineEntry> => {
+  const next = [...spine, entry]
+  spineDigests.set(next, canonicalDigest([spineDigest(spine), entryDigest(entry)]))
+  return next
+}
+
+/**
+ * Content digest of a state with its spine replaced by the spine's rolling digest; a frame resumes only against the
+ * state it was cut from. Equal states answer equal digests, and any change to any field, spine entries included,
+ * changes it, at a cost that does not grow with the line.
+ *
+ * @category state
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const frameDigest = (state: State): string =>
+  memo(frameDigests, state, (whole) => canonicalDigest(["frame", { ...whole, spine: spineDigest(whole.spine) }]))
 
 /**
  * The digest of `(tenant, repo, line)` every join key and lookup is scoped by.

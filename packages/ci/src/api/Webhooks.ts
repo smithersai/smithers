@@ -11,7 +11,7 @@
  * @since 1.0.0
  */
 
-import { sha256Bytes, utf8 } from "../chain/Math.ts"
+import { constantTimeEqual, hmacSha256Hex } from "../chain/Math.ts"
 import type { Event } from "./Wire.ts"
 
 /**
@@ -46,30 +46,15 @@ export const DELIVERY_TIMEOUT_MS = 10_000
  */
 export const RETRY_SCHEDULE_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000] as const
 
-const hexBytes = (hex: string): Uint8Array => Uint8Array.from(hex.match(/../g)!, (pair) => parseInt(pair, 16))
-
-const concat = (left: Uint8Array, right: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(left.length + right.length)
-  out.set(left)
-  out.set(right, left.length)
-  return out
-}
-
 /**
- * HMAC-SHA256 (RFC 2104) of `message` under `secret`, as lowercase hexadecimal.
+ * HMAC-SHA256 (RFC 2104) of `message` under `secret`, as lowercase hexadecimal: the core's `hmacSha256Hex`, the one
+ * implementation proofs are signed with too.
  *
  * @category signing
  * @since 1.0.0
  * @throws {never}
  */
-export const hmacSha256 = (secret: string, message: string): string => {
-  const raw = utf8(secret)
-  const key = new Uint8Array(64)
-  key.set(raw.length > 64 ? hexBytes(sha256Bytes(raw)) : raw)
-  const pad = (byte: number): Uint8Array => key.map((value) => value ^ byte)
-  const inner = hexBytes(sha256Bytes(concat(pad(0x36), utf8(message))))
-  return sha256Bytes(concat(pad(0x5c), inner))
-}
+export const hmacSha256 = (secret: string, message: string): string => hmacSha256Hex(secret, message)
 
 /**
  * The signed string of one delivery.
@@ -90,14 +75,6 @@ export const signedPayload = (timestamp: number, deliveryId: string, rawBody: st
  */
 export const sign = (secret: string, timestamp: number, deliveryId: string, rawBody: string): string =>
   `v1=${hmacSha256(secret, signedPayload(timestamp, deliveryId, rawBody))}`
-
-const sameText = (left: string, right: string): boolean => {
-  let differ = left.length ^ right.length
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    differ |= (left.charCodeAt(i) | 0) ^ (right.charCodeAt(i) | 0)
-  }
-  return differ === 0
-}
 
 /**
  * Why a delivery was refused.
@@ -132,7 +109,7 @@ export const verify = (
   if (signatures.length === 0) return { ok: false, reason: "malformed" }
   if (Math.abs(nowSeconds - Number(timestamp)) > TOLERANCE_SECONDS) return { ok: false, reason: "expired" }
   const expected = sign(secret, Number(timestamp), deliveryId, delivery.rawBody)
-  return signatures.some((candidate) => sameText(candidate, expected))
+  return signatures.some((candidate) => constantTimeEqual(candidate, expected))
     ? { ok: true }
     : { ok: false, reason: "mismatch" }
 }

@@ -104,6 +104,76 @@ describe("ExecutionEvidence", () => {
     expect(is({ ...row, durationMs: -1 })).toBe(false)
   })
 
+  it("decodes per-attempt evidence whose last attempt settled the target", () => {
+    const is = decodes(ExecutionEvidence.TargetExecutionEvidence)
+    const pass = { attempt: 1, status: "passed_fresh", exitCode: 0, durationMs: 12 } as const
+    expect(is({ ...row, attempts: [pass] })).toBe(true)
+    // A failed attempt discarded before a passing one is recorded, not hidden.
+    const flaky = [{ attempt: 1, status: "failed", exitCode: 1, durationMs: 4 }, { ...pass, attempt: 2 }]
+    expect(Schema.decodeUnknownSync(ExecutionEvidence.TargetExecutionEvidence)({ ...row, attempts: flaky }))
+      .toEqual({ ...row, attempts: flaky })
+    const reused = { ...row, runStatus: "hit", status: "reused", fresh: false }
+    expect(is({ ...reused, attempts: [{ attempt: 1, status: "reused", exitCode: null, durationMs: 0 }] })).toBe(true)
+    const failed = { ...row, runStatus: "failed", status: "failed", fresh: false, outputs: null }
+    expect(is({ ...failed, attempts: [{ attempt: 1, status: "failed", exitCode: null, durationMs: 3 }] })).toBe(true)
+    expect(
+      Schema.decodeUnknownSync(ExecutionEvidence.ExecutionEvidence)({
+        ...evidence,
+        targets: [{ ...row, attempts: [pass] }]
+      }).targets[0]!.attempts
+    ).toEqual([pass])
+  })
+
+  it.each(
+    [
+      ["no attempts", "passed_fresh", [], "a target with attempts has at least one"],
+      [
+        "a final attempt that contradicts the row",
+        "passed_fresh",
+        [{ attempt: 1, status: "failed", exitCode: 2 }],
+        "the last attempt is failed, not passed_fresh"
+      ],
+      ["a green row ending red", "passed_fresh", [
+        { attempt: 1, status: "passed_fresh", exitCode: 0 },
+        { attempt: 2, status: "failed", exitCode: 1 }
+      ], "the last attempt is failed, not passed_fresh"],
+      ["attempts out of order", "passed_fresh", [
+        { attempt: 2, status: "failed", exitCode: 1 },
+        { attempt: 1, status: "passed_fresh", exitCode: 0 }
+      ], "attempt 1 is numbered 2"],
+      [
+        "a pass with a nonzero exit",
+        "passed_fresh",
+        [{ attempt: 1, status: "passed_fresh", exitCode: 3 }],
+        "attempt 1 passed unclean"
+      ],
+      [
+        "a failure with a zero exit",
+        "failed",
+        [{ attempt: 1, status: "failed", exitCode: 0 }],
+        "attempt 1 failed cleanly"
+      ]
+    ] as const
+  )("refuses %s", (_name, status, attempts, problem) => {
+    const timed = attempts.map((attempt) => ({ ...attempt, durationMs: 1 }))
+    expect(ExecutionEvidence.attemptsProblem(status, timed)).toBe(problem)
+    const base = status === "failed" ? { ...row, runStatus: "failed", status, fresh: false, outputs: null } : row
+    expect(decodes(ExecutionEvidence.TargetExecutionEvidence)({ ...base, attempts: timed })).toBe(false)
+    expect(decodes(ExecutionEvidence.ExecutionEvidence)({ ...evidence, targets: [{ ...base, attempts: timed }] }))
+      .toBe(false)
+  })
+
+  it("refuses malformed attempt entries", () => {
+    const is = decodes(ExecutionEvidence.TargetAttempt)
+    const pass = { attempt: 1, status: "passed_fresh", exitCode: 0, durationMs: 1 }
+    expect(is(pass)).toBe(true)
+    expect(is({ ...pass, attempt: 0 })).toBe(false)
+    expect(is({ ...pass, attempt: 1.5 })).toBe(false)
+    expect(is({ ...pass, durationMs: -1 })).toBe(false)
+    expect(is({ ...pass, status: "flaky" })).toBe(false)
+    expect(is({ ...pass, exitCode: 0.5 })).toBe(false)
+  })
+
   it("refuses lookup rows whose cause, keys, reasons or publication contradict them", () => {
     const is = decodes(ExecutionEvidence.CacheLookupEmission)
     expect(is(lookup)).toBe(true)

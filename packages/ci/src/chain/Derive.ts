@@ -34,9 +34,9 @@ import type {
 } from "./ModelEvents.ts"
 import { Analysis, CoreEvent, Inspection } from "./ModelEvents.ts"
 import { Proof } from "./ModelProof.ts"
-import type { Subject } from "./ModelProof.ts"
+import type { SigningKey, Subject } from "./ModelProof.ts"
 import type { Incident, PlannedUnit, State } from "./ModelState.ts"
-import { stateDigest } from "./ModelState.ts"
+import { appendSpine, frameDigest, stateDigest } from "./ModelState.ts"
 import { freeze, needsOf, plannedUnitIds } from "./Obligations.ts"
 import { denials } from "./Proof.ts"
 import type { Step } from "./Reconcile.ts"
@@ -100,7 +100,7 @@ export const derive = (state: State, input: unknown): Need | Done | Refusal => {
     tag: "need",
     key: inspectKey(state, commit),
     demand: { kind: "inspect", tree: commit.tree, rules: state.rules },
-    resume: { before: stateDigest(state), commit, phase: "inspect", replies: [] }
+    resume: { before: frameDigest(state), commit, phase: "inspect", replies: [] }
   }
 }
 
@@ -171,7 +171,7 @@ const finish = (
     // Deriving a held arrival disposes of it in the same state, so a drain interrupted mid-way keeps the rest.
     held: state.held.filter((held) => held.oid !== commit.oid),
     chain: canonicalDigest([state.chain, commit.oid, decision.id]),
-    spine: [...state.spine, {
+    spine: appendSpine(state.spine, {
       oid: commit.oid,
       tree: commit.tree,
       parents: [...commit.parents],
@@ -181,7 +181,7 @@ const finish = (
       obligations,
       units,
       decision: decision.id
-    }],
+    }),
     graph,
     obligations,
     assumptions,
@@ -211,7 +211,7 @@ const finish = (
  * @throws {never}
  */
 export const resume = (state: State, frame: Frame, reply: Answer): Need | Done | Refusal => {
-  if (frame.before !== stateDigest(state)) return refuse(state, "stale_frame")
+  if (frame.before !== frameDigest(state)) return refuse(state, "stale_frame")
   const commit = frame.commit
   if (frame.phase === "inspect") {
     const parts = inspected(state, commit, reply)
@@ -243,7 +243,7 @@ const transition = (step: Step): Transition => ({
   facts: [...step.facts]
 })
 
-const measured = (state: State, reply: Answer): Step => {
+const measured = (state: State, reply: Answer, keyring: ReadonlyArray<SigningKey>): Step => {
   const verifying = state.verifying!
   const rejected = rejectReply(
     state,
@@ -261,13 +261,13 @@ const measured = (state: State, reply: Answer): Step => {
   if (mismatch.length > 0) {
     return repair === null ? { state: cleared, requests: [], facts: mismatch } : unrepaired(cleared, repair, mismatch)
   }
-  if (repair !== null) return reverified(cleared, repair, proof)
-  const promoted = promote(cleared, proof)
+  if (repair !== null) return reverified(cleared, repair, proof, keyring)
+  const promoted = promote(cleared, proof, keyring)
   if (promoted.refused.length === 0) {
     const next = schedule(promoted.state)
     return { state: next.state, requests: next.requests, facts: [`promoted:${proof.subject.oid}`] }
   }
-  const current = currentFor(cleared, proof.subject.oid)
+  const current = currentFor(cleared, proof.subject.oid, keyring)
   const attested = current !== null &&
     !denials(proof, current).some((denial) =>
       denial.condition === "issuer_authenticated" || denial.condition === "subject_matches" ||
@@ -290,9 +290,14 @@ const unrepaired = (state: State, incident: Incident, facts: ReadonlyArray<strin
 
 // The fresh re-verification of a same-oid repair: only a complete, reuse-free proof of the captured commit closes
 // the incident and moves the safe head; anything else halts it visibly as a conflict.
-const reverified = (state: State, incident: Incident, proof: Proof): Step => {
+const reverified = (
+  state: State,
+  incident: Incident,
+  proof: Proof,
+  keyring: ReadonlyArray<SigningKey>
+): Step => {
   const repaired = close(state, incident, "repaired_same_oid")
-  const promoted = proof.fresh ? promote(repaired, proof) : { state: repaired, refused: ["fresh_required"] }
+  const promoted = proof.fresh ? promote(repaired, proof, keyring) : { state: repaired, refused: ["fresh_required"] }
   if (promoted.refused.length > 0) {
     return unrepaired(state, incident, promoted.refused.map((reason) => `denied:${reason}`))
   }
@@ -304,8 +309,8 @@ const reverified = (state: State, incident: Incident, proof: Proof): Step => {
   }
 }
 
-const observed = (state: State, reply: Answer): Step => {
-  if (state.verifying !== null && reply.key === state.verifying.key) return measured(state, reply)
+const observed = (state: State, reply: Answer, keyring: ReadonlyArray<SigningKey>): Step => {
+  if (state.verifying !== null && reply.key === state.verifying.key) return measured(state, reply, keyring)
   if (state.incident?.awaiting?.key === reply.key) return observeProbe(state, reply)
   if (replaceKey(state) === reply.key) return observeReplace(state, reply)
   return { state, requests: [], facts: ["stale_reply:unknown_key"] }
@@ -362,19 +367,20 @@ const diverged = (state: State, event: Extract<CoreEvent, { readonly tag: "Diver
 }
 
 /**
- * Apply one core event.
+ * Apply one core event. `keyring` holds the host's proof signing keys: on a line with a signing policy, a measured
+ * proof promotes only when its signature verifies under them.
  *
  * @category reducer
  * @since 1.0.0
  * @throws {never}
  */
-export const reduce = (state: State, input: unknown): Transition => {
+export const reduce = (state: State, input: unknown, keyring: ReadonlyArray<SigningKey> = []): Transition => {
   const decoded = decodeEvent(input)
   if (!decoded.ok) return { state, requests: [], facts: ["invalid_event"] }
   const event = decoded.value
   switch (event.tag) {
     case "Observed":
-      return transition(observed(state, event.reply))
+      return transition(observed(state, event.reply, keyring))
     case "Verified": {
       const entry = state.spine.find((candidate) => candidate.oid === event.record.oid)
       if (entry === undefined) return { state, requests: [], facts: ["stale_record"] }

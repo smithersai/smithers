@@ -253,12 +253,62 @@ export const emissionProblem = (row: {
 }
 
 /**
+ * One attempt at running a target, in the order the attempts ran. `attempt`
+ * counts from 1, `exitCode` is the process exit the attempt ended with (`null`
+ * when no process ran, such as a reuse, or its exit was not observed), and
+ * `durationMs` the wall time of that attempt alone.
+ *
+ * @category schemas
+ * @since 1.0.0
+ */
+export const TargetAttempt = Schema.Struct({
+  attempt: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  status: EvidenceStatus,
+  exitCode: Schema.NullOr(Schema.Int),
+  durationMs: elapsed
+})
+
+/**
+ * A decoded {@link TargetAttempt}.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type TargetAttempt = typeof TargetAttempt.Type
+
+/**
+ * Why a target's attempts contradict its settled status, or undefined when
+ * they agree: attempts are numbered 1, 2, … in order, the last one settled the
+ * target, a passing attempt exited 0 and a failed one did not.
+ *
+ * @category validation
+ * @since 1.0.0
+ * @throws {never}
+ */
+export const attemptsProblem = (
+  status: EvidenceStatus,
+  attempts: ReadonlyArray<TargetAttempt>
+): string | undefined => {
+  if (attempts.length === 0) return "a target with attempts has at least one"
+  for (const [index, attempt] of attempts.entries()) {
+    if (attempt.attempt !== index + 1) return `attempt ${index + 1} is numbered ${attempt.attempt}`
+    if (attempt.status === "passed_fresh" && attempt.exitCode !== 0) return `attempt ${attempt.attempt} passed unclean`
+    if (attempt.status === "failed" && attempt.exitCode === 0) return `attempt ${attempt.attempt} failed cleanly`
+  }
+  const last = attempts[attempts.length - 1]!
+  if (last.status !== status) return `the last attempt is ${last.status}, not ${status}`
+  return undefined
+}
+
+/**
  * The evidence of one settled target.
  *
  * `inputs` digests the effective inputs: the resolved key, the planned key,
  * the rule and the resolved keys of its dependencies. `outputs` is the digest
  * of the output stored or replayed, and `witness` the digest of the reads
  * recorded beside it, each `null` when the run stored or replayed none.
+ * `attempts`, when recorded, lists every attempt in order; the last one is
+ * the one the target settled with.
  *
  * @category schemas
  * @since 1.0.0
@@ -275,12 +325,14 @@ export const TargetExecutionEvidence = Schema.Struct({
   outputs: Schema.NullOr(Digest),
   witness: Schema.NullOr(Digest),
   dependencies: Schema.Array(Schema.NonEmptyString),
-  durationMs: elapsed
+  durationMs: elapsed,
+  attempts: Schema.optionalKey(Schema.Array(TargetAttempt))
 }).check(Schema.makeFilter(
   (row) =>
     statusOf(row.runStatus) === row.status && row.fresh === (row.status === "passed_fresh") &&
-    (row.status !== "reused" || row.outputs !== null) && (row.outputs !== null || row.witness === null),
-  { expected: "target evidence whose status, freshness and outputs agree" }
+    (row.status !== "reused" || row.outputs !== null) && (row.outputs !== null || row.witness === null) &&
+    (row.attempts === undefined || attemptsProblem(row.status, row.attempts) === undefined),
+  { expected: "target evidence whose status, freshness, outputs and attempts agree" }
 ))
 
 /**

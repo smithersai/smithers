@@ -89,7 +89,9 @@ export const Result = Schema.Struct({
 export const Receipt = Schema.Struct({ digest: Digest, ok: Schema.Boolean, units: Count })
 
 /**
- * An attested proof of one subject.
+ * An attested proof of one subject. A signed proof names the issuer key that signed it (`issuerKeyId`, bound into
+ * its content id) and carries `signature`, the `hmacSha256Hex` of its content id under that key; an unsigned proof
+ * carries neither.
  *
  * @category schemas
  * @since 1.0.0
@@ -105,7 +107,40 @@ export const Proof = Schema.Struct({
   fresh: Schema.Boolean,
   processExit: Schema.Int,
   issuer: Id,
-  issuedSeq: Count
+  issuedSeq: Count,
+  issuerKeyId: Schema.optionalKey(Id),
+  signature: Schema.optionalKey(Hex)
+})
+
+/**
+ * One issuer's proof signing key: the issuer it signs for, its id, and the secret an HMAC signature is made and
+ * checked with. It lives with the host that issues and verifies the line's proofs, never in a proof, state or log.
+ *
+ * @category schemas
+ * @since 1.0.0
+ */
+export const SigningKey = Schema.Struct({ issuer: Id, keyId: Id, secret: Schema.NonEmptyString })
+
+/**
+ * The proof signing policy of a line: the keys its issuers sign with, and whether every proof must be signed. When
+ * `required`, an unsigned proof is denied, the line's first included.
+ *
+ * @category schemas
+ * @since 1.0.0
+ */
+export const ProofSigning = Schema.Struct({ required: Schema.Boolean, keys: Schema.Array(SigningKey) })
+
+/**
+ * The signing policy a line's state records: whether every proof must be signed, and which issuer keys may sign,
+ * by id only. The secrets stay with the host, which hands them to the reducer as a keyring; a key the keyring lacks
+ * verifies nothing, so a signing line without its keyring promotes no proof.
+ *
+ * @category schemas
+ * @since 1.0.0
+ */
+export const LineSigning = Schema.Struct({
+  required: Schema.Boolean,
+  keys: Schema.Array(Schema.Struct({ issuer: Id, keyId: Id }))
 })
 
 /**
@@ -129,6 +164,27 @@ export type Result = typeof Result.Type
  * @since 1.0.0
  */
 export type Receipt = typeof Receipt.Type
+/**
+ * The decoded `SigningKey`.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type SigningKey = typeof SigningKey.Type
+/**
+ * The decoded `LineSigning`.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type LineSigning = typeof LineSigning.Type
+/**
+ * The decoded `ProofSigning`.
+ *
+ * @category models
+ * @since 1.0.0
+ */
+export type ProofSigning = typeof ProofSigning.Type
 /**
  * The decoded `Proof`.
  *

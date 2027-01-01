@@ -1,7 +1,7 @@
 /**
  * Turns the reports of one execution into attested `ExecutionEvidence`: one
- * evidence row per settled target and one structured `CacheLookupEmission` per
- * lookup, including ordinary expected hits and misses, with the free-text
+ * evidence row per settled target (with each attempt it took) and one
+ * structured `CacheLookupEmission` per lookup, including ordinary expected hits and misses, with the free-text
  * `notReused` and `notStored` diagnostics bridged into typed causes and
  * stable fingerprints.
  *
@@ -152,7 +152,9 @@ export const make = (options: {
       outputs: evidence.outputDigest ?? null,
       witness: evidence.witnessDigest ?? null,
       dependencies: evidence.dependencies,
-      durationMs: report.durationMs
+      durationMs: report.durationMs,
+      // Each attempt the tap recorded; decoding refuses attempts the settled status contradicts.
+      ...("attempts" in evidence ? { attempts: evidence.attempts } : {})
     }
   })
   const lookups = results.flatMap((report) => {

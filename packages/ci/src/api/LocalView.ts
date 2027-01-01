@@ -16,6 +16,7 @@ import type { SettingsRecord } from "../factory/Preferences.ts"
 import { decisionView, paceView, providerView, statusView } from "../factory/Projection.ts"
 import { nextMode } from "../factory/Schedule.ts"
 import { localSettlement } from "../factory/Settlement.ts"
+import { blockedChecks } from "./Blockers.ts"
 import { checkOf, repairsOf, signalsOf, silenceMetas, silencesOf } from "./LocalRecords.ts"
 import { emptyFacts, type HostFacts, type Measurement } from "./LocalStore.ts"
 import type { Check, Counts, Issue, Proof, Revision, Status } from "./Wire.ts"
@@ -69,8 +70,6 @@ const eligibilityOf = (input: ViewInput) =>
     killSwitch: false,
     stratumCertified: true
   })
-
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
 const countsOf = (required: number, measurement: Measurement | null): Counts =>
   measurement?.proof.counts ?? { required, passedFresh: 0, reused: 0, failed: 0, incomplete: required }
@@ -138,11 +137,7 @@ const revisionOf = (
     counts: countsOf(required.length, latest),
     // Every check: `inspect` pages them, so a cut here would hide every page after the first.
     checks: { items: checks, next: null, asOf: 0 },
-    blockers: required.flatMap((obligation) =>
-      obligation.blocker === null
-        ? []
-        : [{ code: "blocked_check", message: clip(obligation.blocker, 512), remedy: "Install what the check needs." }]
-    ),
+    blockers: blockedChecks(entry.obligations),
     repair: null,
     replacement: null,
     reproduceCmd: `smithers-ci verify ${entry.oid} --wait`

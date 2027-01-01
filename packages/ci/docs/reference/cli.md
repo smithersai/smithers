@@ -601,12 +601,16 @@ The factory follows a repository from Smithers' own state and writes no file
 into the checkout. Its records live under
 `$XDG_STATE_HOME/smithers-ci/factory` (default
 `~/.local/state/smithers-ci/factory`), or under `--state-dir DIR` or
-`SMITHERS_CI_STATE_DIR`. A state directory inside the checkout is refused.
+`SMITHERS_CI_STATE_DIR`. A state directory inside the checkout is refused, and
+so is a store a newer release wrote. A new line signs every proof with its own
+key and promotes only proofs that key verifies.
 
 - `attach [--history all|N]` folds the last 100 first-parent commits (or N,
-  or all) and follows the line.
+  or all) and follows the line. A repository with no commits attaches and waits
+  for its first one.
 - `status` shows the unsafe head, safe head, GitHub, sync, pace, cache health
-  and blockers. `status ID` with a 32-hex ID still reads a saved benchmark.
+  and blockers, each blocked check of the unsafe head with its remedy.
+  `status ID` with a 32-hex ID still reads a saved benchmark.
 - `inspect HEAD|OID [--epoch N]` shows a revision's decision and checks.
 - `check --unsafe` runs every check of HEAD once and shows its decision. It is
   speculative: it never promotes, opens a repair or moves a head. It exits `1`

@@ -156,17 +156,58 @@ type Row = Readonly<Record<string, unknown>>
 const json = (value: unknown): string => JSON.stringify(value)
 
 /**
+ * The schema version this release writes into the store's `PRAGMA user_version`. A store with no version was written
+ * before versions were stamped and has this schema; it is stamped on open.
+ *
+ * @category constants
+ * @since 1.0.0
+ */
+export const LOCAL_STORE_VERSION = 1
+
+/**
+ * The store was written by a newer release. It is left untouched, never opened.
+ *
+ * @category errors
+ * @since 1.0.0
+ */
+export class LocalStoreVersionError extends Error {
+  readonly _tag = "LocalStoreVersionError"
+  readonly file: string
+  readonly found: number
+  readonly supported: number
+  constructor(file: string, found: number, supported: number) {
+    super(
+      `The factory store ${file} has schema version ${found}, newer than version ${supported} this release reads. ` +
+        "Upgrade smithers-ci to open it."
+    )
+    this.name = "LocalStoreVersionError"
+    this.file = file
+    this.found = found
+    this.supported = supported
+  }
+}
+
+/**
  * Open (or create) the store for one line under `directory`.
  *
  * @category constructors
  * @since 1.0.0
+ * @throws {LocalStoreVersionError} when a newer release wrote the store; the file is left as it was.
  * @throws {Error} when the database cannot be opened.
  */
 export const openLocalStore = (directory: string, repo: string, line: string, now: () => number): LocalStore => {
   Fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const db = new DatabaseSync(Path.join(directory, "l2.sqlite"))
+  const file = Path.join(directory, "l2.sqlite")
+  const db = new DatabaseSync(file)
+  // Read the version before any pragma or DDL writes to the file.
+  const found = Number((db.prepare("PRAGMA user_version").get() as Row)["user_version"])
+  if (found > LOCAL_STORE_VERSION) {
+    db.close()
+    throw new LocalStoreVersionError(file, found, LOCAL_STORE_VERSION)
+  }
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON;")
   for (const statement of [...L2_DDL, LOCAL_DDL, MEASUREMENT_DDL]) db.exec(statement)
+  if (found < LOCAL_STORE_VERSION) db.exec(`PRAGMA user_version = ${LOCAL_STORE_VERSION}`)
 
   const read = (): LineRecord => {
     const row = db.prepare("SELECT * FROM l2_factory_line WHERE repo = ? AND line = ?").get(repo, line) as

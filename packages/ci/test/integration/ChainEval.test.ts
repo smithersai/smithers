@@ -2,7 +2,9 @@
  * The `rrg-1000` campaign of the real `scripts/chain-eval.mjs`, spawned over synthetic campaigns written to a
  * temporary directory: the RRG-00 floors are fixed in the script, so a short, partial, contradictory or undecodable
  * campaign exits 2, a complete one that violates a floor exits 1, and only a complete one that holds every mandatory
- * floor exits 0. The slug runner's vitest judgment runs the real vitest over fixture files.
+ * floor exits 0. `--profile release` also refuses simulated receipts and an unattested sandbox. The slug runner's
+ * vitest judgment runs the real vitest over fixture files; its `node --test` judgment checks the TAP counts; every
+ * slug of PRD §3 names its test, and an entry with none or an unknown slug is missing evidence.
  */
 
 import { spawnSync } from "node:child_process"
@@ -19,7 +21,11 @@ interface SlugEntry {
   readonly slug: string
   readonly id: string
   readonly files: ReadonlyArray<string>
-  readonly pattern: string
+  readonly pattern: string | null
+}
+interface Case {
+  readonly name: string
+  readonly status: string
 }
 interface VitestRun {
   readonly ran: boolean
@@ -32,10 +38,38 @@ interface Verdict {
   readonly failed: ReadonlyArray<string>
   readonly missing: ReadonlyArray<string>
 }
+interface Parsed {
+  readonly error?: string
+  readonly target?: string
+  readonly profile?: string
+}
 /** The runner's exports: a plain ES module with no declarations, loaded as what it is. */
 interface ChainEvalModule {
   readonly FLOORS: ReadonlyArray<string>
-  readonly campaign: (manifest: string) => Verdict & { readonly passed: number }
+  readonly SLUGS: ReadonlyArray<SlugEntry>
+  readonly SIMULATED: string
+  readonly campaign: (
+    manifest: string,
+    options?: { readonly profile?: string }
+  ) => Verdict & { readonly passed: number }
+  readonly evidenceDigest: (pins: ReadonlyArray<Pin>, dir: string) => string
+  readonly parseArgs: (argv: ReadonlyArray<string>) => Parsed
+  readonly runSlug: (
+    entry: SlugEntry,
+    seed: number,
+    out: string,
+    options?: { readonly profile?: string; readonly at?: { readonly dir: string; readonly vitest: string } }
+  ) => Verdict & { readonly passed: number; readonly cases: ReadonlyArray<Case> }
+  readonly releaseGaps: (cases: ReadonlyArray<Case>, profile: string | undefined) => ReadonlyArray<string>
+  readonly tapVerdict: (
+    status: number | null,
+    tap: string,
+    file: string
+  ) => {
+    readonly cases: ReadonlyArray<Case>
+    readonly failures: ReadonlyArray<string>
+    readonly missing: ReadonlyArray<string>
+  }
   readonly runVitest: (
     entry: SlugEntry,
     seed: number,
@@ -224,16 +258,19 @@ interface Ran {
   readonly receipt: Json
 }
 
-const run = (...args: Array<string>): Ran => {
+/** Spawn the real runner on `target` and read the receipt it wrote. */
+const runTarget = (target: string, ...args: Array<string>): Ran => {
   const out = Fs.mkdtempSync(Path.join(root, "out-"))
-  const ran = spawnSync(process.execPath, [evalRunner, "rrg-1000", ...args, "--out", out, "--seed", "7"], {
+  const ran = spawnSync(process.execPath, [evalRunner, target, ...args, "--out", out, "--seed", "7"], {
     encoding: "utf8",
     timeout: 120_000
   })
-  const file = Path.join(out, "rrg-1000-7.json")
+  const file = Path.join(out, `${target.replace(/[^A-Za-z0-9_-]/g, "_")}-7.json`)
   const receipt: Json = Fs.existsSync(file) ? JSON.parse(Fs.readFileSync(file, "utf8")) : {}
   return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr, receipt }
 }
+
+const run = (...args: Array<string>): Ran => runTarget("rrg-1000", ...args)
 
 const flip = (position: number, change: Json) => (receipt: Json, at: number) =>
   at === position ? { ...receipt, ...change } : receipt
@@ -671,5 +708,233 @@ describe("chain-eval slug runner's vitest judgment (Opus P1, Astra F)", () => {
     ]]
   ])("judges %s", (_, status, report, failures) => {
     expect(ChainEval.vitestFailures(status, report, "")).toEqual(failures)
+  })
+})
+
+describe("chain-eval rrg-1000 --profile release", () => {
+  /** Rewrite the sandbox attestation once the pin receipts exist, so it can name their digest. */
+  const attest = (change: (sandbox: Json, evidence: string) => Json) => (dir: string) => {
+    const file = Path.join(dir, "sandbox.json")
+    const evidence = ChainEval.evidenceDigest(allPins, Path.join(dir, "evidence"))
+    writeJson(file, change(JSON.parse(Fs.readFileSync(file, "utf8")), evidence))
+  }
+  const real = attest((sandbox, evidence) => ({ ...sandbox, simulated: false, evidence }))
+
+  it("refuses exit 0 for a campaign whose sandbox attestation is not stated real", () => {
+    const manifest = campaign()
+    expect(run("--manifest", manifest).status).toBe(0)
+    const ran = run("--manifest", manifest, "--profile", "release")
+    expect(ran.status).toBe(2)
+    expect(ran.receipt).toMatchObject({ profile: "release", exit: 2, passed: 0, floors: [] })
+    expect(ran.receipt.missing).toEqual([
+      "--profile release needs a real sandbox attestation: it does not state simulated: false",
+      "--profile release needs a real sandbox attestation: it names no evidence digest"
+    ])
+  })
+
+  it("exits 0 under release only for a real attestation that names these pin receipts", () => {
+    const ran = run("--manifest", campaign({ after: real }), "--profile", "release")
+    expect(ran.status, ran.stdout + ran.stderr).toBe(0)
+    expect(ran.receipt).toMatchObject({ profile: "release", exit: 0, missing: [], failed: [], passed: 14 })
+  })
+
+  it("refuses an attestation marked simulated, or any simulated receipt, under release only", () => {
+    const simulatedSandbox = campaign({
+      after: attest((sandbox, evidence) => ({ ...sandbox, simulated: true, evidence }))
+    })
+    expect(run("--manifest", simulatedSandbox).status).toBe(0)
+    const sandbox = run("--manifest", simulatedSandbox, "--profile", "release")
+    expect(sandbox.status).toBe(2)
+    expect(sandbox.receipt.missing).toEqual([
+      "simulated sandbox attestation cannot authorize --profile release",
+      "--profile release needs a real sandbox attestation: it does not state simulated: false"
+    ])
+    const simulatedPins = campaign({ receipt: (r, at) => (at < 3 ? { ...r, simulated: true } : r), after: real })
+    expect(run("--manifest", simulatedPins).status).toBe(0)
+    const pins = run("--manifest", simulatedPins, "--profile", "release")
+    expect(pins.status).toBe(2)
+    expect(pins.receipt.missing).toEqual(["3 simulated pin receipt(s) cannot authorize --profile release"])
+    const simulatedReview = campaign({
+      reviews: (rs) => rs.map((r, i) => (i === 1 ? { ...r, simulated: true } : r)),
+      after: real
+    })
+    expect(ChainEval.campaign(simulatedReview).exit).toBe(0)
+    const review = ChainEval.campaign(simulatedReview, { profile: "release" })
+    expect(review.exit).toBe(2)
+    expect(review.missing).toEqual(["simulated review 2 cannot authorize --profile release"])
+  })
+
+  it("refuses, under any profile, an attestation that names other evidence or a mistyped simulated flag", () => {
+    const other = campaign({ after: attest((sandbox) => ({ ...sandbox, simulated: false, evidence: "0".repeat(64) })) })
+    for (const args of [[], ["--profile", "release"]]) {
+      const ran = run("--manifest", other, ...args)
+      expect(ran.status).toBe(2)
+      expect(ran.receipt.missing).toEqual(["sandbox attestation names other evidence than these pin receipts"])
+    }
+    const mistyped = ChainEval.campaign(campaign({ sandbox: (sandbox) => ({ ...sandbox, simulated: "no" }) }))
+    expect(mistyped.exit).toBe(2)
+    expect(mistyped.missing).toEqual(["sandbox attestation.simulated: expected a boolean"])
+  })
+
+  it("refuses an unknown profile rather than running without one", () => {
+    const ran = run("--manifest", campaign(), "--profile", "debug")
+    expect(ran.status).toBe(2)
+    expect(ran.stderr).toContain("unknown profile debug: expected release")
+    expect(ChainEval.parseArgs(["all", "--profile", "release"])).toMatchObject({ target: "all", profile: "release" })
+    expect(ChainEval.parseArgs(["access", "--profile", "simulated"]).error).toBe(
+      "unknown profile simulated: expected release"
+    )
+  })
+})
+
+describe("chain-eval slugs of PRD §3", () => {
+  const ids = [
+    ...Array.from({ length: 41 }, (_, i) => `P${String(i + 1).padStart(2, "0")}`),
+    ...Array.from({ length: 5 }, (_, i) => `C0${i + 1}`)
+  ]
+
+  it("implements every one of the 46 slugs with a test that exists and a pattern naming its ID", () => {
+    expect(ChainEval.SLUGS).toHaveLength(46)
+    expect([...ChainEval.SLUGS.map((entry) => entry.id)].sort()).toEqual([...ids].sort())
+    expect(new Set(ChainEval.SLUGS.map((entry) => entry.slug)).size).toBe(46)
+    for (const entry of ChainEval.SLUGS) {
+      expect(entry.files.length, entry.slug).toBeGreaterThan(0)
+      const node = entry.files[0]?.startsWith("node:") === true
+      expect(entry.pattern, entry.slug).toBe(node ? null : entry.id)
+      for (const file of entry.files) {
+        const path = file.startsWith("node:")
+          ? Path.join(packageDir, "../..", file.slice("node:".length))
+          : Path.join(packageDir, file)
+        expect(Fs.existsSync(path), `${entry.slug}: ${file}`).toBe(true)
+      }
+    }
+    expect(ChainEval.SLUGS.filter((entry) => entry.files[0]?.startsWith("test/stage7/") === true).map((e) => e.slug))
+      .toEqual([
+        "coverage",
+        "split",
+        "queue",
+        "flaky",
+        "trust",
+        "isolation",
+        "access",
+        "privacy",
+        "upgrade",
+        "release",
+        "invariants",
+        "latency"
+      ])
+  })
+
+  it("lists every slug with its test and no unimplemented one", () => {
+    const ran = spawnSync(process.execPath, [evalRunner, "list"], { encoding: "utf8" })
+    expect(ran.status).toBe(0)
+    expect(ran.stdout).toContain("access               P35  test/stage7/Access.test.ts\n")
+    expect(ran.stdout).toContain("public               P36  node:apps/ci-site/content.eval.mjs\n")
+    expect(ran.stdout).not.toMatch(/ missing$/m)
+    expect(ran.stdout.trimEnd().split("\n").at(-1)).toBe("46 slugs · 0 unimplemented")
+  })
+
+  it("reports an injected entry with no test as missing evidence, never a pass", () => {
+    const empty: SlugEntry = { slug: "fixture-empty", id: "P99", files: [], pattern: null }
+    const result = ChainEval.runSlug(empty, 7, root)
+    expect(result).toMatchObject({ exit: 2, passed: 0, failed: [], cases: [] })
+    expect(result.missing).toEqual(["no test implements P99 (fixture-empty) yet"])
+  })
+
+  it("refuses an unknown slug with exit 2 and a receipt", () => {
+    const ran = runTarget("no-such-slug")
+    expect(ran.status).toBe(2)
+    expect(ran.stderr).toContain("unknown slug no-such-slug (chain-eval.mjs list)")
+    expect(ran.receipt).toMatchObject({ slug: "no-such-slug", exit: 2, missing: ["unknown slug"] })
+  })
+
+  it("runs the public slug's node suite and counts each of its cases", () => {
+    const ran = runTarget("public", "--profile", "release")
+    expect(ran.status, ran.stdout + ran.stderr).toBe(0)
+    const [result] = ran.receipt.results as ReadonlyArray<{ passed: number; cases: ReadonlyArray<Case>; exit: number }>
+    expect(result?.exit).toBe(0)
+    expect(result?.passed).toBeGreaterThan(0)
+    expect(result?.passed).toBe(result?.cases.length)
+  }, 120_000)
+})
+
+describe("chain-eval node --test judgment", () => {
+  const tap = (lines: ReadonlyArray<string>, summary: { tests: number; pass: number; plan?: number }) =>
+    [
+      "TAP version 13",
+      ...lines,
+      `1..${summary.plan ?? summary.tests}`,
+      `# tests ${summary.tests}`,
+      "# suites 0",
+      `# pass ${summary.pass}`,
+      `# fail ${summary.tests - summary.pass}`,
+      ""
+    ].join("\n")
+
+  it.each<[string, number | null, string, ReadonlyArray<string>, ReadonlyArray<string>]>([
+    ["a clean run", 0, tap(["ok 1 - a", "ok 2 - b"], { tests: 2, pass: 2 }), [], []],
+    ["a non-zero exit", 1, tap(["ok 1 - a"], { tests: 1, pass: 1 }), ["node --test exited 1"], []],
+    ["no plan or summary", 0, "ok 1 - a\n", [], ["node --test reported no plan or summary"]],
+    ["a plan that disagrees with the summary", 0, tap(["ok 1 - a"], { tests: 1, pass: 1, plan: 2 }), [
+      "TAP plan 1..2 disagrees with # tests 1"
+    ], []],
+    ["a summary counting a test it never reported", 0, tap(["ok 1 - a"], { tests: 2, pass: 2 }), [
+      "node --test counted 2 tests but 1 were reported",
+      "node --test counted 2 passing but 1 were reported"
+    ], []],
+    ["a passing count that disagrees", 0, tap(["ok 1 - a", "not ok 2 - b"], { tests: 2, pass: 2 }), [
+      "node --test counted 2 passing but 1 were reported"
+    ], []],
+    ["zero tests", 0, tap([], { tests: 0, pass: 0 }), [], ["node --test ran 0 tests (empty collection)"]]
+  ])("judges %s", (_, status, text, failures, missing) => {
+    const verdict = ChainEval.tapVerdict(status, text, "node:x.mjs")
+    expect(verdict.failures).toEqual(failures)
+    expect(verdict.missing).toEqual(missing)
+  })
+
+  it("keeps a skipped case as missing evidence and ignores indented subtests", () => {
+    const text = tap(["    ok 1 - inner", "ok 1 - a", "ok 2 - b # SKIP no browser"], { tests: 2, pass: 2 })
+    const verdict = ChainEval.tapVerdict(0, text, "node:x.mjs")
+    expect(verdict.cases.map((c) => [c.name, c.status])).toEqual([["a", "passed"], ["b", "skipped"]])
+    expect(verdict.failures).toEqual(["node --test counted 2 passing but 1 were reported"])
+    expect(ChainEval.verdictOf(verdict.cases, verdict.missing, verdict.failures).exit).toBe(1)
+  })
+})
+
+describe("chain-eval slug runner under --profile release", () => {
+  const vitestBin = Path.join(packageDir, "node_modules", ".bin", "vitest")
+  const dirs: Array<string> = []
+  afterAll(() => {
+    for (const dir of dirs) Fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it("refuses exit 0 for a slug with a simulated case, which still passes as mechanics without the profile", () => {
+    const dir = Fs.mkdtempSync(Path.join(packageDir, ".chain-eval-fixture-"))
+    dirs.push(dir)
+    Fs.writeFileSync(Path.join(dir, "vitest.config.mjs"), "export default { test: { include: [\"*.test.ts\"] } }\n")
+    Fs.writeFileSync(
+      Path.join(dir, "sim.test.ts"),
+      `import { expect, it } from "vitest"\nit("P99 real", () => expect(1).toBe(1))\nit("P99 ${ChainEval.SIMULATED} sandbox", () => expect(2).toBe(2))\n`
+    )
+    const entry: SlugEntry = { slug: "fixture-sim", id: "P99", files: ["sim.test.ts"], pattern: "P99" }
+    const at = { dir, vitest: vitestBin }
+    const mechanics = ChainEval.runSlug(entry, 7, root, { at })
+    expect(mechanics).toMatchObject({ exit: 0, passed: 2, missing: [] })
+    const release = ChainEval.runSlug(entry, 7, root, { at, profile: "release" })
+    expect(release).toMatchObject({ exit: 2, passed: 2, failed: [] })
+    expect(release.missing).toEqual([
+      "simulated case cannot authorize --profile release: P99 [simulated] sandbox"
+    ])
+  }, 120_000)
+
+  it("names only simulated cases and only under release", () => {
+    const cases: ReadonlyArray<Case> = [
+      { name: "P10 simulate strace", status: "passed" },
+      { name: "P10 [simulated] recorder", status: "passed" }
+    ]
+    expect(ChainEval.releaseGaps(cases, undefined)).toEqual([])
+    expect(ChainEval.releaseGaps(cases, "release")).toEqual([
+      "simulated case cannot authorize --profile release: P10 [simulated] recorder"
+    ])
   })
 })

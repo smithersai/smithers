@@ -65,6 +65,7 @@
 .docs .prompt { max-width: 68ch; gap: 14px; padding: 18px }
 .docs .prompt p { color: var(--on-panel); font-size: 14px; line-height: 1.6; margin: 0; max-height: 8em; overflow-y: auto; padding-right: 12px }
 .docs blockquote :is(p,strong) { color: inherit }
+.docs blockquote a { color: var(--panel-link) }
 .outline { position: sticky; top: 32px; max-height: calc(100vh - 64px); overflow: auto; border-left: 1px solid var(--line); padding-left: 22px; display: block; font-size: 14px; line-height: 1.4 }
 .outline strong { display: block; margin-bottom: 12px }
 .outline a, .jump a { display: block; padding: 6px 4px; color: var(--muted); text-decoration: none; overflow-wrap: anywhere }

@@ -6,6 +6,7 @@
 
 export * from "./CacheAuthority.ts"
 export * from "./Journal.ts"
+export * from "./Keyring.ts"
 export * from "./ManagedRefs.ts"
 export * from "./Observation.ts"
 export * from "./Runner.ts"
