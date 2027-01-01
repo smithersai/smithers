@@ -828,6 +828,33 @@ const claims = (journals: ReadonlyArray<Journal>) =>
   })
 const unclaimed = { edited: undefined, stale: undefined, evidence: "historical · inputs unverified" }
 
+test("an unresolved .. never names a stale input, while plain spellings of one path still do", () => {
+  const entryOf = (cwd: string, input: string, path: string) => {
+    const calls = [{ ...raced, inputs: [{ path: input, changed: false }] }, editAt(7, path)]
+    return Change.review([cellOf("c", calls)], cwd)[0]!.commands[0]!
+  }
+  // `/repo/link` can point to `/repo/real/sub`, which makes `/repo/link/../spec` the file `/repo/real/spec`.
+  for (
+    const [cwd, input, path] of [
+      ["/repo", "/repo/link/../spec", "/repo/spec"],
+      ["/repo", "link/../spec", "/repo/spec"],
+      ["/repo", "/repo/spec", "/repo/link/../spec"],
+      ["/repo/link", "../spec", "/repo/spec"],
+      ["/repo/link/..", "spec", "/repo/spec"]
+    ] as const
+  ) {
+    const entry = entryOf(cwd, input, path)
+    expect(entry).not.toHaveProperty("staleInput")
+    expect(Change.evidence(entry)).toContain("edited after command started")
+    expect(JSON.stringify(entry)).not.toContain("/repo")
+  }
+  for (const input of ["spec", "./spec", ".//spec", "/repo/spec", "/repo/./spec", "/repo//spec"]) {
+    const entry = entryOf("/repo/", input, "/repo/spec")
+    expect(entry.staleInput).toEqual({ path: "spec", turn: 1, when: "after" })
+    expect(JSON.stringify(entry)).not.toContain("/repo")
+  }
+})
+
 test("an edit in another journal's same millisecond is never called later, in either concatenation order", () => {
   for (const [runner, editor] of [[undefined, "fix"], ["fix", undefined], ["fix", "docs"]] as const) {
     expect(claims([[runner, [raced]], [editor, [editAt(5)]]])).toEqual([unclaimed, unclaimed])

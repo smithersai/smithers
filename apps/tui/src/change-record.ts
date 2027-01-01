@@ -116,9 +116,10 @@ export const review = (
   const events: Array<{ at: number; apply: (index: number) => void }> = []
   const local = (path: string) => cwd !== undefined && isAbsolute(path) ? relative(cwd, path) : path
   const pathOf = (path: string) => safe(local(path))
-  // Lexical identity for matching only: `./a`, `a//` and `a/.` name `a`. `..` stays, since a link decides it.
+  // Lexical identity for matching only: `./a`, `a//` and `a/.` name `a`. `..` stays, since a link decides it,
+  // so a relative path is joined to `cwd` and nothing is resolved.
   const same = (path: string) => {
-    const name = local(path)
+    const name = cwd === undefined || isAbsolute(path) ? path : `${cwd}/${path}`
     return (name.startsWith("/") ? "/" : "") + name.split("/").filter((part) => part !== "" && part !== ".").join("/")
   }
   // Keyed by path, with `undefined` for an edit to any path.
