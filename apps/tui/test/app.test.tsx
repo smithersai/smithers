@@ -602,7 +602,7 @@ test.each([["l", 54, 24], ["ARROW_RIGHT", 108, 34]] as const)(
     await waitFor(() => setup!.captureCharFrame().includes("Earlier exit 1"))
     // The header wraps with the width, so its words are read across lines.
     const words = async () => (await draw()).replace(/\s+/g, " ")
-    const header = ["Earlier exit 1 on row 1", "latest exit 0", "inputs unverified", "command in Chat."]
+    const header = ["Earlier exit 1 on row 1", "latest node … exit 0", "inputs unverified", "command in Chat."]
     const collapsed = await words()
     for (const part of header) expect(collapsed).toContain(part)
     // Ctrl+S leaves the composer focused, so a letter key needs Tab to reach the rows first.
@@ -631,7 +631,7 @@ test("Ctrl+S keeps the saved !cmd header whole and row 1 of 12 in view at 40×12
   await act(async () => setup!.renderer.resize(40, 12))
   await key("s", { ctrl: true })
   await waitFor(() => setup!.captureCharFrame().includes("Earlier exit 1"))
-  const header = ["Earlier exit 1 on row 1", "latest exit 0", "inputs unverified", "command in Chat."]
+  const header = ["Earlier exit 1 on row 1", "latest node … exit 0", "inputs unverified", "command in Chat."]
   // The header wraps, so its words are read across lines.
   const words = (frame: string) => frame.replace(/\s+/g, " ")
   const below = (frame: string, row: string) => {
@@ -650,6 +650,26 @@ test("Ctrl+S keeps the saved !cmd header whole and row 1 of 12 in view at 40×12
   expect(opened).toContain("1 ▾")
   // Opening the row puts its details on the lines below it, which were blank.
   expect(below(opened, "1 ▾")).not.toEqual(below(collapsed, "1 ▸"))
+  expect(turns).toHaveLength(0)
+  expect(readFileSync(saved.file, "utf8")).toBe(before)
+})
+
+test("Ctrl+S at 40×12 names a later ls beside the row of the npm test that failed, running nothing", async () => {
+  const saved = Session.create(cwd)
+  const shell = (at: number, command: string, exitCode: number, output: string) =>
+    saved.append({ type: "shell", at, excluded: false, result: { command, exitCode, output, cancelled: false } })
+  shell(100, "npm test", 1, "ℹ fail 1")
+  shell(101, "ls", 0, "math.js")
+  const before = readFileSync(saved.file, "utf8")
+  await mount({ host: { ...host, plugin: "workspace" }, resume: saved.file })
+  await waitFor(() => setup!.captureCharFrame().includes("npm test"))
+  await act(async () => setup!.renderer.resize(40, 12))
+  await key("s", { ctrl: true })
+  await waitFor(() => setup!.captureCharFrame().includes("Earlier exit 1"))
+  // The header wraps, so its words are read across lines.
+  const frame = (await draw()).replace(/\s+/g, " ")
+  expect(frame).toContain("Earlier exit 1 on row 1 · latest ls exit 0 · historical · inputs unverified.")
+  expect(frame).toContain("Ran npm test (exit 1)")
   expect(turns).toHaveLength(0)
   expect(readFileSync(saved.file, "utf8")).toBe(before)
 })

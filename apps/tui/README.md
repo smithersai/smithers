@@ -512,9 +512,9 @@ Arguments are left out, and a command without a familiar name reads
 An exit is historical when the command’s inputs are unverified. A stale
 input names a file that changed during or after the command. When a later
 command in the latest turn exits zero after an earlier nonzero exit, the
-top of Summary names the row holding that earlier exit instead of the
-latest command. The row is only a locator and does not mean the failure
-still applies.
+top of Summary leads with the row holding that earlier exit, then names
+the latest command, such as `Earlier exit 1 on row 1 · latest ls exit 0`.
+The row is only a locator and does not mean the failure still applies.
 
 When a reply claims the tests passed, compare it with the record at the top
 of Summary. Each manual command shows its exit, including zero. A stopped

@@ -251,14 +251,14 @@ export const evidence = (command: Command): string => {
 /**
  * The latest command that decides checks, else the latest denied one. Every command stays in `details`. A confirmed
  * exit follows its command's sanitized name. An `earlier` exit, with its 1-based rendered row, leads a deciding exit 0
- * in place of that name, as history only.
+ * and that command's name, as history only.
  */
 export const headline = (turn: Turn, earlier?: { readonly exitCode: number; readonly row: number }): string => {
   const latest = turn.commands.findLast(decides) ?? turn.commands.findLast((entry) => entry.outcome === "denied")
   if (latest === undefined) return "checks not run"
   const lead = earlier === undefined || latest.exitCode !== 0
     ? latest.command
-    : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest`
+    : `Earlier exit ${earlier.exitCode} on row ${earlier.row} · latest ${latest.command}`
   const line = latest.exitCode === undefined
     ? evidence(latest)
     : `${lead} exit ${latest.exitCode} · ${evidence(latest)}`

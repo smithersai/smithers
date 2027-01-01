@@ -502,11 +502,16 @@ test("a confirmed exit names its command, so an ls after an edit cannot pass for
     const { summary, rows } = chat(replayed([...claimed, shelled(command, 6, 0)]))
     expect(summary).toBe(`1 file · ${name} exit 0 · historical · inputs unverified. ${recheck}`)
     expect(rows[0]!.label).toBe(`1 file · ${name} exit 0 · historical · inputs unverified · fix add`)
+    // After an earlier failure, the latest command keeps the same short name and neither command's arguments show.
+    expect(chat(replayed([shelled("npm test -- --token private", 1, 1), shelled(command, 2, 0)])).summary)
+      .toBe(`Earlier exit 1 on row 1 · latest ${name} exit 0 · historical · inputs unverified. ${recheck}`)
   }
   // Naming a command changes no verdict, and an earlier failure keeps its own flag.
   expect(turnOf([edited, ran("ls", 3, 0)]).checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
-  expect(chat(replayed([shelled("npm test", 1, 1), shelled("ls", 2, 0)])).summary)
-    .toBe(`Earlier exit 1 on row 1 · latest exit 0 · historical · inputs unverified. ${recheck}`)
+  const failed = chat(replayed([shelled("npm test", 1, 1), shelled("ls", 2, 0)]))
+  expect(failed.summary)
+    .toBe(`Earlier exit 1 on row 1 · latest ls exit 0 · historical · inputs unverified. ${recheck}`)
+  expect(failed.rows.map((row) => row.label)).toEqual(["Ran npm test (exit 1)", "Ran ls (exit 0)"])
 })
 
 test("a !cmd row says exit 0 only when it exited 0, and long rows stay within 240 characters and whole characters", () => {
@@ -571,8 +576,8 @@ const cellOf = (id: string, calls: ReadonlyArray<Transcript.Call>): Transcript.I
   calls: [...calls]
 })
 const plain = `npm test exit 0 · historical · inputs unverified. ${recheck}`
-const flag = (row: number, exit = 1, files = "") =>
-  `${files}Earlier exit ${exit} on row ${row} · latest exit 0 · historical · inputs unverified. ${recheck}`
+const flag = (row: number, exit = 1, files = "", latest = "npm test") =>
+  `${files}Earlier exit ${exit} on row ${row} · latest ${latest} exit 0 · historical · inputs unverified. ${recheck}`
 
 test("a later exit 0 flags the latest turn's earlier nonzero exit by its row, never by its command", () => {
   const transcript = replayed([
@@ -581,10 +586,11 @@ test("a later exit 0 flags the latest turn's earlier nonzero exit by its row, ne
     shelled("node --test import.test.mjs", 3, 0)
   ])
   const { summary, rows } = chat(transcript)
-  expect(summary).toBe(flag(1))
-  expect(summary).not.toMatch(/REVISION|node|import/)
+  expect(summary).toBe(flag(1, 1, "", "node …"))
+  // Only the latest command's short name shows: nothing of the earlier command, and no arguments.
+  expect(summary).not.toMatch(/REVISION|shell script|--test|import/)
   expect(Summary.panel(transcript).summary)
-    .toBe("Earlier exit 1 on row 1 · latest exit 0 · historical · inputs unverified")
+    .toBe("Earlier exit 1 on row 1 · latest node … exit 0 · historical · inputs unverified")
   expect(rows.map((row) => row.label)).toEqual([
     "Ran REVISION=1 node --test import.test.mjs (exit 1)",
     "Ran node --test import.test.mjs (exit 0)",
@@ -683,8 +689,9 @@ test("only the latest turn's most recent earlier nonzero exit is flagged, under 
   expect(chat(replayed([...flipped, shelled("git status", 3, 0)])).summary).toBe(flag(1))
   // Counts and no check since edit still lead.
   const unchecked = [cellOf("work", [ran("npm test", 1, 1), ran("npm test", 3, 0), { ...edited, startedAt: 4 }])]
-  const line = "1 file · no check since edit · Earlier exit 1 on row 1 · latest exit 0 · historical · math.js edited"
-  expect(chat({ ...Transcript.empty, items: unchecked }).summary).toBe(`${line} after command started. ${recheck}`)
+  const line = "1 file · no check since edit · Earlier exit 1 on row 1 · latest npm test exit 0 · historical"
+  expect(chat({ ...Transcript.empty, items: unchecked }).summary)
+    .toBe(`${line} · math.js edited after command started. ${recheck}`)
 })
 
 const requested: Transcript.Call = {
