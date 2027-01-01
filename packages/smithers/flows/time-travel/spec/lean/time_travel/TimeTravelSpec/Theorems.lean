@@ -134,6 +134,41 @@ theorem drain_never_root (edges : List Edge) (root : String) : ∀ (fuel : Nat) 
     · exact clean
     · exact drain_never_root edges root fuel _ (foldl_visit_never_root root _ _ clean)
 
+theorem visit_ids_nodup (root : String) (walk : Walk) (edge : Edge) (unique : walk.ids.Nodup) :
+    (visit root walk edge).ids.Nodup := by
+  unfold visit
+  split
+  · exact unique
+  · split
+    · split
+      · exact unique
+      · rename_i fresh
+        simp only [Walk.ids, List.map_append, List.map_cons, List.map_nil]
+        refine List.nodup_append.mpr ⟨unique, by simp, ?_⟩
+        intro a member b singleton same
+        obtain ⟨seen, found, child⟩ := List.mem_map.mp member
+        exact fresh (List.any_eq_true.mpr ⟨seen, found, decide_eq_true
+          (child.trans (same.trans (List.mem_singleton.mp singleton)))⟩)
+    · split <;> exact unique
+
+theorem foldl_visit_ids_nodup (root : String) : ∀ (edges : List Edge) (walk : Walk),
+    walk.ids.Nodup → (edges.foldl (visit root) walk).ids.Nodup
+  | [], _, unique => unique
+  | edge :: rest, walk, unique => foldl_visit_ids_nodup root rest _ (visit_ids_nodup root walk edge unique)
+
+theorem drain_ids_nodup (edges : List Edge) (root : String) : ∀ (fuel : Nat) (walk : Walk),
+    walk.ids.Nodup → (drain edges root fuel walk).ids.Nodup
+  | 0, _, unique => unique
+  | fuel + 1, walk, unique => by
+    unfold drain
+    split
+    · exact unique
+    · exact drain_ids_nodup edges root fuel _ (foldl_visit_ids_nodup root _ _ unique)
+
+/-- A rewind visits each attached run once even when several paths lead to it. -/
+theorem attachedIds_nodup (edges : List Edge) (root : String) (seq : Nat) : (attachedIds edges root seq).Nodup :=
+  drain_ids_nodup edges root _ _ (foldl_visit_ids_nodup root _ _ (by simp [Walk.ids, Walk.empty]))
+
 /-- A walk with nothing queued is finished. -/
 theorem drain_idle (edges : List Edge) (root : String) (fuel : Nat) (walk : Walk) (idle : walk.queue = []) :
     drain edges root fuel walk = walk := by
@@ -271,6 +306,13 @@ theorem generation_truncate (s : State) (root : String) (seq : Nat) (run : Strin
     (truncate s root seq).generation run =
       s.generation run + (root :: attachedIds s.edges root seq).count run := by
   simp [State.generation, truncate, List.count_append]
+
+/-- Each affected run advances exactly once, and other generations stay unchanged. -/
+theorem truncate_generation_exact (s : State) (root : String) (seq : Nat) (run : String) :
+    (truncate s root seq).generation run =
+      s.generation run + (if run ∈ root :: attachedIds s.edges root seq then 1 else 0) := by
+  have unique := List.nodup_cons.mpr ⟨root_not_attached s.edges root seq, attachedIds_nodup s.edges root seq⟩
+  rw [generation_truncate, unique.count]
 
 /-- **Monotonic generations.** A rewind strictly advances the generation of the run it rewinds. -/
 theorem truncate_generation_strict (s : State) (root : String) (seq : Nat) :

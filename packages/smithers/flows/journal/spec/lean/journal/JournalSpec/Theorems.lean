@@ -233,6 +233,14 @@ theorem bounded_step (config : Config) (op : Op) (journal : Journal) (bounded : 
           · simp only
             omega
 
+/-- Every finite script preserves the entry size bound, including across restarts and compactions. -/
+theorem bounded_run (config : Config) :
+    (ops : List Op) → (journal : Journal) → Bounded config journal.entries → Bounded config (run config ops journal).2.entries
+  | [], _, bounded => bounded
+  | op :: rest, journal, bounded => by
+    simp only [run]
+    exact bounded_run config rest _ (bounded_step config op journal bounded)
+
 -- The fence -----------------------------------------------------------------------------------------------------------
 
 /-- A checkpoint by anyone but the holder is refused and changes nothing. -/

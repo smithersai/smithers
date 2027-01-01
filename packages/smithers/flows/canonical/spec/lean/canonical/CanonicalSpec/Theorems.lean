@@ -12,7 +12,8 @@ Machine-checked: every proof is complete and nothing is assumed beyond Lean's ow
   canonical tree changes nothing.
 * **Bound soundness.** A tree `admitJson` accepts is inside every limit: its byte count is exactly `size`, and that size,
   its value count and its nesting are within `maxBytes`, `maxNodes` and `maxDepth`. `admitStrict` is inside its
-  limits the same way. A text `encodedStringBytes` counts is well formed and within its maximum.
+  limits the same way and charges one member per non-root node.
+  A text `encodedStringBytes` counts is well formed and within its maximum.
 -/
 
 namespace CanonicalSpec
@@ -598,42 +599,48 @@ theorem sizeMembers_split : (members : Members) → sizeMembers members = keyByt
     simp only [sizeMembers, keyBytes, valueBytes, sizeMembers_split tail]
     omega
 
-/-- What the strict walk has counted is inside the byte and value limits. -/
+/-- What the strict walk has counted is inside the byte, value and cumulative member limits. -/
 def StrictInside (limits : StrictLimits) (counters : Counters) : Prop :=
-  counters.bytes ≤ limits.maxBytes ∧ counters.nodes ≤ limits.maxNodes
+  counters.bytes ≤ limits.maxBytes ∧ counters.nodes ≤ limits.maxNodes ∧
+    counters.members ≤ limits.maxMembers
 
 theorem strictBytes_ok {limits : StrictLimits} {path : List Segment} {count : Nat} {counters next : Counters}
     (h : strictBytes limits path count counters = .ok next) :
-    next.bytes = counters.bytes + count ∧ next.nodes = counters.nodes ∧ next.bytes ≤ limits.maxBytes := by
+    next.bytes = counters.bytes + count ∧ next.nodes = counters.nodes ∧
+      next.members = counters.members ∧ next.bytes ≤ limits.maxBytes := by
   simp only [strictBytes] at h
   split at h
   · next inside =>
     simp only [Except.ok.injEq] at h
     subst h
-    exact ⟨rfl, rfl, inside⟩
+    exact ⟨rfl, rfl, rfl, inside⟩
   · simp at h
 
 theorem strictEnter_ok {limits : StrictLimits} {path : List Segment} {counters next : Counters}
     (h : strictEnter limits path counters = .ok next) :
-    next.bytes = counters.bytes ∧ next.nodes = counters.nodes + 1 ∧ next.nodes ≤ limits.maxNodes := by
+    next.bytes = counters.bytes ∧ next.nodes = counters.nodes + 1 ∧
+      next.members = counters.members ∧ next.nodes ≤ limits.maxNodes := by
   simp only [strictEnter] at h
   split at h
   · simp at h
   · simp only [Except.ok.injEq] at h
     subst h
-    refine ⟨rfl, rfl, ?_⟩
+    refine ⟨rfl, rfl, rfl, ?_⟩
     first | omega | (dsimp only; omega)
 
 theorem strictOpen_ok {limits : StrictLimits} {path : List Segment} {depth count : Nat} {counters next : Counters}
     (h : strictOpen limits path depth count counters = .ok next) :
-    next.bytes = counters.bytes ∧ next.nodes = counters.nodes ∧ depth < limits.maxDepth := by
+    next.bytes = counters.bytes ∧ next.nodes = counters.nodes ∧ next.members = counters.members + count ∧
+      next.members ≤ limits.maxMembers ∧ depth < limits.maxDepth := by
   simp only [strictOpen] at h
   split at h
   · simp at h
   · split at h
-    · simp only [Except.ok.injEq] at h
+    · next fits =>
+      simp only [Except.ok.injEq] at h
       subst h
-      exact ⟨rfl, rfl, by omega⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at fits
+      exact ⟨rfl, rfl, rfl, fits.2, by omega⟩
     · simp at h
 
 /-- Keys that pass add exactly their encoded bytes and colons to the running total. -/
@@ -662,51 +669,57 @@ theorem strictKeys_ok (limits : StrictLimits) (boundedText : Bool) (path : List 
 
 mutual
   /--
-  A value the strict walk accepts adds exactly its `size` and its `nodes`, leaves both inside their limits, and is
-  nested no deeper than `maxDepth` allows from where it sits.
+  A value adds its `size`, its `nodes`, and one member per descendant. Its parent already charged for
+  the value itself. Likewise, when a list of children is visited, its length has already been charged.
   -/
   theorem strictValue_ok (limits : StrictLimits) (boundedText : Bool) :
       (value : Value) → (path : List Segment) → (depth : Nat) → (counters next : Counters) →
         strictValue limits boundedText value path depth counters = .ok next → depth ≤ limits.maxDepth →
-          next.bytes = counters.bytes + size value ∧ next.nodes = counters.nodes + nodes value ∧
+          counters.members ≤ limits.maxMembers →
+            next.bytes = counters.bytes + size value ∧ next.nodes = counters.nodes + nodes value ∧
+            next.members + 1 = counters.members + nodes value ∧
             StrictInside limits next ∧ depth + height value ≤ limits.maxDepth
-    | .null, path, depth, counters, next, h, shallow => by
+    | .null, path, depth, counters, next, h, shallow, fits => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
-        have ⟨b', n', w⟩ := strictBytes_ok h
-        exact ⟨by simp only [size]; omega, by simp only [nodes]; omega, ⟨w, by omega⟩, by simpa [height] using shallow⟩
-    | .bool flag, path, depth, counters, next, h, shallow => by
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
+        have ⟨b', n', e', w⟩ := strictBytes_ok h
+        exact ⟨by simp only [size]; omega, by simp only [nodes]; omega,
+          by simp only [nodes]; omega, ⟨w, by omega, by omega⟩, by simpa [height] using shallow⟩
+    | .bool flag, path, depth, counters, next, h, shallow, fits => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
-        have ⟨b', n', w⟩ := strictBytes_ok h
-        exact ⟨by simp only [size]; omega, by simp only [nodes]; omega, ⟨w, by omega⟩, by simpa [height] using shallow⟩
-    | .num number, path, depth, counters, next, h, shallow => by
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
+        have ⟨b', n', e', w⟩ := strictBytes_ok h
+        exact ⟨by simp only [size]; omega, by simp only [nodes]; omega,
+          by simp only [nodes]; omega, ⟨w, by omega, by omega⟩, by simpa [height] using shallow⟩
+    | .num number, path, depth, counters, next, h, shallow, fits => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
         split at h
         · simp at h
         · next bytes hbytes =>
-          have ⟨b', n', w⟩ := strictBytes_ok h
-          refine ⟨?_, ?_, ⟨w, by omega⟩, by simpa [height] using shallow⟩
+          have ⟨b', n', e', w⟩ := strictBytes_ok h
+          refine ⟨?_, ?_, ?_, ⟨w, by omega, by omega⟩, by simpa [height] using shallow⟩
           · simp only [size, hbytes, Option.getD_some]
             omega
           · simp only [nodes]
             omega
-    | .str text, path, depth, counters, next, h, shallow => by
+          · simp only [nodes]
+            omega
+    | .str text, path, depth, counters, next, h, shallow, fits => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
         split at h
         · simp at h
         · split at h
@@ -714,45 +727,50 @@ mutual
           · next bytes hbytes =>
             split at h
             · simp at h
-            · have ⟨b', n', w⟩ := strictBytes_ok h
-              refine ⟨?_, ?_, ⟨w, by omega⟩, by simpa [height] using shallow⟩
+            · have ⟨b', n', e', w⟩ := strictBytes_ok h
+              refine ⟨?_, ?_, ?_, ⟨w, by omega, by omega⟩, by simpa [height] using shallow⟩
               · simp only [size, hbytes, Option.getD_some]
                 omega
               · simp only [nodes]
                 omega
-    | .arr items, path, depth, counters, next, h, _ => by
+              · simp only [nodes]
+                omega
+    | .arr items, path, depth, counters, next, h, _, _ => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
         split at h
         · simp at h
         · next counted hcounted =>
-          have ⟨b₁, n₁, d₁⟩ := strictOpen_ok hcounted
+          have ⟨b₁, n₁, e₁, fits, d₁⟩ := strictOpen_ok hcounted
           split at h
           · simp at h
           · next opened hopened =>
-            have ⟨b₂, n₂, w⟩ := strictBytes_ok hopened
-            have ⟨b₃, n₃, i, d₃⟩ :=
-              strictItems_ok limits boundedText items path 0 (depth + 1) opened next h ⟨w, by omega⟩ (by omega)
-            refine ⟨?_, ?_, i, ?_⟩
+            have ⟨b₂, n₂, e₂, w⟩ := strictBytes_ok hopened
+            have ⟨b₃, n₃, e₃, i, d₃⟩ :=
+              strictItems_ok limits boundedText items path 0 (depth + 1) opened next h
+                ⟨w, by omega, by omega⟩ (by omega)
+            refine ⟨?_, ?_, ?_, i, ?_⟩
             · simp only [size]
+              omega
+            · simp only [nodes]
               omega
             · simp only [nodes]
               omega
             · simp only [height]
               omega
-    | .obj members, path, depth, counters, next, h, _ => by
+    | .obj members, path, depth, counters, next, h, _, _ => by
       simp only [strictValue] at h
       split at h
       · simp at h
       · next entered hentered =>
-        have ⟨b, n, m⟩ := strictEnter_ok hentered
+        have ⟨b, n, e, m⟩ := strictEnter_ok hentered
         split at h
         · simp at h
         · next counted hcounted =>
-          have ⟨b₁, n₁, d₁⟩ := strictOpen_ok hcounted
+          have ⟨b₁, n₁, e₁, fits, d₁⟩ := strictOpen_ok hcounted
           split at h
           · simp at h
           · next keys hkeys =>
@@ -760,11 +778,14 @@ mutual
             split at h
             · simp at h
             · next opened hopened =>
-              have ⟨b₂, n₂, w⟩ := strictBytes_ok hopened
-              have ⟨b₃, n₃, i, d₃⟩ :=
-                strictMembers_ok limits boundedText members path (depth + 1) opened next h ⟨w, by omega⟩ (by omega)
-              refine ⟨?_, ?_, i, ?_⟩
+              have ⟨b₂, n₂, e₂, w⟩ := strictBytes_ok hopened
+              have ⟨b₃, n₃, e₃, i, d₃⟩ :=
+                strictMembers_ok limits boundedText members path (depth + 1) opened next h
+                  ⟨w, by omega, by omega⟩ (by omega)
+              refine ⟨?_, ?_, ?_, i, ?_⟩
               · simp only [size, sizeMembers_split]
+                omega
+              · simp only [nodes]
                 omega
               · simp only [nodes]
                 omega
@@ -776,23 +797,28 @@ mutual
         strictItems limits boundedText items path index depth counters = .ok next →
           StrictInside limits counters → depth ≤ limits.maxDepth →
             next.bytes = counters.bytes + sizeItems items ∧ next.nodes = counters.nodes + nodesItems items ∧
+              next.members + items.length = counters.members + nodesItems items ∧
               StrictInside limits next ∧ depth + heightItems items ≤ limits.maxDepth + 1
     | .nil, _, _, depth, counters, next, h, inside, shallow => by
       simp only [strictItems, Except.ok.injEq] at h
       subst h
-      exact ⟨by simp [sizeItems], by simp [nodesItems], inside, by simp only [heightItems]; omega⟩
-    | .cons head tail, path, index, depth, counters, next, h, _, shallow => by
+      exact ⟨by simp [sizeItems], by simp [nodesItems],
+        by simp [Items.length, nodesItems], inside, by simp only [heightItems]; omega⟩
+    | .cons head tail, path, index, depth, counters, next, h, inside, shallow => by
       simp only [strictItems] at h
       split at h
       · simp at h
       · next middle hmiddle =>
-        have ⟨b, n, i, d⟩ := strictValue_ok limits boundedText head _ depth counters middle hmiddle shallow
-        have ⟨b', n', i', d'⟩ :=
+        have ⟨b, n, e, i, d⟩ :=
+          strictValue_ok limits boundedText head _ depth counters middle hmiddle shallow inside.2.2
+        have ⟨b', n', e', i', d'⟩ :=
           strictItems_ok limits boundedText tail path (index + 1) depth middle next h i shallow
-        refine ⟨?_, ?_, i', ?_⟩
+        refine ⟨?_, ?_, ?_, i', ?_⟩
         · simp only [sizeItems]
           omega
         · simp only [nodesItems]
+          omega
+        · simp only [Items.length, nodesItems]
           omega
         · simp only [heightItems]
           omega
@@ -803,22 +829,27 @@ mutual
           StrictInside limits counters → depth ≤ limits.maxDepth →
             next.bytes = counters.bytes + valueBytes members ∧
               next.nodes = counters.nodes + nodesMembers members ∧
-                StrictInside limits next ∧ depth + heightMembers members ≤ limits.maxDepth + 1
+              next.members + members.length = counters.members + nodesMembers members ∧
+              StrictInside limits next ∧ depth + heightMembers members ≤ limits.maxDepth + 1
     | .nil, _, depth, counters, next, h, inside, shallow => by
       simp only [strictMembers, Except.ok.injEq] at h
       subst h
-      exact ⟨by simp [valueBytes], by simp [nodesMembers], inside, by simp only [heightMembers]; omega⟩
-    | .cons key value tail, path, depth, counters, next, h, _, shallow => by
+      exact ⟨by simp [valueBytes], by simp [nodesMembers],
+        by simp [Members.length, nodesMembers], inside, by simp only [heightMembers]; omega⟩
+    | .cons key value tail, path, depth, counters, next, h, inside, shallow => by
       simp only [strictMembers] at h
       split at h
       · simp at h
       · next middle hmiddle =>
-        have ⟨b, n, i, d⟩ := strictValue_ok limits boundedText value _ depth counters middle hmiddle shallow
-        have ⟨b', n', i', d'⟩ := strictMembers_ok limits boundedText tail path depth middle next h i shallow
-        refine ⟨?_, ?_, i', ?_⟩
+        have ⟨b, n, e, i, d⟩ :=
+          strictValue_ok limits boundedText value _ depth counters middle hmiddle shallow inside.2.2
+        have ⟨b', n', e', i', d'⟩ := strictMembers_ok limits boundedText tail path depth middle next h i shallow
+        refine ⟨?_, ?_, ?_, i', ?_⟩
         · simp only [valueBytes]
           omega
         · simp only [nodesMembers]
+          omega
+        · simp only [Members.length, nodesMembers]
           omega
         · simp only [heightMembers]
           omega
@@ -831,9 +862,19 @@ end
 theorem admitStrict_sound (limits : StrictLimits) (boundedText : Bool) (value : Value) (counters : Counters)
     (accepted : admitStrict limits boundedText value = .ok counters) :
     size value ≤ limits.maxBytes ∧ nodes value ≤ limits.maxNodes ∧ height value ≤ limits.maxDepth := by
-  have ⟨b, n, i, d⟩ := strictValue_ok limits boundedText value [] 0 .zero counters accepted (Nat.zero_le _)
+  have ⟨b, n, _, i, d⟩ :=
+    strictValue_ok limits boundedText value [] 0 .zero counters accepted (Nat.zero_le _) (Nat.zero_le _)
   simp only [Counters.zero, Nat.zero_add] at b n d
-  exact ⟨by simpa [b] using i.1, by simpa [n] using i.2, d⟩
+  exact ⟨by simpa [b] using i.1, by simpa [n] using i.2.1, d⟩
+
+/-- Every non-root node consumes exactly one member of the strict cumulative budget.
+This includes empty containers, whether reached through an array index or an object key. -/
+theorem admitStrict_members (limits : StrictLimits) (boundedText : Bool) (value : Value) (counters : Counters)
+    (accepted : admitStrict limits boundedText value = .ok counters) :
+    counters.members + 1 = nodes value ∧ counters.members ≤ limits.maxMembers := by
+  have ⟨_, _, members, inside, _⟩ :=
+    strictValue_ok limits boundedText value [] 0 .zero counters accepted (Nat.zero_le _) (Nat.zero_le _)
+  exact ⟨by simpa [Counters.zero] using members, inside.2.2⟩
 
 /-- For an open depth, a container fits exactly when its cumulative member count fits.
 The per-container comparison cannot make the inclusive endpoint stricter. -/

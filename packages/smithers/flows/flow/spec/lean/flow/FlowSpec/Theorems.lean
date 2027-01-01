@@ -266,6 +266,24 @@ theorem decideRetry_expired {policy : Policy ω} {attempt : ω} {tag code : Opti
 
 end Retry
 
+/-- On the exact schedule, a provider hint can never shorten the policy's jittered delay. -/
+theorem decideRetry_ge_delay {policy : Policy Nat} {attempt : Nat} {tag code : Option Text}
+    {hint random elapsed : Option Nat} {d : Nat}
+    (h : decideRetry policy attempt tag code hint random elapsed = .retryAfter d) :
+    ∃ delay, nextDelay policy attempt random elapsed = some delay ∧ delay ≤ d := by
+  obtain ⟨_, delay, hd, shape⟩ := decideRetry_retry h
+  refine ⟨delay, hd, ?_⟩
+  rcases shape with rfl | ⟨floor, rfl⟩
+  · exact Nat.le_refl _
+  have cap := nextDelay_le_cap hd
+  simp only [Arith.le, decide_eq_true_eq] at cap
+  refine Nat.le_min.mpr ⟨Nat.le_min.mpr ⟨Nat.le_max_right floor delay, cap⟩, ?_⟩
+  cases hw : window policy elapsed with
+  | none => exact cap
+  | some remaining =>
+    have bound := nextDelay_le_window hw hd
+    simpa only [Arith.le, decide_eq_true_eq, Option.getD_some] using bound
+
 /-- The exact schedule: 200 ms doubling under a one-second cap waits 200, 400, 800, 1000 and then 1000 again. -/
 theorem exact_schedule :
     [1, 2, 3, 4, 5].map (fun attempt =>
