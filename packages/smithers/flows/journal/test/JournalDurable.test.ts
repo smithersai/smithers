@@ -4,6 +4,7 @@ import * as NodeDatabase from "@smthrs/database/node/NodeDatabase"
 import * as TestDatabase from "@smthrs/database/test/TestDatabase"
 import { Context, Effect, Fiber, Layer, Option, PubSub, Stream } from "effect"
 import * as SqlClient from "effect/sql/SqlClient"
+import type * as Statement from "effect/sql/Statement"
 import { TestClock } from "effect/testing"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -63,6 +64,41 @@ const sharedContext = Effect.map(
 )
 
 describe("SqlJournal durable emission", () => {
+  effect("an implicit durable append reads only the producer floor before inserting", () => {
+    const statements: Array<string> = []
+    const recording = Layer.effect(
+      SqlClient.SqlClient,
+      Effect.map(SqlClient.SqlClient, (base) =>
+        new Proxy(base, {
+          apply(target, receiver, args) {
+            const statement = Reflect.apply(target, receiver, args) as Statement.Statement<unknown>
+            if (typeof statement.compile === "function") {
+              const [text] = statement.compile()
+              if (text.includes("flows_journal_events")) statements.push(text.trim().split(/\s+/)[0]!)
+            }
+            return statement
+          }
+        }))
+    )
+    const layer = SqlJournal.layer(options).pipe(Layer.provide(recording), Layer.provide(migratedDatabase))
+    return Effect.scoped(
+      Effect.gen(function*() {
+        const journal = yield* Journal
+        const run = runId("allocation")
+        const source = sourceId("producer")
+        statements.length = 0
+        const first = yield* journal.emitDurableUnfenced(input(run, source, "sample", 1))
+        expect(first).toEqual({ _tag: "Accepted", seq: 0, sourceSeq: 0 })
+        expect(statements).toEqual(["SELECT", "INSERT"])
+
+        statements.length = 0
+        const retry = yield* journal.emitDurableUnfenced(input(run, source, "sample", 1, first.sourceSeq))
+        expect(retry).toEqual({ _tag: "Duplicate", seq: 0, sourceSeq: 0, status: "committed" })
+        expect(statements).toEqual(["SELECT"])
+      }).pipe(Effect.provide(layer))
+    )
+  })
+
   effect("emitDurable returns a committed sequence", () =>
     withJournal(
       Effect.gen(function*() {

@@ -1782,12 +1782,9 @@ export const make = (
      * constraints to identities retained by compaction. Tombstones return
      * only a receipt sequence and never produce a replayable entry.
      *
-     * On the queued channel this runs only AFTER the insert, on the row that
-     * insert's `ON CONFLICT DO NOTHING` actually refused: the unique index is
-     * the admission decision there, so a batch of entries that collide with
-     * nothing costs no lookups at all, and the one a collision costs happens
-     * inside the writer's own transaction. See {@link insertOne} for why the
-     * durable channel still asks first.
+     * An unfenced durable write with a caller-supplied source sequence
+     * checks for an earlier receipt before inserting. All other writes
+     * consult this index only when the insert returns no row.
      *
      * The lookup covers BOTH unique constraints the insert can conflict on:
      * `UNIQUE (event_id)` and `UNIQUE (run_id, source_id, source_seq)`. It is
@@ -1873,18 +1870,6 @@ export const make = (
      * the live owner committed; a confirmed owner's conflict, by contrast,
      * is a genuine duplicate (its own earlier commit, or a forked run's
      * copied row).
-     *
-     * The queued channel is decided by the constraint alone. The ownerless
-     * DURABLE path keeps its up-front lookup, and the reason is measured
-     * rather than aesthetic: with two connections open on one file, removing
-     * it left `emitDurableUnfenced` transactions overlapping, so one of them
-     * blocked in SQLite's synchronous busy wait until the driver's
-     * `busy_timeout` expired. The two-connection case in `JournalDurable`
-     * went from 17 ms and no write retries to 5.4 s and one, three runs each
-     * way. That is a read this channel is buying scheduling room with, and
-     * it is affordable here: a durable emit already reads its allocation
-     * floor in the same transaction, and its caller is by definition not
-     * flushing from inside somebody else's.
      */
     const insertOne = (
       queued: QueuedEntry,
@@ -1894,11 +1879,6 @@ export const make = (
       Effect.gen(function*() {
         if (fence._tag === "Owned") {
           yield* fenceGuard(queued.runId, fence.owner)
-        } else if (fence._tag === "Unfenced" && !enforceCompactionFloor) {
-          const duplicate = yield* selectExisting(queued)
-          if (duplicate !== undefined) {
-            return duplicate
-          }
         }
         // Every write allocates its sequence in the INSERT itself, above both
         // its reservation and the durable tail it reads under the run's
@@ -2379,7 +2359,14 @@ export const make = (
                     // The run's durable tail is read by the INSERT itself (`insertOne`'s `allocate`).
                     const { seq, sourceSeq } = yield* reserve(validated, 0, durableSourceSeq)
                     const queued = queuedOf(prepared, emittedAtMs, seq, sourceSeq)
-                    const commit = yield* insertOne(queued, fence)
+                    // An implicit identity was reserved above both live and compacted
+                    // producer sequences under the writer lock. Only caller-supplied
+                    // identities benefit from a preflight lookup. Owned writes must
+                    // pass the fence first, and insertOne resolves any collision.
+                    const duplicate = fence._tag === "Unfenced" && validated.sourceSeq !== undefined
+                      ? yield* selectExisting(queued)
+                      : undefined
+                    const commit = duplicate ?? (yield* insertOne(queued, fence))
                     return { commit, queued, sourceSeq }
                   })
                 )

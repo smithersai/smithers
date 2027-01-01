@@ -16,6 +16,12 @@ transaction inline, allocate the sequence inside it, insert the row, and return
 only after the transaction commits. The returned `seq` is therefore already on
 disk.
 
+When you omit `sourceSeq`, the journal allocates it above the producer's live
+and compacted events under the writer lock. The unfenced path goes straight
+from allocation to insertion. Supply the original `sourceSeq` to retry an event
+without allocating a new identity. The journal checks ownership before
+resolving a fenced retry.
+
 The receipt type says the rest. `DurableReceipt` is `Accepted | Duplicate`, so
 a dropped lifecycle event is unrepresentable: the write commits, collapses onto
 an identical earlier write, or fails with a typed `JournalError`.
