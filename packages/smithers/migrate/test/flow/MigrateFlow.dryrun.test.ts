@@ -14,9 +14,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as ScriptedJudge from "@smthrs/agent/ScriptedJudge"
 import * as Command from "@smthrs/migrate/flow/Command"
+import * as ProcessSandbox from "@smthrs/platform-node/ProcessSandbox"
 import * as Effect from "effect/Effect"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { vi } from "vitest"
 import { copyFixture, fixture, hashTree } from "../fixtures/helpers.ts"
 
 const options = (root: string, overrides: Partial<Command.MigrateOptions> = {}): Command.MigrateOptions => ({
@@ -135,16 +137,29 @@ describe("plan over a multi-workflow pack", () => {
     }))
 })
 
+const persistedProject = () =>
+  Effect.gen(function*() {
+    const root = copyFixture("persisted-db")
+    const module = yield* Effect.promise(() =>
+      import(pathToFileURL(join(fixture("persisted-db"), "make-db.mjs")).href) as Promise<{
+        build: (target: string, now: number) => string
+      }>
+    )
+    module.build(root, Date.now())
+    return root
+  })
+
 describe("plan over a project that still holds run state", () => {
+  it.effect("rejects a relative apply root before the read-only survey", () =>
+    Effect.gen(function*() {
+      const refusal = yield* Effect.flip(plan("../not-a-migration-root", { mode: "apply" }))
+      expect(refusal.code).toBe("unsupported-project")
+      expect(refusal.message).toContain("absolute path")
+    }))
+
   it.effect("reports the operator's instructions and still refuses to write anything else", () =>
     Effect.gen(function*() {
-      const root = copyFixture("persisted-db")
-      const module = yield* Effect.promise(() =>
-        import(pathToFileURL(join(fixture("persisted-db"), "make-db.mjs")).href) as Promise<{
-          build: (target: string, now: number) => string
-        }>
-      )
-      module.build(root, Date.now())
+      const root = yield* persistedProject()
       const before = hashTree(root)
 
       const report = yield* plan(root)
@@ -158,15 +173,30 @@ describe("plan over a project that still holds run state", () => {
       expect(changedOutside(before, hashTree(root), ".smithers-migrate")).toEqual([])
     }))
 
+  it.effect("reports the run-state decision before sandbox availability and still requires confinement", () =>
+    Effect.gen(function*() {
+      const root = yield* persistedProject()
+      const before = hashTree(root)
+      const windows: ProcessSandbox.Host = { ...ProcessSandbox.host(), platform: "win32", executable: () => undefined }
+      const host = vi.spyOn(ProcessSandbox, "host").mockReturnValue(windows)
+      try {
+        const blocked = yield* Effect.flip(plan(root, { mode: "apply" }))
+        expect(host).not.toHaveBeenCalled()
+        expect(blocked.code).toBe("run-state-blocked")
+        expect(blocked.message).toContain("--acknowledge-run-state")
+        expect(hashTree(root)).toEqual(before)
+        const refusal = yield* Effect.flip(plan(root, { mode: "apply", acknowledgeRunState: true }))
+        expect(host).toHaveBeenCalled()
+        expect(refusal.code).toBe("no-sandbox")
+        expect(hashTree(root)).toEqual(before)
+      } finally {
+        host.mockRestore()
+      }
+    }))
+
   it.effect("refuses to apply until the operator has said what happens to the run state", () =>
     Effect.gen(function*() {
-      const root = copyFixture("persisted-db")
-      const module = yield* Effect.promise(() =>
-        import(pathToFileURL(join(fixture("persisted-db"), "make-db.mjs")).href) as Promise<{
-          build: (target: string, now: number) => string
-        }>
-      )
-      module.build(root, Date.now())
+      const root = yield* persistedProject()
       const before = hashTree(root)
 
       const failure = yield* Effect.flip(plan(root, { mode: "apply" }))

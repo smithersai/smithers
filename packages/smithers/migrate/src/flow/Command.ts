@@ -378,25 +378,32 @@ export const runNode = (
   } = {}
 ): Effect.Effect<Report.MigrationReport, MigrateError> => {
   try {
-    return Effect.provide(
-      run(options),
-      options.mode !== "apply" ? Layers.layerPlan : layerNode({
-        root: options.root,
-        ...(config.evaluator === undefined ? {} : { evaluator: config.evaluator }),
-        flowsDir: Options.flowsDir(options),
-        reportDir: Options.reportDir(options),
-        // The same state paths the flow's own scan reads, so the host's grant
-        // rules deny the same run-state paths the report names.
-        ...(options.state === undefined ? {} : { state: options.state }),
-        ...(options.seat === undefined ? {} : { seat: options.seat }),
-        ...(config.seats === undefined ? {} : { seats: config.seats }),
-        ...(config.environment === undefined ? {} : { environment: config.environment }),
-        // The host verifies and spawns with the same commands the units do.
-        ...(options.commands === undefined ? {} : { commands: options.commands }),
-        ...(config.verifyRead === undefined ? {} : { verifyRead: config.verifyRead }),
-        ...(config.verifyUnconfined === undefined ? {} : { verifyUnconfined: config.verifyUnconfined })
-      })
-    ).pipe(
+    if (options.mode !== "apply") return Effect.provide(run(options), Layers.layerPlan)
+    const host = layerNode({
+      root: options.root,
+      ...(config.evaluator === undefined ? {} : { evaluator: config.evaluator }),
+      flowsDir: Options.flowsDir(options),
+      reportDir: Options.reportDir(options),
+      // The same state paths the flow's own scan reads, so the host's grant
+      // rules deny the same run-state paths the report names.
+      ...(options.state === undefined ? {} : { state: options.state }),
+      ...(options.seat === undefined ? {} : { seat: options.seat }),
+      ...(config.seats === undefined ? {} : { seats: config.seats }),
+      ...(config.environment === undefined ? {} : { environment: config.environment }),
+      // The host verifies and spawns with the same commands the units do.
+      ...(options.commands === undefined ? {} : { commands: options.commands }),
+      ...(config.verifyRead === undefined ? {} : { verifyRead: config.verifyRead }),
+      ...(config.verifyUnconfined === undefined ? {} : { verifyUnconfined: config.verifyUnconfined })
+    })
+    return Effect.gen(function*() {
+      // Use the read-only plan host for operator gates before acquiring the sandbox.
+      // A refusal cannot open a seat or touch a lock. Launch checks the survey again
+      // and the flow still validates the seal and gates under the lock.
+      yield* Layers.migrationRoot(options.root)
+      const surveyed = yield* survey(options).pipe(Effect.provide(Layers.layerPlan))
+      yield* Gate.evaluate(surveyed.scan, options)
+      return yield* launch(options, surveyed).pipe(Effect.provide(host))
+    }).pipe(
       // The composition itself can refuse to build: the scan it derives the
       // grant rules from can fail, and so can the sandbox. Both are this tool
       // failing to start, which is an `io` failure with the cause attached

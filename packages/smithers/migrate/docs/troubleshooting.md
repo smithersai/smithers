@@ -35,6 +35,9 @@ decision to make.
 **What happened.** `apply` found 0.x run state and you have not acknowledged
 it. Both the `blocked` and the `history-only` verdict refuse, because a 1.0
 runtime can neither read nor resume a 0.x database whatever its runs are doing.
+The read-only survey reports this decision before the host tries to start
+a verification sandbox. Acknowledging the state leaves the sandbox requirement
+in force. A host without one can then report `no-sandbox` before any unit runs.
 
 **What to change.** Act on the instructions the report prints, in the order it
 prints them, then rerun. To migrate the source and leave the state where it is,
