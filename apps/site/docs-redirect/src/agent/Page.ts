@@ -2,11 +2,13 @@ import { mark } from "./Mark"
 
 const docs = "https://github.com/smithersai/smithers/tree/main/packages/smithers/agent/docs"
 const repo = "https://github.com/smithersai/smithers"
-// rc.29 fails every model call on Effect 4.2, which npm picks when nothing pins it. Later releases do not need the pin.
-const install = "npx -y -p smthrs@1.0.0-rc.29 -p effect@4.1.1 smthrs tui --approve ask"
+// The published rc.31 candidate, pinned to the Effect release it was installed and tested with.
+const install = "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --plugin workspace --approve ask"
+// Standalone with no execution flags. It reads the latest change record without contacting a model.
+const record = "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --record"
 const setup = repo + "/blob/main/packages/smithers/docs/terminal-install.md"
 const task = "Run node --test repair.test.mjs. Fix only parse so empty fields and doubled quotes work. Rerun the tests and show the diff."
-const library = "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"
+const library = "npm i @smthrs/agent@1.0.0-rc.31 effect@4.1.1"
 
 const icon = (paths: string) =>
   `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
@@ -126,12 +128,13 @@ export const html = `<!doctype html>
         ${command("taskPrompt", task, "repair prompt", "promptStatus")}
         <p id="promptStatus" role="status"></p></li>
       <li><h3>Check the result</h3>
-        <p>Run the test again. Look for three passes. Use <kbd>Ctrl</kbd> + <kbd>O</kbd> to inspect calls and <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the diff. Add <code>--resume</code> to the terminal command to return later.</p></li>
+        <p>Run the test again. Look for three passes. Use <kbd>Ctrl</kbd> + <kbd>O</kbd> to inspect calls and <kbd>Ctrl</kbd> + <kbd>S</kbd> to review the diff. Add <code>--resume</code> to the same terminal command to reopen the session.</p>
+        <p>After the session, run <code>${record}</code> on its own in the same folder to inspect the evidence. It reads the latest change record without contacting a model. It cannot prove that an arbitrary earlier command exit still covers the current files.</p></li>
     </ol>
   </section>
   <section class="guide">
     <div><h2>Build with the agent.</h2><p>Run a durable session or put a typed agent step in a larger workflow.</p>
-    <p>Working from source? Try <a href="/guides/coding-agent/">CodingAgent</a> or inspect <a href="/guides/change-record/">check evidence</a> with <code>smthrs code --record</code>.</p></div>
+    <p>See the <a href="/guides/coding-agent/">CodingAgent</a> guide and how to read <a href="/guides/change-record/">check evidence</a>.</p></div>
     <div class="resources">
       <a href="/quickstart/">Run a scripted example offline ${out}</a>
       <a href="/guides/control-plane-runs/">Start and steer a session ${out}</a>
@@ -153,8 +156,11 @@ ${install}
 [Practice file](https://agent.smithers.sh/repair.test.mjs) Save it in an empty folder. Two tests fail before the repair.
 ${task}
 
-Use /model to choose a model, Ctrl+O to inspect calls, Ctrl+S to review and --resume to reopen.
+Use /model to choose a model, Ctrl+O to inspect calls and Ctrl+S to review.
 Approving a shell command allows it to use your local permissions.
+Add --resume to the same terminal command to reopen the session.
+After the session, run this on its own in the same folder to inspect the evidence. It reads the latest change record without contacting a model. It cannot prove that an arbitrary earlier command exit still covers the current files.
+${record}
 
 Install the TypeScript SDK
 ${library}

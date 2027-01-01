@@ -363,8 +363,8 @@ describe("Smithers Agent", () => {
     const page = await (await get("/")).text()
     const text = (await (await get("/llms.txt")).text()).split("\n")
     for (const [id, expected] of [
-      ["start", "npx -y -p smthrs@1.0.0-rc.29 -p effect@4.1.1 smthrs tui --approve ask"],
-      ["add", "npm i @smthrs/agent@1.0.0-rc.29 effect@4.1.1"]
+      ["start", "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --plugin workspace --approve ask"],
+      ["add", "npm i @smthrs/agent@1.0.0-rc.31 effect@4.1.1"]
     ]) {
       expect(page).toContain(`<code id="${id}">${expected}</code>`)
       expect(text).toContain(expected)
@@ -377,6 +377,31 @@ describe("Smithers Agent", () => {
     expect(await starter.text()).toContain("function parse(row)")
     expect((await get("/import.test.mjs")).headers.get("content-disposition")).toBe('attachment; filename="import.test.mjs"')
     expect(await locationOf("https://flow.smithers.sh/repair.test.mjs")).toBe(DOCS_REDIRECTS.get("flow")!)
+  })
+
+  test("explains reopening and reading the change record with the same tested candidate", async () => {
+    const get = async (path: string) => (await run(new Request("https://agent.smithers.sh" + path), OFF)).response.text()
+    const page = await get("/")
+    const text = await get("/llms.txt")
+    const record = "npx -y -p smthrs@1.0.0-rc.31 -p effect@4.1.1 smthrs code --record"
+    // The record command stands alone, with no execution flags, once on each surface.
+    expect(page).toContain(`<code>${record}</code>`)
+    expect(text.split("\n")).toContain(record)
+    for (const copy of [page, text]) {
+      const prose = copy.replace(/<[^>]+>/g, "")
+      expect(copy.match(/--record/g)).toEqual(["--record"])
+      expect(copy).toContain("--approve ask")
+      expect(copy).not.toMatch(/--approve (?!ask\b)/)
+      expect(copy).not.toMatch(/rc\.29|smthrs tui|Working from source/)
+      for (const sentence of [
+        "Add --resume to the same terminal command to reopen the session.",
+        "on its own in the same folder to inspect the evidence.",
+        "It reads the latest change record without contacting a model.",
+        "It cannot prove that an arbitrary earlier command exit still covers the current files."
+      ]) expect(prose).toContain(sentence)
+    }
+    expect(page).toContain('href="/guides/coding-agent/"')
+    expect(page).toContain('href="/guides/change-record/"')
   })
 
   test("serves only the product paths on the configured agent host", async () => {
