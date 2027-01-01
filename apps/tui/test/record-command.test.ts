@@ -278,21 +278,19 @@ it("refuses a !cmd result that names no open launch or differs from it, so it ne
   const saved = readFileSync(writer.file, "utf8")
   const line = (record: object) => JSON.stringify(record) + "\n"
   const start = (id: unknown, excluded: unknown = false) => line({ type: "shell-start", at: 2, id, excluded })
-  const done = (id: unknown, excluded = false) =>
-    line({
-      type: "shell",
-      at: 3,
-      id,
-      excluded,
-      result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
-    })
+  const result = { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  const done = (id: unknown, excluded: unknown = false) => line({ type: "shell", at: 3, id, excluded, result })
   for (
     const data of [
       saved + done("a"),
       saved + done(7),
+      saved + line({ type: "shell", at: 3, id: "a", result }),
+      saved + line({ type: "shell", at: 3, id: 7, result }),
       saved + start("a") + start("a") + done("a"),
       saved + start("a") + done("a", true),
+      saved + start("a") + done("a", "false"),
       saved + start("a") + done("a") + done("a"),
+      saved + start("a") + done("a") + done("a", null),
       saved + start("") + done(""),
       saved + start(1) + done(1),
       saved + start("a", "false") + done("a"),

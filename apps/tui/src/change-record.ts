@@ -228,7 +228,7 @@ export const evidence = (command: Command): string => {
   if (command.staleInput !== undefined) {
     return `stale · ${command.staleInput.path} changed ${command.staleInput.when} command`
   }
-  if (command.editedAfter !== undefined) return `historical · ${command.editedAfter.path} edited after command`
+  if (command.editedAfter !== undefined) return `historical · ${command.editedAfter.path} edited after command started`
   return "historical · inputs unverified"
 }
 

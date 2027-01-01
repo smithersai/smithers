@@ -14,6 +14,7 @@ const restore = (file: string, cwd: string) => {
   ) throw new Session.Corrupt(file, 1)
   // A `!cmd` result names its launch: each launch once, settled at most once, alike in exclusion. One naming
   // no open launch would otherwise be placed at its completion, after edits the command may not cover.
+  // Exclusion must be a real boolean: a missing one equals an unknown launch, null a settled one.
   const launches = new Map<string, boolean | null>()
   for (const [index, entry] of records.entries()) {
     if (index === 0) continue
@@ -25,7 +26,7 @@ const restore = (file: string, cwd: string) => {
         !entry.id || launches.has(entry.id) || typeof entry.excluded !== "boolean")) ||
       (entry.type === "shell" && (typeof entry.result?.command !== "string" ||
         (entry.result.exitCode !== null && !Number.isSafeInteger(entry.result.exitCode)) ||
-        ("id" in entry && launches.get(entry.id!) !== entry.excluded))) ||
+        ("id" in entry && (typeof entry.excluded !== "boolean" || launches.get(entry.id!) !== entry.excluded)))) ||
       (entry.type === "event" && typeof entry.event?._tag !== "string")
     ) throw new Session.Corrupt(file, index + 1)
     if (entry.type === "shell-start") launches.set(entry.id, entry.excluded)

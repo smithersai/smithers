@@ -250,7 +250,7 @@ test("an edit followed only by plain inspections still has checks not run", () =
   }
   const earlier = turnOf([ran("npm test", 1, 0), edited, ran("git diff", 3, 0)])
   expect(earlier.checks.status).toBe("not-run")
-  expect(Change.headline(earlier)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+  expect(Change.headline(earlier)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
 })
 
 test("real checks and commands with uncertain syntax still decide checks", () => {
@@ -319,7 +319,7 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
   expect(Change.headline(before)).toBe("exit 0 · historical · inputs unverified")
   const formatted = turnOf([edited, { ...ran("npm run fmt", 3, 0), patches: [patch] }])
   expect(formatted.checks.status).toBe("not-run")
-  expect(Change.headline(formatted)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+  expect(Change.headline(formatted)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
 })
 
 test("a stopped, running or denied command with a spurious exit 0 has no confirmed exit", () => {
@@ -385,6 +385,6 @@ test("./a and a are one input path, without joining unrelated paths or claiming 
   for (const path of ["lib/math.js", "/math.js", "../math.js", "math.js.map"]) {
     const turn = read(path)
     expect(turn.commands[0]).not.toHaveProperty("staleInput")
-    expect(Change.headline(turn)).toBe("checks not run · exit 0 · historical · math.js edited after command")
+    expect(Change.headline(turn)).toBe("checks not run · exit 0 · historical · math.js edited after command started")
   }
 })
