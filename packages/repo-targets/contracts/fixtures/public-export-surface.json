@@ -2858,6 +2858,38 @@
         }
       },
       "reason": "Embed a coding agent as a typed prompt flow whose application owns the runtime, seats, evaluator and spend budget."
+    },
+    {
+      "name": "@smthrs/build-cli",
+      "subpath": "./CacheQuarantine",
+      "development": "./src/CacheQuarantine.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/CacheQuarantine.d.ts",
+          "default": "./dist/esm/CacheQuarantine.js"
+        },
+        "require": {
+          "types": "./dist/cjs/CacheQuarantine.d.ts",
+          "default": "./dist/cjs/CacheQuarantine.js"
+        }
+      },
+      "reason": "Fence suspect cache keys and generations before cleanup and reject delayed publications."
+    },
+    {
+      "name": "@smthrs/targets",
+      "subpath": "./ExecutionEvidence",
+      "development": "./src/ExecutionEvidence.ts",
+      "published": {
+        "import": {
+          "types": "./dist/esm/ExecutionEvidence.d.ts",
+          "default": "./dist/esm/ExecutionEvidence.js"
+        },
+        "require": {
+          "types": "./dist/cjs/ExecutionEvidence.d.ts",
+          "default": "./dist/cjs/ExecutionEvidence.js"
+        }
+      },
+      "reason": "Read typed per-target execution and cache lookup evidence with the target result."
     }
   ],
   "removed": [

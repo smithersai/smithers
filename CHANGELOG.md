@@ -5,6 +5,15 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- [Follow a repository with the local CI factory](packages/ci/docs/concepts/heads.md)
+  using `Factory.open` from `smithers-ci`. Use `verify` to request a proof for a
+  revision and `verify --cold` when reuse would invalidate the result.
+- Inspect a run with `Build.runWithEvidence` and the
+  `@smthrs/targets/ExecutionEvidence` schema. Custom implementations of
+  `Build.Session` need an `id` and a `runWithEvidence` method.
+- [Upgrade self-hosted caches to schema 3](packages/ci/docs/concepts/cache.md)
+  before starting the new service. The `@smthrs/build-cli/CacheQuarantine`
+  module can fence suspect entries and report failed cleanup attempts.
 - [Inspect Blood coverage](packages/ci/docs/predictive-ci.md#rank-blood-tests)
   across a whole VM run. The plugin uses the coverage compiler's counters
   for prior calls and branch profiles and still reads older reports.

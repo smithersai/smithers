@@ -1,6 +1,6 @@
 ---
 title: Repair factory and cross-platform CI on the January 1 revision
-status: in-progress
+status: done
 owner: codex-dx
 area: build
 updated: 2027-01-01
@@ -59,3 +59,28 @@ an unborn checkout, and the error returned to an MCP caller.
 The cache test now applies every SQL migration in filename order and
 checks the hosting instructions against those files. All five hosting
 tests passed on the Pro with a fresh Postgres database and Bun service.
+
+## Release surface
+
+Compared the factory revision with its predecessor. Both new entrypoints
+have explicit import and require targets. The release build added 86
+declaration files across three packages and removed none. The changes to
+the predictive helpers preserve the prior names through re-exports.
+The changelog calls out the two new required members for custom build
+sessions and the schema 3 migration. The full declaration baseline
+check passed for all 54 public packages on the Pro, including the
+concurrent Blood counter changes. The export, reachability, script,
+typecheck input and site link checks passed all 81 cases.
+
+## Coding host discovery
+
+The configured delegate test exceeded its five-second deadline while
+scanning unrelated workflows. It now derives the discovery roots from
+every requested flow name. A separate full scan found the same 12 names
+and execution digests, in order. The checks for refused entries, counts,
+delegate identity and digests still run. Three Bun runs took 1.2–1.9
+seconds each for that case. Both tests also passed on Node.
+
+These results describe the focused fixes above. The full platform
+matrix, including Windows directory restoration and replay, still
+needs independent verification.

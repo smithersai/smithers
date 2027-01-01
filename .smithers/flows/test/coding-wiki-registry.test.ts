@@ -3,7 +3,7 @@ import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Discovery from "@smthrs/registry/Discovery"
 import * as Executable from "@smthrs/registry/Executable"
 import * as Registry from "@smthrs/registry/Registry"
-import { Effect, Option } from "effect"
+import { Effect, FileSystem, Option, Path } from "effect"
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -34,11 +34,25 @@ test("the actual Smithers check declarations and the wiki check lower under the 
     required: true
   }]
   const names = new Set(checks.map((check) => check.flow))
+  // Path naming makes the first segment of each requested name its source directory.
+  // Select those roots before walking module closures. Keep the real paths, file reads,
+  // import resolution and digest checks for every configured delegate.
+  const roots = new Set(Array.from(names, (name) => name.split("/")[0]!))
   const base = await Effect.runPromise(
-    Registry.make({
-      sources: [{ source: "project", root: fileURLToPath(new URL("../", import.meta.url)), naming: "path" }]
-    })
-      .pipe(Effect.provide(Discovery.layer), Effect.provide(platform))
+    Effect.gen(function*() {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)))
+      const discovery = Discovery.make({
+        ...fs,
+        readDirectory: (directory, options) =>
+          directory === root
+            ? Effect.map(fs.readDirectory(directory, options), (entries) => entries.filter((entry) => roots.has(entry)))
+            : fs.readDirectory(directory, options)
+      }, path)
+      return yield* Registry.make({ sources: [{ source: "project", root, naming: "path" }] })
+        .pipe(Effect.provideService(Discovery.Discovery, discovery))
+    }).pipe(Effect.provide(platform))
   )
   const registry = bindWikiRegistry(base, "fixture-deployed-policy")
   const selected = {
