@@ -13,16 +13,18 @@ import * as Entry from "@smthrs/agent/CodingAgent"
 import { FlowEngine } from "@smthrs/engine"
 import { Flow, Interpreter } from "@smthrs/flow"
 import * as Model from "@smthrs/model/Model"
+import { Node } from "@smthrs/plan"
 import { NodeRuntime } from "@smthrs/platform-node"
 import { ScriptedModel } from "@smthrs/testing"
-import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Deferred, Effect, Exit, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, expectTypeOf, it } from "vitest"
 import { main, offlineSeats } from "../examples/40-coding-agent.ts"
 
-const reviewer = CodingAgent.make("test/review", { seat: "reviewer", system: ["Review the supplied code."] })
+const configuration = { seat: "reviewer", system: ["Review the supplied code."] }
+const reviewer = CodingAgent.make("test/review", configuration)
 
 const services = (script: ScriptedModel.Script, tokens = 4_000) =>
   Layer.mergeAll(
@@ -82,6 +84,51 @@ const sqliteServices = (root: string, hostId: string, model: Model.Model) =>
     QuotaPolicy.layerDefault(),
     NodeCrypto.layer
   )
+
+/** A model that reports each request and never answers it. */
+const unanswered = (requested: Deferred.Deferred<void>) =>
+  Model.make({
+    stream: () => Stream.fromEffect(Effect.andThen(Deferred.succeed(requested, undefined), Effect.never))
+  })
+
+/** The exit of a polled run, which must settle before the deadline. */
+const settled = (poll: ReturnType<typeof reviewer.flow.poll>) =>
+  poll.pipe(
+    Effect.flatMap((polled) =>
+      Option.isSome(polled) && polled.value._tag === "Complete"
+        ? Effect.succeed(polled.value.exit)
+        : Effect.fail("unsettled")
+    ),
+    Effect.retry(Schedule.spaced("20 millis")),
+    Effect.timeout("20 seconds")
+  )
+
+/** What CodingAgent.make declared for `reviewer` before it set `resumable`. */
+const earlier = Flow.make(reviewer.flow._tag, {
+  modelInvocable: false,
+  model: configuration.seat,
+  system: configuration.system,
+  payload: { prompt: Schema.String.check(Schema.isPattern(/\S/)) },
+  prompt: ({ prompt }) => prompt,
+  success: Schema.String,
+  error: AgentAction.AgentFailure
+})
+const earlierImplementation = AgentAction.implement(earlier.action, { ...configuration, prompt: earlier.prompt })
+
+/** A parent whose own name, input, callback and captures are the same for either release of the agent. */
+const parentOf = (agent: typeof earlier | typeof reviewer.flow) =>
+  Flow.make("test/parent", {
+    payload: { prompt: Schema.String },
+    success: Schema.String,
+    error: AgentAction.AgentFailure,
+    body: Node.capture({ agent: agent._tag }, ({ prompt }: { readonly prompt: string }) => agent.call({ prompt }))
+  })
+const earlierParent = parentOf(earlier)
+const parent = parentOf(reviewer.flow)
+const parentLayer = Interpreter.layerWithImplementations(
+  parent,
+  AgentAction.implement(reviewer.flow.action, { ...configuration, prompt: reviewer.flow.prompt })
+)
 
 describe("CodingAgent", () => {
   it("exports the same constructor and installs a bounded host without grants", async () => {
@@ -290,27 +337,11 @@ describe("CodingAgent", () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const task = "Review once."
     const executionId = "before-upgrade"
-    const options = { seat: "reviewer", system: ["Review the supplied code."] }
-    // What CodingAgent.make declared for `reviewer` before it set `resumable`.
-    const earlier = Flow.make(reviewer.flow._tag, {
-      modelInvocable: false,
-      model: options.seat,
-      system: options.system,
-      payload: { prompt: Schema.String.check(Schema.isPattern(/\S/)) },
-      prompt: ({ prompt }) => prompt,
-      success: Schema.String,
-      error: AgentAction.AgentFailure
-    })
-    const earlierLayer = Interpreter.layerWithImplementations(
-      earlier,
-      AgentAction.implement(earlier.action, { ...options, prompt: earlier.prompt })
-    )
+    const earlierLayer = Interpreter.layerWithImplementations(earlier, earlierImplementation)
     try {
       await Effect.runPromise(Effect.gen(function*() {
         const dispatched = yield* Deferred.make<void>()
-        const model = Model.make({
-          stream: () => Stream.fromEffect(Effect.andThen(Deferred.succeed(dispatched, undefined), Effect.never))
-        })
+        const model = unanswered(dispatched)
         // Leaving this scope releases the host while its first model call is still open.
         yield* Effect.gen(function*() {
           yield* earlier.execute({ prompt: task }, { executionId, discard: true })
@@ -327,8 +358,10 @@ describe("CodingAgent", () => {
       const model = ScriptedModel.make({ script: () => reply("answer " + ++calls) })
       await Effect.runPromise(
         Effect.gen(function*() {
-          // Restoring the run directly must not reach the model, however the engine reports the refusal.
-          yield* reviewer.flow.resume(executionId).pipe(Effect.exit, Effect.timeoutOption("20 seconds"))
+          // Resuming the run directly returns, and the run settles refused without reaching the model.
+          expect(yield* reviewer.flow.resume(executionId).pipe(Effect.timeout("20 seconds"))).toBeUndefined()
+          const exit = yield* settled(reviewer.flow.poll(executionId))
+          expect(Exit.isFailure(exit) && Interpreter.refusalCode(exit.cause)).toEqual(Option.some("payload_changed"))
           expect(calls).toBe(0)
           // Reusing its id with the same prompt is a typed conflict, not an answer or a run that never settles.
           const refusal = yield* Effect.flip(reviewer.run(task, { executionId })).pipe(
@@ -347,6 +380,57 @@ describe("CodingAgent", () => {
         )))
       )
       expect(calls).toBe(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it.each([
+    {
+      title: "refuses an interrupted parent once the agent it calls inline has become resumable",
+      before: earlierParent,
+      beforeLayer: Interpreter.layerWithImplementations(earlierParent, earlierImplementation),
+      outcome: Option.some("plan_changed"),
+      asked: 0
+    },
+    {
+      title: "continues an interrupted parent when the agent it calls inline is unchanged",
+      before: parent,
+      beforeLayer: parentLayer,
+      outcome: "answer 1",
+      asked: 1
+    }
+  ])("$title", async ({ before, beforeLayer, outcome, asked }) => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const payload = { prompt: "Review once." }
+    const executionId = "inline"
+    let calls = 0
+    const model = ScriptedModel.make({ script: () => reply("answer " + ++calls) })
+    try {
+      await Effect.runPromise(Effect.gen(function*() {
+        const requested = yield* Deferred.make<void>()
+        // Leaving this scope releases the host while its first model call is still open.
+        yield* Effect.gen(function*() {
+          yield* before.execute(payload, { executionId, discard: true })
+          yield* Deferred.await(requested)
+        }).pipe(Effect.provide(beforeLayer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "before", unanswered(requested)))
+        )))
+      }))
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          yield* parent.resume(executionId).pipe(Effect.timeout("20 seconds"))
+          const exit = yield* settled(parent.poll(executionId))
+          expect(Exit.isFailure(exit) ? Interpreter.refusalCode(exit.cause) : exit.value).toEqual(outcome)
+          expect(calls).toBe(asked)
+          // The same host answers fresh work with exactly one more model call.
+          expect(yield* parent.execute(payload)).toBe("answer " + (asked + 1))
+        }).pipe(Effect.provide(parentLayer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "after", model))
+        )))
+      )
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

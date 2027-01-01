@@ -13,8 +13,9 @@
  * bundle resumes too, while a real edit to a callback is refused.
  *
  * Every case parks a run on a durable deferred, reopens the store with a new
- * engine, and resumes it. The storage matrix runs the file once on SQLite and
- * once on PostgreSQL.
+ * engine, and resumes it. The moved cases resume it on another host, whose
+ * journal source differs from the one that recorded the plan. The storage
+ * matrix runs the file once on SQLite and once on PostgreSQL.
  */
 import * as TestDatabase from "@smthrs/database/test/TestDatabase"
 import { Action, DurableDeferred, Flow, FlowRuntime, Graph, Interpreter } from "@smthrs/flow"
@@ -106,6 +107,19 @@ const bundleSites = (event: JournalEvent.Input): JournalEvent.Input => {
   return { ...event, payload }
 }
 
+/** Other plans whose sources end like the walk's plan slot: a verifier's observation and a scheduler's plan. */
+const lookalikes = (event: JournalEvent.Input): ReadonlyArray<JournalEvent.Input> => {
+  const payload = { ...(event.payload as Record<string, unknown>), digest: "another plan" }
+  return [
+    { ...event, sourceId: "plan-sites/replay-only/plan/0/0" as JournalEvent.Input["sourceId"], payload },
+    {
+      ...event,
+      sourceId: "plan-sites/scheduler/plan/0/0" as JournalEvent.Input["sourceId"],
+      payload: { ...payload, planId: "0/0" }
+    }
+  ]
+}
+
 /** A build of the answer flow: the flow and the actions it calls. */
 interface Build {
   readonly Answer: typeof Answer
@@ -143,6 +157,10 @@ interface Scenario {
   readonly bundled?: boolean
   /** The resuming host cannot place its sources under a root. */
   readonly unrooted?: boolean
+  /** The run resumes on another host, which journals under its own source. */
+  readonly moved?: boolean
+  /** The journal holds {@link lookalikes} ahead of the first build's plan record. */
+  readonly lookalikes?: boolean
   /** How the resume ends: it completes, or the rebuilt plan is refused. */
   readonly outcome: "completed" | "plan_changed"
 }
@@ -157,7 +175,22 @@ const scenarios: Record<string, Scenario> = {
     outcome: "plan_changed"
   },
   minified: { first: () => minified.alone, resumed: () => minified.beside, outcome: "completed" },
-  "minified-edited": { first: () => minified.alone, resumed: () => minified.edited, outcome: "plan_changed" }
+  "minified-edited": { first: () => minified.alone, resumed: () => minified.edited, outcome: "plan_changed" },
+  "moved-unchanged": { first: () => testFile, resumed: () => testFile, moved: true, outcome: "completed" },
+  "moved-relocated": { first: () => testFile, resumed: () => Rebuilt, moved: true, outcome: "completed" },
+  "moved-lookalikes": {
+    first: () => testFile,
+    resumed: () => testFile,
+    moved: true,
+    lookalikes: true,
+    outcome: "completed"
+  },
+  "moved-restructured": {
+    first: () => testFile,
+    resumed: () => ({ ...testFile, Answer: Restructured }),
+    moved: true,
+    outcome: "plan_changed"
+  }
 }
 
 it.each(Object.keys(scenarios))(
@@ -177,10 +210,22 @@ it.each(Object.keys(scenarios))(
             emitDurable: (event, owner) =>
               journal.emitDurable(event.eventType === "flows.engine.plan-recorded" ? bundleSites(event) : event, owner)
           }
+          : first && scenario.lookalikes === true
+          ? {
+            ...journal,
+            emitDurable: (event, owner) =>
+              event.eventType === "flows.engine.plan-recorded"
+                ? Effect.andThen(
+                  Effect.forEach(lookalikes(event), (row) => journal.emitDurable(row, owner)),
+                  journal.emitDurable(event, owner)
+                )
+                : journal.emitDurable(event, owner)
+          }
           : journal
+        const host = !first && scenario.moved === true ? "plan-sites-moved" : "plan-sites"
         const engine = yield* EngineStore.make({
-          owner: { hostId: "plan-sites" },
-          journalSource: "plan-sites",
+          owner: { hostId: host },
+          journalSource: host,
           isAlive: () => Effect.succeed(false),
           // A host that cannot place its sources under a root records no sites.
           declarationRoot: !first && scenario.unrooted === true ? "/no/such/root" : process.cwd()
@@ -235,7 +280,7 @@ it.each(Object.keys(scenarios))(
     try {
       const parked = await runPromise(drive(true))
       expect(parked.status).toBe("suspended")
-      expect(parked.plan).toHaveLength(1)
+      expect(parked.plan).toHaveLength(scenario.lookalikes === true ? 3 : 1)
       if (scenario.first() === testFile) {
         // The parked record carries its sites inside the content a resume compares.
         const recorded = parked.plan[0]!.payload as { graph: { nodes: Array<{ declaredAt?: unknown }> } }

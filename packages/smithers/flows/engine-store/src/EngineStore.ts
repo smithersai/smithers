@@ -519,10 +519,14 @@ const encodeEngineError = (error: unknown): Option.Option<unknown> =>
 
 type Instance = FlowRuntime.FlowInstance["Service"]
 
-// Run instances bound cache lifetime; each producer has independent provenance.
+// Run instances bound cache lifetime; each plan slot has independent provenance.
 type PlanProvenance = { readonly lineageId: string; readonly sourceRevision: string | undefined }
 /** A plan row this run already holds: its provenance and what it says. */
 type RecordedPlan = { readonly provenance: PlanProvenance; readonly payload: Readonly<Record<string, unknown>> }
+/** The producer whose row fills a plan slot, and its plan unless this run may not resume under that row. */
+type PlanSlot = { readonly producer: string; readonly plan: RecordedPlan | undefined }
+/** What a node record is written under: the producer that names it and its provenance. */
+type NodeScope = PlanProvenance & { readonly sourceId: string }
 
 /** No registration has recovered anything yet. */
 const noRecovery: Recovery = { registrations: 0, durationMs: 0 }
@@ -664,7 +668,7 @@ const openStore = Effect.fnUntraced(function*(options: Options) {
     engineJj,
     runStore,
     forkFacts: new WeakMap<Instance, ForkFacts>(),
-    recordedPlans: new WeakMap<Instance, Map<string, Effect.Effect<RecordedPlan | undefined>>>(),
+    recordedPlans: new WeakMap<Instance, Map<string, Effect.Effect<PlanSlot | undefined>>>(),
     /*
      * Plans a resume found recorded by an earlier build: the same plan, read
      * from other declaration sites. The first build's pages stand whole, so
@@ -776,25 +780,42 @@ const guardRetryPlan = (store: Store, instance: Instance, record: FlowRuntime.Pl
 /** Every page of one plan shares the source id before its page index. */
 const planOf = (sourceId: string) => sourceId.slice(0, sourceId.lastIndexOf("/"))
 
-/** The plan row a run holds under `sourceId`, looked up once per instance and producer. */
-const recordedPlan = Effect.fnUntraced(function*(store: Store, instance: Instance, sourceId: string) {
-  let producers = store.recordedPlans.get(instance)
-  if (producers === undefined) {
-    producers = new Map()
-    store.recordedPlans.set(instance, producers)
+/** The plan row a run holds in `slot`, looked up once per instance and slot. */
+const recordedPlan = Effect.fnUntraced(function*(store: Store, instance: Instance, slot: string) {
+  let slots = store.recordedPlans.get(instance)
+  if (slots === undefined) {
+    slots = new Map()
+    store.recordedPlans.set(instance, slots)
   }
-  let lookup = producers.get(sourceId)
+  let lookup = slots.get(slot)
   if (lookup === undefined) {
-    lookup = yield* Effect.cached(findRecordedPlan(store, instance, sourceId))
-    producers.set(sourceId, lookup)
+    lookup = yield* Effect.cached(findRecordedPlan(store, instance, slot))
+    slots.set(slot, lookup)
   }
   return yield* lookup
 })
 
-/** Pages the run's plan records for the one `sourceId` wrote. */
-const findRecordedPlan = (store: Store, instance: Instance, sourceId: string) =>
+/**
+ * Whether `entry` is the plan an interpreter recorded in `slot`, whichever
+ * producer wrote it. A verifier's observation ends with the same slot but is
+ * a history of its own, and a scheduler's plan names its `planId`.
+ */
+const fillsSlot = (entry: JournalEvent.Entry, slot: string): boolean =>
+  entry.sourceSeq === 0 &&
+  entry.sourceId.endsWith(`/${slot}`) &&
+  !entry.sourceId.endsWith(`/replay-only/${slot}`) &&
+  (entry.payload as Readonly<Record<string, unknown>> | null)?.["planId"] === undefined
+
+/**
+ * Pages the run's plan records for the one in `slot`: this store's own row,
+ * else the first another producer wrote. A run that moved to another host
+ * keeps the plan it started under.
+ */
+const findRecordedPlan = (store: Store, instance: Instance, slot: string) =>
   Effect.gen(function*() {
     const origins = yield* keyOrigins(store, instance)
+    const ownSourceId = `${store.options.journalSource}/${slot}`
+    let recorded: JournalEvent.Entry | undefined
     let after: JournalEvent.Seq | undefined
     while (true) {
       const page = yield* store.journal.entries({
@@ -803,10 +824,15 @@ const findRecordedPlan = (store: Store, instance: Instance, sourceId: string) =>
         limit: 256,
         ...(after === undefined ? {} : { after })
       }).pipe(Effect.orDie)
-      const inherited = page.entries.find((entry) => entry.sourceId === sourceId && entry.sourceSeq === 0)
-      if (inherited !== undefined) return inheritedPlan(instance, origins, inherited)
-      if (!page.hasMore) return undefined
+      const own = page.entries.find((entry) => entry.sourceId === ownSourceId && entry.sourceSeq === 0)
+      recorded = own ?? recorded ?? page.entries.find((entry) => fillsSlot(entry, slot))
+      if (own !== undefined || !page.hasMore) break
       after = page.entries[page.entries.length - 1]!.seq
+    }
+    if (recorded === undefined) return undefined
+    return {
+      producer: recorded.sourceId.slice(0, -slot.length - 1),
+      plan: inheritedPlan(instance, origins, recorded)
     }
   })
 
@@ -839,18 +865,28 @@ const inheritedPlan = (
 }
 
 // A resumed or copied plan keeps its original source revision, even when
-// coding changes the workspace.
+// coding changes the workspace. It also keeps its original producer, as do its
+// later pages: a resume under another journal source then meets the recorded
+// row, and the journal deduplicates it or refuses it as it would on one host.
 const planProvenance = Effect.fnUntraced(function*(
   store: Store,
   instance: Instance,
   record: FlowRuntime.NodeRecord
 ) {
-  const current = { lineageId: FlowEngine.Lineage.root(instance.executionId), sourceRevision: sourceRevision(store) }
-  if (record._tag !== "PlanRecorded") return current
+  const current: NodeScope = {
+    sourceId: store.options.journalSource,
+    lineageId: FlowEngine.Lineage.root(instance.executionId),
+    sourceRevision: sourceRevision(store)
+  }
+  if (record._tag !== "PlanRecorded" && record._tag !== "SubgraphAppended") return current
+  const slot = record._tag === "PlanRecorded" ? record.sourceId : `${planOf(record.sourceId)}/0`
   // A missing row does not pin the revision of a size measurement. The
   // successful first write below replaces this cached absence.
-  return (yield* recordedPlan(store, instance, `${store.options.journalSource}/${record.sourceId}`))?.provenance ??
-    current
+  const held = yield* recordedPlan(store, instance, slot)
+  if (held === undefined) return current
+  // A later page this walk still has to write describes this walk's own tree.
+  const provenance = record._tag === "PlanRecorded" ? held.plan?.provenance : undefined
+  return { ...current, ...provenance, sourceId: held.producer }
 })
 
 /*
@@ -865,9 +901,8 @@ const rebuiltPlan = (
   record: FlowRuntime.PlanRecorded,
   rebuilt: Readonly<Record<string, unknown>>
 ) => {
-  const sourceId = `${store.options.journalSource}/${record.sourceId}`
-  return Effect.flatMap(recordedPlan(store, instance, sourceId), (recorded) => {
-    if (recorded === undefined || !NodeJournal.samePlan(recorded.payload, rebuilt)) {
+  return Effect.flatMap(recordedPlan(store, instance, record.sourceId), (held) => {
+    if (held?.plan === undefined || !NodeJournal.samePlan(held.plan.payload, rebuilt)) {
       return Effect.fail(
         new Interpreter.InterpreterError({
           code: "plan_changed",
@@ -882,11 +917,11 @@ const rebuiltPlan = (
       plans = new Set()
       store.recordedByEarlierBuild.set(instance, plans)
     }
-    plans.add(planOf(sourceId))
+    plans.add(planOf(record.sourceId))
     return Effect.logDebug("engine-store: resuming under a plan an earlier build recorded", {
       runId: instance.executionId,
       flow: record.flow,
-      sourceId
+      sourceId: `${held.producer}/${record.sourceId}`
     })
   })
 }
@@ -1102,7 +1137,7 @@ const recordNode = (store: Store, input: FlowRuntime.NodeRecord, flush: boolean)
   return Effect.flatMap(FlowRuntime.FlowInstance, (parent) => {
     if (
       record._tag === "SubgraphAppended" &&
-      store.recordedByEarlierBuild.get(parent)?.has(planOf(`${store.options.journalSource}/${record.sourceId}`))
+      store.recordedByEarlierBuild.get(parent)?.has(planOf(record.sourceId))
     ) {
       return Effect.void
     }
@@ -1121,10 +1156,9 @@ const recordNode = (store: Store, input: FlowRuntime.NodeRecord, flush: boolean)
 }
 
 /** The journal entry a node record is written as. */
-const nodeEntry = (store: Store, parent: Instance, record: FlowRuntime.NodeRecord, provenance: PlanProvenance) =>
+const nodeEntry = (store: Store, parent: Instance, record: FlowRuntime.NodeRecord, provenance: NodeScope) =>
   NodeJournal.entry({
     runId: parent.executionId,
-    sourceId: store.options.journalSource,
     ...provenance,
     root: store.declarationRoot
   }, record)
@@ -1134,7 +1168,7 @@ const emitNode = (
   store: Store,
   parent: Instance,
   record: FlowRuntime.NodeRecord,
-  provenance: PlanProvenance,
+  provenance: NodeScope,
   flush: boolean
 ) => {
   const entry = nodeEntry(store, parent, record, provenance)
@@ -1165,8 +1199,8 @@ const emitNode = (
       Effect.sync(() => {
         if (record._tag === "PlanRecorded") {
           store.recordedPlans.get(parent)?.set(
-            `${store.options.journalSource}/${record.sourceId}`,
-            Effect.succeed({ provenance, payload })
+            record.sourceId,
+            Effect.succeed({ producer: provenance.sourceId, plan: { provenance, payload } })
           )
         }
       })
@@ -1403,7 +1437,6 @@ const adapter = (store: Store): FlowEngine.Encoded => ({
         Effect.map(planProvenance(store, parent, record), (provenance) =>
           NodeJournal.encodedBytes({
             runId: parent.executionId,
-            sourceId: store.options.journalSource,
             ...provenance,
             root: store.declarationRoot
           }, record))
