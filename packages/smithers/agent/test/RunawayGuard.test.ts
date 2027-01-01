@@ -995,11 +995,14 @@ describe("a run parked on a timeout", () => {
     const bash: Guarded = { flows: () => [StandardFlows.shell(shell)] }
     const root = makeRoot()
     const ran = join(root, "ran.log")
-    // Both cmd.exe and POSIX shells can run this Node program; the path is
-    // data, so neither shell interprets its separators or spaces.
-    const command = `node -e "require('node:fs').appendFileSync(Buffer.from('${
-      Buffer.from(ran).toString("base64")
-    }', 'base64').toString(), 'ran\\n'); setTimeout(() => {}, 5000)"`
+    // The marker must land inside the 200 ms limit even under load, so a POSIX
+    // shell appends it with a built-in, then becomes the sleep and leaves no
+    // child behind. Quoting or base64 keeps the path data in either shell.
+    const command = process.platform === "win32"
+      ? `node -e "require('node:fs').appendFileSync(Buffer.from('${
+        Buffer.from(ran).toString("base64")
+      }', 'base64').toString(), 'ran\\n'); setTimeout(() => {}, 5000)"`
+      : `echo ran >> '${ran.replaceAll("'", "'\\''")}' && exec sleep 5`
     script = (n) => ({
       source: n === 0
         ? `await ctx.call("bash", ${JSON.stringify({ command, timeoutMs: 200 })})\nctx.done("ran")`
