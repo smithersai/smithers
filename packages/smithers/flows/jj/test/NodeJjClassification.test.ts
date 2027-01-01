@@ -21,26 +21,16 @@ import { join } from "node:path"
 import { isJjError, Jj, type JjError } from "../src/Jj.ts"
 import * as NodeJj from "../src/node/NodeJj.ts"
 import { budgeted } from "./budgeted.ts"
+import { compileFixture } from "./compileFixture.ts"
 import { inTemporaryDirectory } from "./inTemporaryDirectory.ts"
 
+const executable = process.platform === "win32" ? "jj.exe" : "jj"
+
+// These checks rely on POSIX signals, pipes and utilities.
 const script = `#!/bin/sh
 if [ "$1" = "--version" ]; then echo "jj 0.39.0"; exit 0; fi
 case "$FLOWS_FAKE_JJ" in
-  refused) echo "Warning: Refused to snapshot some files:" 1>&2; echo "  artifact.bin: 2.0MiB (2097152 bytes); the maximum size allowed is 1.0MiB (1048576 bytes)" 1>&2; exit 0 ;;
-  conflict) echo "Error: would leave conflicts in note.txt" 1>&2; exit 1 ;;
-  revision-not-found) echo "Error: Revision not found" 1>&2; exit 1 ;;
-  path-doesnt-exist) echo "Error: Path doesn't exist" 1>&2; exit 1 ;;
-  revision-doesnt-exist) echo 'Error: Revision "conflict-fix" doesn'"'"'t exist' 1>&2; exit 1 ;;
-  conflict-named-path) echo "Error: Path doesn't exist: docs/conflict-resolution.md" 1>&2; exit 1 ;;
-  chained-conflict) printf 'Error: Failed to update the working copy\nCaused by: The merge would leave conflicts\n' 1>&2; exit 1 ;;
-  revset-parse) echo "Error: Failed to parse revset: Syntax error" 1>&2; exit 1 ;;
-  revset-fewer) echo "Error: The revset has fewer than the expected 1 revisions (got 0)" 1>&2; exit 1 ;;
-  revset-more) echo "Error: The revset has more than the expected 1 revisions" 1>&2; exit 1 ;;
-  stdout-only) echo "Error: reported on stdout"; exit 1 ;;
   long-stdout) i=0; while [ $i -lt 4000 ]; do echo "SECRET_FILE_CONTENT_LINE_$i"; i=$((i+1)); done; kill -9 $$ ;;
-  long-stderr) i=0; while [ $i -lt 4000 ]; do echo "Warning: line $i of a long warning" 1>&2; i=$((i+1)); done
-    echo "Error: Revision not found" 1>&2; exit 1 ;;
-  silent-exit) exit 3 ;;
   utf8-split) printf 'caf\\303'; /bin/sleep 0.2; printf '\\251 au lait\\n'; exit 0 ;;
   flood) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"
     line=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
@@ -52,11 +42,6 @@ case "$FLOWS_FAKE_JJ" in
   slow) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"; : > "$FLOWS_FAKE_JJ_MARKER.started"; /bin/sleep 1; : > "$FLOWS_FAKE_JJ_MARKER" ;;
   orphan) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"
     (: > "$FLOWS_FAKE_JJ_MARKER.started"; /bin/sleep 1; : > "$FLOWS_FAKE_JJ_MARKER") & exit 0 ;;
-  revert-not-json|revert-not-string)
-    if [ "$1" = "revert" ]; then : > "$FLOWS_FAKE_JJ_MARKER"; exit 0; fi
-    if [ "$FLOWS_FAKE_JJ" = "revert-not-json" ]; then echo "docs/a.md"; else echo 42; fi; exit 0 ;;
-  op-alias) if [ "$1" = "op" ]; then echo "@"; exit 0; fi
-    if [ "$1" = "log" ] || [ "$1" = "diff" ]; then : > "$FLOWS_FAKE_JJ_MARKER"; fi; exit 0 ;;
   *) exit 0 ;;
 esac
 `
@@ -107,15 +92,15 @@ const status = (mode: string) => {
   return run(Effect.flip(Effect.flatMap(Jj, (jj) => jj.status())))
 }
 
-describe.skipIf(process.platform === "win32")("NodeJj failure classification", () => {
-  let previousPath: string | undefined
+const fixtureOnPath = (install: (root: string) => void | Promise<void>) => {
+  const previous = new Map<string, string | undefined>()
 
   beforeAll(async () => {
+    for (const key of ["PATH", "SMITHERS_JJ_PATH", "FLOWS_JJ_PATH", "FLOWS_FAKE_JJ", "FLOWS_FAKE_JJ_MARKER"]) {
+      previous.set(key, process.env[key])
+    }
     directory = await mkdtemp(join(tmpdir(), "flows-fake-jj-"))
-    await writeFile(join(directory, "jj"), script)
-    await chmod(join(directory, "jj"), 0o755)
-
-    previousPath = process.env.PATH
+    await install(directory)
     process.env.PATH = directory
     // The adapter honours SMITHERS_JJ_PATH, so a developer who has one set
     // would otherwise run their own jj instead of the scripted fake.
@@ -124,11 +109,17 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
   })
 
   afterAll(async () => {
-    process.env.PATH = previousPath
-    delete process.env.FLOWS_FAKE_JJ
-    delete process.env.FLOWS_FAKE_JJ_MARKER
-    delete process.env.SMITHERS_JJ_PATH
-    await rm(directory, { recursive: true, force: true })
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
+}
+
+describe("NodeJj failure classification", () => {
+  fixtureOnPath((root) => {
+    compileFixture(root, executable, "classification-probe.ts")
   })
 
   it.live("fails typed when a successful command warns that files were refused", () =>
@@ -223,6 +214,7 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
     }))
 
   // Template aliases can rewrite what `op log -T id` prints (R1-Fable-D1-041).
+
   it.live("refuses an operation id that is not hex before pinning a read to it", () =>
     Effect.gen(function*() {
       process.env.FLOWS_FAKE_JJ = "op-alias"
@@ -250,19 +242,6 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
       expect(error.message).toBe("jj status: Error: reported on stdout")
     }))
 
-  it.live("quotes a bounded excerpt of a long stdout instead of journaling it whole", () =>
-    Effect.gen(function*() {
-      // A `diff` child killed after writing its stdout and before any stderr
-      // used to put the whole stdout — file content — into the journaled
-      // message, bounded only by the 64 MiB stream ceiling.
-      const error = yield* status("long-stdout")
-
-      expect(error.code).toBe("unknown")
-      expect(error.message.startsWith("jj status: SECRET_FILE_CONTENT_LINE_0\n")).toBe(true)
-      expect(error.message.endsWith("…")).toBe(true)
-      expect(error.message.length).toBe("jj status: ".length + 4096)
-    }))
-
   it.live("classifies the whole of a long stderr and quotes only its head", () =>
     Effect.gen(function*() {
       // The diagnosis sits under thousands of warning lines. The code comes from
@@ -274,17 +253,6 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
       expect(error.message).not.toContain("Revision not found")
       expect(error.message.endsWith("…")).toBe(true)
       expect(error.message.length).toBe("jj status: ".length + 4096)
-    }))
-
-  it.live("names the signal that killed a `jj` with nothing to report", () =>
-    Effect.gen(function*() {
-      // A silent child killed by the OS or an operator used to journal
-      // `jj status: ` — an empty diagnosis for the failure mode that most
-      // needs one, because there is no stderr to classify.
-      const error = yield* status("signal")
-
-      expect(error.code).toBe("unknown")
-      expect(error.message).toBe("jj status: terminated by signal SIGKILL")
     }))
 
   it.live("names the exit code of a `jj` that failed with nothing to report", () =>
@@ -305,25 +273,13 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
       expect(yield* run(Effect.flatMap(Jj, (jj) => jj.status()))).toBe("")
     }))
 
-  it.live("decodes a code point split across two chunks instead of corrupting it", () =>
-    Effect.gen(function*() {
-      // The fake writes `caf` plus the FIRST byte of `é`, waits, then writes the
-      // second byte. Decoding each chunk on its own turns one code point into
-      // two replacement characters, in a diff or a status a run then journals.
-      // `layerSpawner` never had the bug because `Stream.decodeText` carries
-      // partial sequences across chunks, and the two layers must not disagree.
-      process.env.FLOWS_FAKE_JJ = "utf8-split"
-
-      expect(yield* run(Effect.flatMap(Jj, (jj) => jj.status()))).toBe("café au lait\n")
-    }))
-
   it.live("spawns the binary SMITHERS_JJ_PATH names rather than searching PATH", () =>
     Effect.gen(function*() {
       // `smithers doctor` prints the override as the jj this host runs, so it
       // has to be the file that actually runs: PATH holds no jj at all here.
       const path = process.env.PATH
       process.env.PATH = join(directory, "empty-bin")
-      process.env.SMITHERS_JJ_PATH = join(directory, "jj")
+      process.env.SMITHERS_JJ_PATH = join(directory, executable)
       process.env.FLOWS_FAKE_JJ = "stdout-only"
       try {
         const error = yield* status("stdout-only")
@@ -390,6 +346,70 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
       expect(error.code).toBe("unknown")
       expect(error.message).toContain("null bytes")
       expect(error).toMatchObject({ module: "NodeJj", method: "workspaceForget" })
+    }))
+
+  it.live("refuses to revert when jj's changed-path list is not JSON strings", () =>
+    Effect.gen(function*() {
+      const marker = join(directory, "reverted")
+      process.env.FLOWS_FAKE_JJ_MARKER = marker
+
+      for (
+        const [mode, output, cause] of [
+          ["revert-not-json", "docs/a.md\n", { name: "SyntaxError" }],
+          ["revert-not-string", "42\n", { name: "TypeError", message: "path is not a string" }]
+        ] as const
+      ) {
+        process.env.FLOWS_FAKE_JJ = mode
+        const error = asJjError(yield* run(Effect.flip(Effect.flatMap(Jj, (jj) => jj.revert!("abc123")))))
+
+        expect(error.code).toBe("unknown")
+        expect(error.method).toBe("revert")
+        expect(error.command).toBe("jj diff")
+        expect(error.message).toBe(`jj revert: could not read changed paths: ${JSON.stringify(output)}`)
+        expect(error.cause).toMatchObject(cause)
+      }
+      // A path list that does not parse stops the operation before `jj revert`.
+      expect(existsSync(marker)).toBe(false)
+    }))
+})
+
+describe.skipIf(process.platform === "win32")("NodeJj POSIX output and cancellation", () => {
+  fixtureOnPath((root) => writeFile(join(root, "jj"), script, { mode: 0o755 }))
+
+  it.live("quotes a bounded excerpt of a long stdout instead of journaling it whole", () =>
+    Effect.gen(function*() {
+      // A `diff` child killed after writing its stdout and before any stderr
+      // used to put the whole stdout — file content — into the journaled
+      // message, bounded only by the 64 MiB stream ceiling.
+      const error = yield* status("long-stdout")
+
+      expect(error.code).toBe("unknown")
+      expect(error.message.startsWith("jj status: SECRET_FILE_CONTENT_LINE_0\n")).toBe(true)
+      expect(error.message.endsWith("…")).toBe(true)
+      expect(error.message.length).toBe("jj status: ".length + 4096)
+    }))
+
+  it.live("names the signal that killed a `jj` with nothing to report", () =>
+    Effect.gen(function*() {
+      // A silent child killed by the OS or an operator used to journal
+      // `jj status: ` — an empty diagnosis for the failure mode that most
+      // needs one, because there is no stderr to classify.
+      const error = yield* status("signal")
+
+      expect(error.code).toBe("unknown")
+      expect(error.message).toBe("jj status: terminated by signal SIGKILL")
+    }))
+
+  it.live("decodes a code point split across two chunks instead of corrupting it", () =>
+    Effect.gen(function*() {
+      // The fake writes `caf` plus the FIRST byte of `é`, waits, then writes the
+      // second byte. Decoding each chunk on its own turns one code point into
+      // two replacement characters, in a diff or a status a run then journals.
+      // `layerSpawner` never had the bug because `Stream.decodeText` carries
+      // partial sequences across chunks, and the two layers must not disagree.
+      process.env.FLOWS_FAKE_JJ = "utf8-split"
+
+      expect(yield* run(Effect.flatMap(Jj, (jj) => jj.status()))).toBe("café au lait\n")
     }))
 
   it.live("counts output that is not UTF-8 by the bytes it received", () =>
@@ -494,30 +514,6 @@ describe.skipIf(process.platform === "win32")("NodeJj failure classification", (
 
       // Nothing was signalled, so the descendant ran to completion.
       expect(existsSync(marker)).toBe(true)
-    }))
-
-  it.live("refuses to revert when jj's changed-path list is not JSON strings", () =>
-    Effect.gen(function*() {
-      const marker = join(directory, "reverted")
-      process.env.FLOWS_FAKE_JJ_MARKER = marker
-
-      for (
-        const [mode, output, cause] of [
-          ["revert-not-json", "docs/a.md\n", { name: "SyntaxError" }],
-          ["revert-not-string", "42\n", { name: "TypeError", message: "path is not a string" }]
-        ] as const
-      ) {
-        process.env.FLOWS_FAKE_JJ = mode
-        const error = asJjError(yield* run(Effect.flip(Effect.flatMap(Jj, (jj) => jj.revert!("abc123")))))
-
-        expect(error.code).toBe("unknown")
-        expect(error.method).toBe("revert")
-        expect(error.command).toBe("jj diff")
-        expect(error.message).toBe(`jj revert: could not read changed paths: ${JSON.stringify(output)}`)
-        expect(error.cause).toMatchObject(cause)
-      }
-      // A path list that does not parse stops the operation before `jj revert`.
-      expect(existsSync(marker)).toBe(false)
     }))
 })
 
