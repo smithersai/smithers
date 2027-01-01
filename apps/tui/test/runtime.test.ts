@@ -42,7 +42,18 @@ const fixture = () =>
 it("summarizes real cells, their code, failures and the answer without dumping source in labels", () => {
   const transcript = fixture()
   const summary = Summary.panel(transcript)
-  expect(summary.summary).toMatch(/Fixed/)
+  // The latest turn's evidence leads: its final compound git command exited 129 after `node check.mjs` exited 0.
+  expect(summary.summary).toBe("exit 129 · historical · inputs unverified")
+  const answer = transcript.items.findLast((item) => item.kind === "answer")
+  const answered = summary.rows.find((row) => row.id === answer?.id)
+  expect(answered?.label).toMatch(/^Fixed\b/)
+  expect(answered?.details.some((block) => block.kind === "text" && block.text.startsWith("Fixed"))).toBe(true)
+  const said = summary.rows.flatMap((row) => [
+    row.label,
+    ...row.details.flatMap((block) => block.kind === "text" ? [block.text] : [])
+  ])
+  expect(said.some((text) => text.includes("Ran git status --porcelain; git diff -- math.js (exit 129)"))).toBe(true)
+  expect(said.some((text) => /^Ran node check\.mjs(?: \(exit 0\))?(?:\n|$)/.test(text))).toBe(true)
   const cells = transcript.items.filter((item) => item.kind === "cell")
   expect(summary.rows.filter((row) => row.details.some((block) => block.kind === "code"))).toHaveLength(cells.length)
   expect(summary.rows.some((row) => /exit 1/.test(row.label))).toBe(true)
