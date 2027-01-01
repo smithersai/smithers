@@ -187,6 +187,6 @@ export const ledger = (): Ledger => {
       if (entry.owner !== undefined && entry.owner !== subject) return { _tag: "Private" }
       return { _tag: "Found", receipt: entry.receipt }
     },
-    receipts: () => Array.from(entries.values(), (entry) => entry.receipt)
+    receipts: () => Array.from(entries.values(), (entry) => entry.receipt).sort((a, b) => a.journalSeq - b.journalSeq)
   }
 }

@@ -84,6 +84,7 @@ describe("cause ledger", () => {
     const restored = Cause.ledger()
     for (const entry of [...entries].reverse()) restored.record(entry)
     expect(restored.receipts()).toHaveLength(original.length)
+    expect(restored.receipts()).toStrictEqual(original)
     for (const entry of original) {
       expect(restored.lookup(entry.outputRef, "guest")).toStrictEqual({ _tag: "Found", receipt: entry })
     }
@@ -92,23 +93,41 @@ describe("cause ledger", () => {
   it("rejects incomplete provenance and fractional journal positions or attempts on decode", () => {
     const decode = Schema.decodeUnknownResult(Cause.CauseReceipt)
     const valid = receipt("out/plan", 1)
-    for (const change of [
-      { outputRef: "" },
-      { attempt: 1.5 },
-      { journalSeq: 1.5 },
-      { planRef: { page: "demo", blockId: "build" } },
-      { planRef: { origin: "other" } }
-    ]) {
+    for (
+      const change of [
+        { outputRef: "" },
+        { attempt: 1.5 },
+        { journalSeq: 1.5 },
+        { planRef: { page: "demo", blockId: "build" } },
+        { planRef: { origin: "other" } }
+      ]
+    ) {
       expect(decode({ ...valid, ...change })._tag, JSON.stringify(change)).toBe("Failure")
     }
   })
 
-  // Known defect: receipts() currently returns insertion order when restoring a journal out of order.
-  it.fails("lists restored receipts in journal order even when the newest arrived first", () => {
+  it("lists restored receipts in journal order even when the newest arrived first", () => {
     const ledger = Cause.ledger()
     ledger.record(receipt("out/new", 2))
     ledger.record(receipt("out/old", 1))
     expect(ledger.receipts().map((entry) => entry.journalSeq)).toStrictEqual([1, 2])
+  })
+
+  it("orders numeric positions stably without changing the first receipt or its owner", () => {
+    const ledger = Cause.ledger()
+    const first = receipt("out/z", 2)
+    const second = receipt("out/a", 2)
+    const newest = receipt("out/new", 10)
+    const oldest = receipt("out/old", 1)
+    ledger.record(first)
+    ledger.record(newest, "ada")
+    ledger.record(oldest)
+    ledger.record(second)
+    ledger.record(receipt("out/new", 0), "lin")
+
+    expect(ledger.receipts()).toStrictEqual([oldest, first, second, newest])
+    expect(ledger.lookup("out/new", "ada")).toStrictEqual({ _tag: "Found", receipt: newest })
+    expect(ledger.lookup("out/new", "lin")).toStrictEqual({ _tag: "Private" })
   })
 })
 
