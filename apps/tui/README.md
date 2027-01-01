@@ -442,13 +442,14 @@ repository root down, or the working directory alone outside a repository,
 after `~/.smithers/agent/AGENTS.md`), and the conversation so far. A judged
 worker leaves out each instruction chunk Jev is at least 90% sure its request does
 not need; the coordinator sees every file whole.
-The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation restores completed exchanges. It does not reissue an interrupted command.
+The flow engine journals turns in `turns.sqlite` beside the transcripts. A print run waits for the flow to commit before exiting. Continuing a conversation, in print mode or the terminal, restores completed exchanges and, in their places, the last three turns that were stopped, failed or interrupted, with their steering and steps. It does not reissue an interrupted command.
 
 When `--continue` restores an unfinished turn, Code Mode sends the last cell
 and its output. With `--plugin workspace` it sends the last two. After a later
 turn answers, both modes stop resending those cells. The conversation keeps
 the request and the journal keeps every step. The supervised plugin retains
-its longer recap.
+its longer recap. The terminal tells the steps its conversation holds; a print
+run's steps stay in its worker's file, which only print mode reads.
 
 Sessions are owner-only JSONL under `~/.smithers/tui/sessions/<cwd>--<hash>/`
 (`SMITHERS_TUI_SESSION_DIR` overrides). A torn last line is dropped; a file

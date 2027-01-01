@@ -58,6 +58,7 @@ import * as Palette from "./palette.ts"
 import { PanelView } from "./panel-view.tsx"
 import * as Panels from "./panels.ts"
 import * as Pickers from "./picker.ts"
+import * as Print from "./print.ts"
 import { ReviewView } from "./review-view.tsx"
 import * as RunCard from "./run-card.ts"
 import { SaveFlowView } from "./save-flow-view.tsx"
@@ -177,7 +178,7 @@ export function App(props: AppProps) {
     return undefined
   }
   const [restored] = useState((): {
-    current: ReturnType<typeof Session.restore> | undefined
+    current: ReturnType<typeof Print.reopened> | undefined
     file: string | undefined
     /** The interrupted turn's outcome, appended once the writer exists. */
     receipt?: Session.Record
@@ -187,8 +188,8 @@ export function App(props: AppProps) {
     const pid = hold(props.resume)
     if (pid !== undefined) return { current: undefined, file: undefined, damaged: `${Session.busy(pid)}.` }
     try {
-      const recovered = Session.recover(Session.load(props.resume))
-      return { current: Session.restore(recovered.records), file: props.resume, receipt: recovered.receipt }
+      const current = Print.reopened(Session.load(props.resume), props.host.plugin)
+      return { current, file: props.resume, receipt: current.receipt }
     } catch (error) {
       return { current: undefined, file: undefined, damaged: Session.quarantine(props.resume, error) }
     }
@@ -216,6 +217,14 @@ export function App(props: AppProps) {
   // When the front row starts taking y, n and a; see `Approvals.Arming`.
   const arming = useRef(Approvals.idle)
   const entries = useRef<Array<Context.Entry>>(restored.current?.entries ?? [])
+  /**
+   * What a turn is told: `entries`, and in their places the restored turns that never answered,
+   * which `/compact` moves with the entries it drops.
+   */
+  const retold = useRef<Pick<ReturnType<typeof Print.reopened>, "tell" | "compacted">>({
+    tell: restored.current?.tell ?? ((current) => current),
+    compacted: restored.current?.compacted ?? (() => {})
+  })
   // A record the disk refused never stops the screen: the row says what went unsaved.
   const unsaved = useCallback((failure: Session.WriteFailed) => {
     const text = Failures.line("session", failure)
@@ -1295,7 +1304,7 @@ export function App(props: AppProps) {
     const handle = props.host.run({
       prompt,
       seat: live.current.seat,
-      history: entries.current,
+      history: retold.current.tell(entries.current),
       ...(live.current.seat.startsWith("replay:") ? {} : { role: "coordinator" as const }),
       workerSeat: props.workerSeat ?? props.seat,
       background: `${workspace.context()}\nFlow runs: ${runs.context()}\nMonitors: ${monitors.context()}\nAgents: ${
@@ -1527,13 +1536,13 @@ export function App(props: AppProps) {
    * `records` has none (`/new`).
    */
   const adopt = useCallback((next: Session.Writer, records: ReadonlyArray<Session.Record>) => {
-    const recovered = Session.recover(records)
-    const state = Session.restore(recovered.records)
+    const state = Print.reopened(records, props.host.plugin)
     durableWriter.current = next
     writer.current = Session.guarded(next, unsaved)
     hold(next.file)
-    if (recovered.receipt !== undefined) writer.current.append(recovered.receipt)
+    if (state.receipt !== undefined) writer.current.append(state.receipt)
     entries.current = state.entries
+    retold.current = { tell: state.tell, compacted: state.compacted }
     if (records.length > 0) history.current = new Editor.History(state.prompts)
     const nextRuns = new FlowRuns({
       occupied: (id) => workspaceRef.current?.has(id) ?? false,
@@ -1571,7 +1580,7 @@ export function App(props: AppProps) {
     setName(state.name)
     setTranscript(state.transcript)
     return state
-  }, [props.flows, changeForm, unsaved, contribute, contributions, setQueue])
+  }, [props.flows, props.host.plugin, changeForm, unsaved, contribute, contributions, setQueue])
 
   const newSession = useCallback(() => {
     adopt(Session.create(props.host.cwd), [])
@@ -1823,7 +1832,8 @@ export function App(props: AppProps) {
           setStatus("Nothing to compact")
           return true
         }
-        entries.current.splice(0, dropped)
+        // The stopped turns told in their places move with it; one whose next entry went goes too.
+        retold.current.compacted(entries.current.splice(0, dropped).length)
         writer.current.append({ type: "compact", at: Date.now(), dropped })
         setStatus(`Dropped the ${dropped} oldest context entries`)
         return true

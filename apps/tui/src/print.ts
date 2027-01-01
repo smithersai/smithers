@@ -53,60 +53,155 @@ const isRoot = (tab: Tab): boolean => /^print(?:-\d+)?$/.test(tab.id)
 /** How many turns that never answered are told to the next one; the latest say where the work stands. */
 const retold = 3
 
-/**
- * The conversation so far, oldest first: its answered turns, and in their
- * places the last turns that were stopped, killed or failed, with their steps.
- */
-const told = (
-  records: ReadonlyArray<Session.Record>,
-  tabs: ReadonlyArray<Tab>,
-  plugin: Host.Host["plugin"]
-): ReadonlyArray<Context.Entry> => {
-  const history = [...Session.restore(records).entries]
+/** Where a turn kept its steps, given its records in the conversation. */
+type Steps = (turn: ReadonlyArray<Session.Record>) => ReadonlyArray<Session.Record>
+
+/** A print turn's steps are in its worker's file; an interactive turn's are in the conversation itself. */
+const inWorker = (tabs: ReadonlyArray<Tab>): Steps => {
   const roots = tabs.filter(isRoot)
-  const starts = records.flatMap((record, index) => record.type === "user" && record.steered !== true ? [index] : [])
-  const stopped = starts.flatMap((start, turn) => {
-    const asked = records[start]!
-    const steps = records.slice(start, starts[turn + 1])
-    const outcome = steps.find((record) => record.type === "outcome")
-    return asked.type !== "user" || outcome?.type !== "outcome" || outcome.outcome._tag === "done"
-      ? []
-      : [{ start, asked, steps, message: outcome.outcome.message }]
-  }).slice(-retold)
-  // Places count from the end: `/compact` drops the oldest entries, and a stopped turn older than what
-  // it dropped goes with them. Latest first, so an insertion never moves the place of an earlier one.
-  const answered = history.length
-  const lastAnswer = records.findLastIndex((record) => record.type === "outcome" && record.outcome._tag === "done")
-  for (const { start, asked, steps, message } of stopped.reverse()) {
-    const later = Session.restore(records.slice(start).filter((record) => record.type !== "compact")).entries.length
-    if (later > answered) continue
-    // A print turn's steps are in its worker's file; an interactive turn's are in the conversation itself.
-    const ids = new Set(steps.flatMap((record) => record.type === "tab" ? [record.tab.id] : []))
+  return (turn) => {
+    const ids = new Set(turn.flatMap((record) => record.type === "tab" ? [record.tab.id] : []))
     const worker = roots.findLast((tab) => ids.has(tab.id))
-    let own: ReadonlyArray<Session.Record> = steps
-    if (worker !== undefined) {
-      try {
-        own = Session.load(worker.file)
-      } catch (error) {
-        Log.write("print.history", error)
-      }
+    if (worker === undefined) return turn
+    try {
+      return Session.load(worker.file)
+    } catch (error) {
+      Log.write("print.history", error)
+      return turn
     }
-    // Keep steering and errors, but don't replay old code or output after a later answer.
-    const stale = start < lastAnswer && (plugin === "code" || plugin === "workspace")
-    const transcript = Session.restore(own).transcript
-    history.splice(
-      answered - later,
-      0,
-      unfinished(
-        asked.text,
-        stale ? { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") } : transcript,
-        stale ? "This run stopped before it finished." : "This run stopped before it finished. Its steps so far:",
-        message,
-        plugin
-      )
-    )
   }
-  return history
+}
+
+/** A stopped turn as the turns after it are told it: before the entry at `at` of their history. */
+interface Stopped {
+  at: number
+  entry: Context.Entry
+  /** What it says once a later turn answers, for a plugin whose old code and output go then. */
+  stale: Context.Entry | undefined
+}
+
+/**
+ * Whether `Session.restore` makes a context entry of `record`: an answer, a shell run the model
+ * sees, or an undo. Counting them places a stopped turn without replaying any turn after it.
+ */
+const entered = (record: Session.Record): boolean => {
+  switch (record.type) {
+    case "outcome":
+      return record.outcome._tag === "done"
+    case "shell":
+      return !record.excluded
+    case "undo":
+      return true
+    default:
+      return false
+  }
+}
+
+/**
+ * The last turns that were stopped, killed or failed, latest first, each told with its steps and
+ * placed `at` the number of the `answered` entries `Session.restore` made of `records` before it.
+ * Places count from the end: `/compact` drops the oldest entries, and a stopped turn older than
+ * what it dropped goes with them. Only the turns told are replayed, each on its own.
+ */
+const unanswered = (
+  records: ReadonlyArray<Session.Record>,
+  answered: number,
+  plugin: Host.Host["plugin"],
+  stepsOf: Steps
+): Array<Stopped> => {
+  // Keep steering and errors, but don't replay old code or output after a later answer.
+  const trims = plugin === "code" || plugin === "workspace"
+  const told: Array<Stopped> = []
+  let later = 0
+  let outdated = false
+  let outcome: Extract<Session.Record, { readonly type: "outcome" }>["outcome"] | undefined
+  let end = records.length
+  for (let start = records.length - 1; start >= 0 && told.length < retold; start--) {
+    const record = records[start]!
+    if (entered(record)) later++
+    if (record.type === "outcome") {
+      outcome = record.outcome
+      if (outcome._tag === "done") outdated = true
+    }
+    if (record.type !== "user" || record.steered === true) continue
+    if (outcome !== undefined && outcome._tag !== "done") {
+      if (later > answered) break
+      const { text } = record
+      const { message } = outcome
+      const transcript = Session.restore(stepsOf(records.slice(start, end))).transcript
+      const say = (stale: boolean) =>
+        unfinished(
+          text,
+          stale ? { ...transcript, items: transcript.items.filter((item) => item.kind !== "cell") } : transcript,
+          stale ? "This run stopped before it finished." : "This run stopped before it finished. Its steps so far:",
+          message,
+          plugin
+        )
+      told.push({
+        at: answered - later,
+        entry: say(trims && outdated),
+        stale: trims && !outdated ? say(true) : undefined
+      })
+    }
+    outcome = undefined
+    end = start
+  }
+  return told
+}
+
+/**
+ * How a conversation's turns are told its stopped ones, given `Session.restore` made `answered`
+ * entries of `records`. `tell(entries)` puts each in its place: before the entry that followed it,
+ * or after every restored entry, ahead of anything added since. Once an answer follows a code or
+ * workspace turn, it keeps its task, steering and errors, not its old code and output.
+ * `compacted(dropped)` follows a `/compact` that removed the `dropped` oldest entries: each turn
+ * moves with them, and one goes with the entry that followed it. Only the turns told are kept.
+ */
+const retelling = (
+  records: ReadonlyArray<Session.Record>,
+  answered: number,
+  plugin: Host.Host["plugin"],
+  stepsOf: Steps
+) => {
+  let turns = unanswered(records, answered, plugin, stepsOf)
+  const tell = (entries: Array<Context.Entry>): Array<Context.Entry> => {
+    if (turns.length === 0) return entries
+    const answer = entries.findLastIndex((entry) => entry.kind === "exchange")
+    const history = [...entries]
+    // Latest first, so an insertion never moves the place of an earlier one.
+    for (const turn of turns) {
+      if (turn.stale !== undefined && turn.at <= answer) {
+        turn.entry = turn.stale
+        turn.stale = undefined
+      }
+      history.splice(turn.at, 0, turn.entry)
+    }
+    return history
+  }
+  const compacted = (dropped: number) => {
+    turns = turns.filter((turn) => turn.at >= dropped)
+    for (const turn of turns) turn.at -= dropped
+  }
+  return { tell, compacted }
+}
+
+/**
+ * A conversation as a terminal reopens it: `Session.restore` once `Session.recover` settled an
+ * interrupted turn, with the `receipt` the caller appends; `tell`, the history a turn gets:
+ * `entries`, which stay the answered turns alone that `/compact` counts, with the last stopped
+ * turns in their places; and `compacted`, which the caller tells how many entries each `/compact`
+ * removed, at the same splice. One stays before the entry that followed it, and goes once that is
+ * dropped; one after every restored entry stays ahead of anything added since. A terminal's turn
+ * kept its steps in the conversation, so no worker's file is opened.
+ */
+export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Host["plugin"]) => {
+  const recovered = Session.recover(records)
+  const state = Session.restore(recovered.records)
+  return {
+    ...state,
+    receipt: recovered.receipt,
+    ...retelling(recovered.records, state.entries.length, plugin, (turn) => turn)
+  }
 }
 
 /** A new conversation, or with `continued` the latest one in `cwd`. */
@@ -137,12 +232,12 @@ export const conversation = (
     return { error: Session.quarantine(file, error) }
   }
   const recovered = Session.recover(records)
-  const { workspace } = Session.restore(recovered.records)
+  const { entries, workspace } = Session.restore(recovered.records)
   if (recovered.receipt !== undefined) writer.append(recovered.receipt)
   const turns = workspace.tabs.filter(isRoot).length
   return {
     writer,
-    history: told(recovered.records, workspace.tabs, plugin),
+    history: retelling(recovered.records, entries.length, plugin, inWorker(workspace.tabs)).tell(entries),
     root: turns === 0 ? rootId : `${rootId}-${turns + 1}`
   }
 }

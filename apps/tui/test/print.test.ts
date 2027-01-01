@@ -411,6 +411,169 @@ it("keeps a stopped run in its place after a compaction, and lets one that was c
   expect(asked()).toEqual(["four"])
 })
 
+/** A terminal's conversation: an answered turn, then one it died in after a step and a steer. */
+const interrupted = () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  writer.append({ type: "user", at: 1, text: "Find the cause", by: "user" })
+  writer.append({
+    type: "outcome",
+    at: 2,
+    prompt: "Find the cause",
+    outcome: { _tag: "done", answer: "The cache key is stale" }
+  })
+  writer.append({ type: "user", at: 3, text: "Rename it", by: "user" })
+  writer.append({ type: "event", at: 4, event: { _tag: "cell-produced", cell: { text: "rename()" } } as never })
+  writer.append({ type: "event", at: 5, event: { _tag: "cell-printed", text: "renamed src/index.js" } as never })
+  writer.append({ type: "user", at: 6, text: "Keep the old export too", by: "user", steered: true })
+  return { cwd, writer }
+}
+
+it("tells a reopened terminal the turn it died in, with its steps and steering, as print mode does", () => {
+  const { cwd, writer } = interrupted()
+  const reopened = Print.reopened(Session.load(writer.file), "supervised")
+  // The turn is settled for the caller to save, and neither queued nor asked again.
+  expect(reopened.receipt).toMatchObject({ type: "outcome", prompt: "Rename it", outcome: { _tag: "interrupted" } })
+  expect(reopened.queued).toEqual([])
+  expect(reopened.entries).toEqual([{ kind: "exchange", user: "Find the cause", answer: "The cache key is stale" }])
+  const history = reopened.tell(reopened.entries)
+  expect(history).toHaveLength(2)
+  expect(history[0]).toBe(reopened.entries[0])
+  expect(history[1]).toMatchObject({ kind: "exchange", user: "Rename it" })
+  const told = JSON.stringify(history[1])
+  for (const text of ["stopped before it finished", "rename()", "renamed src/index.js", "Keep the old export too"]) {
+    expect(told).toContain(text)
+  }
+  // Once its receipt is saved, reopening settles nothing more and tells the same turns.
+  writer.append(reopened.receipt!)
+  const again = Print.reopened(Session.load(writer.file), "supervised")
+  expect(again.receipt).toBeUndefined()
+  expect(again.tell(again.entries)).toEqual(history)
+  const printed = Print.conversation(cwd, true, undefined, "supervised")
+  if ("error" in printed) throw new Error(printed.error)
+  expect(printed.history).toEqual(history)
+})
+
+for (const [plugin, replayed] of [["code", false], ["workspace", false], ["supervised", true]] as const) {
+  it(`still tells a reopened ${plugin} terminal its interrupted turn, once, after a later answer`, () => {
+    const { writer } = interrupted()
+    writer.append(Print.reopened(Session.load(writer.file), plugin).receipt!)
+    writer.append({ type: "user", at: 7, text: "Carry on", by: "user" })
+    // An answer no judge could check is still an answer.
+    writer.append({
+      type: "outcome",
+      at: 8,
+      prompt: "Carry on",
+      outcome: { _tag: "done", answer: "Renamed", unchecked: true }
+    })
+    const { entries, receipt, tell } = Print.reopened(Session.load(writer.file), plugin)
+    expect(receipt).toBeUndefined()
+    const history = tell(entries)
+    expect(history.map((entry) => "user" in entry ? entry.user : undefined))
+      .toEqual(["Find the cause", "Rename it", "Carry on"])
+    expect(history[2]).toEqual({ kind: "exchange", user: "Carry on", answer: "Renamed" })
+    const told = JSON.stringify(history[1])
+    expect(told).toContain("stopped before it finished")
+    expect(told).toContain("Keep the old export too")
+    // Old code is not offered again once a later turn answered.
+    expect(told.includes("rename()")).toBe(replayed)
+    expect(told.includes("renamed src/index.js")).toBe(replayed)
+  })
+}
+
+for (const [plugin, replayed] of [["code", false], ["workspace", false], ["supervised", true]] as const) {
+  it(`drops a reopened ${plugin} terminal's old steps once a live turn answers, as a restart would`, () => {
+    const { writer } = interrupted()
+    const { entries, receipt, tell, compacted } = Print.reopened(Session.load(writer.file), plugin)
+    writer.append(receipt!)
+    const restarted = () => {
+      const again = Print.reopened(Session.load(writer.file), plugin)
+      return again.tell(again.entries)
+    }
+    const asked = (history: ReadonlyArray<object>) => history.map((entry) => "user" in entry ? entry.user : undefined)
+    // Nothing has answered since, so it still says where the work stood.
+    expect(tell(entries)).toEqual(restarted())
+    expect(JSON.stringify(tell(entries))).toContain("renamed src/index.js")
+    const answer = (text: string, reply: string) => {
+      writer.append({ type: "user", at: 7, text, by: "user" })
+      writer.append({ type: "outcome", at: 8, prompt: text, outcome: { _tag: "done", answer: reply } })
+      entries.push({ kind: "exchange", user: text, answer: reply })
+    }
+    answer("Carry on", "Renamed")
+    answer("Check it", "Checked")
+    const history = tell(entries)
+    expect(history).toEqual(restarted())
+    expect(asked(history)).toEqual(["Find the cause", "Rename it", "Carry on", "Check it"])
+    expect(JSON.stringify(history[1]).includes("renamed src/index.js")).toBe(replayed)
+    // `/compact` drops the oldest entry: the stopped turn keeps its place, its task and its steering.
+    writer.append({ type: "compact", at: 9, dropped: 1 })
+    compacted(entries.splice(0, 1).length)
+    const kept = tell(entries)
+    expect(kept).toEqual(restarted())
+    expect(asked(kept)).toEqual(["Rename it", "Carry on", "Check it"])
+    const told = JSON.stringify(kept[0])
+    for (const text of ["stopped before it finished", "Keep the old export too"]) expect(told).toContain(text)
+    expect(told.includes("rename()")).toBe(replayed)
+    expect(told.includes("renamed src/index.js")).toBe(replayed)
+    // Dropping the answer that followed it lets the stopped turn go too.
+    writer.append({ type: "compact", at: 10, dropped: 1 })
+    compacted(entries.splice(0, 1).length)
+    expect(tell(entries)).toEqual(restarted())
+    expect(asked(tell(entries))).toEqual(["Check it"])
+    expect(JSON.stringify(tell(entries))).not.toContain("Rename it")
+  })
+}
+
+it("keeps a reopened terminal's stopped turns in place as it answers and compacts, as a restart would", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const { writer } = open(cwd, false)
+  const asked = (history: ReadonlyArray<object>) => history.map((entry) => "user" in entry ? entry.user : undefined)
+  const answered = (text: string, reply: string) => {
+    writer.append({ type: "user", at: 1, text, by: "user" })
+    writer.append({ type: "outcome", at: 2, prompt: text, outcome: { _tag: "done", answer: reply } })
+  }
+  answered("one", "1")
+  writer.append({ type: "user", at: 3, text: "stopped", by: "user" })
+  writer.append({ type: "outcome", at: 4, prompt: "stopped", outcome: { _tag: "cancelled" } })
+  answered("two", "2")
+  writer.append({ type: "user", at: 5, text: "killed", by: "user" })
+  const { entries, receipt, tell, compacted } = Print.reopened(Session.load(writer.file), "code")
+  writer.append(receipt!)
+  const restarted = () => {
+    const again = Print.reopened(Session.load(writer.file), "code")
+    return asked(again.tell(again.entries))
+  }
+  expect(asked(tell(entries))).toEqual(["one", "stopped", "two", "killed"])
+  expect(restarted()).toEqual(["one", "stopped", "two", "killed"])
+  // The terminal answers a turn, then `/compact` drops the oldest entry twice.
+  answered("three", "3")
+  entries.push({ kind: "exchange", user: "three", answer: "3" })
+  expect(asked(tell(entries))).toEqual(["one", "stopped", "two", "killed", "three"])
+  expect(restarted()).toEqual(["one", "stopped", "two", "killed", "three"])
+  for (const kept of [["stopped", "two", "killed", "three"], ["killed", "three"]]) {
+    writer.append({ type: "compact", at: 6, dropped: 1 })
+    compacted(entries.splice(0, 1).length)
+    expect(asked(tell(entries))).toEqual(kept)
+    expect(restarted()).toEqual(kept)
+  }
+})
+
+it("tells a reopened terminal a killed print run without opening any worker's file", async () => {
+  const { host, inputs } = fake()
+  const opened = open(host.cwd, false)
+  void Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation: opened })
+  await tick()
+  const step = (event: object) => inputs.get(Print.rootId)!.onEvent(event as never)
+  step({ _tag: "cell-produced", cell: { text: "rename()" } })
+  step({ _tag: "cell-printed", text: "renamed src/index.js" })
+  const reopened = Print.reopened(Session.load(opened.writer.file), "supervised")
+  const history = reopened.tell(reopened.entries)
+  expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+  expect(JSON.stringify(history)).not.toContain("renamed src/index.js")
+  // Print mode reads its own worker's file.
+  expect(JSON.stringify(open(host.cwd, true).history)).toContain("renamed src/index.js")
+})
+
 it("says once that a conversation could not be saved, and still answers", async () => {
   const { host, controls } = fake()
   const lines: Array<string> = []
