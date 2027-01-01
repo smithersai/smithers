@@ -231,7 +231,9 @@ export const counterfactualOf = (
       const merge = (yield* commitInfo(gitDir, oid)).parents.length > 1
       yield* git(["cherry-pick", "--allow-empty", ...(merge ? ["-m", "1"] : []), oid], { cwd: directory })
     }
-    for (const oid of revert) yield* git(["revert", "--no-edit", oid], { cwd: directory })
+    // A revert creates a new commit. Use the factory identity even on a host with no Git profile.
+    const author = { GIT_AUTHOR_NAME: "smithers-ci", GIT_AUTHOR_EMAIL: "ci@smithers.invalid" }
+    for (const oid of revert) yield* git(["revert", "--no-edit", oid], { cwd: directory, env: author })
     return directory
   }).pipe(Effect.mapError(() => new RunnerError({ reason: "unavailable", key })))
 }

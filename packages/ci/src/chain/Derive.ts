@@ -41,7 +41,7 @@ import { freeze, needsOf, plannedUnitIds } from "./Obligations.ts"
 import { denials } from "./Proof.ts"
 import type { Step } from "./Reconcile.ts"
 import {
-  block,
+  block as blockIncident,
   close,
   failureFingerprint,
   hold,
@@ -356,7 +356,7 @@ const diverged = (state: State, event: Extract<CoreEvent, { readonly tag: "Diver
   }
   const opened = anchored
     ? open(relabeled, "audit", event.base, event.proposed, null)
-    : block(relabeled, "audit", event.proposed)
+    : blockIncident(relabeled, "audit", event.proposed)
   const facts = revoked.revoked.filter((id) => !state.revoked.includes(id)).map((id) => `revoked:${id}`)
   return { ...opened, facts: [...facts, ...opened.facts] }
 }

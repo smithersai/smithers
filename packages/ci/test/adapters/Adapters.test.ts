@@ -323,6 +323,24 @@ describe("adapter edges", () => {
       expect(yield* certifiedBase(gitDir, first!.oid, stranger!.oid, new Set([first!.oid]))).toBe(null)
     }))
 
+  it.effect("git runs with upkeep and hooks off, whatever the repository configures", () =>
+    Effect.gen(function*() {
+      const repo = Path.join(temp("upkeep"), "repo")
+      repository(repo, 1)
+      const gitDir = Path.join(repo, ".git")
+      const settings = [
+        ["maintenance.auto", "true", "false"],
+        ["gc.auto", "1", "0"],
+        ["core.fsmonitor", "true", "false"],
+        ["core.hooksPath", "own-hooks", "/dev/null"]
+      ] as const
+      for (const [key, configured, effective] of settings) {
+        yield* git(["config", "--local", key, configured], { gitDir })
+        expect([key, yield* git(["config", "--local", "--get", key], { gitDir })]).toEqual([key, configured])
+        expect([key, yield* git(["config", "--get", key], { gitDir })]).toEqual([key, effective])
+      }
+    }))
+
   it.effect("the ref authority aborts an intent whose transaction git refuses", () =>
     Effect.gen(function*() {
       const root = temp("abort")

@@ -103,6 +103,12 @@ bunx smithers-ci@1.0.0-rc.31 replay --commits 1    # Check one pair after warmup
 bunx smithers-ci@1.0.0-rc.31 apply                 # Generate CI files for supported jobs.
 ```
 
+To measure ten commits with npm after the warmup, run the same pinned release.
+
+```sh
+npx --yes smithers-ci@1.0.0-rc.31 --commits 10
+```
+
 Or paste this into any coding agent:
 
 ```text

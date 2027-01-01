@@ -32,3 +32,18 @@ quotes and empty arguments through Bash on every platform.
 
 On the Pro, the 27 shell cases, five process reaping cases and benchmark
 path checks passed. Native Windows execution remains a separate CI gate.
+
+## Process and Git adapters
+
+All three direct launches called out by the containment check now use
+the host spawner or the build CLI's contained process runner. The guard
+still uses a separate descriptor and rejects incomplete handshakes.
+Tests exercise interruption, cleanup, missing binaries, binary-safe
+stream decoding, bounded workspace discovery and the original errors.
+Git uses the shared upkeep policy, and a factory revert sets its author
+even on a worker with no Git profile.
+
+The two package type checks, all 48 containment cases, the 25 build
+CLI cases and the 63 focused adapter and contract cases passed on the
+Pro. A follow-up run passed 34 cases including the new spawner defect
+and trap checks. Focused runs do not cover the rest of each package.

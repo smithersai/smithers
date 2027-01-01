@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
-import { git, isolate } from "../../src/adapters/Git.ts"
+import { isolate } from "../../src/adapters/Git.ts"
 import {
   type Check,
   checksOf,
@@ -197,7 +197,8 @@ describe("the local observation port", () => {
 
       // A rebased survivor exists only in the host's private repository, never in the checkout: it is observed
       // from its own commit, with no prior derivation of it.
-      const survivor = yield* git(["commit-tree", treeOid, "-p", tip, "-m", "survivor"], { gitDir })
+      // Use the same fixture identity in the bare repository as in the checkout.
+      const survivor = gitIn(gitDir, "commit-tree", treeOid, "-p", tip, "-m", "survivor")
       expect(() => gitIn(checkout, "cat-file", "-e", survivor)).toThrow()
       const rebased = yield* observation.analyze(
         "k6",

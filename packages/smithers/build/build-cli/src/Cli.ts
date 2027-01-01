@@ -21,7 +21,6 @@ import { Context, Data, Effect, Layer } from "effect"
 import { identity } from "effect/Function"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import { Cli, z } from "incur"
-import * as NodeChildProcess from "node:child_process"
 import { randomUUID } from "node:crypto"
 import type { FileHandle } from "node:fs/promises"
 import * as NodeFs from "node:fs/promises"
@@ -40,6 +39,7 @@ import * as GraphOutput from "./GraphOutput.ts"
 import * as ApprovalBridge from "./internal/ApprovalBridge.ts"
 import { CacheCredentials } from "./internal/CacheCredentials.ts"
 import * as CacheLocation from "./internal/CacheLocation.ts"
+import * as ContainedProcess from "./internal/ContainedProcess.ts"
 import * as DigestIndexFile from "./internal/DigestIndexFile.ts"
 import * as FailedTestFiles from "./internal/FailedTestFiles.ts"
 import * as GoCache from "./internal/GoCache.ts"
@@ -580,26 +580,33 @@ interface OpenedWorkspace {
 const repositoryMarkers: ReadonlyArray<string> = [".git", ".jj"]
 
 /** The canonical top level Git reports for `directory`, or undefined outside a Git work tree. */
-const gitTopLevel = (
+const gitTopLevel = async (
   directory: string,
   environment: Readonly<Record<string, string | undefined>>
 ): Promise<string | undefined> => {
-  // Repository-selecting variables would answer for another repository.
-  const env = Object.fromEntries(
-    Object.entries(environment).filter(([name, value]) => value !== undefined && !name.startsWith("GIT_"))
-  )
-  return new Promise((resolve) => {
-    NodeChildProcess.execFile(
-      "git",
-      ["-C", directory, "rev-parse", "--show-toplevel"],
-      { env, encoding: "utf8", timeout: 10_000 },
-      (error, stdout) => {
-        const top = stdout.trim()
-        if (error !== null || top === "") return resolve(undefined)
-        NodeFs.realpath(top).then(resolve, () => resolve(undefined))
-      }
-    )
-  })
+  let stdout = ""
+  try {
+    const code = await ContainedProcess.run({
+      command: "git",
+      args: ["-C", directory, "rev-parse", "--show-toplevel"],
+      // Not `directory`: a relative PATH entry must not find a `git` the untrusted checkout holds.
+      cwd: process.cwd(),
+      // Repository-selecting variables would answer for another repository.
+      environment: Object.fromEntries(
+        Object.entries(environment).filter(([name, value]) => value !== undefined && !name.startsWith("GIT_"))
+      ),
+      timeoutMs: 10_000,
+      maxOutputBytes: 1024 * 1024,
+      stdout: (text) => {
+        stdout += text
+      },
+      stderr: () => {}
+    })
+    const top = stdout.trim()
+    return code !== 0 || top === "" ? undefined : await NodeFs.realpath(top)
+  } catch {
+    return undefined
+  }
 }
 
 /**

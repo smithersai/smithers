@@ -30,15 +30,17 @@
 
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
-import { spawn } from "node:child_process"
+import * as ChildProcess from "effect/process/ChildProcess"
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { createHash, randomUUID } from "node:crypto"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
 import { pathToFileURL } from "node:url"
 import type { Evidence } from "../chain/index.ts"
+import { endOf, onHost, textOf } from "./ChildIO.ts"
 
 /**
- * Why the guard would not launch.
+ * Why the guard would not launch, or how the host lost the run it launched.
  *
  * @category errors
  * @since 1.0.0
@@ -378,7 +380,8 @@ export const verdictOf = (
 }
 
 /**
- * Run `entry` under the synchronous guard and judge its side channel.
+ * Run `entry` under the synchronous guard and judge its side channel. The host's spawner starts it, so the host's
+ * kill policy holds: an interrupted launch stops the program and every process in its group.
  *
  * @category guards
  * @since 1.0.0
@@ -391,12 +394,17 @@ export const launch = (options: {
   readonly cwd: string
   readonly env: Readonly<Record<string, string>>
   readonly closure: Closure
-}): Effect.Effect<Guarded> =>
-  Effect.callback<Guarded>((resume) => {
+}): Effect.Effect<Guarded, VmError> =>
+  Effect.gen(function*() {
+    const spawner = yield* ChildProcessSpawner
     const guard = guardModule(options.stateDir)
-    // Guarded descendants append their streams here; the launcher reads and removes it once the root has closed.
+    // Guarded descendants append their streams here; the launcher reads it once the root has closed, and removes it
+    // however the run ends.
     const children = Path.join(options.stateDir, `vm-children-${randomUUID()}.jsonl`)
-    Fs.writeFileSync(children, "", { mode: 0o600 })
+    yield* Effect.acquireRelease(
+      Effect.sync(() => Fs.writeFileSync(children, "", { mode: 0o600 })),
+      () => Effect.sync(() => Fs.rmSync(children, { force: true }))
+    )
     const config = JSON.stringify({
       children,
       modules: [Path.resolve(options.entry), ...options.closure.modules.map((file) => Path.resolve(file))],
@@ -404,30 +412,31 @@ export const launch = (options: {
       env: options.closure.env,
       probes: options.closure.probes.map((probe) => ({ ...probe, file: Path.resolve(probe.file) }))
     })
-    const child = spawn(
+    const child = yield* spawner.spawn(ChildProcess.make(
       process.execPath,
       ["--import", pathToFileURL(guard).href, options.entry, ...(options.args ?? [])],
       {
         cwd: options.cwd,
+        // The program's whole environment: no variable of the launcher's own reaches it.
         env: { ...options.env, SMITHERS_VM_GUARD: config },
-        stdio: ["ignore", "pipe", "pipe", "pipe"]
+        extendEnv: false,
+        stdin: "ignore",
+        // The guard's side channel. A host that cannot open it reads as never armed, which is refused.
+        additionalFds: { fd3: { type: "output" } },
+        forceKillAfter: "5 seconds"
       }
+    ))
+    const [exited, stdout, stderr, channel] = yield* Effect.all(
+      [endOf(child), textOf(child.stdout), textOf(child.stderr), textOf(child.getOutputFd(3))],
+      { concurrency: "unbounded" }
     )
-    const chunks = { stdout: [] as Array<Buffer>, stderr: [] as Array<Buffer>, channel: [] as Array<Buffer> }
-    child.stdout!.on("data", (chunk: Buffer) => chunks.stdout.push(chunk))
-    child.stderr!.on("data", (chunk: Buffer) => chunks.stderr.push(chunk))
-    ;(child.stdio[3] as NodeJS.ReadableStream).on("data", (chunk: Buffer) => chunks.channel.push(chunk))
-    child.on("close", (code, signal) => {
-      const descendants = Fs.readFileSync(children, "utf8")
-      Fs.rmSync(children, { force: true })
-      resume(Effect.succeed(verdictOf(Buffer.concat(chunks.channel).toString("utf8"), {
-        code,
-        signal,
-        stdout: Buffer.concat(chunks.stdout).toString("utf8"),
-        stderr: Buffer.concat(chunks.stderr).toString("utf8")
-      }, descendants)))
-    })
-  })
+    return verdictOf(channel, { ...exited, stdout, stderr }, Fs.readFileSync(children, "utf8"))
+  }).pipe(
+    Effect.scoped,
+    onHost,
+    // The failure's own message holds the whole command, arguments included, so only its kind is told.
+    Effect.mapError((error) => new VmError({ reason: `the guarded program could not be run: ${error.reason._tag}` }))
+  )
 
 /**
  * The Layer 1 invalidation a trap raises for the assumption it breaks.

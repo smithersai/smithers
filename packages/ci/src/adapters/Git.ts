@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect"
 import { randomUUID } from "node:crypto"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
+import { gitArguments } from "../replay/GitArguments.ts"
 import { run, type SpawnError } from "./Process.ts"
 
 /**
@@ -73,7 +74,7 @@ export const git = (
       ...args
     ]
     const exited = yield* Effect.mapError(
-      run("git", argv, { cwd: options.cwd, env: environment(options.env ?? {}), input: options.input }),
+      run("git", gitArguments(argv), { cwd: options.cwd, env: environment(options.env ?? {}), input: options.input }),
       (error: SpawnError) => new GitError({ args: args.join(" "), code: null, stderr: error.detail })
     )
     if (exited.code !== 0) {

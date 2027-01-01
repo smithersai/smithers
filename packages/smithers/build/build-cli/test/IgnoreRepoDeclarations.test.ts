@@ -245,6 +245,16 @@ describe("smithers-build --ignore-repo-declarations", () => {
     expect(evaluated()).toBe(0)
   }, 300_000)
 
+  it("accepts the trusted declaration for a checkout outside any Git repository", async () => {
+    const root = await untrusted()
+    await Fs.rm(NodePath.join(root, ".git"), { recursive: true })
+    const file = await declaration()
+    const queried = await serve(root, ["query", "//...", "--workspace-file", file, "--ignore-repo-declarations"])
+    expect(queried.exitCode, queried.logs).toBe(0)
+    expect(queried.output).toContain("//:test")
+    expect(evaluated()).toBe(0)
+  }, 300_000)
+
   it("forwards the flag to every watch cycle's CLI process", async () => {
     const root = await untrusted()
     const file = await declaration()
@@ -361,14 +371,20 @@ globalThis[${JSON.stringify(canary)}] = 1
         return { root, sub: NodePath.join(root, "sub"), canaryFile }
       }
 
-      const refusedFrom = async (sub: string, workspaceFile: string, root: string, canaryFile: string) => {
+      const refusedFrom = async (
+        sub: string,
+        workspaceFile: string,
+        root: string,
+        canaryFile: string,
+        environment?: Readonly<Record<string, string | undefined>>
+      ) => {
         const refused = await serve(sub, [
           "ci",
           "//...",
           "--workspace-file",
           workspaceFile,
           "--ignore-repo-declarations"
-        ])
+        ], { environment })
         expect(refused.exitCode).toBe(1)
         expect(refused.output + refused.logs).toContain(
           `--ignore-repo-declarations needs --workspace-file naming a declaration outside the checkout: ${
@@ -408,6 +424,25 @@ globalThis[${JSON.stringify(canary)}] = 1
         git(root, "worktree", "add", "-q", linked)
         const sub = NodePath.join(linked, "sub")
         await refusedFrom(sub, NodePath.join(linked, "evil.WORKSPACE.ts"), linked, canaryFile)
+      }, 300_000)
+
+      it("refuses it when only Git's own top level encloses it, whatever GIT_DIR the host sets", async () => {
+        const { root, sub, canaryFile } = await fromSubdirectory(false)
+        // The only marker is in `sub`, so the walk over markers stops there; Git's work tree is still `root`.
+        await Fs.rename(NodePath.join(root, ".git"), NodePath.join(sub, ".git"))
+        git(sub, "config", "core.worktree", root)
+        await refusedFrom(sub, NodePath.join(root, "evil.WORKSPACE.ts"), root, canaryFile, {
+          ...process.env,
+          GIT_DIR: NodePath.join(root, "missing")
+        })
+      }, 300_000)
+
+      it("refuses it by the enclosing marker when the host has no git", async () => {
+        const { root, sub, canaryFile } = await fromSubdirectory(false)
+        await refusedFrom(sub, NodePath.join(root, "evil.WORKSPACE.ts"), root, canaryFile, {
+          ...process.env,
+          PATH: await temporary("smthrs-no-git-")
+        })
       }, 300_000)
     })
 

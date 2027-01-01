@@ -1,5 +1,10 @@
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
+import * as PlatformError from "effect/PlatformError"
+import { ChildProcessSpawner, make as makeSpawner, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
+import * as Sink from "effect/Sink"
+import * as Stream from "effect/Stream"
 import { spawn } from "node:child_process"
 import * as Fs from "node:fs"
 import * as Path from "node:path"
@@ -15,6 +20,10 @@ import {
 import { armAssumptions, reduce } from "../../src/chain/index.ts"
 import { foldAll, history, line, simpleWorld } from "../chain/harness.ts"
 import { temp } from "../execution/host.ts"
+
+/** The streams of descendants a launch left behind in its state directory. */
+const childrenFiles = (root: string) =>
+  Fs.readdirSync(Path.join(root, "state")).filter((name) => name.startsWith("vm-children-"))
 
 const fixture = () => {
   const root = temp("vm")
@@ -275,6 +284,90 @@ describe("the synchronous VM guard (P11)", () => {
       expect(guarded.stdout).toBe("partial result\n")
     }))
 
+  it.live("an interrupted launch stops the guarded program and removes its children file", () =>
+    Effect.gen(function*() {
+      const { root, run, write } = fixture()
+      const ready = Path.join(root, "ready")
+      const entry = write(
+        "hang.mjs",
+        `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(ready)}, String(process.pid))\n` +
+          `setInterval(() => {}, 1000)\n`
+      )
+      const running = yield* Effect.forkChild(run(entry))
+      let pid = 0
+      while (pid === 0) {
+        yield* Effect.sleep("10 millis")
+        if (Fs.existsSync(ready)) pid = Number(Fs.readFileSync(ready, "utf8"))
+      }
+      expect(childrenFiles(root)).toHaveLength(1)
+      yield* Fiber.interrupt(running)
+      expect(() => process.kill(pid, 0)).toThrow("ESRCH")
+      expect(childrenFiles(root)).toEqual([])
+    }))
+
+  it.effect("starts Node only through the host's spawner, with no variable but those it is given", () =>
+    Effect.gen(function*() {
+      const { closure, root, write } = fixture()
+      const entry = write("never.mjs", "")
+      const asked: Array<unknown> = []
+      const refusing = makeSpawner((command) => {
+        if (command._tag === "StandardCommand") {
+          const { cwd, env, extendEnv } = command.options
+          asked.push([command.command, command.args.slice(2), cwd, extendEnv, Object.keys(env ?? {})])
+        }
+        return Effect.fail(PlatformError.systemError({ _tag: "PermissionDenied", module: "test", method: "spawn" }))
+      })
+      const refused = yield* Effect.flip(Effect.provideService(
+        launch({
+          stateDir: Path.join(root, "state"),
+          entry,
+          args: ["canary-argument"],
+          cwd: root,
+          env: { PATH: String(process.env["PATH"]) },
+          closure
+        }),
+        ChildProcessSpawner,
+        refusing
+      ))
+      expect(asked).toEqual([
+        [process.execPath, [entry, "canary-argument"], root, false, ["PATH", "SMITHERS_VM_GUARD"]]
+      ])
+      expect(refused).toMatchObject({
+        _tag: "VmError",
+        reason: "the guarded program could not be run: PermissionDenied"
+      })
+      expect(childrenFiles(root)).toEqual([])
+    }))
+
+  it.effect("fails, rather than judging the channel, when the host cannot say how the program ended", () =>
+    Effect.gen(function*() {
+      const { closure, root, write } = fixture()
+      const record = (fields: object) => Stream.make(new TextEncoder().encode(`${JSON.stringify(fields)}\n`))
+      const losing = makeSpawner(() =>
+        Effect.succeed(makeHandle({
+          pid: ProcessId(12345),
+          getInputFd: () => Sink.drain,
+          // A channel that would be accepted had the program exited with zero.
+          getOutputFd: () =>
+            Stream.concat(record({ seq: 0, type: "armed" }), record({ seq: 1, type: "close", invalid: false })),
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.empty,
+          stderr: Stream.empty,
+          all: Stream.empty,
+          exitCode: Effect.fail(PlatformError.systemError({ _tag: "Unknown", module: "test", method: "exitCode" })),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void
+        }))
+      )
+      const lost = yield* Effect.flip(Effect.provideService(
+        launch({ stateDir: Path.join(root, "state"), entry: write("never.mjs", ""), cwd: root, env: {}, closure }),
+        ChildProcessSpawner,
+        losing
+      ))
+      expect(lost).toMatchObject({ _tag: "VmError", reason: "the guarded program could not be run: Unknown" })
+    }))
+
   it.effect("a trap vetoes a zero exit, invalidates its assumption and opens one guard reconciliation", () =>
     Effect.gen(function*() {
       const { run, write } = fixture()
@@ -372,6 +465,11 @@ describe("the synchronous VM guard (P11)", () => {
       verdictOf([line({ seq: 0, type: "armed" }), line({ seq: 1, type: "close", invalid: true })].join("\n"), exited)
     )
       .toMatchObject({ guard: "trapped", accepted: false })
+    const trap = { seq: 1, type: "trap", kind: "read", detail: "undeclared" }
+    const trapped = [line({ seq: 0, type: "armed" }), line(trap), line({ seq: 2, type: "close", invalid: true })]
+    const verdict = verdictOf(trapped.join("\n"), exited)
+    expect(verdict.accepted).toBe(false)
+    expect(verdict.traps).toStrictEqual([{ seq: 1, kind: "read", detail: "undeclared" }])
     const clean = [line({ seq: 0, type: "armed" }), line({ seq: 1, type: "close", invalid: false })].join("\n")
     expect(verdictOf(clean, exited).accepted).toBe(true)
     expect(verdictOf(clean, { ...exited, code: 1 })).toMatchObject({ guard: "clean", accepted: false })
