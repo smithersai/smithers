@@ -199,6 +199,22 @@ describe("Edit anchoring", () => {
     expect(content).toBe("cb")
   })
 
+  it.each(
+    [
+      ["aaa", "aa", undefined, "1 and 1"],
+      ["aaa", "aa", false, "1 and 1"],
+      ["a\n\n\nb\n", "\n\n", undefined, "1 and 2"]
+    ] as const
+  )("refuses overlapping matches in %j of %j with replaceAll=%s", async (file, oldString, replaceAll, lines) => {
+    const { content, failure } = await refusal(
+      { "/o.txt": file },
+      { path: "/o.txt", oldString, newString: "b", ...(replaceAll === undefined ? {} : { replaceAll }) }
+    )
+    expect(failure).toMatchObject({ code: "invalid_input", path: "/o.txt" })
+    expect(failure?.message).toContain(`overlapping text in /o.txt, first on lines ${lines};`)
+    expect(content).toBe(file)
+  })
+
   it("anchors on the line range of a prior hit", async () => {
     const { content, result } = await editThenRead(
       { "/f.py": "one\ntwo\nthree\n" },

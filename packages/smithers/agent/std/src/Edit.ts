@@ -355,7 +355,7 @@ export const run = Effect.fn("Edit.run")(function*(
     let replaced: string
     let matched: string
     if (input.oldString !== undefined) {
-      // Split on the literal anchor. Three parts suffice to detect ambiguity.
+      // Split on the literal anchor. Three parts suffice to detect two separate matches.
       const all = input.replaceAll === true
       const parts = content.split(input.oldString, all ? undefined : 3)
       if (parts.length === 1) return yield* Effect.fail(miss(input.path, content, input.oldString, "oldString"))
@@ -370,6 +370,17 @@ export const run = Effect.fn("Edit.run")(function*(
         )
       }
       start = parts[0]!.length
+      // Split consumes each match, so only a search from the next character finds one that overlaps it.
+      const overlap = all ? -1 : content.indexOf(input.oldString, start + 1)
+      if (overlap >= 0) {
+        const at = [start, overlap].map((offset) => Match.lineAt(content, offset)).join(" and ")
+        return yield* Effect.fail(
+          invalid(
+            input.path,
+            `oldString matches overlapping text in ${input.path}, first on lines ${at}; add surrounding context to pick one, anchor by startLine/endLine, or set replaceAll`
+          )
+        )
+      }
       matched = input.oldString
       replacements = parts.length - 1
       replaced = parts.join(replacement)
