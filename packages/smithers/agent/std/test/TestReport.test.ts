@@ -325,6 +325,54 @@ describe("TestReport", () => {
     })
   })
 
+  it("matches Windows TAP failures across trees when Node escapes the separators", () => {
+    const report = TestReport.parse(
+      nodeRun(
+        nodeFailure(1, "same", String.raw`C:\\repo\\tests\\a.test.mjs:3:1`),
+        nodeFailure(2, "same", String.raw`C:\\repo\\tests\\b.test.mjs:3:1`)
+      ),
+      String.raw`C:\repo`
+    )
+    const base = TestReport.parse(
+      nodeRun(
+        nodeFailure(1, "same", String.raw`D:\base\tests\a.test.mjs:3:1`),
+        nodeFailure(2, "same", String.raw`D:\base\tests\b.test.mjs:3:1`)
+      ),
+      "D:/base/"
+    )
+    expect(report.failed).toEqual(["same (tests/a.test.mjs)", "same (tests/b.test.mjs)"])
+    expect(TestReport.attribute(report, base)).toEqual({ introduced: [], preexisting: report.failed, fixed: [] })
+  })
+
+  it.each([
+    String.raw`C:\\repo-other\\b.test.mjs:3:1`,
+    String.raw`C:\\repo\\..\\b.test.mjs:3:1`,
+    String.raw`..\b.test.mjs:3:1`,
+    String.raw`D:\\repo\\b.test.mjs:3:1`,
+    String.raw`\\\\server\\share\\b.test.mjs:3:1`
+  ])("refuses attribution for a Windows TAP failure outside the runner's directory at %s", (outside) => {
+    const report = TestReport.parse(
+      nodeRun(nodeFailure(1, "same", String.raw`C:\\repo\\a.test.mjs:3:1`), nodeFailure(2, "same", outside)),
+      String.raw`C:\repo`
+    )
+    expect(report).toMatchObject({ reportedFailed: 2, parsed: false })
+    expect(TestReport.attribute(report, report)).toBeUndefined()
+  })
+
+  it("keeps literal backslashes in POSIX TAP filenames distinct from separators", () => {
+    const report = TestReport.parse(
+      nodeRun(
+        nodeFailure(1, "same", String.raw`/repo/tests\a.test.mjs:3:1`),
+        nodeFailure(2, "same", "/repo/tests/a.test.mjs:3:1")
+      ),
+      "/repo"
+    )
+    expect(report).toMatchObject({
+      failed: [String.raw`same (tests\a.test.mjs)`, "same (tests/a.test.mjs)"],
+      parsed: true
+    })
+  })
+
   it.each([
     ["a file outside the runner's directory", ["/other/a.test.mjs:3:1", "/other/b.test.mjs:3:1"], [
       "same (/other/a.test.mjs)",

@@ -210,6 +210,10 @@ const unittest = (text: string): Report | undefined => {
   }
 }
 
+// Node doubles backslashes in TAP diagnostics. Only treat them as separators
+// on drive paths, since they can be part of a POSIX filename.
+const tapPath = (path: string): string => /^[A-Za-z]:[\\/]/.test(path) ? path.replace(/\\{1,2}/g, "/") : path
+
 // Node names the source of a failure in the YAML block right after its outcome.
 const failureLocation = (
   after: string,
@@ -218,10 +222,11 @@ const failureLocation = (
   const block = /^\r?\n([ \t]+)---\r?\n([\s\S]*?)\r?\n\1\.\.\.[ \t]*(?:\r?\n|$)/.exec(after)?.[2]
   const location = block === undefined ? null : /^[ \t]+location: (['"])(.+):(\d+):\d+\1[ \t]*$/m.exec(block)
   if (location === null) return undefined
-  const root = cwd === undefined ? undefined : cwd.replace(/\/+$/, "") + "/"
-  const path = location[2]!
-  const file = root !== undefined && path.startsWith(root) ? path.slice(root.length) : path
-  return { file, line: location[3]!, relative: !/^(?:\/|[A-Za-z]:|file:)/.test(file) }
+  const root = cwd === undefined ? undefined : tapPath(cwd).replace(/\/+$/, "") + "/"
+  const path = tapPath(location[2]!)
+  const file = root !== undefined && path.startsWith(root) ? path.slice(root.length) : location[2]!
+  const relative = !/^(?:[\\/]|[A-Za-z]:|file:)/.test(file) && !file.split(/[\\/]/).includes("..")
+  return { file, line: location[3]!, relative }
 }
 
 /**
