@@ -43,12 +43,24 @@ async function rerender(element: ReactElement): Promise<void> {
   await act(async () => root!.render(element));
 }
 
-/** Clicks like a browser, returning whether the default action (following the link) still runs. */
+/** Observe the component's navigation decision before happy-dom opens a real page. */
 async function click(el: Element, init: MouseEventInit = {}): Promise<boolean> {
-  let followed = true;
-  await act(async () => {
-    followed = el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
-  });
+  const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
+  let followed: boolean | undefined;
+  const host = (event: Event) => {
+    if (event !== click) return;
+    followed = !event.defaultPrevented;
+    event.preventDefault();
+  };
+  document.addEventListener("click", host);
+  try {
+    await act(async () => {
+      el.dispatchEvent(click);
+    });
+  } finally {
+    document.removeEventListener("click", host);
+  }
+  if (followed === undefined) throw new Error("the click never reached the document");
   return followed;
 }
 

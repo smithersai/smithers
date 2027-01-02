@@ -3,7 +3,7 @@ import { ScriptedJudge } from "@smthrs/agent"
 import { Control, ControlRuntime } from "@smthrs/control"
 import { Journal } from "@smthrs/journal"
 import { RunStore } from "@smthrs/run-store"
-import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer } from "effect"
+import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Logger } from "effect"
 import { SqlClient } from "effect/sql/SqlClient"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -103,6 +103,8 @@ it("checks committed ownership at activation while a cancellation holds the cont
   const root = await project()
   try {
     let activate: Parameters<typeof platform.runtime>[0]["canActivate"]
+    let execute: Parameters<typeof platform.runtime>[0]["canExecute"]
+    const queued: Array<Effect.Effect<boolean>> = []
     let opened = 0
     let closed = 0
     const host = NativeControl.make({
@@ -120,6 +122,7 @@ it("checks committed ownership at activation while a cancellation holds the cont
         )),
       runtime: (options, boundary, sandbox, registrations, ...registry) => {
         activate = options.canActivate
+        execute = options.canExecute
         return platform.runtime(options, boundary, sandbox, registrations, ...registry)
       }
     })
@@ -157,17 +160,29 @@ it("checks committed ownership at activation while a cancellation holds the cont
           })))
           const decisions = yield* Effect.gen(function*() {
             yield* Deferred.await(entered)
-            return [yield* activate!(committed), yield* activate!(pending)]
+            return yield* Effect.all([activate!(committed), activate!(pending)], { concurrency: "unbounded" })
           }).pipe(Effect.timeout("5 seconds"), Effect.ensuring(Deferred.succeed(release, undefined)))
           yield* Fiber.join(writer)
           expect(decisions).toEqual([false, true])
           expect(yield* activate!(pending)).toBe(false)
           expect(opened).toBe(1)
           expect(closed).toBe(0)
+          // The native scheduler can hold these effects across host teardown.
+          // Running either one then must leave the row parked without reading
+          // a closed connection or opening another reader.
+          queued.push(activate!(pending), execute!(pending))
         }).pipe(Effect.provide(Layer.merge(control, engine.stores)))
       }).pipe(Effect.scoped)
     )
     expect(closed).toBe(1)
+    const warnings: Array<unknown> = []
+    const capture = Logger.layer([Logger.make((entry) => {
+      if (entry.logLevel === "Warn" || entry.logLevel === "Error") warnings.push(entry.message)
+    })])
+    const results = await Effect.runPromise(Effect.all(queued).pipe(Effect.provide(capture)))
+    expect(results).toEqual([false, false])
+    expect(warnings).toEqual([])
+    expect([opened, closed]).toEqual([1, 1])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

@@ -117,6 +117,11 @@ per stream within a 1,500-character budget.
 Open that line and column at the tested commit to start investigating.
 The hint omits test titles, assertion messages and absolute paths.
 
+For Bun, the same file list connects a `(fail)` row to the preceding
+test file on that output stream. A passing file, a failure recap or a file
+on the other stream cannot supply the name. Rerun the listed file with
+`bun test --isolate` from its package directory to see the assertion.
+
 When a confined attempt fails and the fallback passes, look for
 `first discarded test frame` in the cache diagnostic. Open that location
 at the tested revision to investigate why the result could not be stored.

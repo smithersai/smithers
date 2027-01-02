@@ -92,6 +92,7 @@ import {
   Effect,
   Fiber,
   FileSystem,
+  Latch,
   Layer,
   Option,
   PlatformError,
@@ -2074,16 +2075,45 @@ export const make = (
         // A replay can finish without activating a single row. Share one
         // reader in the host scope once needed. Never cache a failed open
         // or a decision, since ownership can change between activations.
-        const reader = yield* Layer.buildWithScope(observations, yield* Scope.Scope).pipe(
+        // Engine wakes can outlive registration. Withdraw both checks before
+        // closing the reader, and let reads already in progress finish in the
+        // caller's transaction. A separate scope keeps a lazy first open from
+        // registering its close ahead of this drain.
+        const readerScope = yield* Effect.acquireRelease(Scope.make(), (scope, exit) => Scope.close(scope, exit))
+        const reader = yield* Layer.buildWithScope(observations, readerScope).pipe(
           Effect.cachedWithTTL((exit) => exit._tag === "Success" ? "Infinity" : 0)
         )
-        activationAdmission = (runId) =>
+        const idle = yield* Latch.make(true)
+        let reading = 0
+        let accepting = true
+        const whileRegistered = (check: (runId: string) => Effect.Effect<boolean>) => (runId: string) =>
+          Effect.acquireUseRelease(
+            Effect.sync(() => {
+              if (!accepting) return false
+              reading++
+              idle.closeUnsafe()
+              return true
+            }),
+            (started) => started ? check(runId) : Effect.succeed(false),
+            (started) =>
+              Effect.sync(() => {
+                if (started && --reading === 0) idle.openUnsafe()
+              })
+          )
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            accepting = false
+            return idle.await
+          })
+        )
+        activationAdmission = whileRegistered((runId) =>
           Effect.flatMap(reader, (services) =>
             affinity(
               Context.get(services, RunStore.RunStore),
               releasePolicy(Context.get(services, Journal.Journal))
             )(runId))
-        admission = (runId) =>
+        )
+        admission = whileRegistered((runId) =>
           routing.canExecute(workspaceRoot, runId).pipe(
             Effect.flatMap((allowed) => allowed ? controlAffinity(runId) : Effect.succeed(false)),
             Effect.flatMap((allowed) =>
@@ -2118,6 +2148,7 @@ export const make = (
                   .pipe(Effect.as(false))
             )
           )
+        )
         // Capture native ports and a transaction-free host context BEFORE the
         // session selects its control journal. A different Journal service alone
         // would not remove an inherited control SQL transaction from a caller.

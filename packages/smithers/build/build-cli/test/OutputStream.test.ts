@@ -285,6 +285,36 @@ describe("bounded live subprocess output", () => {
     ])
   })
 
+  it("retains Bun failures across the live limit, isolated by pipe and the header at the failure", () => {
+    const lines: Array<string> = []
+    const observer = OutputStream.make({
+      maximumLines: 1,
+      lastLines: 2,
+      environment: { API_TOKEN: "private-value" },
+      write: (stream, text) => lines.push(stream + ":" + text)
+    })
+    observer.onStderr(Buffer.from("tests/first.test.tsx:\r\n(pass) another case\n"))
+    observer.onStdout(Buffer.from("(fail) no file on this pipe\n"))
+    observer.onStderr(Buffer.from("\u001b[31m(fa"))
+    observer.onStderr(Buffer.from("il) private-value\u001b[0m\n(fail) second title\n"))
+    observer.onStderr(Buffer.from("test\\next.spec.ts:\n(fail) nested title\n"))
+    observer.onStdout(Buffer.from("tests/ok.test.ts:\n(pass) no failure\n"))
+    observer.onStderr(Buffer.from("tests/private-value.test.ts:\n(fail) redacted\n"))
+    observer.onStderr(Buffer.from("tests/../outside.test.ts:\n(fail) outside\n"))
+    observer.onStderr(Buffer.from("/tmp/other.test.ts:\n(fail) absolute\n"))
+    observer.onStderr(Buffer.from("tests/passing.test.ts:\n2 tests failed:\n(fail) recap\n"))
+    observer.onStderr(Buffer.from("tests/tail.test.ts:\n(fail) visible\n"))
+    observer.close()
+    expect(lines).toEqual([
+      "stderr:tests/first.test.tsx:\n",
+      "stderr:… live output limit reached; captured task output is unchanged\n",
+      "stderr:… failed test files in omitted output: tests/first.test.tsx, test/next.spec.ts\n",
+      "stderr:… 17 more lines not shown; the last 2 follow\n",
+      "stderr:tests/tail.test.ts:\n",
+      "stderr:(fail) visible\n"
+    ])
+  })
+
   it("reports only the first matching omitted Vitest frame for a file on each pipe", () => {
     const lines: Array<readonly ["stdout" | "stderr", string]> = []
     const observer = OutputStream.make({

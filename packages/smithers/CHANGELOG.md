@@ -115,6 +115,10 @@
 
 ### Fixed
 
+- When the CLI exits, let active ownership checks finish before closing
+  their database reader. Queued checks leave runs parked without reporting
+  a second failure for a closed connection.
+
 - `smthrs runs export` returns `runs_changed` and removes the incomplete copy
   if either run store changes during the transfer. Wait for work to settle
   before exporting again.

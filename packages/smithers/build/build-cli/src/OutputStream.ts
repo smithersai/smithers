@@ -164,7 +164,11 @@ export const make = (options: {
   let printed = 0
   let closed = false
   // The newest lines past the limit, in the order they arrived, and how many older ones were let go.
-  const last: Array<readonly ["stdout" | "stderr", string]> = []
+  const last: Array<readonly ["stdout" | "stderr", string, string | undefined]> = []
+  // Bun prints the file once, then a separate (fail) row for each failed
+  // case. The header may be visible even if the failure later falls out of
+  // the tail. Keep each pipe's redacted file with that row, never its title.
+  const bunFile: Record<"stdout" | "stderr", string | undefined> = { stdout: undefined, stderr: undefined }
   const failures = { stdout: FailedTestFiles.make(), stderr: FailedTestFiles.make() }
   const timings = { stdout: slowFiles(), stderr: slowFiles() }
   const coverage = { stdout: coverageGaps(), stderr: coverageGaps() }
@@ -177,6 +181,9 @@ export const make = (options: {
           if (sample && (!longest || sample.ms > longest.ms)) longest = sample
         }
         const text = `${clean.slice(0, 1600)}${clean.length > 1600 ? " …" : ""}\n`
+        if (clean.endsWith(":") && /(?:\.(?:[cm]?[jt]sx?|vibe)|^\d+ tests? failed):$/.test(clean)) {
+          bunFile[stream] = /^(\S{1,240}\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)):$/.exec(clean)?.[1]
+        }
         // A writer that feeds output back in can move `printed` while this batch prints.
         if (printed < maximumLines) {
           printed += 1
@@ -187,9 +194,10 @@ export const make = (options: {
           printed += 1
           options.write(stream, "… live output limit reached; captured task output is unchanged\n")
         }
-        last.push([stream, text])
+        last.push([stream, text, clean.startsWith("(fail) ") ? bunFile[stream] : undefined])
         if (last.length > lastLines) {
-          const [pipe, dropped] = last.shift()!
+          const [pipe, dropped, bunFailure] = last.shift()!
+          if (bunFailure !== undefined) failures[pipe].addPath(bunFailure)
           failures[pipe].add(dropped)
           timings[pipe].add(dropped)
           coverage[pipe].add(dropped)
