@@ -41,7 +41,7 @@ const missingFiles = (stderr) => {
 }
 const assignment = (result, key, value) => {
   assert.equal(result.status, 0, result.stderr)
-  const quoted = spawnBashSync(["-c", 'printf "%q" "$1"', "fixture", value], { encoding: "utf8" })
+  const quoted = spawnBashSync(["-c", "printf \"%q\" \"$1\"", "fixture", value], { encoding: "utf8" })
   assert.equal(quoted.status, 0, quoted.stderr)
   const lines = result.stdout.split(/\r?\n/u).filter((line) => line.startsWith(`${key}=`))
   assert.deepEqual(lines, [`${key}=${quoted.stdout}`])
@@ -75,9 +75,10 @@ try {
   const missing = preds([dir, "m", "", "a__a-1", "b__b-1", "c__c-1"])
   assert.equal(missing.status, 1, "a missing patch file is a refusal")
   assert.equal(missing.stdout, "", "a refusal prints no predictions")
-  assert.deepEqual(missingFiles(missing.stderr), ["b__b-1", "c__c-1"].map((id) =>
-    join(dir, `${id}.patch`).replaceAll(sep, "/")
-  ))
+  assert.deepEqual(
+    missingFiles(missing.stderr),
+    ["b__b-1", "c__c-1"].map((id) => join(dir, `${id}.patch`).replaceAll(sep, "/"))
+  )
   assert.doesNotMatch(missing.stderr, /a__a-1/u, "only the missing paths are named")
 
   const missingSuffix = preds([dir, "m", "-r2", "a__a-1"])
