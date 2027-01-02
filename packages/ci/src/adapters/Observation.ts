@@ -469,9 +469,16 @@ export const makeLocalObservation = (options: LocalObservationOptions): Observat
     )
   // Only workflow setup actions and implied root checks consult the host. Decide for each
   // requested tree, including later commits and counterfactuals, never from the checkout.
+  const needsTools = (files: Tree) => {
+    if ([...files.keys()].some(isWorkflow)) return true
+    if (rootManifestChecks(files, [], undefined).length === 0) return false
+    // A root test supersedes implied checks. Use the inventory's parser so a
+    // placeholder script still falls through, without parsing every workspace.
+    const root = files.get("package.json")
+    return root === undefined || checksOf(new Map([["package.json", root]])).length === 0
+  }
   const toolsFor = (files: Tree) =>
-    options.hostTools !== undefined || options.discoverHostTools === undefined ||
-      (![...files.keys()].some(isWorkflow) && rootManifestChecks(files, [], undefined).length === 0)
+    options.hostTools !== undefined || options.discoverHostTools === undefined || !needsTools(files)
       ? Effect.succeed(options.hostTools)
       : options.discoverHostTools
   const inspect: ObservationShape["inspect"] = (key, demand, commit) =>

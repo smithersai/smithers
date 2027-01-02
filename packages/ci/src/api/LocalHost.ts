@@ -259,9 +259,13 @@ export const open = async (options: LocalOptions): Promise<LocalClient> => {
       import("../adapters/HostTools.ts"),
       import("./LocalWork.ts")
     ])
-    // Discovery belongs to this client and its private environment. Observations and
-    // executions share the first result even when a later commit introduces a workflow.
-    const discoverHostTools = await Effect.runPromise(Effect.cached(detectHostTools(base.environment)))
+    // Keep this client's first successful inventory, including missing tools.
+    // A defect must reach this job without preventing a later job from retrying.
+    const discoverHostTools = await Effect.runPromise(
+      detectHostTools(base.environment).pipe(
+        Effect.cachedWithTTL((exit) => exit._tag === "Success" ? "Infinity" : 0)
+      )
+    )
     const observation = makeLocalObservation({
       gitDir: Path.join(stateDir, "git"),
       issuer: LOCAL_ISSUER,

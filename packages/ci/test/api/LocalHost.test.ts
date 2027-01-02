@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import { spawnSync } from "node:child_process"
 import Fs from "node:fs"
 import { syncBuiltinESMExports } from "node:module"
+import Os from "node:os"
 import * as Path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import * as Observation from "../../src/adapters/Observation.ts"
@@ -123,6 +124,38 @@ describe("the local factory host", () => {
       expect(observation).toHaveBeenCalledTimes(2)
     } finally {
       observation.mockRestore()
+      await client.close()
+    }
+  })
+
+  it("allows the next operation to recover when the host cannot start discovery", async () => {
+    const client = await opened(repository(), temp("reprobe"))
+    const repair = async (key: string) => {
+      const operation = await client.retryRepair({ key, rev: 0, id: "missing" })
+      await client.drain()
+      return client.operation({ id: operation.id })
+    }
+    // A missing executable is a valid observation. Failure to obtain the working
+    // directory for a probe means the discovery itself failed.
+    const tmpdir = vi.spyOn(Os, "tmpdir")
+    const unavailable = () => {
+      throw new Error("temporary directory unavailable")
+    }
+    try {
+      syncBuiltinESMExports()
+      expect(await attach(client)).toMatchObject({ state: "done" })
+      tmpdir.mockImplementationOnce(unavailable)
+      expect(await repair("failed-discovery")).toMatchObject({
+        state: "failed",
+        issue: { code: "job_failed", message: expect.stringContaining("temporary directory unavailable") }
+      })
+      const missing = { state: "blocked", issue: { code: "missing" } }
+      expect(await repair("retry-discovery")).toMatchObject(missing)
+      tmpdir.mockImplementationOnce(unavailable)
+      expect(await repair("reuse-discovery")).toMatchObject(missing)
+    } finally {
+      tmpdir.mockRestore()
+      syncBuiltinESMExports()
       await client.close()
     }
   })

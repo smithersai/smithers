@@ -21,3 +21,15 @@ precedence coverage. Filtered runs alone do not cover the entire shard. Type che
 48 API and consumer tests passed. The only emitted change here is the optional discovery effect on the observation
 options. The full baseline comparison also reports unrelated changes to harness fences, CI inventory, native
 decomposition, steps and replay declarations. Those entries are outside this change.
+
+A mixed package and Cargo fixture previously started discovery even though the root test suppressed Cargo.
+Only applicable implied checks now trigger discovery on trees without workflows. The inventory parser still
+recognizes placeholder scripts, so they do not hide missing tools. Explicit tools retain precedence.
+
+A second regression reproduced a failed discovery persisting into the next repair. A one-shot failure of the
+operating system's temporary directory lookup exercises a probe startup defect. An absent executable would
+produce a valid inventory. The first job still reports the failure, the next job can retry, and subsequent
+jobs reuse the successful inventory. The test restores the operating system binding before closing the client.
+
+All 78 cases in LocalHost, Observation, HostTools and Workflows passed together. The filtered run fell below
+the package's 100% coverage requirement. Both type checks, source lint and package formatting passed.
