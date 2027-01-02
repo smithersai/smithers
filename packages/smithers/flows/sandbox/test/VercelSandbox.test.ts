@@ -44,16 +44,20 @@ type CommandFinished = Awaited<ReturnType<VendorSandbox["runCommand"]>>
 // directory tree, and the file surface reads and writes that same tree, so
 // what the provider proves here is agreement with a machine, not with a
 // script table.
-const root = realpathSync(mkdtempSync(join(tmpdir(), "smthrs-vercel-sandbox-")))
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "smthrs-vercel-sandbox-")))
 afterAll(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
 // The provider and the commands it runs use POSIX paths. Ask Git for Windows
 // for its actual mounts (including /tmp) at the boundary with Node's file APIs.
-const guestRoot = process.platform === "win32"
-  ? execFileSync("sh", ["-c", "pwd -P"], { cwd: root, encoding: "utf8" }).trimEnd()
-  : root
+// Commands expose the logical path. Git Bash can report a /tmp mount
+// for pwd and a drive path for pwd -P even when both name the same file.
+const shellRoot = (command: "pwd" | "pwd -P") =>
+  process.platform === "win32"
+    ? execFileSync("sh", ["-c", command], { cwd: root, encoding: "utf8" }).trimEnd()
+    : root
+const guestRoot = shellRoot("pwd")
 const hostPath = (path: string): string => {
   if (process.platform !== "win32") return path
   if (path === guestRoot || path.startsWith(`${guestRoot}/`)) return join(root, path.slice(guestRoot.length))
@@ -661,6 +665,26 @@ describe("VercelSandbox", () => {
           expect((yield* output(session, `printf '%s' "\${HOME+present}"`)).stdout).toBe("present")
         }))
     }), 60_000)
+
+  it.effect("resolves logical and physical guest paths to the same native workspace", () =>
+    Effect.gen(function*() {
+      const { sdk } = fakeSdk()
+      const work = dir("one-path")
+      const native = join(root, basename(work))
+      yield* acquired(VercelSandbox.make({ sdk, workdir: work }), (session) =>
+        Effect.gen(function*() {
+          const physical = `${shellRoot("pwd -P")}/${basename(work)}`
+          expect(yield* output(session, "pwd; pwd -P")).toEqual({ stdout: `${work}\n${physical}\n`, code: 0 })
+          expect(realpathSync.native(hostPath(physical))).toBe(native)
+          writeFileSync(join(native, "host.txt"), "from the host")
+          expect(yield* output(session, "cat ./host.txt")).toEqual({ stdout: "from the host", code: 0 })
+          expect(yield* output(session, "printf 'from the guest' > ./guest.txt")).toEqual({
+            stdout: "",
+            code: 0
+          })
+          expect(readFileSync(join(native, "guest.txt"), "utf8")).toBe("from the guest")
+        }))
+    }))
 
   it.effect("passes SandboxConformance running real programs against a real tree", () =>
     Effect.gen(function*() {

@@ -11,17 +11,30 @@ import { setTimeout as delay } from "node:timers/promises"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as ExecStage from "../src/internal/ExecStage.ts"
 
+/** The variable `os.tmpdir` reads first on this host. */
+const temporaryVariable = process.platform === "win32" ? "TEMP" : "TMPDIR"
+/** What Node reports for a file given mode 0o755: Windows keeps no execute bits, only whether it is writable. */
+const executableMode = process.platform === "win32" ? 0o666 : 0o755
+/**
+ * The live host operations, with a reaper that can start on this host. Windows
+ * has no `/bin/sh`, so the same script runs there in the `bash` on `PATH`, as
+ * the generated workflow scripts do in their tests.
+ */
+const hostIo: ExecStage.Io = process.platform === "win32"
+  ? { ...ExecStage.liveIo, reap: (directory) => ExecStage.reaper(directory, "bash") }
+  : ExecStage.liveIo
+
 let temporary = ""
 let previous: string | undefined
 beforeEach(() => {
-  previous = process.env["TMPDIR"]
+  previous = process.env[temporaryVariable]
   temporary = NodeFs.realpathSync(NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "smthrs-exec-stage-")))
-  process.env["TMPDIR"] = NodePath.join(temporary, "tmp")
+  process.env[temporaryVariable] = NodePath.join(temporary, "tmp")
   NodeFs.mkdirSync(NodePath.join(temporary, "tmp"))
 })
 afterEach(() => {
-  if (previous === undefined) delete process.env["TMPDIR"]
-  else process.env["TMPDIR"] = previous
+  if (previous === undefined) delete process.env[temporaryVariable]
+  else process.env[temporaryVariable] = previous
   NodeFs.rmSync(temporary, { recursive: true, force: true })
 })
 
@@ -35,7 +48,8 @@ const until = async (condition: () => boolean): Promise<void> => {
 
 /** A workspace with sources, an installed tree, an output, a hidden entry and two links, and its plan. */
 const workspace = (scratch: boolean): ProcessSandbox.Plan => {
-  const root = NodePath.join(temporary, "ws")
+  // Bubblewrap plans use slash-separated paths even when the fixture runs on Windows.
+  const root = NodePath.join(temporary, "ws").split(NodePath.sep).join("/")
   const file = (path: string, text: string) => {
     NodeFs.mkdirSync(NodePath.dirname(NodePath.join(root, path)), { recursive: true })
     NodeFs.writeFileSync(NodePath.join(root, path), text)
@@ -49,7 +63,7 @@ const workspace = (scratch: boolean): ProcessSandbox.Plan => {
   file("dist/old.js", "old\n")
   file("dist/kept.d.ts", "kept\n")
   NodeFs.mkdirSync(NodePath.join(root, "restored"))
-  const at = (path: string) => NodePath.join(root, path)
+  const at = (path: string) => NodePath.posix.join(root, path)
   return {
     mechanism: { _tag: "bubblewrap", executable: "/usr/bin/bwrap" },
     network: "none",
@@ -83,15 +97,18 @@ const workspace = (scratch: boolean): ProcessSandbox.Plan => {
 const inStage = (prepared: ExecStage.Prepared, plan: ProcessSandbox.Plan, path: string): string =>
   NodePath.join(prepared.stage.directory, NodePath.relative(plan.workspaceRoot, path))
 
-describe.skipIf(process.platform === "win32")("a stage", () => {
+/** Which file a path names. An NTFS file ID can exceed what a number holds exactly, so two files could compare equal. */
+const identity = (path: string): bigint => NodeFs.statSync(path, { bigint: true }).ino
+
+describe("a stage", () => {
   it("holds hard links to the declared files, mount points for every other bind, and the unbound links", () => {
     const plan = workspace(false)
-    const prepared = ExecStage.prepare(plan)
-    const at = (path: string) => NodePath.join(plan.workspaceRoot, path)
+    const prepared = ExecStage.prepare(plan, hostIo)
+    const at = (path: string) => NodePath.posix.join(plan.workspaceRoot, path)
     expect(prepared.stage.writable).toBe(false)
     expect(prepared.stage.files).toEqual([at("src/a.ts"), at("src/deep/b.ts")])
     expect(prepared.stage.links).toEqual([at("src/link.ts")])
-    expect(NodeFs.statSync(inStage(prepared, plan, at("src/a.ts"))).ino).toBe(NodeFs.statSync(at("src/a.ts")).ino)
+    expect(identity(inStage(prepared, plan, at("src/a.ts")))).toBe(identity(at("src/a.ts")))
     expect(NodeFs.readlinkSync(inStage(prepared, plan, at("src/link.ts")))).toBe("a.ts")
     // Every other bind finds an empty place to mount on; nothing it covers is in the directory.
     expect(NodeFs.readdirSync(inStage(prepared, plan, at("node_modules")))).toEqual([])
@@ -112,7 +129,7 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
 
   it("needs no links or hidden entries", () => {
     const { hidden: _hidden, links: _links, ...plan } = workspace(false)
-    const prepared = ExecStage.prepare(plan)
+    const prepared = ExecStage.prepare(plan, hostIo)
     // With no entry hidden, a declared .env is a declared file like any other.
     expect(prepared.stage.files.map((path) => NodePath.basename(path))).toEqual(["a.ts", "b.ts", ".env"])
     expect(prepared.stage.links).toEqual([])
@@ -122,13 +139,14 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
 
   it("holds copies under a scratch layer, with each file's mode and times", () => {
     const plan = workspace(true)
-    const prepared = ExecStage.prepare(plan)
+    const prepared = ExecStage.prepare(plan, hostIo)
     const source = NodePath.join(plan.workspaceRoot, "src/deep/b.ts")
     const copy = NodeFs.statSync(inStage(prepared, plan, source))
     expect(prepared.stage.writable).toBe(true)
-    expect(copy.ino).not.toBe(NodeFs.statSync(source).ino)
+    expect(identity(inStage(prepared, plan, source))).not.toBe(identity(source))
     // As the workspace has it: a test that copies this file can edit its copy.
-    expect(copy.mode & 0o777).toBe(0o755)
+    expect(copy.mode).toBe(NodeFs.statSync(source).mode)
+    expect(copy.mode & 0o777).toBe(executableMode)
     expect(copy.mtimeMs).toBe(1_000_000_000)
     prepared.release()
   })
@@ -136,15 +154,16 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
   it("copies a file it cannot link", () => {
     const plan = workspace(false)
     const prepared = ExecStage.prepare(plan, {
-      ...ExecStage.liveIo,
+      ...hostIo,
       link: () => {
         throw Object.assign(new Error("cross-device link"), { code: "EXDEV" })
       }
     })
     const source = NodePath.join(plan.workspaceRoot, "src/deep/b.ts")
     const copy = NodeFs.statSync(inStage(prepared, plan, source))
-    expect(copy.ino).not.toBe(NodeFs.statSync(source).ino)
-    expect(copy.mode & 0o777).toBe(0o755)
+    expect(identity(inStage(prepared, plan, source))).not.toBe(identity(source))
+    expect(copy.mode).toBe(NodeFs.statSync(source).mode)
+    expect(copy.mode & 0o777).toBe(executableMode)
     prepared.release()
   })
 
@@ -152,7 +171,7 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
     const plan = workspace(true)
     expect(() =>
       ExecStage.prepare(plan, {
-        ...ExecStage.liveIo,
+        ...hostIo,
         copy: () => {
           throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" })
         }
@@ -162,8 +181,9 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
   })
 
   it("leaves removal to the reaper when the program cannot remove it", async () => {
-    const prepared = ExecStage.prepare(workspace(false), {
-      ...ExecStage.liveIo,
+    const plan = workspace(false)
+    const prepared = ExecStage.prepare(plan, {
+      ...hostIo,
       remove: () => {
         throw Object.assign(new Error("busy"), { code: "EBUSY" })
       }
@@ -171,15 +191,18 @@ describe.skipIf(process.platform === "win32")("a stage", () => {
     expect(left()).toHaveLength(1)
     prepared.release()
     await until(() => left().length === 0)
+    // The reaper removes the stage's links, never the workspace files they share.
+    expect(NodeFs.readFileSync(NodePath.join(plan.workspaceRoot, "src/a.ts"), "utf8")).toBe("a\n")
+    expect(NodeFs.readFileSync(NodePath.join(plan.workspaceRoot, "src/deep/b.ts"), "utf8")).toBe("b\n")
   })
 })
 
-describe.skipIf(process.platform === "win32")("the reaper", () => {
+describe("the reaper", () => {
   it("removes the directory once it is told to stop", async () => {
     const directory = NodePath.join(temporary, "tmp", "held")
     NodeFs.mkdirSync(directory)
     NodeFs.writeFileSync(NodePath.join(directory, "file"), "x")
-    const stop = ExecStage.reaper(directory)
+    const stop = hostIo.reap(directory)
     await delay(200)
     expect(NodeFs.existsSync(directory)).toBe(true)
     stop()
@@ -202,7 +225,7 @@ describe("a command's length", () => {
   })
 })
 
-describe.skipIf(process.platform === "win32")("rendering a command", () => {
+describe("rendering a command", () => {
   const long = Array.from({ length: 9_001 }, () => "--ro-bind")
 
   it("stages nothing for a command that fits, or a mechanism other than bubblewrap", () => {
@@ -218,7 +241,7 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
     const rendered = ExecStage.render(workspace(false), (plan) => {
       seen.push(plan.stage)
       return { argv: plan.stage === undefined ? long : ["bwrap"] }
-    })
+    }, hostIo)
     expect(rendered.wrapped.argv).toEqual(["bwrap"])
     expect(seen[0]).toBeUndefined()
     expect(seen[1]).toEqual(rendered.prepared!.stage)
@@ -230,7 +253,7 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
   /** A plan that declares `count` files beside the paths every run reads. */
   const declaring = (count: number): ProcessSandbox.Plan => {
     const plan = workspace(true)
-    const files = Array.from({ length: count }, (_, index) => NodePath.join(plan.workspaceRoot, `src/many/${index}.ts`))
+    const files = Array.from({ length: count }, (_, index) => `${plan.workspaceRoot}/src/many/${index}.ts`)
     NodeFs.mkdirSync(NodePath.join(plan.workspaceRoot, "src/many"))
     for (const file of files) NodeFs.writeFileSync(file, NodePath.basename(file))
     return { ...plan, reads: files }
@@ -243,7 +266,7 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
     expect(left()).toEqual([])
     NodeFs.rmSync(NodePath.join(temporary, "ws"), { recursive: true })
     const many = declaring(257)
-    const { prepared, wrapped } = ExecStage.render(many, binds)
+    const { prepared, wrapped } = ExecStage.render(many, binds, hostIo)
     expect(wrapped.argv).toEqual(["bwrap"])
     expect(prepared!.stage.files).toEqual(many.reads)
     expect(NodeFs.readFileSync(inStage(prepared!, many, many.reads[256]!), "utf8")).toBe("256.ts")
@@ -253,7 +276,7 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
 
   it("binds the files of a command that fits when no stage can be made, and still fails one that needs it", () => {
     const full: ExecStage.Io = {
-      ...ExecStage.liveIo,
+      ...hostIo,
       copy: () => {
         throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" })
       }
@@ -265,7 +288,7 @@ describe.skipIf(process.platform === "win32")("rendering a command", () => {
   })
 
   it("refuses a command still too long once staged, and removes the stage", () => {
-    expect(() => ExecStage.render(workspace(false), () => ({ argv: long }))).toThrow(
+    expect(() => ExecStage.render(workspace(false), () => ({ argv: long }), hostIo)).toThrow(
       /still has 9001 arguments once its files are gathered in one directory; bubblewrap accepts 9000/
     )
     expect(left()).toEqual([])

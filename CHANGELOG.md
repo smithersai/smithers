@@ -5,6 +5,22 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- Health discovery can keep polling after the engine removes earlier rounds.
+  A resumed handoff must match the predecessor recorded at creation.
+- New migration lock directories start private so checkpoint publication
+  can preserve the live SQLite guard on Windows.
+
+- The agent leaves cells inside longer Markdown fences as examples.
+  The CLI explains why a worker declined a run without logging its stored state.
+- The [predictive CI API](packages/ci/docs/predictive-ci.md) adds
+  `turboTypecheckFilters` and `incrementalTypecheckArgs`. Existing workspace
+  selection calls keep their signatures. Replay now shares the same cache
+  and worker selection rules between the runner and its tests.
+
+- A [plain Bun install and formatter](packages/ci/docs/concepts/cache.md)
+  can run as native steps on Ubuntu. Existing step inventories and target maps
+  remain valid. The new `plainBun` and `bun` fields are optional.
+
 - Train a Blood classifier to put a failing test first. Pass the number of
   training examples per revision in `rankGroups` to `smithers-ci predict blood fit`.
   [Learn how to group tests](packages/ci/docs/predictive-ci.md#train-a-blood-classifier).

@@ -831,4 +831,64 @@ describe("plan provenance lookup", () => {
       })
     )
   })
+
+  // The lookup reads a plan's later pages 256 journal rows at a time. 256 later pages end on the last row of the
+  // first read, and the last of 257 is the only row of the second. `cursors` names the row each read starts after.
+  it.each([
+    { later: 256, cursors: [0] },
+    { later: 257, cursors: [0, 256] }
+  ])("compares the last of $later later pages with the one recorded", async ({ cursors, later }) => {
+    await check((engine, real, reads) =>
+      Effect.gen(function*() {
+        const runId = "long-plan"
+        yield* (yield* RunStore.RunStore).create(
+          runId,
+          JSON.stringify({ version: 1, flowName: Empty._tag, payload: {} })
+        )
+        const appended = (page: number, extra: Partial<FlowRuntimeTypes.NodeSummary> = {}) => ({
+          _tag: "SubgraphAppended" as const,
+          sourceId: `plan/0/${page}`,
+          flow: Empty._tag,
+          generation: 0,
+          page,
+          pages: later + 1,
+          nodes: [node(`node-${page}`, extra)],
+          edges: []
+        })
+        // The plan carries no whole-graph digest, so a resume must compare every later page itself.
+        const plan: ReadonlyArray<FlowRuntimeTypes.NodeRecord> = [
+          { ...record, pages: later + 1, nodeCount: later },
+          ...Array.from({ length: later }, (_, index) => appended(index + 1))
+        ]
+        // Each walk is a new instance, as a resume is, so it looks the recorded plan up again.
+        const walk = (records: ReadonlyArray<FlowRuntimeTypes.NodeRecord>) =>
+          Effect.forEach(records, (entry) => engine.recordNode!(entry), { discard: true }).pipe(
+            Effect.provideService(FlowRuntime.FlowInstance, FlowEngine.makeInstance(Empty, runId))
+          )
+        const rows = Effect.map(
+          real.entries({ runId: JournalEvent.RunId.make(runId), limit: 1000 }),
+          (page) => page.entries
+        )
+        yield* walk(plan)
+        const recorded = yield* rows
+        expect(recorded.map((row) => row.sourceId)).toEqual(plan.map((entry) => `provenance/${entry.sourceId}`))
+
+        reads.mockClear()
+        yield* walk(plan)
+        expect(yield* rows).toEqual(recorded)
+        const lookups = reads.mock.calls
+          .map(([query]) => query as { readonly eventTypes?: ReadonlyArray<string>; readonly after?: number })
+          .filter((query) => query.eventTypes?.includes("flows.engine.subgraph-appended"))
+        expect(lookups.map((query) => query.after)).toEqual(cursors.map((index) => recorded[index]!.seq))
+
+        // The journal keeps a later page's first row without reporting a conflict. Only a lookup that reached the
+        // last page can refuse a different one.
+        const changed = yield* walk([...plan.slice(0, -1), appended(later, { dependsOn: ["node-1"] })]).pipe(
+          Effect.flip
+        )
+        expect(changed).toMatchObject({ code: "plan_changed", flow: Empty._tag })
+        expect(yield* rows).toEqual(recorded)
+      })
+    )
+  })
 })

@@ -3,6 +3,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { Effect, Layer } from "effect"
 import * as Path from "effect/Path"
 import { realpathSync } from "node:fs"
+import { EOL } from "node:os"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
@@ -12,10 +13,10 @@ import {
   truncateMiddleWithTokenBudget
 } from "../src/internal/CodexText.ts"
 import * as ShellCommand from "../src/ShellCommand.ts"
+import { nodeScript } from "./NodeCommand.ts"
 import { layer } from "./TestLayers.ts"
 
 const execute = <A, E>(effect: Effect.Effect<A, E, never>) => Effect.runPromise(effect)
-const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 
 describe("CodexText", () => {
   it("uses UTF-8 bytes for the token estimate", () => {
@@ -133,10 +134,10 @@ describe("ShellCommand", () => {
     expect(result.output).toContain("Output:\nstdout\nstderr\n")
   })
 
-  it.skipIf(process.platform === "win32")("reports a timed-out process as exit code 124", async () => {
+  it("reports a timed-out process as exit code 124", async () => {
     const result = await Effect.runPromise(
       ShellCommand.run({
-        command: `${shellQuote(process.execPath)} -e 'setTimeout(() => {}, 10000)'`,
+        command: nodeScript("setTimeout(() => {}, 10000)"),
         timeout_ms: 20
       }).pipe(Effect.provide(Layer.provide(
         NodeChildProcessSpawner.layer,
@@ -147,10 +148,13 @@ describe("ShellCommand", () => {
     expect(result.output).toContain("command timed out after 20 milliseconds")
   })
 
-  it.skipIf(process.platform === "win32")("keeps what a timed-out process printed", async () => {
+  it("keeps what a timed-out process printed", async () => {
     const result = await Effect.runPromise(
       ShellCommand.run({
-        command: "printf 'case 1 ok\\n'; printf 'case 2 starting\\n' >&2; exec sleep 30",
+        // Either shell prints both lines itself, before it starts the program that outlives the limit.
+        command: process.platform === "win32"
+          ? `echo case 1 ok& >&2 echo case 2 starting& ${nodeScript("setTimeout(() => {}, 10000)")}`
+          : "printf 'case 1 ok\\n'; printf 'case 2 starting\\n' >&2; exec sleep 30",
         timeout_ms: 1_000
       }).pipe(Effect.provide(Layer.provide(
         NodeChildProcessSpawner.layer,
@@ -158,14 +162,16 @@ describe("ShellCommand", () => {
       )))
     )
     expect(result.exitCode).toBe(ShellCommand.TIMEOUT_EXIT_CODE)
-    expect(result.output).toContain("command timed out after 1000 milliseconds\ncase 1 ok\ncase 2 starting\n")
+    expect(result.output).toContain(
+      `command timed out after 1000 milliseconds\ncase 1 ok${EOL}case 2 starting${EOL}`
+    )
   }, 30_000)
 
-  it.skipIf(process.platform === "win32")("runs in the requested working directory", async () => {
+  it("runs in the requested working directory", async () => {
     const workdir = realpathSync(resolve(process.cwd(), "test"))
     const result = await Effect.runPromise(
       ShellCommand.run({
-        command: `${shellQuote(process.execPath)} -e 'process.stdout.write(process.cwd())'`,
+        command: nodeScript("process.stdout.write(process.cwd())"),
         workdir
       }).pipe(Effect.provide(Layer.provide(
         NodeChildProcessSpawner.layer,

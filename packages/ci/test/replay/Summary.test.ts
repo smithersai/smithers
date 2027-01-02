@@ -5,6 +5,7 @@ import { type Ci, ci, type Inventory, type Job, longRunning } from "../../src/co
 import { RunRecord, type TargetResult, verdictOf } from "../../src/contract/RunRecord.vibe"
 import type { TargetMap } from "../../src/contract/TargetMap.vibe"
 import { asking } from "../../src/replay/Asked.vibe"
+import { replayFileOptions, replayJobs } from "../../src/replay/Replay.vibe"
 import {
   addRerun,
   appliedMismatches,
@@ -493,6 +494,53 @@ describe("planOfPrinted", () => {
   })
 })
 
+describe("the replay's generated files", () => {
+  it("uses only the exact download opt-out and keeps the cache and Docker choices independent", () => {
+    const cache = "https://cache.example.test"
+    for (const setting of [undefined, "", "1", "false", "00"]) {
+      const person = { SMITHERS_CI_DOWNLOAD_CACHE: setting, UNRELATED: "private" }
+      expect(replayFileOptions({ cache, allowDocker: false }, person, [])).toStrictEqual({ cache, left: [] })
+    }
+    expect(replayFileOptions({ cache, allowDocker: true }, { SMITHERS_CI_DOWNLOAD_CACHE: "0" }, [])).toStrictEqual({
+      cache,
+      left: [],
+      allowDocker: true,
+      downloadCache: false
+    })
+    expect(replayFileOptions({}, { SMITHERS_CI_DOWNLOAD_CACHE: "0" }, [])).toStrictEqual({
+      cache: undefined,
+      left: [],
+      downloadCache: false
+    })
+  })
+
+  const parts = ["a", "b", "c"].map((id) => ({ ...step(id, "true"), from: "test", isolated: true, atOnce: true }))
+  const split = (extra: Partial<Job> = {}) => job("test", { steps: parts, ...extra })
+
+  it("uses one core per independent part up to the core budget and honors both explicit limits", () => {
+    const plan = inventory([split()])
+    expect(replayJobs(plan, undefined, undefined, 4)).toBe(3)
+    expect(replayJobs(plan, undefined, undefined, 2)).toBe(2)
+    expect(replayJobs(plan, 1, undefined, 4)).toBe(1)
+    expect(replayJobs(plan, undefined, 2, 4)).toBe(2)
+    expect(replayJobs(plan, 2, 1, 4)).toBe(1)
+    expect(replayJobs(inventory([split({ matrix: [{ os: "linux" }] })]), undefined, undefined, 4)).toBe(3)
+  })
+
+  it("keeps the ordinary job budget for a matrix, a shared tree, serial steps or unrelated steps", () => {
+    for (
+      const jobs of [
+        [split(), job("other")],
+        [split({ matrix: [{ os: "linux" }, { os: "mac" }] })],
+        [split({ steps: parts.slice(0, 1) })],
+        [split({ steps: [...parts, { ...parts[0]!, id: "d", isolated: false }] })],
+        [split({ steps: [...parts, { ...parts[0]!, id: "d", atOnce: false }] })],
+        [split({ steps: [...parts, { ...parts[0]!, id: "d", from: "build" }] })]
+      ]
+    ) expect(replayJobs(inventory(jobs), undefined, undefined, 8), JSON.stringify(jobs)).toBe(2)
+  })
+})
+
 describe("jobsFor", () => {
   it("takes the lower of the request and the target map, whichever are given", () => {
     expect(jobsFor(4, undefined, 48)).toBe(4)
@@ -832,6 +880,41 @@ describe("expandedStepsOf", () => {
     for (const others of [[], [ran("c")], [failed("b")], [blocked("b", "a")], [ran("b"), ran("b")]]) {
       expect(expandedStepsOf(baseline, record([ran("a"), ran("lint"), ...others]), split)).toEqual({})
     }
+  })
+
+  it("refuses a green baseline with a step that did not run, came from the cache or is listed twice", () => {
+    const normal = record([ran("a"), ran("b"), ran("lint")])
+    const baselines: ReadonlyArray<ReadonlyArray<TargetResult>> = [
+      [ran("test"), blocked("lint", "other")],
+      [ran("test"), { ...ran("lint"), status: "hit" }],
+      [ran("test"), ran("lint"), ran("lint")]
+    ]
+    for (const results of baselines) {
+      const green = record(results)
+      // Nothing failed, so only the steps themselves can rule the run out.
+      expect(green.ok).toBe(true)
+      expect(expandedStepsOf(green, normal, split)).toEqual({})
+    }
+  })
+
+  it("refuses a target that no baseline step accounts for, beside every target that one does", () => {
+    const normal = record([ran("a"), ran("b"), ran("lint"), ran("c")])
+    expect(expandedStepsOf(baseline, normal, split)).toEqual({})
+    // The same run is accounted for when the baseline ran that step too.
+    expect(expandedStepsOf(record([ran("test"), ran("lint"), ran("c")]), normal, split)).toEqual({
+      expandedSteps: [
+        { step: "test", targets: [{ label: "a", status: "ran" }, { label: "b", status: "ran" }] },
+        { step: "lint", targets: [{ label: "lint", status: "ran" }] },
+        { step: "c", targets: [{ label: "c", status: "ran" }] }
+      ]
+    })
+  })
+
+  it("refuses a split step the baseline never ran, and one split into no targets", () => {
+    const unrun = new Map([["test", ["a", "b"]], ["build", ["c", "d"]]])
+    expect(expandedStepsOf(baseline, record([ran("a"), ran("b"), ran("lint")]), unrun)).toEqual({})
+    const empty = new Map<string, ReadonlyArray<string>>([["test", []]])
+    expect(expandedStepsOf(baseline, record([ran("lint")]), empty)).toEqual({})
   })
 })
 

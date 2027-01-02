@@ -15,11 +15,11 @@ import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Path, Sink, Stream
 import type * as ChildProcess from "effect/process/ChildProcess"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import { TestClock } from "effect/testing"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, describe, expect, it } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import * as Checkpoints from "../src/Checkpoints.ts"
 import * as Container from "../src/Container.ts"
 import { GitWorktree } from "../src/internal/GitWorktree.ts"
@@ -29,6 +29,7 @@ import * as Search from "../src/Search.ts"
 import * as TestRun from "../src/TestRun.ts"
 import * as TestRunner from "../src/TestRunner.ts"
 import * as TreeFingerprint from "../src/TreeFingerprint.ts"
+import { shellArguments } from "./NodeCommand.ts"
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "flows-deadlines-")))
 // A native search starts no `rg` for a root with no file in it.
@@ -108,11 +109,14 @@ describe("host commands that never exit", () => {
   })
 })
 
-/** A container named `task` that is this host: the request runs here, in `workdir`. */
+/**
+ * A container named `task` that is this host: the request runs here, in
+ * `workdir`. Its arguments arrive quoted by {@link shellArguments}.
+ */
 const inDirectory = [
   "const { spawnSync } = require(\"node:child_process\")",
   "const [cwd, file, ...args] = process.argv.slice(1)",
-  "const result = spawnSync(file, args, { cwd, stdio: \"inherit\" })",
+  "const result = spawnSync(file, args, { cwd, stdio: \"inherit\", windowsVerbatimArguments: true })",
   "if (result.error) throw result.error",
   "process.exit(result.status ?? 1)"
 ].join("\n")
@@ -123,7 +127,7 @@ const task = (workdir: string, rewrite: (request: Container.Request) => Containe
       const request = rewrite(incoming)
       return Effect.succeed({
         file: process.execPath,
-        args: ["--eval", inDirectory, request.cwd ?? workdir, request.file, ...request.args],
+        args: ["--eval", inDirectory, request.cwd ?? workdir, request.file, ...shellArguments(request.args)],
         env: request.env
       })
     }
@@ -131,17 +135,16 @@ const task = (workdir: string, rewrite: (request: Container.Request) => Containe
 
 const judge = Evaluator.layerScripted(() => ({ attribution: { choice: "tree" }, executed: { probability: 0.95 } }))
 
-describe.skipIf(process.platform === "win32")("deadlines enforced where a containerised command runs", () => {
+describe("test runner deadlines inside the container", () => {
   it("stops a containerised test run at its time limit and leaves nothing running", async () => {
     const workdir = mkdtempSync(join(scratch, "suite-"))
-    const pidFile = join(workdir, "runner.pid")
     const exit = await Effect.runPromiseExit(
       TestRun.run({ timeoutMs: 1_000 }).pipe(
         Effect.provide(Layer.mergeAll(
           NodeServices.layer,
           judge,
           TestRunner.layer({
-            command: `echo collected; echo $$ > ${pidFile}; exec sleep 600`,
+            command: "echo collected; echo $$ > runner.pid; exec sleep 600",
             cwd: workdir,
             container: "task"
           }),
@@ -154,8 +157,23 @@ describe.skipIf(process.platform === "win32")("deadlines enforced where a contai
     expect(failure?.output?.stdout).toBe("collected\n")
     // The wrapper's own report is not the runner's output.
     expect(failure?.output?.stderr).not.toContain(TreeFingerprint.marker)
-    const pid = Number(readFileSync(pidFile, "utf8").trim())
-    expect(() => process.kill(pid, 0)).toThrow()
+    const pid = Number(readFileSync(join(workdir, "runner.pid"), "utf8").trim())
+    expect(pid).toBeGreaterThan(0)
+    if (process.platform === "win32") {
+      // MSYS owns these PIDs. A missing shell or a permission error must
+      // never count as evidence that the runner exited.
+      await vi.waitFor(() => {
+        const lookup = spawnSync("sh", ["-c", "kill -0 \"$1\"", "sh", String(pid)], {
+          encoding: "utf8",
+          env: { ...process.env, LC_ALL: "C" }
+        })
+        expect(lookup.error).toBeUndefined()
+        expect(lookup.status).toBe(1)
+        expect(lookup.stderr).toContain("No such process")
+      }, 5_000)
+    } else {
+      expect(() => process.kill(pid, 0)).toThrow()
+    }
   }, 30_000)
 
   it("reads a containerised run's output without the wrapper's report", async () => {
@@ -215,7 +233,9 @@ describe.skipIf(process.platform === "win32")("deadlines enforced where a contai
       output: { stdout: "collected 3 items\n", stderr: "hung in test_c\n" }
     })
   })
+})
 
+describe.skipIf(process.platform === "win32")("deadlines enforced where a containerised git script runs", () => {
   it("stops a containerised git script at its time limit, inside the container", async () => {
     const app = mkdtempSync(join(scratch, "app-"))
     execFileSync("git", ["-C", app, "init", "--quiet"])

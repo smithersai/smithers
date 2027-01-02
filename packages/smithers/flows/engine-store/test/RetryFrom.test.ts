@@ -26,6 +26,7 @@ import * as DurableEngineState from "../src/DurableEngineState.ts"
 import * as EngineStore from "../src/EngineStore.ts"
 import * as RetrySource from "../src/internal/RetrySource.ts"
 import * as RunInspection from "../src/RunInspection.ts"
+import { OutputContract } from "../src/RunState.ts"
 import * as StepBoundary from "../src/StepBoundary.ts"
 import * as TestStores from "../src/test/TestStores.ts"
 import * as PersistentDatabase from "./fixtures/PersistentDatabase.ts"
@@ -358,6 +359,37 @@ const snapshotOf = (runId: string) =>
 const success = (exit: Exit.Exit<unknown, unknown>) => Exit.isSuccess(exit) ? exit.value : Cause.pretty(exit.cause)
 
 describe("retryFrom replays the steps before the selected one", () => {
+  it("records the retry worker's output contract and leaves the source contract intact", async () => {
+    const { cleanup, filename } = await database()
+    const counts: Counts = {}
+    const original = Chain.annotate(OutputContract, "original")
+    const replacement = Chain.annotate(OutputContract, "replacement")
+    const input = { input: "a" }
+    try {
+      const step = await runPromise(process(
+        filename,
+        { counts, flows: [original] },
+        Effect.gen(function*() {
+          expect(success(yield* settle(original, "source", input))).toBe("finish(prompt(load(a)#1)#1)#1")
+          return yield* nodeOf("source", Prompt.name)
+        })
+      ))
+      await runPromise(process(
+        filename,
+        { counts, flows: [replacement] },
+        Effect.gen(function*() {
+          yield* retry(replacement, "source", step, "retry")
+          expect(success(yield* settle(replacement, "retry", input))).toBe("finish(prompt(load(a)#1)#2)#2")
+          expect((yield* stateOf("source"))["outputContract"]).toBe("original")
+          expect((yield* stateOf("retry"))["outputContract"]).toBe("replacement")
+          expect(counts).toEqual({ load: 1, prompt: 2, finish: 2 })
+        })
+      ))
+    } finally {
+      await cleanup()
+    }
+  })
+
   it("serves earlier steps from the source and runs the selected step and every step after it", () =>
     once((counts) =>
       Effect.gen(function*() {
@@ -630,6 +662,37 @@ describe("retryFrom refuses what it cannot retry, admitting nothing", () => {
         }
       })
     ))
+
+  it.each([undefined, 1, 2])(
+    "refuses a digestless source against a digested retry plan (pages: %s)",
+    (pages) =>
+      once((counts) =>
+        Effect.gen(function*() {
+          const input = { input: "old" }
+          expect(success(yield* settle(Chain, "legacy", input))).toBe("finish(prompt(load(old)#1)#1)#1")
+          const step = yield* nodeOf("legacy", Finish.name)
+          const sql = yield* SqlClient.SqlClient
+          const rows = yield* sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM flows_journal_events
+          WHERE run_id = 'legacy' AND event_type = 'flows.engine.plan-recorded'`
+          expect(rows).toHaveLength(1)
+          // Older producers stored a graph without its digest and could omit
+          // the count for a single page. Keep the real nodes and source slot.
+          const { digest, pages: _count, ...record } = JSON.parse(rows[0]!.payload_json) as Record<string, unknown>
+          expect(typeof digest).toBe("string")
+          const legacy = JSON.stringify({ ...record, pages })
+          yield* sql`UPDATE flows_journal_events SET payload_json = ${legacy}
+          WHERE run_id = 'legacy' AND event_type = 'flows.engine.plan-recorded'`
+          yield* retry(Chain, "legacy", step, "legacy/retry")
+          const exit = yield* settle(Chain, "legacy/retry", input)
+          expect(Exit.isFailure(exit) && Cause.pretty(exit.cause)).toContain(
+            "differs from the plan the retried run recorded"
+          )
+          expect(counts).toEqual({ load: 1, prompt: 1, finish: 1 })
+          expect((yield* (yield* RunStore.RunStore).get("legacy/retry")).status).toBe("failed")
+        })
+      )
+  )
 
   it("fails the new run with plan_changed, before any step, when the declaration changed", async () => {
     const { cleanup, filename } = await database()

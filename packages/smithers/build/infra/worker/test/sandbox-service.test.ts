@@ -10,7 +10,16 @@ import * as ChildProcess from "effect/process/ChildProcess"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import * as Stream from "effect/Stream"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { afterAll, describe, expect, it, vi } from "vitest"
@@ -54,20 +63,25 @@ const spawner = Effect.runSync(
 // The guest needs lockf -k -t for session and destination locks. Git Bash
 // can have neither lockf nor flock. Put a real Perl flock at the end of
 // this guest's PATH so native utilities always win. Keep the descriptor
-// open across exec, even if the parent of the critical section exits.
+// open across exec, even if the parent of the critical section exits. Hold it
+// at 10 or above: scripts own 0 to 9, and the upload script's `exec 3<>` would
+// otherwise close the session lock in the middle of its critical section.
 const bin = join(root, "bin")
 mkdirSync(bin)
 writeFileSync(join(bin, "lockf"), String.raw`#!/usr/bin/perl
 use strict;
 use warnings;
 use Errno qw(EAGAIN EWOULDBLOCK);
-use Fcntl qw(:flock F_SETFD);
+use Fcntl qw(:flock F_DUPFD F_SETFD);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
 @ARGV == 7 && $ARGV[0] eq '-k' && $ARGV[1] eq '-t' && $ARGV[2] =~ /^(0|5)$/
   && $ARGV[4] eq 'sh' && $ARGV[5] eq '-c' or die "unexpected lockf arguments";
 my (undef, undef, $seconds, $path) = splice @ARGV, 0, 4;
-open my $lock, '>>', $path or die "open: $!";
+open my $file, '>>', $path or die "open: $!";
+my $held = fcntl($file, F_DUPFD, 10) or die "reserve descriptor: $!";
+open my $lock, '>>&=', $held or die "adopt descriptor: $!";
+close $file or die "close: $!";
 my $deadline = clock_gettime(CLOCK_MONOTONIC) + $seconds;
 until (flock($lock, LOCK_EX | LOCK_NB)) {
   die "flock: $!" unless $! == EAGAIN || $! == EWOULDBLOCK;
@@ -78,12 +92,30 @@ fcntl($lock, F_SETFD, 0) or die "keep descriptor: $!";
 exec { $ARGV[0] } @ARGV or die "exec: $!";
 `, { mode: 0o700 })
 
-const runSh = (command: string, cwd: string | undefined, env: Record<string, string | undefined> | undefined) =>
-  Effect.runPromise(
+const scripts = join(root, "scripts")
+mkdirSync(scripts)
+let commands = 0
+
+/** Guest commands still holding their working directories. */
+const running = new Set<Promise<void>>()
+
+// The SDK sends a command to its container over HTTP. Hand it to the guest
+// shell as a file too: a host argument list bounds its length, and Git Bash
+// parses the Windows command line again before the shell sees it.
+const runSh = (command: string, cwd: string | undefined, env: Record<string, string | undefined> | undefined) => {
+  const script = String(commands++)
+  writeFileSync(join(scripts, script), command)
+  const result = Effect.runPromise(
     Effect.scoped(
       Effect.gen(function*() {
         const child = yield* spawner.spawn(
-          ChildProcess.make("sh", ["-c", 'export PATH="$PATH:$1"; shift\n' + command, "sh", guestRoot + "/bin"], {
+          ChildProcess.make("sh", [
+            "-c",
+            'export PATH="$PATH:$1"; f=$2; shift 2; . "$f"',
+            "sh",
+            guestRoot + "/bin",
+            guestRoot + "/scripts/" + script
+          ], {
             cwd: cwd === undefined ? undefined : hostPath(cwd),
             env: env ?? {},
             extendEnv: true
@@ -98,6 +130,13 @@ const runSh = (command: string, cwd: string | undefined, env: Record<string, str
       })
     )
   )
+  const remove = () => {
+    running.delete(ended)
+  }
+  const ended: Promise<void> = result.then(remove, remove)
+  running.add(ended)
+  return result
+}
 
 class FileNotFound extends Error {
   readonly code = "FILE_NOT_FOUND"
@@ -112,6 +151,8 @@ class FakeBinding {
     this.name = name
   }
 }
+
+const workspace = join(root, "workspace")
 
 const sdk: CloudflareSandbox.Sdk<FakeBinding> = {
   getSandbox: (binding, id, options) => {
@@ -138,9 +179,17 @@ const sdk: CloudflareSandbox.Sdk<FakeBinding> = {
           kill: async () => undefined
         }
       },
+      // A destroyed container has no processes left. The service's retirement
+      // guard holds the guest lock from inside the workspace until its receipt
+      // is gone, and Windows refuses to remove a live process's directory. So
+      // empty the workspace, let the guard exit, then remove the directory.
       destroy: async () => {
+        for (const entry of existsSync(workspace) ? readdirSync(workspace) : []) {
+          rmSync(join(workspace, entry), { recursive: true, force: true })
+        }
+        await Promise.all(running)
+        rmSync(workspace, { recursive: true, force: true })
         binding.destroyed.push(id)
-        rmSync(join(root, "workspace"), { recursive: true, force: true })
       }
     }
   }
@@ -197,6 +246,26 @@ describe("sandbox service", () => {
     expect(next).toEqual({ exitCode: 23, stdout: "acquired", stderr: "" })
   })
 
+  it("holds the guest lock while its command reuses every descriptor a script may name", async () => {
+    const env = { LOCKF: guestRoot + "/bin/lockf", LOCK: guestRoot + "/descriptor lock" }
+    const blocked = await runSh(
+      `"$LOCKF" -k -t 5 "$LOCK" sh -c 'exec 3>&1 4>&1 5>&1 6>&1 7>&1 8>&1 9>&1
+"$LOCKF" -k -t 0 "$LOCK" sh -c "echo entered"'`,
+      guestRoot,
+      env
+    )
+    expect(blocked).toEqual({ exitCode: 75, stdout: "", stderr: "" })
+  })
+
+  it("delivers a command larger than the Windows command line limit byte for byte", async () => {
+    const line = String.raw`\\ \" "$HOME" 'quoted' * ~` + "\n"
+    const payload = line.repeat(Math.ceil((1024 * 1024) / line.length) + 1)
+    const result = await runSh(`cat <<'END'\n${payload}END\nexit 7`, guestRoot, undefined)
+    expect({ exitCode: result.exitCode, stderr: result.stderr }).toEqual({ exitCode: 7, stderr: "" })
+    expect(result.stdout.length).toBe(payload.length)
+    expect(result.stdout === payload).toBe(true)
+  })
+
   it("acquires, runs, polls, moves files and destroys a machine through HttpSandbox.make", async () => {
     const { env, large, small } = bindings()
     const outcome = await Effect.runPromise(
@@ -241,6 +310,9 @@ describe("sandbox service", () => {
       large.resolutions.map(() => ({ enableDefaultSession: false }))
     )
     expect(large.destroyed).toEqual([outcome.session.remoteId])
+    // The next session starts on a machine with no process and no file of this one.
+    expect(running.size).toBe(0)
+    expect(existsSync(workspace)).toBe(false)
     expect(small.resolutions).toEqual([])
   })
 

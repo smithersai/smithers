@@ -1,8 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
 import { FlowEngine } from "@smthrs/engine"
-import { Flow, type FlowRuntime } from "@smthrs/flow"
+import { Flow, FlowRuntime } from "@smthrs/flow"
 import { Journal } from "@smthrs/journal"
 import { Ownership, RunStore } from "@smthrs/run-store"
+import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -13,10 +14,13 @@ import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
+import { SqlClient } from "effect/sql/SqlClient"
 import { TestClock } from "effect/testing"
 import * as DurableEngineState from "../src/DurableEngineState.ts"
 import * as JournalRecords from "../src/internal/JournalRecords.ts"
 import * as RunDriver from "../src/internal/RunDriver.ts"
+import * as Retention from "../src/Retention.ts"
+import { OutputContract, PayloadDeclaration } from "../src/RunState.ts"
 import * as TestStores from "../src/test/TestStores.ts"
 import * as WakeBus from "../src/WakeBus.ts"
 import { executeAndDrain } from "./ExecuteAndDrain.ts"
@@ -177,6 +181,109 @@ describe("RunDriver guards", () => {
       expect(statuses.settled).toBe("completed")
       expect(calls).toEqual({ first: 0, second: 1 })
     }))
+
+  it.effect("distinguishes an incompatible output schema from a changed payload declaration before admission", () =>
+    withCrypto(provideStores(Effect.gen(function*() {
+      const driver = yield* makeDriver()
+      const flow = GuardFlow.annotate(OutputContract, "original").annotate(PayloadDeclaration, {
+        value: "first",
+        recorded: () => "first"
+      })
+      let calls = 0
+      yield* driver.register(flow, () => Effect.sync(() => String(++calls)))
+      const options = { executionId: "registered", payload: {}, discard: false } as const
+      for (
+        const [other, reason] of [
+          [flow.annotate(OutputContract, "different"), "output schema"],
+          [flow.annotate(PayloadDeclaration, { value: "second", recorded: () => "second" }), "declaration"]
+        ] as const
+      ) {
+        const exit = yield* Effect.exit(driver.execute(other, options))
+        expect(Exit.isFailure(exit) && exit.cause.reasons.find(Cause.isDieReason)?.defect).toMatchObject({
+          code: "flow_not_registered",
+          flowName: flow._tag,
+          message: `Flow ${flow._tag} is not registered with this ${reason}`
+        })
+      }
+      expect(calls).toBe(0)
+      expect(yield* driver.execute(flow, options)).toMatchObject({ _tag: "Complete", exit: Exit.succeed("1") })
+      const replacement = flow.annotate(OutputContract, "different")
+      yield* driver.register(replacement, () => Effect.sync(() => String(++calls)))
+      const reuse = yield* Effect.exit(driver.execute(replacement, options))
+      expect(Exit.isFailure(reuse) && reuse.cause.reasons.find(Cause.isDieReason)?.defect).toMatchObject({
+        code: "execution_identity_conflict",
+        field: "flow",
+        actual: `${flow._tag} with a changed output schema`
+      })
+      expect(calls).toBe(1)
+    }))))
+
+  it.effect("joins the recorded handoff only after retention removes its predecessor", () =>
+    withCrypto(provideSqlStores(Effect.gen(function*() {
+      const driver = yield* makeDriver()
+      const store = yield* RunStore.RunStore
+      const retention = yield* Retention.make()
+      const sql = yield* SqlClient
+      const root = FlowEngine.Round.initial("retained")
+      const one = yield* FlowEngine.Round.executionId({ ...root, ordinal: 1 })
+      const tip = yield* FlowEngine.Round.executionId({ ...root, ordinal: 2 })
+      const calls: Array<string> = []
+      yield* driver.register(GuardFlow, () =>
+        Effect.gen(function*() {
+          const instance = yield* FlowRuntime.FlowInstance
+          calls.push(instance.executionId)
+          if (instance.executionId !== tip) {
+            instance.handoff = new Flow.Handoff({ flow: GuardFlow._tag, payload: {} })
+          }
+          return "done"
+        }))
+      const join = (previousExecutionId: string, payload: Record<string, boolean> = {}) =>
+        driver.execute(GuardFlow, {
+          executionId: tip,
+          payload,
+          discard: false,
+          round: { ...root, ordinal: 2, previousExecutionId }
+        })
+      const refused = (previous: string) =>
+        Effect.gen(function*() {
+          const exit = yield* Effect.exit(join(previous))
+          expect(Exit.isFailure(exit) && exit.cause.reasons.find(Cause.isDieReason)?.defect).toMatchObject({
+            code: "execution_identity_conflict",
+            field: "parent",
+            executionId: tip,
+            actual: previous
+          })
+        })
+      yield* executeAndDrain(driver, GuardFlow, { executionId: "retained", payload: {}, discard: true })
+      yield* executeAndDrain(driver, GuardFlow, {
+        executionId: one,
+        payload: {},
+        discard: true,
+        round: { ...root, ordinal: 1, previousExecutionId: "retained" }
+      })
+      const result = yield* join(one)
+      expect(result).toMatchObject({ _tag: "Complete", exit: Exit.succeed("done") })
+      yield* refused("foreign")
+      // A rewritten link with its predecessor still present is not compaction.
+      yield* sql`UPDATE flows_runs SET parent_run_id = 'retained' WHERE run_id = ${tip}`
+      yield* refused(one)
+      yield* sql`UPDATE flows_runs SET parent_run_id = ${one} WHERE run_id = ${tip}`
+      expect((yield* retention.pruneSupersededRounds("retained")).runIds).toEqual([one])
+      expect((yield* store.get(tip)).parentRunId).toBe("retained")
+      yield* refused("foreign")
+      // The rewritten foreign key is not a handoff from round zero.
+      yield* refused("retained")
+      const changed = yield* Effect.exit(join(one, { changed: true }))
+      expect(Exit.isFailure(changed) && changed.cause.reasons.find(Cause.isDieReason)?.defect).toMatchObject({
+        code: "execution_identity_conflict",
+        field: "payload",
+        executionId: tip
+      })
+      expect(yield* join(one)).toEqual(result)
+      expect(calls).toEqual(["retained", one, tip])
+      yield* sql`DELETE FROM flows_journal_events WHERE run_id = ${tip} AND event_type = 'flows.engine.run-decision'`
+      yield* refused(one)
+    }))))
 
   it.effect("counts a run started only when it opens a lineage", () =>
     Effect.gen(function*() {

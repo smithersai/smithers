@@ -10,7 +10,7 @@ import * as Redacted from "effect/Redacted"
  * as the self-spawning layer. These cases run a real `jj` shim through a real
  * spawner adapter and check exactly that.
  */
-import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
@@ -34,6 +34,7 @@ import { join } from "node:path"
 import { Jj } from "../src/Jj.ts"
 import * as NodeJj from "../src/node/NodeJj.ts"
 import { budgeted } from "./budgeted.ts"
+import { compileFixture } from "./compileFixture.ts"
 import { inTemporaryDirectory } from "./inTemporaryDirectory.ts"
 
 const script = `#!/bin/sh
@@ -546,24 +547,6 @@ esac
       expect(error.message).toBe(`jj status: cannot run in ${missing}: not a directory`)
     }))
 
-  it.effect("refuses output past the same ceiling the self-spawning layer applies", () =>
-    Effect.gen(function*() {
-      // `Stream.mkString` is as unbounded as string concatenation, so without a
-      // bound this layer would buffer what `NodeJj.layer` refuses — a behavior
-      // difference bought by the containment routing, which is the one thing
-      // routing through a spawner must not cost.
-      const error = yield* run(Effect.flip(Effect.flatMap(Jj, (jj) => jj.status())), flood)
-
-      expect(error.code).toBe("unknown")
-      expect(error.message).toBe("jj status: output exceeded the 67108864-byte ceiling")
-      expect(error).toMatchObject({
-        module: "NodeJj",
-        method: "status",
-        command:
-          "jj status --color=never --config snapshot.max-new-file-size=0 --config signing.behavior=drop --config signing.backends.gpg.program=/dev/null --config signing.backends.gpgsm.program=/dev/null --config signing.backends.ssh.program=/dev/null --config fsmonitor.backend=none --config snapshot.auto-update-stale=false"
-      })
-    }))
-
   it.effect("reports any other spawn failure as `unknown`", () =>
     Effect.gen(function*() {
       const refused = Layer.effect(
@@ -592,8 +575,69 @@ esac
     }))
 })
 
-describe.skipIf(process.platform === "win32")("NodeJj startup probe on a busy machine", () => {
+// The spawner answers these itself, so no child starts and every host runs them.
+describe("NodeJj.layerSpawner over a scripted host spawner", () => {
+  it.effect("refuses output past the same ceiling the self-spawning layer applies", () =>
+    Effect.gen(function*() {
+      // `Stream.mkString` is as unbounded as string concatenation, so without a
+      // bound this layer would buffer what `NodeJj.layer` refuses — a behavior
+      // difference bought by the containment routing, which is the one thing
+      // routing through a spawner must not cost.
+      const error = yield* run(Effect.flip(Effect.flatMap(Jj, (jj) => jj.status())), flood)
+
+      expect(error.code).toBe("unknown")
+      expect(error.message).toBe("jj status: output exceeded the 67108864-byte ceiling")
+      expect(error).toMatchObject({
+        module: "NodeJj",
+        method: "status",
+        command:
+          "jj status --color=never --config snapshot.max-new-file-size=0 --config signing.behavior=drop --config signing.backends.gpg.program=/dev/null --config signing.backends.gpgsm.program=/dev/null --config signing.backends.ssh.program=/dev/null --config fsmonitor.backend=none --config snapshot.auto-update-stale=false"
+      })
+    }))
+
+  it.effect("blames an unusable override for a refused spawn, and not for a late one", () =>
+    Effect.gen(function*() {
+      // A directory is an unusable override on every host; an execute bit
+      // exists only on POSIX.
+      process.env.SMITHERS_JJ_PATH = directory
+
+      const refusals = { count: 0 }
+      const refused = yield* Effect.flip(run(firstStatus, versionAnswers(["denied"], refusals)))
+      expect(refused).toMatchObject({ code: "not_installed", method: "version" })
+      expect(refused.message).toBe(
+        `jj: ${directory} is a directory, not the jj binary. Point SMITHERS_JJ_PATH at the jj executable.`
+      )
+      expect(refusals.count).toBe(1)
+
+      const delays = { count: 0 }
+      const late = yield* Effect.flip(run(firstStatus, versionAnswers(["busy", "busy"], delays)))
+      expect(late).toMatchObject({ code: "unknown", method: "version", cause: { code: "ETIMEDOUT" } })
+      expect(late.message).toBe(
+        `jj version: TimedOut: ChildProcess.spawn (${directory}): The machine was too busy to start the process within 5 s`
+      )
+      expect(delays.count).toBe(2)
+    }))
+})
+
+describe("NodeJj startup probe on a busy machine", () => {
   const status = Effect.flatMap(Jj, (jj) => jj.status())
+
+  // Past its scripted answers the spawner starts this binary for real, and
+  // Windows CreateProcess cannot start a shell script.
+  let native: string
+  let binary: string
+  beforeAll(() => {
+    native = mkdtempSync(join(tmpdir(), "flows-jj-native-probe-"))
+    binary = compileFixture(native, process.platform === "win32" ? "jj.exe" : "jj", "version-probe.mjs")
+    writeFileSync(join(native, "version"), "jj 0.39.0\n")
+    writeFileSync(join(native, "output"), "the working copy is clean\n")
+  })
+  afterAll(() => {
+    if (native) rmSync(native, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
+  beforeEach(() => {
+    process.env.SMITHERS_JJ_PATH = binary
+  })
 
   it.effect("retries the version probe once when the spawner was too busy to start it", () =>
     Effect.gen(function*() {
@@ -607,8 +651,8 @@ describe.skipIf(process.platform === "win32")("NodeJj startup probe on a busy ma
       const probes = { count: 0 }
       const error = yield* Effect.flip(run(status, versionAnswers(["busy", "busy"], probes)))
       expect(error).toMatchObject({ code: "unknown", method: "version", cause: { code: "ETIMEDOUT" } })
-      expect(error.message).toMatch(
-        /^jj version: TimedOut: ChildProcess\.spawn \(\S+\/jj\): The machine was too busy to start the process within 5 s$/
+      expect(error.message).toBe(
+        `jj version: TimedOut: ChildProcess.spawn (${binary}): The machine was too busy to start the process within 5 s`
       )
       expect(probes.count).toBe(2)
     }))

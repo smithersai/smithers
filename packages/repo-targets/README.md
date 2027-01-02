@@ -285,6 +285,47 @@ ship, so a local in a body types as `any`.
 
 ## Hosted CI shards
 
+### Find the revision that actually ran
+
+A cancelled push can have zero jobs. CI and Platform CI each group runs by
+workflow and ref. On `main`, a new push replaces the pending run while the
+active run keeps its place. The active run can itself be waiting for runners.
+Pull requests also cancel in-progress runs. Drift groups by commit, so a
+different SHA does not replace an older Drift run. See
+[`GithubCiGen.ts`](../smithers/build/targets/src/GithubCiGen.ts) and
+[GitHub's concurrency rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
+
+Check the tested SHA before assigning a failure to a change. Run these
+commands from the repository with GitHub CLI authenticated.
+
+```sh
+for workflow in ci.yml platform.yml drift.yml; do
+  gh run list --workflow "$workflow" --branch main --event push --limit 100 \
+    --json databaseId,headSha,status,conclusion,createdAt \
+    --jq '.[] | [.databaseId,.headSha,.status,.conclusion,.createdAt] | @tsv'
+done
+```
+
+Inspect an individual run, including a cancelled one, by setting `run` to
+its numeric ID. Compare the run creation time with each job's start time
+to separate waiting from test execution.
+
+```sh
+gh run view "$run" --json headSha,createdAt,updatedAt,status,conclusion,jobs \
+  --jq '{headSha,createdAt,updatedAt,status,conclusion,jobs:[.jobs[] | {name,startedAt,completedAt,status,conclusion}]}'
+```
+
+An empty job list and replacement at the next push are evidence of queue
+supersession. If a job started, inspect its steps and annotations for a
+timeout or another cause. For a successor run, fetch the tested revision
+with `jj git fetch --branch main`. Set `change` and `tested` to the fix
+and run commit IDs. Require a nonempty result from
+`jj log --no-graph -r "$change & ancestors($tested)" -T commit_id` before
+attributing the result to the fix. A pending or cancelled run gives no
+passing verdict.
+
+### How work is distributed
+
 The workspace graph is one `test` job with `shards: 9`. Each of its nine
 machines plans every package selection in `ci/shards.ts` and runs
 `ci --shard <index>/9 --timings packages/repo-targets/ci/timings.json`.

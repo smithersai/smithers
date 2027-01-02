@@ -633,11 +633,12 @@ describe("native build and test parts", () => {
 })
 
 describe("native Bun jobs", () => {
-  const render = (extra: Partial<Step> = {}, other: Partial<Job> = {}, downloads = true) => {
+  const verified = { plainBun: true, alwaysRun: true } satisfies Partial<Step>
+  const render = (check: Partial<Step> = verified, other: Partial<Job> = {}, downloads = true) => {
     const doc = inventory([
       job("ci", [
         step("ci:1", "bun i", { plainBun: true }),
-        step("ci:2", "bun run lint", { plainBun: true, alwaysRun: true, ...extra })
+        step("ci:2", "bun run lint", check)
       ], { runsOn: "ubuntu-latest", ...other })
     ], { toolchains: [{ name: "bun", version: "latest", source: "workflow" }] })
     const generated = Effect.runSync(files(doc, { downloadCache: downloads }))
@@ -739,12 +740,13 @@ ${more}`
   })
 
   it("uses the full planner for other jobs and custom settings", () => {
-    expect(render({ plainBun: undefined }).map.bun).toBeUndefined()
-    expect(render({ alwaysRun: false }).map.bun).toBeUndefined()
-    expect(render({ env: { CI: "true" } }).map.bun).toBeUndefined()
-    expect(render({ command: "bun run lint && echo done" }).map.bun).toBeUndefined()
-    expect(render({}, { matrix: [{ version: "1" }] }).map.bun).toBeUndefined()
-    expect(render({}, { runsOn: "macos-latest" }).map.bun).toBeUndefined()
-    expect(render({}, {}, false).map.bun).toBeUndefined()
+    // The parser omits plainBun when it cannot verify runner defaults.
+    expect(render({ alwaysRun: true }).map.bun).toBeUndefined()
+    expect(render({ ...verified, alwaysRun: false }).map.bun).toBeUndefined()
+    expect(render({ ...verified, env: { CI: "true" } }).map.bun).toBeUndefined()
+    expect(render({ ...verified, command: "bun run lint && echo done" }).map.bun).toBeUndefined()
+    expect(render(verified, { matrix: [{ version: "1" }] }).map.bun).toBeUndefined()
+    expect(render(verified, { runsOn: "macos-latest" }).map.bun).toBeUndefined()
+    expect(render(verified, {}, false).map.bun).toBeUndefined()
   })
 })

@@ -11,10 +11,14 @@
 // TestClock never advances for them.
 
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
+import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Fiber from "effect/Fiber"
 import * as Schedule from "effect/Schedule"
-import { existsSync, readFileSync } from "node:fs"
+import type { ChildProcess } from "node:child_process"
+import { subscribe, unsubscribe } from "node:diagnostics_channel"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -32,11 +36,6 @@ if [ "$1" = "--version" ]; then echo "jj 0.39.0"; exit 0; fi
 case "$FLOWS_FAKE_JJ" in
   long-stdout) i=0; while [ $i -lt 4000 ]; do echo "SECRET_FILE_CONTENT_LINE_$i"; i=$((i+1)); done; kill -9 $$ ;;
   utf8-split) printf 'caf\\303'; /bin/sleep 0.2; printf '\\251 au lait\\n'; exit 0 ;;
-  flood) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"
-    line=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-    line="$line$line$line$line"; line="$line$line$line$line"
-    line="$line$line$line$line"; line="$line$line$line$line"
-    while :; do printf '%s' "$line"; done ;;
   latin1) /usr/bin/head -c 23068672 /dev/zero | LC_ALL=C /usr/bin/tr '\\000' '\\351' ;;
   signal) kill -9 $$ ;;
   slow) echo $$ > "$FLOWS_FAKE_JJ_MARKER.pid"; : > "$FLOWS_FAKE_JJ_MARKER.started"; /bin/sleep 1; : > "$FLOWS_FAKE_JJ_MARKER" ;;
@@ -76,6 +75,32 @@ const waitForExit = (pid: number) =>
     }),
     { times: 500, schedule: Schedule.spaced(10) }
   )
+
+/**
+ * Runs `operation` and observes only the test binary once Node starts it.
+ *
+ * Node publishes the real handle on this channel, so a case can act on the
+ * child the layer started, at the event that matters, without replacing the
+ * spawn. A PID is not enough on Windows, where a process can be gone before
+ * Node has recorded its exit.
+ */
+const observingChild = <A, E, R>(operation: Effect.Effect<A, E, R>, observe: (child: ChildProcess) => void) => {
+  const onChild = (message: unknown): void => {
+    const child = (message as { readonly process: ChildProcess }).process
+    // The channel is process-wide. Node sets spawnfile after publishing the handle.
+    child.once("spawn", () => {
+      if (child.spawnfile === join(directory, executable) && child.spawnargs[1] === "status") observe(child)
+    })
+  }
+  return Effect.acquireUseRelease(
+    Effect.sync(() => subscribe("child_process", onChild)),
+    () => operation,
+    () =>
+      Effect.sync(() => {
+        unsubscribe("child_process", onChild)
+      })
+  )
+}
 
 let directory: string
 
@@ -371,6 +396,120 @@ describe("NodeJj failure classification", () => {
       // A path list that does not parse stops the operation before `jj revert`.
       expect(existsSync(marker)).toBe(false)
     }))
+
+  it.live("names the caller's directory when an unbound layer finds a stale workspace", () =>
+    inTemporaryDirectory(Effect.gen(function*() {
+      // An unbound layer hands jj no directory, so the advice has to name the
+      // one the process is in: that is the workspace to recover.
+      process.env.FLOWS_FAKE_JJ = "stale"
+      const error = yield* Effect.flip(Effect.flatMap(Jj, (jj) => jj.status())).pipe(
+        Effect.provide(budgeted(NodeJj.layer))
+      )
+
+      expect(error.code).toBe("stale_workspace")
+      expect(error.message).toBe(
+        "jj status: Error: The working copy is stale (not updated since operation original)\n"
+          + `Workspace ${process.cwd()}: commit or back up your files and recover deliberately. `
+          + "Smithers will not update the working copy automatically."
+      )
+    })))
+
+  it.live("stops a child that never stops printing, instead of buffering it", () =>
+    Effect.gen(function*() {
+      // The engine outlives any one invocation, so an unbounded child is an
+      // unbounded buffer in a long-lived process. The fake never exits on its
+      // own: it is the ceiling that ends it.
+      const marker = join(directory, "flood")
+      process.env.FLOWS_FAKE_JJ_MARKER = marker
+
+      const error = yield* status("flood")
+
+      expect(error.code).toBe("unknown")
+      expect(error.message).toBe("jj status: output exceeded the 67108864-byte ceiling")
+      expect(error).toMatchObject({
+        module: "NodeJj",
+        method: "status",
+        command:
+          "jj status --color=never --config snapshot.max-new-file-size=0 --config signing.behavior=drop --config signing.backends.gpg.program=/dev/null --config signing.backends.gpgsm.program=/dev/null --config signing.backends.ssh.program=/dev/null --config fsmonitor.backend=none --config snapshot.auto-update-stale=false"
+      })
+      // Refusing the output is only half the answer: the child has to be gone,
+      // not left filling a pipe nobody reads.
+      yield* waitForExit(Number(readFileSync(`${marker}.pid`, "utf8").trim()))
+    }))
+
+  it.live("names the signal when a silent `jj` is killed through its process handle", () =>
+    Effect.gen(function*() {
+      // Windows has no signals of its own: Node names one only for a kill sent
+      // through the handle that started the child, and a kill by PID reads as
+      // exit code 1. The POSIX suite below covers a child that kills itself.
+      process.env.FLOWS_FAKE_JJ = "ok"
+      const jj = yield* run(Jj)
+      // The first operation also runs the version probe; the next child is the operation's own.
+      yield* jj.status()
+
+      process.env.FLOWS_FAKE_JJ = "hold"
+      const error = yield* Effect.flip(observingChild(jj.status(), (child) => {
+        child.kill("SIGKILL")
+      }))
+
+      expect(error.code).toBe("unknown")
+      expect(error.message).toBe("jj status: terminated by signal SIGKILL")
+    }))
+
+  it.live("ends a cancellation at jj's exit without waiting for its pipes to close", () =>
+    Effect.gen(function*() {
+      process.env.FLOWS_FAKE_JJ = "ok"
+      const jj = yield* run(Jj)
+      // The first operation also runs the version probe; the next child is the operation's own.
+      yield* jj.status()
+
+      const marker = join(directory, "hold-pipes")
+      process.env.FLOWS_FAKE_JJ = "hold-pipes"
+      process.env.FLOWS_FAKE_JJ_MARKER = marker
+      writeFileSync(marker, "")
+      const events: Array<string> = []
+      let cancel = () => {}
+      let reportClosed = () => {}
+      const closed = new Promise<void>((resolve) => {
+        reportClosed = resolve
+      })
+      // Node emits `exit` before `close`, so cancelling inside `exit` finds a
+      // child that is already gone while its `close` is still to come. There is
+      // no process left to signal or to wait for.
+      yield* Effect.raceFirst(
+        observingChild(jj.status(), (child) => {
+          child.once("exit", () => cancel())
+          child.once("close", () => {
+            events.push("closed")
+            reportClosed()
+          })
+        }).pipe(
+          Effect.onExit((exit) =>
+            Effect.sync(() => {
+              events.push(
+                Exit.isSuccess(exit) ? "completed" : Cause.hasInterruptsOnly(exit.cause) ? "cancelled" : "failed"
+              )
+            })
+          )
+        ),
+        Effect.callback<void>((resume) => {
+          cancel = () => resume(Effect.void)
+        })
+      ).pipe(
+        Effect.tap(() =>
+          Effect.gen(function*() {
+            yield* waitFor(`${marker}.pid`)
+            const holder = Number(readFileSync(`${marker}.pid`, "utf8"))
+            expect(holder).toBeGreaterThan(0)
+            expect(process.kill(holder, 0)).toBe(true)
+            expect(events[0]).toBe("cancelled")
+          })
+        ),
+        Effect.ensuring(Effect.sync(() => rmSync(marker, { force: true })))
+      )
+      yield* Effect.promise(() => closed)
+      expect(events).toEqual(["cancelled", "closed"])
+    }))
 })
 
 describe.skipIf(process.platform === "win32")("NodeJj POSIX output and cancellation", () => {
@@ -418,30 +557,6 @@ describe.skipIf(process.platform === "win32")("NodeJj POSIX output and cancellat
       process.env.FLOWS_FAKE_JJ = "latin1"
       const text = yield* run(Effect.flatMap(Jj, (jj) => jj.status()))
       expect(text).toHaveLength(22 * 1024 * 1024)
-    }))
-
-  it.live("stops a child that never stops printing, instead of buffering it", () =>
-    Effect.gen(function*() {
-      // The engine outlives any one invocation, so an unbounded child is an
-      // unbounded buffer in a long-lived process. The fake never exits on its
-      // own: it is the ceiling that ends it.
-      const marker = join(directory, "flood")
-      process.env.FLOWS_FAKE_JJ = "flood"
-      process.env.FLOWS_FAKE_JJ_MARKER = marker
-
-      const error = yield* status("flood")
-
-      expect(error.code).toBe("unknown")
-      expect(error.message).toBe("jj status: output exceeded the 67108864-byte ceiling")
-      expect(error).toMatchObject({
-        module: "NodeJj",
-        method: "status",
-        command:
-          "jj status --color=never --config snapshot.max-new-file-size=0 --config signing.behavior=drop --config signing.backends.gpg.program=/dev/null --config signing.backends.gpgsm.program=/dev/null --config signing.backends.ssh.program=/dev/null --config fsmonitor.backend=none --config snapshot.auto-update-stale=false"
-      })
-      // Refusing the output is only half the answer: the child has to be gone,
-      // not left filling a pipe nobody reads.
-      yield* waitForExit(Number(readFileSync(`${marker}.pid`, "utf8").trim()))
     }))
 
   it.live("kills a still-running `jj` when the fiber is interrupted", () =>

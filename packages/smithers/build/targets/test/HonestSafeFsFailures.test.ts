@@ -44,6 +44,26 @@ it.each(["parent", "entry", "link", "target"] as const)(
   }
 )
 
+it("reports a symlink target removed after its path was resolved as absent", async () => {
+  const link = join(root, "link")
+  await Fs.symlink(path, link)
+  let removals = 0
+  const io: SafeFs.Io = {
+    ...base,
+    lstat: async (candidate) => {
+      if (candidate === path) {
+        removals++
+        await Fs.rm(path)
+      }
+      return base.lstat(candidate)
+    }
+  }
+  expect(await SafeFs.resolveFile(link, { root, io })).toBeUndefined()
+  expect(removals).toBe(1)
+  // The link survives, so its target's own lstat reported the absence.
+  expect((await Fs.lstat(link)).isSymbolicLink()).toBe(true)
+})
+
 it("does not read a symlink that resolves to a directory", async () => {
   await Fs.symlink(root, join(root, "link"))
   await expect(SafeFs.readText(join(root, "link"), { root })).rejects.toThrow(/not a regular file/)

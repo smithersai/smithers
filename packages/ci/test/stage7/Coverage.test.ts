@@ -14,7 +14,7 @@ import * as Path from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { blockersOn, checksOf, inspectionOf, inventoryOf } from "../../src/adapters/Observation.ts"
 import { open } from "../../src/api/LocalHost.ts"
-import { canonicalDigest, isRequired, obligationId } from "../../src/chain/index.ts"
+import { canonicalDigest, compareText, isRequired, obligationId } from "../../src/chain/index.ts"
 import {
   blockers,
   ci,
@@ -471,59 +471,69 @@ describe("P03 coverage: attaching real Git repositories", () => {
     return { client, settle }
   }
 
-  // The host runs checks on its own system: a workflow job on another OS would be blocked for that reason alone.
-  const hostRunner = process.platform === "darwin" ? "macos-latest" : "ubuntu-latest"
-
-  it("P03 blocks verification on a required workflow that needs a secret, never falling back to the passing local script", async () => {
-    const root = repository({
-      "package.json": JSON.stringify({ scripts: { test: "node -e 0" } }),
-      ".github/workflows/ci.yml": [
-        "on: [push, pull_request]",
-        "jobs:",
-        "  gate:",
-        `    runs-on: ${hostRunner}`,
-        "    steps:",
-        "      - run: ./gate.sh",
-        "        env: { GATE_TOKEN: \"${{ secrets.GATE_TOKEN }}\" }",
-        ""
-      ].join("\n")
-    })
-    const head = git(root, "rev-parse", "HEAD")
-    const { client, settle } = await attachHere(root)
-    try {
-      expect(await settle(client.attach({ key: "a1", rev: 0 }))).toMatchObject({
-        state: "done",
-        oid: head,
-        issue: null
+  // A check's own blocker is reported before its runner's system, so the secret is the only reason on every host and
+  // each host runs all three runners, its own among them.
+  it.each(["ubuntu-latest", "macos-latest", "windows-latest"])(
+    "P03 blocks verification on a required workflow that needs a secret, never falling back to the passing local script (%s)",
+    async (runner) => {
+      const root = repository({
+        "package.json": JSON.stringify({ scripts: { test: "node -e 0" } }),
+        ".github/workflows/ci.yml": [
+          "on: [push, pull_request]",
+          "jobs:",
+          "  gate:",
+          `    runs-on: ${runner}`,
+          "    steps:",
+          "      - run: ./gate.sh",
+          "        env: { GATE_TOKEN: \"${{ secrets.GATE_TOKEN }}\" }",
+          ""
+        ].join("\n")
       })
-      const revision = await client.inspect({ oid: head })
-      expect(revision.counts).toMatchObject({ required: 2, passedFresh: 0, failed: 0, incomplete: 2 })
-      expect(revision.checks.items.map((c) => [c.source, c.job, c.status, c.reason])).toEqual([
-        [".github/workflows/ci.yml", "gate", "blocked", "secret:GATE_TOKEN"],
-        ["package.json", "test", "pending", "Not run yet"]
-      ])
-      const secretBlocker = {
-        code: "blocked_check",
-        message: "secret:GATE_TOKEN",
-        remedy: "Run it on Smithers Cloud; local runs get no secrets (GATE_TOKEN)."
+      const head = git(root, "rev-parse", "HEAD")
+      const { client, settle } = await attachHere(root)
+      try {
+        expect(await settle(client.attach({ key: "a1", rev: 0 }))).toMatchObject({
+          state: "done",
+          oid: head,
+          issue: null
+        })
+        const revision = await client.inspect({ oid: head })
+        expect(revision.counts).toMatchObject({ required: 2, passedFresh: 0, failed: 0, incomplete: 2 })
+        // Obligations are ordered by id, the digest of their origin. The origin names the machine, so the order
+        // belongs to the runner: it is derived from the origins written out here, never read from the revision.
+        const shared = { event: "push", matrixTyped: canonicalDigest(["matrix", {}]), requiredBy: [] }
+        const gate = { ...shared, source: ".github/workflows/ci.yml", job: "gate", step: "step 1", machine: runner }
+        const script = { ...shared, source: "package.json", job: "test", step: "test", machine: "local" }
+        const expected = [
+          { id: obligationId(gate), origin: gate, status: "blocked", reason: "secret:GATE_TOKEN" },
+          { id: obligationId(script), origin: script, status: "pending", reason: "Not run yet" }
+        ].sort((a, b) => compareText(a.id, b.id))
+        expect(revision.checks.items.map((c) => [c.id, c.source, c.job, c.status, c.reason])).toEqual(
+          expected.map((c) => [c.id, c.origin.source, c.origin.job, c.status, c.reason])
+        )
+        const secretBlocker = {
+          code: "blocked_check",
+          message: "secret:GATE_TOKEN",
+          remedy: "Run it on Smithers Cloud; local runs get no secrets (GATE_TOKEN)."
+        }
+        expect(revision.blockers).toEqual([secretBlocker])
+        expect(revision.originalDecision).toMatchObject({ kind: "abstained", reason: "blocked" })
+        const verified = await settle(client.verify({ key: "v1", rev: 0, oid: head }))
+        expect(verified).toMatchObject({
+          state: "blocked",
+          oid: head,
+          proof: null,
+          issue: { code: "blocked_check", remedy: "Inspect the revision." }
+        })
+        const status = await client.status({})
+        expect(status.safeHead).toBeNull()
+        expect(status.unsafeHead).toBe(head)
+        expect(status.blockers).toEqual([secretBlocker])
+      } finally {
+        await client.close()
       }
-      expect(revision.blockers).toEqual([secretBlocker])
-      expect(revision.originalDecision).toMatchObject({ kind: "abstained", reason: "blocked" })
-      const verified = await settle(client.verify({ key: "v1", rev: 0, oid: head }))
-      expect(verified).toMatchObject({
-        state: "blocked",
-        oid: head,
-        proof: null,
-        issue: { code: "blocked_check", remedy: "Inspect the revision." }
-      })
-      const status = await client.status({})
-      expect(status.safeHead).toBeNull()
-      expect(status.unsafeHead).toBe(head)
-      expect(status.blockers).toEqual([secretBlocker])
-    } finally {
-      await client.close()
     }
-  })
+  )
 
   it.each(["ubuntu-latest", "macos-latest"])(
     "P03 attaches a repository of every unusual shape and lists each blocked obligation with its source and reason (%s)",

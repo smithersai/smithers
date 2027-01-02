@@ -623,7 +623,7 @@ it("keeps engine.db rows and size bounded across repeated health discovery polls
               Layer.provideMerge(NodeCrypto.layer),
               Layer.provide(NodeJj.layerAt(process.cwd()))
             )
-          const runSession = (rounds: number, resuming: boolean) =>
+          const runSession = (firstRound: number, rounds: number) =>
             Effect.scoped(Effect.gen(function*() {
               const services = yield* Layer.build(Layer.fresh(engine()))
               const retention = yield* Retention.make().pipe(Effect.provide(services))
@@ -647,17 +647,19 @@ it("keeps engine.db rows and size bounded across repeated health discovery polls
                   Effect.provideService(Retention.Retention, retention)
                 )
               )
-              for (let step = 0; step < rounds; step++) {
-                const target = step + 1
-                if (resuming || step > 0) yield* TestClock.adjust(5_000)
-                yield* TestDatabase.until(Effect.sync(() => scans >= target))
-              }
               const runs = Context.get(services, RunStore.RunStore)
-              yield* TestDatabase.until(
-                runs.lineage(HealthHost.executionId).pipe(
-                  Effect.map((lineage) => lineage.some((run) => run.status === "suspended"))
-                )
-              )
+              for (let step = 0; step < rounds; step++) {
+                const round = firstRound + step
+                if (round > 0) yield* TestClock.adjust(5_000)
+                // The scan completes before retention and the durable sleep. Advancing
+                // the clock in that gap would schedule the timer one interval too late.
+                yield* TestDatabase.until(Effect.gen(function*() {
+                  if (scans < step + 1) return false
+                  const latest = yield* runs.latestRound(HealthHost.executionId)
+                  return latest.roundOrdinal === round && latest.status === "suspended"
+                }))
+                expect(scans).toBe(step + 1)
+              }
               const sql = Context.get(services, SqlClient)
               const lineageRows = yield* sql<{ readonly total: number }>`
                 SELECT COUNT(*) AS total FROM flows_runs WHERE lineage_id = ${HealthHost.executionId}
@@ -676,12 +678,13 @@ it("keeps engine.db rows and size bounded across repeated health discovery polls
                 roots: roots.map((row) => row.runId)
               }
             }))
-          const first = yield* runSession(25, false)
+          const beforeRestart = 25
+          const first = yield* runSession(0, beforeRestart)
           expect(first.roots).toEqual([HealthHost.executionId])
           expect(first.lineageCount).toBeLessThanOrEqual(2)
           expect(first.journalCount).toBeLessThan(120)
           // Restarting after superseded rounds were pruned resumes the same lineage cleanly.
-          const second = yield* runSession(10, true)
+          const second = yield* runSession(beforeRestart, 10)
           expect(second.roots).toEqual([HealthHost.executionId])
           expect(second.lineageCount).toBeLessThanOrEqual(2)
           expect(second.journalCount).toBeLessThan(120)

@@ -5,6 +5,7 @@ import type * as Checkpoint from "@smthrs/migrate/flow/Checkpoint"
 import * as Lock from "@smthrs/migrate/flow/Lock"
 import * as SqliteStore from "@smthrs/migrate/SqliteStore"
 import * as SqliteStoreNode from "@smthrs/migrate/SqliteStoreNode"
+import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import { Effect, FileSystem, Layer, PlatformError } from "effect"
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
@@ -146,6 +147,25 @@ describe("Lock.acquire", () => {
       expect(identity(guardPath(root))).toEqual(guard)
       const next = yield* acquire(root, "audit")
       expect(identity(guardPath(root))).toEqual(guard)
+      yield* release(next)
+    }))
+
+  it.live("keeps the guard exclusive and reopenable across private checkpoint publication", () =>
+    Effect.gen(function*() {
+      const root = canonical(scratch())
+      const held = yield* acquire(root)
+      const directory = join(root, ".smithers-migrate")
+      const guard = identity(guardPath(root))
+      const record = readFileSync(lockPath(root), "utf8")
+      const owner = yield* AtomicFileSystem.ownerPrivate
+      yield* owner.directory(root, join(directory, "checkpoint"))
+      expect((yield* Effect.flip(acquire(root, "audit"))).code).toBe("apply-in-progress")
+      expect(readFileSync(lockPath(root), "utf8")).toBe(record)
+      expect(identity(guardPath(root))).toEqual(guard)
+      yield* release(held)
+      const next = yield* acquire(root, "audit")
+      expect(identity(guardPath(root))).toEqual(guard)
+      expect(next.reclaimed).toBeUndefined()
       yield* release(next)
     }))
 

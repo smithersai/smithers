@@ -668,13 +668,33 @@ const stepOf = (impl: Impl, sys: Sys, name: EventName, bounds: Bounds): Edge | n
   }
 }
 
-/** A memoized transition function per implementation: schedules reaching one class share its edges. */
+/**
+ * A proof attempt reads only the line state. When the implementation returns
+ * that state unchanged, the event is disabled for every schedule at that
+ * state, regardless of snapshot, duplicate, writer or remaining bounds.
+ * An enabled edge still carries all four, so compute and check it per class.
+ * Never share a refusal between implementations, including mutants.
+ */
 const machine = (impl: Impl, bounds: Bounds) => {
   const memo = new Map<string, Edge | null>()
+  const refused = new Map<number, Set<EventName>>()
   return (sys: Sys, name: EventName): Edge | null => {
+    const proof = name === "prove" || name === "prove_stale_epoch" || name === "prove_missing_label" ||
+      name === "prove_reused_cold"
+    const line = stateId(sys.state)
+    if (proof && refused.get(line)?.has(name)) return null
     const key = `${sys.key}|${name}`
-    if (!memo.has(key)) memo.set(key, stepOf(impl, sys, name, bounds))
-    return memo.get(key)!
+    const known = memo.get(key)
+    if (known !== undefined) return known
+    const edge = stepOf(impl, sys, name, bounds)
+    if (proof && edge === null) {
+      const disabled = refused.get(line) ?? new Set<EventName>()
+      disabled.add(name)
+      refused.set(line, disabled)
+    } else {
+      memo.set(key, edge)
+    }
+    return edge
   }
 }
 
@@ -773,6 +793,30 @@ describe("P40 Lean models", () => {
 })
 
 describe("P40 bounded schedules", () => {
+  it("agrees with independent proof attempts across snapshots, duplicates, budgets and mutants", () => {
+    const start = root(EXHAUSTIVE)
+    const derived = stepOf(real, start, "derive", EXHAUSTIVE)!.next
+    const proved = stepOf(real, derived, "prove", EXHAUSTIVE)!.next
+    const advanced = stepOf(real, proved, "derive", EXHAUSTIVE)!.next
+    for (const impl of [real, ...MUTANTS]) {
+      const step = machine(impl, EXHAUSTIVE)
+      for (const sys of [start, derived, proved, advanced]) {
+        const spent = sysOf({
+          ...sys,
+          before: null,
+          last: null,
+          used: { ...sys.used, duplicates: 1, crashes: 1 }
+        }, EXHAUSTIVE)
+        expect(spent.key).not.toBe(sys.key)
+        for (const name of EVENTS.filter((event) => event.startsWith("prove"))) {
+          for (const from of [sys, spent]) {
+            expect(step(from, name), `${impl.name}: ${from.key} ${name}`).toEqual(stepOf(impl, from, name, EXHAUSTIVE))
+          }
+        }
+      }
+    }
+  })
+
   it("P40 explores every schedule of <= 4 commits, 2 writers, 2 lease generations, 1 crash and 1 duplicate", () => {
     const run = explore(real, false)
     expect(run.violations).toEqual([])

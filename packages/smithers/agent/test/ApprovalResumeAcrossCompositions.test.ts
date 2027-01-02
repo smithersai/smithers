@@ -44,7 +44,7 @@ import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import * as Descriptor from "@smthrs/registry/Descriptor"
 import * as Registry from "@smthrs/registry/Registry"
 import { Migrations as RunStoreMigrations, type Ownership, RunStore } from "@smthrs/run-store"
-import { Effect, Layer, Option, Schema, Stream } from "effect"
+import { Deferred, Effect, Layer, Option, Schema, Stream } from "effect"
 import { mkdtempSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -181,11 +181,38 @@ const controlStores = (filename: string) =>
   )
 
 /**
+ * The host may clear a delegation while the decider closes its stores. Pause
+ * the host just after its real SQL read so the test can inspect that same
+ * delegation while it is still standing, independent of the poll interval.
+ */
+interface ResumePoll {
+  readonly offered: Deferred.Deferred<ControlRuntime.PendingResume>
+  readonly release: Deferred.Deferred<void>
+}
+
+/**
  * A composition that hosts executions: control plane, production executor,
  * real engine. `engineHost` names the engine's owner AND tags every note its
  * handler writes, so a note identifies the composition that ran the frame.
+ * `poll` holds back the delegations this composition reads, and no other's.
  */
-const host = (root: string, owner: Ownership.OwnerId, engineHost = "approval-resume-host") => {
+const host = (
+  root: string,
+  owner: Ownership.OwnerId,
+  engineHost = "approval-resume-host",
+  poll?: ResumePoll
+) => {
+  const sqlRuntime = SqlControlRuntime.layer({ owner, flows: controlFlows, principal: localOperator }).pipe(Layer.orDie)
+  const controlRuntime = poll === undefined ? sqlRuntime : Layer.effect(ControlRuntime.ControlRuntime)(
+    Effect.map(ControlRuntime.ControlRuntime, (runtime) =>
+      ControlRuntime.make({
+        ...runtime,
+        pendingResumes: Effect.tap(runtime.pendingResumes, ([entry]) =>
+          entry === undefined
+            ? Effect.void
+            : Effect.andThen(Deferred.succeed(poll.offered, entry), Deferred.await(poll.release)))
+      }))
+  ).pipe(Layer.provide(sqlRuntime))
   const registration = AgentSession.layer({
     quotaPolicy: Safety.quotaPolicy,
     budget: Safety.budget,
@@ -221,7 +248,7 @@ const host = (root: string, owner: Ownership.OwnerId, engineHost = "approval-res
     Layer.provide(engine),
     Layer.provideMerge(
       Layer.mergeAll(
-        SqlControlRuntime.layer({ owner, flows: controlFlows, principal: localOperator }).pipe(Layer.orDie),
+        controlRuntime,
         NotificationQueue.layer,
         registryLayer
       )
@@ -286,6 +313,10 @@ const decide = (
   Effect.gen(function*() {
     const root = mkdtempSync(join(tmpdir(), "flows-approval-resume-"))
     roots.add(root)
+    const poll: ResumePoll = {
+      offered: yield* Deferred.make<ControlRuntime.PendingResume>(),
+      release: yield* Deferred.make<void>()
+    }
     return yield* Effect.provide(
       Effect.gen(function*() {
         const control = yield* Control.Control
@@ -313,8 +344,8 @@ const decide = (
         const payload = (requested[0]?.payload as { readonly payload: unknown }).payload
         const approval = Schema.decodeUnknownSync(ControlSchema.ApprovalPayload)(payload)
 
-        // The decision is taken by a composition that hosts no executor: it
-        // can record and journal, and it can drive nothing.
+        // A separate composition records the decision. Some cases also
+        // give it an executor so it can compete to drive the parked run.
         //
         // It runs in its own `runPromise`, not under `Effect.provide` inside
         // this one. Effect carries a layer memo map through the environment,
@@ -330,25 +361,36 @@ const decide = (
             }).pipe(Effect.provide(peer(root, deciderOwner)), Effect.scoped, Effect.orDie)
           )
         )
+        // Every case reads the row after a tick of the host's own poll has
+        // followed the decision: the order a slow close of the decider leaves.
+        const entry = yield* Deferred.await(poll.offered)
+        expect(entry.runId).toBe(runId)
+        const offered = entry.sequence
         const afterDecision = yield* runtime.getRun(runId)
+        const notesAfterDecision = [...notes]
+        yield* Deferred.succeed(poll.release, undefined)
 
         yield* awaitStatus(runtime, runId, "completed")
-        return { runId, parked, afterDecision, settled: yield* runtime.getRun(runId) }
+        return { runId, parked, offered, afterDecision, notesAfterDecision, settled: yield* runtime.getRun(runId) }
       }),
-      host(root, hostOwner)
+      host(root, hostOwner, "approval-resume-host", poll)
     )
   }).pipe(Effect.scoped)
 
 interface Observed {
   readonly runId: string
   readonly parked: ControlSchema.RunSummary
+  /** The sequence of the delegation the host's poll read after the decision. */
+  readonly offered: number
   readonly afterDecision: ControlSchema.RunSummary
+  /** What had been written before the host was let at the delegation. */
+  readonly notesAfterDecision: ReadonlyArray<string>
   readonly settled: ControlSchema.RunSummary
 }
 
 describe("an approval decided by a composition that hosts no executor", () => {
   it("wakes the host, which settles the run with the answer that was given", async () => {
-    const observed = await Effect.runPromise(decide("approve") as Effect.Effect<Observed>)
+    const observed: Observed = await Effect.runPromise(decide("approve"))
 
     expect(observed.parked.status).toBe("waiting-approval")
     // The decider never took the row. Had it claimed, the host could not have
@@ -359,7 +401,7 @@ describe("an approval decided by a composition that hosts no executor", () => {
   }, 60_000)
 
   it("delivers a denial the same way, and the resumed frame reads it", async () => {
-    const observed = await Effect.runPromise(decide("deny") as Effect.Effect<Observed>)
+    const observed: Observed = await Effect.runPromise(decide("deny"))
 
     expect(observed.settled.status).toBe("completed")
     expect(notes).toEqual(["approval-resume-host:decision=false"])
@@ -368,8 +410,8 @@ describe("an approval decided by a composition that hosts no executor", () => {
 
 describe("an approval decided by a second composition that HOSTS an executor", () => {
   it("leaves the run to the composition that parked it, which drives the frame", async () => {
-    const observed = await Effect.runPromise(
-      decide("approve", (root, owner) => host(root, owner, "approval-resume-decider")) as Effect.Effect<Observed>
+    const observed: Observed = await Effect.runPromise(
+      decide("approve", (root, owner) => host(root, owner, "approval-resume-decider"))
     )
 
     // The decider's engine can poll the parked execution and resume it —
@@ -380,18 +422,24 @@ describe("an approval decided by a second composition that HOSTS an executor", (
     // The park names its host durably, so a second executor over the same
     // engine.db can tell that the execution is not its own to take up.
     expect(observed.parked.parkedBy ?? "").toContain("approval-resume-host")
-    // The delegation is still standing when the decider's call returns: the
-    // host clears it on its own next tick, up to a second later.
+    // The decider's executor ran and closed without driving the frame, and the
+    // delegation it left standing is the one the host's own poll reads. The
+    // host is held off it here, so nobody but the decider could have cleared it.
+    expect(observed.notesAfterDecision).toEqual([])
     expect(observed.afterDecision.pendingResume).toBeDefined()
+    expect(observed.afterDecision.pendingResume).toBe(observed.offered)
     expect(observed.afterDecision.ownerId ?? "").not.toContain("approval-resume-decider")
     expect(observed.settled.status).toBe("completed")
   }, 60_000)
 
   it("delivers a denial the same way, without ever driving the run itself", async () => {
-    const observed = await Effect.runPromise(
-      decide("deny", (root, owner) => host(root, owner, "approval-resume-decider")) as Effect.Effect<Observed>
+    const observed: Observed = await Effect.runPromise(
+      decide("deny", (root, owner) => host(root, owner, "approval-resume-decider"))
     )
 
+    expect(observed.notesAfterDecision).toEqual([])
+    expect(observed.afterDecision.pendingResume).toBe(observed.offered)
+    expect(observed.afterDecision.ownerId ?? "").not.toContain("approval-resume-decider")
     expect(observed.settled.status).toBe("completed")
     expect(notes).toEqual(["approval-resume-host:decision=false"])
   }, 60_000)

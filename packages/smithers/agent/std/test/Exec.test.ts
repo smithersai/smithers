@@ -20,14 +20,16 @@ import * as PlatformError from "effect/PlatformError"
 import * as Bash from "../src/Bash.ts"
 import * as Container from "../src/Container.ts"
 import * as Exec from "../src/internal/Exec.ts"
+import { nodeScript } from "./NodeCommand.ts"
 
 const host = Layer.provide(
   NodeChildProcessSpawner.layer,
   Layer.merge(NodeFileSystem.layer, Path.layer)
 )
 
-/** Prints `text` with no trailing newline, whatever characters it holds. */
-const print = (text: string): string => `node -e ${JSON.stringify(`process.stdout.write(${JSON.stringify(text)})`)}`
+/** Prints `text` with no trailing newline, whatever characters it holds: as hex, no shell reads any of them. */
+const print = (text: string): string =>
+  nodeScript(`process.stdout.write(Buffer.from('${Buffer.from(text).toString("hex")}', 'hex'))`)
 
 describe.skipIf(process.platform === "win32")("Exec capture", () => {
   it.live.each([
@@ -122,7 +124,9 @@ describe.skipIf(process.platform === "win32")("Exec capture", () => {
         }).pipe(Effect.provide(Layer.merge(host, Path.layer))), 30_000)
     }
   }
+})
 
+describe("Exec capture through the platform's shell", () => {
   it.live("keeps every byte and drops none when no bound is given", () =>
     Effect.gen(function*() {
       const result = yield* Exec.exec(print("abcdefghij"))

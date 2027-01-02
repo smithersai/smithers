@@ -25,6 +25,7 @@ import * as Scope from "effect/Scope"
 import { TestClock } from "effect/testing"
 import * as DurableEngineState from "../src/DurableEngineState.ts"
 import * as RunDriver from "../src/internal/RunDriver.ts"
+import { OutputContract } from "../src/RunState.ts"
 import * as TestStores from "../src/test/TestStores.ts"
 import { withCrypto } from "./Sha256.ts"
 
@@ -73,13 +74,13 @@ const provideSql = <A, E, R>(
   )
 
 /** Interrupts a run mid-action via driver-scope close (process shutdown). */
-const releaseMidAction = (executionId: string) =>
+const releaseMidAction = (executionId: string, flow = TestFlow) =>
   Effect.gen(function*() {
     const driverScope = yield* Scope.make()
     const driver = yield* makeDriver("owner-1").pipe(Scope.provide(driverScope))
     const started = yield* Latch.make(false)
-    yield* driver.register(TestFlow, () => Latch.open(started).pipe(Effect.andThen(Effect.never)))
-    yield* executeAndDrain(driver, TestFlow, {
+    yield* driver.register(flow, () => Latch.open(started).pipe(Effect.andThen(Effect.never)))
+    yield* executeAndDrain(driver, flow, {
       executionId,
       payload: {},
       discard: true
@@ -89,6 +90,35 @@ const releaseMidAction = (executionId: string) =>
   })
 
 describe("unregistered-flow reclaim is loud, not silent (issue #62)", () => {
+  it.effect("keeps a released run parked when the worker registered a different output schema", () =>
+    Effect.gen(function*() {
+      const warnings: Array<string> = []
+      const capture = Logger.make((entry) => {
+        if (entry.logLevel === "Warn") warnings.push(String(entry.message))
+      })
+      const runId = "incompatible-release"
+      yield* withCrypto(provideJournal(
+        Effect.gen(function*() {
+          yield* releaseMidAction(runId, TestFlow.annotate(OutputContract, "original"))
+          const successor = yield* makeDriver("owner-2")
+          let invoked = false
+          yield* successor.register(TestFlow.annotate(OutputContract, "changed"), () =>
+            Effect.sync(() => {
+              invoked = true
+              return "wrong output"
+            }))
+          yield* TestClock.adjust(3 * Duration.toMillis(Ownership.heartbeatInterval))
+          const mismatch = () => warnings.filter((warning) => warning.includes("different output schema"))
+          yield* TestDatabase.until(Effect.sync(() => mismatch().length > 0))
+          expect(mismatch()).toHaveLength(1)
+          expect(mismatch()[0]).toContain(`run ${runId} woke for flow ${TestFlow._tag}`)
+          expect(invoked).toBe(false)
+          expect((yield* (yield* RunStore.RunStore).get(runId)).status).toBe("suspended")
+          expect((yield* (yield* DurableEngineState.DurableEngineState).waiting(runId))._tag).toBe("Some")
+        }).pipe(Effect.provide(Logger.layer([capture])))
+      ))
+    }))
+
   it.effect("warns once per flow while it is unregistered and reclaims after registration", () =>
     Effect.gen(function*() {
       const logs: Array<{ readonly message: unknown; readonly logLevel: string }> = []

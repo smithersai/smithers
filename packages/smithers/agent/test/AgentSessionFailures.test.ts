@@ -4038,16 +4038,23 @@ describe("retained TODO checkpoint admission", () => {
     { name: "unreadable child", signals: [], checkpoints: 0 },
     { name: "queued foreign child", signals: [], checkpoints: 0 },
     { name: "queued unfinished child", signals: [], checkpoints: 0 },
-    { name: "queued completed child", signals: [], checkpoints: 0 }
+    { name: "queued completed child", signals: [], checkpoints: 0 },
+    // A later launch derives its child from the ordinal. Here the foreign
+    // marker names the first launch's completed child, which only ordinal 0 owns.
+    { name: "relaunched foreign child", signals: [], checkpoints: 0 },
+    { name: "relaunched completed child", signals: [], checkpoints: 0 },
+    { name: "queued relaunched foreign child", signals: [], checkpoints: 0 },
+    { name: "queued relaunched completed child", signals: [], checkpoints: 0 }
   ]
 
   it.each(cases)(
     "re-enters only a hosted, pending, valid checkpoint: $name",
     async ({ name, signals, checkpoints }) => {
       const record = recorder()
-      const markerKind = name.replace("queued ", "")
+      const markerKind = name.replace("queued ", "").replace("relaunched ", "")
       const queued = name.startsWith("queued ")
-      const reentered = name === "queued completed child"
+      const relaunched = name.includes("relaunched ")
+      const reentered = queued && markerKind === "completed child"
       let agentRuns = 0
       let waitingRequest: string | undefined
       const childReads: Array<string> = []
@@ -4058,6 +4065,14 @@ describe("retained TODO checkpoint admission", () => {
       }
       const launch = { ...launchInput, plan, run: { ...launchInput.run, flowId: "todo" } }
       const moduleId = Digest.digest(Digest.canonical(["control/module", runId, plan.card.executionDigest]))
+      const childId = relaunched
+        ? Digest.digest(Digest.canonical(["control/module/reentry", runId, plan.card.executionDigest, 1]))
+        : moduleId
+      const foreignId = relaunched ? moduleId : "foreign"
+      const launches = [
+        ...(relaunched ? [{ ordinal: 0, executionId: moduleId }] : []),
+        { ordinal: relaunched ? 1 : 0, executionId: markerKind === "foreign child" ? foreignId : childId }
+      ]
       const hasMarker = [
         "malformed launch",
         "foreign child",
@@ -4123,23 +4138,23 @@ describe("retained TODO checkpoint admission", () => {
           entries: () =>
             Effect.succeed({
               entries: hasMarker ?
-                [
+                launches.map(({ executionId, ordinal }) =>
                   new JournalEvent.Entry({
                     runId: JournalEvent.RunId.make(runId),
-                    seq: JournalEvent.Seq.make(1),
-                    eventId: "checkpoint-module",
+                    seq: JournalEvent.Seq.make(ordinal + 1),
+                    eventId: `checkpoint-module-${ordinal}`,
                     sourceId: JournalEvent.SourceId.make("/test/checkpoint"),
-                    sourceSeq: JournalEvent.SourceSeq.make(0),
+                    sourceSeq: JournalEvent.SourceSeq.make(ordinal),
                     emittedAtMs: 1,
                     eventType: "control.module.launched",
                     meta: {},
                     payload: markerKind === "malformed launch" ? null : {
-                      ordinal: 0,
+                      ordinal,
                       executionDigest: plan.card.executionDigest,
-                      executionId: markerKind === "foreign child" ? "foreign" : moduleId
+                      executionId
                     }
                   })
-                ] :
+                ) :
                 [],
               hasMore: false
             })
@@ -4160,7 +4175,7 @@ describe("retained TODO checkpoint admission", () => {
                   })
                 ) :
                 Effect.succeed({
-                  runId: moduleId,
+                  runId: childId,
                   status: markerKind === "completed child" || markerKind === "foreign child" ? "completed" : "running",
                   owner: null,
                   heartbeatAtMs: null,
@@ -4221,6 +4236,7 @@ describe("retained TODO checkpoint admission", () => {
           : undefined
       )
       if (markerKind === "foreign child" || markerKind === "malformed launch") expect(childReads).toEqual([])
+      if (relaunched && markerKind === "completed child") expect(childReads).toEqual([childId])
       // An unreadable child row is no answer: the run stays parked, not failed.
       if (name === "unreadable child") expect(childReads).toEqual([moduleId])
       if (name === "unreadable child") expect(record.statuses).toEqual([])

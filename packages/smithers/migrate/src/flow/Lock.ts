@@ -12,6 +12,7 @@
  * @since 1.0.0-rc.0
  */
 
+import * as AtomicFileSystem from "@smthrs/platform-node/AtomicFileSystem"
 import * as Clock from "effect/Clock"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -133,9 +134,15 @@ export const acquire = (options: {
     const root = yield* fs.realPath(options.root).pipe(Effect.mapError(io(`could not resolve ${options.root}`)))
     const target = file(path, root)
     const directory = path.dirname(target)
-    yield* fs.makeDirectory(directory, { recursive: true }).pipe(
-      Effect.mapError(io(`could not create ${directory}`))
-    )
+    // Checkpoint shares this directory. On Windows, tightening a directory
+    // after SQLite creates the guard can remove the guard's inherited access.
+    // Create it private from the outset. Never change the permissions of an
+    // existing lock tree before checking its location and taking authority.
+    const creating = io(`could not create ${directory}`)
+    if (!(yield* fs.exists(directory).pipe(Effect.mapError(creating)))) {
+      const owner = yield* AtomicFileSystem.ownerPrivate
+      yield* owner.directory(root, directory).pipe(Effect.mapError(creating))
+    }
     // A symlinked root is supported, but lock state must stay at its fixed
     // location inside that root, where layout and rollback exclude it.
     const realDirectory = yield* fs.realPath(directory).pipe(Effect.mapError(io(`could not resolve ${directory}`)))

@@ -33,6 +33,7 @@ import { declarationOf, errorLine } from "../contract/Command.vibe"
 import {
   type Failure,
   type GeneratedFile,
+  type GenerateOptions,
   type ReplayParts,
   type ReplayRequest,
   type ScoreRows,
@@ -241,6 +242,45 @@ export const compiledCaches = (cache: string, jailed: boolean): Readonly<Record<
  */
 export const plannerDirectory = (place: Pick<Confined, "mac">, machines: string, plannerMachines: string): string =>
   place.mac === undefined ? machines : plannerMachines
+
+/**
+ * Options shared by the checked-in declaration and the one that runs locally.
+ * Leave the generator's download policy intact unless the caller opts out.
+ *
+ * @category internals
+ * @since 1.0.0
+ */
+export const replayFileOptions = (
+  request: Pick<ReplayRequest, "cache" | "allowDocker">,
+  person: Readonly<Record<string, string | undefined>>,
+  left: ReadonlyArray<NotReplayed>
+): GenerateOptions => ({
+  cache: request.cache,
+  left,
+  ...(person["SMITHERS_CI_DOWNLOAD_CACHE"] === "0" ? { downloadCache: false } : {}),
+  ...(request.allowDocker === true ? { allowDocker: true } : {})
+})
+
+/**
+ * Parts of one test step can share the original runner's core budget when
+ * they have independent workspaces. The request and target map still win.
+ *
+ * @category internals
+ * @since 1.0.0
+ */
+export const replayJobs = (
+  split: Inventory,
+  requested: number | undefined,
+  maxJobs: number | undefined,
+  cores: number
+): number => {
+  const only = split.jobs.length === 1 ? split.jobs[0] : undefined
+  const parallel = only !== undefined && only.matrix.length <= 1 && only.steps.length > 1 &&
+    only.steps.every((step) => step.isolated === true && step.atOnce === true && step.from === only.steps[0]?.from)
+    ? Math.min(only.steps.length, cores)
+    : undefined
+  return jobsFor(requested ?? parallel, maxJobs, cores)
+}
 
 /**
  * A coordinator may exit while stopped targets are being collected. Once
@@ -946,12 +986,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       const inheritEnv = [...Object.keys(pushRefusal), "GIT_CONFIG_VALUE_0", ...Object.keys(places.normal.daemon)]
       // The notes name what `apply` leaves out: what this machine failed is no part of them.
       const left = notReplayed(keepingPrograms(allowed, keptOnRunner))
-      const publishOptions = {
-        cache: request.cache,
-        left,
-        ...(person["SMITHERS_CI_DOWNLOAD_CACHE"] === "0" ? { downloadCache: false } : {}),
-        ...(allowDocker ? { allowDocker } : {})
-      }
+      const publishOptions = replayFileOptions(request, person, left)
       const generated = try parts.files(split, { ...publishOptions, inheritEnv })
       // Only the operational declaration passes the replay's guards to its steps.
       const published = request.applied === true ? try parts.files(split, publishOptions) : generated
@@ -972,14 +1007,6 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       }
       const labels = [...new Set(targetsOf(replayed.units))]
       if (labels.length === 0) throw failure("unsupported", nothingToReplay(replayed.left))
-      // The original test process already schedules files across cores. A
-      // single split job can use that same budget for its independent parts.
-      const cores = options.cores ?? coreCount()
-      const only = split.jobs.length === 1 ? split.jobs[0] : undefined
-      const parallel = only !== undefined && only.matrix.length <= 1 && only.steps.length > 1 &&
-        only.steps.every((step) => step.isolated === true && step.atOnce === true && step.from === only.steps[0]?.from)
-        ? Math.min(only.steps.length, cores)
-        : undefined
       // Smithers build is pointed at this one file, beside the copy. A repository with a workspace file of its own
       // is replayed by its own targets and never comes here.
       const declaration = declarationOf(generated)
@@ -995,7 +1022,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
         labels,
         splits: splitOf(replayed.units),
         left: [...notReplayed(inventory), ...omitted, ...variantsFailedHere(inventory, failedHere), ...replayed.left],
-        jobs: jobsFor(request.jobs ?? parallel, targetMap.maxJobs, cores),
+        jobs: replayJobs(split, request.jobs, targetMap.maxJobs, options.cores ?? coreCount()),
         asked: chosen.asked
       }
     }

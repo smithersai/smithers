@@ -15,6 +15,7 @@ import * as Path from "effect/Path"
 import * as PlatformError from "effect/PlatformError"
 import { ExitCode, makeHandle, ProcessId } from "effect/process/ChildProcessSpawner"
 import * as Exec from "../src/internal/Exec.ts"
+import { nodeScript } from "./NodeCommand.ts"
 
 const host = Layer.provide(
   NodeChildProcessSpawner.layer,
@@ -49,6 +50,34 @@ describe.skipIf(process.platform === "win32")("Exec with a process left in the b
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toHaveLength(300_001)
       expect(result.stderr).toBe("done\n")
+    }).pipe(Effect.provide(host)))
+})
+
+/**
+ * Starts a process that holds both pipes for twenty seconds, prints its id and
+ * exits. Detached, because Windows ends a Node child with the parent otherwise.
+ */
+const leavesHolder = nodeScript([
+  "const { spawn } = require('node:child_process')",
+  "const sleeps = ['-e', 'setTimeout(() => {}, 20000)']",
+  "const holder = spawn(process.execPath, sleeps, { detached: true, stdio: ['ignore', 'inherit', 'inherit'] })",
+  "holder.unref()",
+  "process.stdout.write(String(holder.pid))"
+].join("; "))
+
+describe("Exec with a process a program left behind", () => {
+  it.live("returns the exit code and the output while that process still holds the pipes", () =>
+    Effect.gen(function*() {
+      // Half the holder's life: an answer that waited for end of stream would be a timeout.
+      const result = yield* Exec.exec(leavesHolder, { timeoutMs: 10_000 })
+      expect(result).toMatchObject({ exitCode: 0, stderr: "" })
+      const holder = Number(result.stdout)
+      expect(holder).toBeGreaterThan(0)
+      try {
+        expect(process.kill(holder, 0)).toBe(true)
+      } finally {
+        process.kill(holder)
+      }
     }).pipe(Effect.provide(host)))
 })
 

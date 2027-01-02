@@ -27,6 +27,7 @@ import { basename, delimiter, dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import * as TreeFingerprint from "../src/TreeFingerprint.ts"
 import * as WorkspaceLists from "../src/TreeFingerprint.ts"
+import { shellArguments } from "./NodeCommand.ts"
 
 /** Runs the measurement script in `cwd` with the host's `sh`, the way a container would. */
 const measure = (
@@ -146,15 +147,6 @@ const windows = process.platform === "win32"
 const systemShell = windows
   ? execFileSync("sh", ["-c", "cygpath -aw /usr/bin/sh.exe"], { encoding: "utf8" }).trimEnd()
   : "/bin/sh"
-
-/**
- * `args` as Node must be given them for a shell to receive them unchanged.
- * An MSYS program splits its own command line, where a bare `'` or `*` is
- * syntax, and Node leaves both bare. Inside double quotes only `"` and `\`
- * need escaping.
- */
-const shellArguments = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
-  windows ? args.map((arg) => `"${arg.replace(/["\\]/g, "\\$&")}"`) : args
 
 /** What keeps Node from quoting {@link shellArguments} a second time. */
 const shellOptions = windows ? { argv0: "sh", windowsVerbatimArguments: true } : {}

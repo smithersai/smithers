@@ -8,7 +8,7 @@ import * as CapabilitySet from "@smthrs/capability/CapabilitySet"
 import { DatabaseError, DurableWriter } from "@smthrs/database/DurableWriter"
 import { FlowEngine } from "@smthrs/engine"
 import { Flow, FlowRuntime, Interpreter, JournalDecode, RetryPolicy, RunMetrics } from "@smthrs/flow"
-import { Journal, Redaction } from "@smthrs/journal"
+import { Journal, type JournalEvent, Redaction } from "@smthrs/journal"
 import { Ownership, RunStore } from "@smthrs/run-store"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
@@ -2248,6 +2248,31 @@ interface RunCreation {
 type IdentityConflict = Pick<FlowEngine.ExecutionIdentityConflict, "field" | "expected" | "actual">
 
 /**
+ * Pruning moves the tip's foreign key to round zero while the original
+ * caller may still be joining the handoff. Only the creation decision,
+ * committed with this row, can attest to the now missing predecessor.
+ */
+const parentAtAdmission = (driver: Driver, options: RunCreation, existing: RunStore.RunRow) =>
+  Effect.gen(function*() {
+    if (options.roundOrdinal < 2 || existing.parentRunId !== options.lineageId) return existing.parentRunId
+    const page = yield* driver.journal.entries({
+      runId: options.executionId as JournalEvent.RunId,
+      eventTypes: [EventTypes.runDecision],
+      limit: 1
+    }).pipe(Effect.orDie)
+    const created = page.entries[0]?.payload
+    const recorded = Schema.is(Schema.Struct({
+      decision: Schema.Literal("created"),
+      lineageId: Schema.Literal(options.lineageId),
+      roundOrdinal: Schema.Literal(options.roundOrdinal),
+      parentExecutionId: Schema.String
+    }))
+    if (!recorded(created)) return null
+    const predecessor = created.parentExecutionId
+    return (yield* findRun(driver, predecessor)) === undefined ? predecessor : null
+  })
+
+/**
  * Creates one run row, tolerating only an existing row with identical
  * execution identity and encoded invocation data.
  */
@@ -2279,7 +2304,14 @@ const ensureCreatedRun = (driver: Driver, options: RunCreation): Effect.Effect<v
       return yield* Effect.die(error)
     }
     const existing = yield* driver.store.get(options.executionId).pipe(Effect.orDie)
-    const conflict = identityConflict(options, existing, yield* decodeState(existing.stateJson))
+    let conflict = identityConflict(options, existing, yield* decodeState(existing.stateJson))
+    // Only the dispatch immediately following a handoff supplies its predecessor.
+    if (conflict === undefined && options.parentRunId !== undefined) {
+      const parent = yield* parentAtAdmission(driver, options, existing)
+      if (parent !== options.parentRunId) {
+        conflict = { field: "parent", expected: parent ?? "no parent", actual: options.parentRunId }
+      }
+    }
     if (conflict === undefined) return
     return yield* Effect.die(
       new FlowEngine.ExecutionIdentityConflict({
@@ -2360,11 +2392,6 @@ const identityConflict = (
   }
   if (existing.roundOrdinal !== options.roundOrdinal) {
     return { field: "round", expected: String(existing.roundOrdinal), actual: String(options.roundOrdinal) }
-  }
-  // An omitted parent is deliberately compatible with any persisted parent
-  // when joining an already-created root.
-  if (options.parentRunId !== undefined && existing.parentRunId !== options.parentRunId) {
-    return { field: "parent", expected: existing.parentRunId ?? "no parent", actual: options.parentRunId }
   }
   return undefined
 }

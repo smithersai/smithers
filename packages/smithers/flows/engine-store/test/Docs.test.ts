@@ -1,6 +1,6 @@
+import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import * as ts from "typescript"
 import { describe, expect, it } from "vitest"
 
 const readDoc = (path: string): string => readFileSync(new URL(`../docs/${path}`, import.meta.url), "utf8")
@@ -121,42 +121,21 @@ describe("documentation contracts", () => {
     expect(admission).toContain("../guides/share-a-cache-across-machines.md#trust-every-writer-of-the-shared-tier")
   })
 
-  it("assembled quickstart typechecks against public Jj", () => {
+  it("assembled quickstart typechecks and rejects a nonexistent action method", () => {
     const blocks = [...readDoc("quickstart.md").matchAll(/^```ts\n([\s\S]*?)^```/gm)]
     expect(blocks.length).toBeGreaterThan(1)
-    // TypeScript passes forward slashes to the host even for a Windows drive path.
-    const filename = fileURLToPath(new URL("../docs/quickstart.mts", import.meta.url)).replaceAll("\\", "/")
-    const source = blocks.map((block) => block[1]).join("\n")
-    const options: ts.CompilerOptions = {
-      target: ts.ScriptTarget.ES2024,
-      module: ts.ModuleKind.NodeNext,
-      moduleResolution: ts.ModuleResolutionKind.NodeNext,
-      strict: true,
-      skipLibCheck: true,
-      allowImportingTsExtensions: true,
-      noEmit: true,
-      types: ["node"]
-    }
-    const host = ts.createCompilerHost(options)
-    const readFile = host.readFile.bind(host)
-    const fileExists = host.fileExists.bind(host)
-    host.readFile = (path) => path === filename ? source : readFile(path)
-    host.fileExists = (path) => path === filename || fileExists(path)
-    const program = ts.createProgram([filename], options, host)
-    // The quickstart's own diagnostics: checking every dependency's source as well
-    // repeats their typecheck targets and took over a minute on a CI runner.
-    const quickstart = program.getSourceFile(filename)
-    expect(quickstart?.text).toBe(source)
-    const diagnostics = ts.getPreEmitDiagnostics(program, quickstart)
-    expect(
-      diagnostics.map((diagnostic) =>
-        ts.formatDiagnosticsWithColorAndContext([diagnostic], {
-          getCanonicalFileName: (path) => path,
-          getCurrentDirectory: () => host.getCurrentDirectory(),
-          getNewLine: () => "\n"
-        })
-      )
-    ).toEqual([])
+    // Vitest's instrumented worker also traced the compiler parsing over
+    // 1,200 files. Keep the same compiler, options and deadline. A second
+    // root proves that an invalid call against the example is rejected.
+    const compiler = fileURLToPath(new URL("./fixtures/QuickstartCompiler.ts", import.meta.url))
+    const output = execFileSync(process.execPath, [compiler], {
+      input: blocks.map((block) => block[1]).join("\n"),
+      encoding: "utf8"
+    })
+    expect(JSON.parse(output)).toEqual({
+      diagnostics: [],
+      errors: [{ code: 2339, token: "nonexistentMethod" }]
+    })
   })
 })
 
