@@ -6,9 +6,10 @@
  * @since 1.0.0-rc.16
  */
 
+// Up to three spaces may indent an opener or a closer, as for the quotes below.
 // An opener that ends the reply without a newline is still an open block.
 const tripleFence =
-  /^```(?<info>[^\n`]*)(?:\r?\n|(?![\s\S]))(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/m
+  /^ {0,3}```(?<info>[^\n`]*)(?:\r?\n|(?![\s\S]))(?<body>[\s\S]*?)(?:\n?(?<close>^ {0,3}```[ \t]*(?=\r?$))|(?![\s\S]))/m
 
 // A longer backtick fence or a tilde fence quotes Markdown. Each is matched
 // whole, through a closer of its own kind at least as long as its opener or the

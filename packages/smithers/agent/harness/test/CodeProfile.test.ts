@@ -258,6 +258,13 @@ describe("code profile", () => {
         fence("ts", "missing.total()"),
         fence("js cell", "ctx.done(word)")
       ]
+    },
+    {
+      name: "flush left before an indented cell",
+      blocks: [
+        fence("js", "await ctx.call(\"fs/list\", {}); ctx.done(\"quoted\")"),
+        " ```cell\nctx.done(\"ran\")\n ```"
+      ]
     }
   ])("does not run code quoted $name", async ({ blocks }) => {
     const { failure, model, engine, events } = await code({
@@ -317,6 +324,22 @@ describe("code profile", () => {
     expect(JSON.stringify(model.recorder.requests[1]!.messages.at(-1))).toContain("unterminated cell fence")
     expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
   })
+
+  it.each(["", "\nctx.done(\"partial\")"])(
+    "runs nothing when an indented cell opener is followed only by %j",
+    async (rest) => {
+      const quoted = fence("js", "await ctx.call(\"fs/list\", {}); ctx.done(\"quoted\")")
+      const { failure, model, engine, events } = await code({
+        flows: [descriptor("fs/list", { capabilities: ["fs:read:**"] })],
+        script: [prose(quoted + "\n\n ```cell" + rest), emits("ctx.done(\"fixed\")")]
+      })
+      expect(failure).toBeUndefined()
+      expect(engine.recorder.calls).toHaveLength(0)
+      expect(model.recorder.requests).toHaveLength(2)
+      expect(JSON.stringify(model.recorder.requests[1]!.messages.at(-1))).toContain("unterminated cell fence")
+      expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "fixed" }])
+    }
+  )
 
   it("shows a silent frame, a rejected cell and a raised error in turn", async () => {
     const { failure, model, events } = await code({

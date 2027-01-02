@@ -307,6 +307,77 @@ describe("a cell quoted inside a longer Markdown fence", () => {
   })
 })
 
+describe("a cell fence indented by up to three spaces", () => {
+  const body = "  const indented = 1\n\n    ctx.done(\"real\")"
+  const tooDeep = ["    ", "\t", " \t", "\u00a0"]
+
+  for (const eol of ["\n", "\r\n"]) {
+    for (const [open, close] of [["", " "], [" ", ""], [" ", " "], ["  ", "   "], ["   ", "  "]] as const) {
+      const opener = open + "```cell" + eol
+      const closer = close + "```"
+
+      it(`reads the cell between ${JSON.stringify(opener)} and ${JSON.stringify(closer)} verbatim`, () => {
+        const before = "before" + eol
+        const cell = opener + body.replaceAll("\n", eol) + eol + closer
+        const after = eol + "after"
+        const reply = before + cell + after
+        const flush = fenced("cell", body).replaceAll("\n", eol)
+
+        expect(cellBlocks(reply)).toEqual([{
+          language: "javascript",
+          explicit: true,
+          body: body.replaceAll("\n", eol) + eol.slice(0, -1),
+          start: before.length,
+          end: before.length + cell.length,
+          closed: true
+        }])
+        expect(Result.getOrThrow(Cell.extract(reply))).toEqual(Result.getOrThrow(Cell.extract(flush)))
+        expect(DoneText.project(reply)).toEqual(Option.some("real"))
+        expect(preferExplicitCells(reply)).toBe(cell)
+        expect(stripCells(reply)).toBe(before + after)
+      })
+    }
+  }
+
+  it("opens no block behind four spaces, a tab or another kind of space", () => {
+    for (const indent of tooDeep) {
+      const reply = ["```cell", "ctx.done(\"quoted\")", "```"].map((line) => indent + line).join("\n")
+      expect(cellBlocks(reply), JSON.stringify(reply)).toEqual([])
+      expect((Cell.extract(reply) as Result.Failure<never, Cell.Rejected>).failure.code).toBe("no_cell")
+    }
+  })
+
+  it("closes no block behind four spaces, a tab or another kind of space", () => {
+    for (const indent of tooDeep) {
+      const inner = "return 1\n" + indent + "```"
+      const open = " ```cell\n" + inner
+      expect(cellBlocks(open), JSON.stringify(open)).toMatchObject([{ body: inner, closed: false }])
+      expect(cellBlocks(open + "\n ```"), JSON.stringify(open)).toMatchObject([{ body: inner, closed: true }])
+    }
+  })
+
+  it("reports truncation when the reply ends inside an indented cell", () => {
+    for (const indent of [" ", "  ", "   "]) {
+      for (const rest of ["", "\n", "\nctx.done(\"cut"]) {
+        const reply = fenced("js", "ctx.done(\"quoted\")") + "\n" + indent + "```cell" + rest
+        const extracted = Cell.extract(preferExplicitCells(reply))
+        expect(extracted._tag, JSON.stringify(reply)).toBe("Failure")
+        expect((extracted as Result.Failure<never, Cell.Rejected>).failure.code).toBe("output_truncated")
+      }
+    }
+  })
+
+  it("stays quoted inside a longer backtick fence or a tilde fence", () => {
+    const indented = " ```cell\nctx.done(\"quoted\")\n ```"
+    for (const marker of ["````", "~~~"]) {
+      const quote = [marker + "md", indented, marker].join("\n")
+      expect(cellBlocks(quote), quote).toEqual([])
+      expect(cellBlocks(quote + "\n" + indented).map((block) => block.start), quote).toEqual([quote.length + 1])
+    }
+    expect(cellBlocks(" ````cell\nreturn 1\n ````")).toEqual([])
+  })
+})
+
 describe("Cell.extract on the frames one benchmark wave rejected", () => {
   // Verbatim final cells from SWE-bench wave 5, each recorded in its run's
   // journal beside the `imports_forbidden` rejection it drew. Every one of them
