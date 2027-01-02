@@ -134,6 +134,14 @@ Or paste this into any coding agent:
 Read https://ci.smithers.sh/prompt.md and follow it to onboard me onto Smithers CI in this repository.
 ```
 
+### Diagnose a native Bun replay refusal
+
+In a source checkout, a Linux replay can run a generated Bun install and check directly on one job
+machine. If replay reports `the generated Bun steps do not match the job`, compare the workflow with
+the target map from the same revision. The job must have no matrix or prerequisites. Its install and
+check must each own one distinct target, in order, and both commands must match after trimming outer
+whitespace. Replay rejects a mismatch before the native runner starts either command.
+
 ### Keep a build directory after a local check
 
 In a source checkout, find the exact job machine name in `.smithers/WORKSPACE.smithers`. For example, to keep

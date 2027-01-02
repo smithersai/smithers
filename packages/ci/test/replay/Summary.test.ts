@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import { errorLine } from "../../src/contract/Command.vibe"
@@ -5,7 +6,7 @@ import { type Ci, ci, type Inventory, type Job, longRunning } from "../../src/co
 import { RunRecord, type TargetResult, verdictOf } from "../../src/contract/RunRecord.vibe"
 import type { TargetMap } from "../../src/contract/TargetMap.vibe"
 import { asking } from "../../src/replay/Asked.vibe"
-import { replayFileOptions, replayJobs } from "../../src/replay/Replay.vibe"
+import { nativeBunUnit, replayFileOptions, replayJobs } from "../../src/replay/Replay.vibe"
 import {
   addRerun,
   appliedMismatches,
@@ -51,6 +52,7 @@ import {
   stepsThrough,
   targetsOf,
   totalsOf,
+  type Unit,
   validatedRunPlan,
   withCheckout,
   withoutCredentials,
@@ -112,6 +114,50 @@ const mapAll = (inventory: Ci): TargetMap =>
     )
   )
 const unitsOf = (inventory: Ci, targets: TargetMap = mapAll(inventory)) => replayable(inventory, targets, "linux").units
+
+describe("native Bun replay", () => {
+  const bun = { install: "bun i", check: "bun run lint", downloadKey: "0".repeat(64) }
+  const source = inventory([job("lint", {
+    steps: [step("install", "  bun i "), step("check", "bun run lint\n")]
+  })])
+  const unit = { ...unitsOf(source)[0]!, machine: "lint" }
+  const [install, check] = [unit.steps[0]!, unit.steps[1]!]
+  const labels = ["//:install", "//:check"]
+
+  it("returns the original machine and both runner commands when the declaration matches", () => {
+    expect(Effect.runSync(nativeBunUnit([unit], labels, bun))).toBe(unit)
+  })
+
+  const cases: ReadonlyArray<readonly [string, ReadonlyArray<Unit>, ReadonlyArray<string>]> = [
+    ["no job", [], labels],
+    ["two jobs", [unit, unit], labels],
+    ["matrix job", [{ ...unit, variant: { os: "linux" } }], labels],
+    ["prerequisite", [{ ...unit, needs: ["prepare"] }], labels],
+    ["missing machine", [{ ...unit, machine: undefined }], labels],
+    ["no steps", [{ ...unit, steps: [] }], labels],
+    ["install alone", [{ ...unit, steps: [install] }], labels],
+    ["extra command", [{ ...unit, steps: [install, check, check] }], labels],
+    ["missing label", [unit], labels.slice(0, 1)],
+    ["extra label", [unit], [...labels, "//:other"]],
+    ["split install", [{ ...unit, steps: [{ ...install, targets: labels }, check] }], labels],
+    ["unmapped check", [{ ...unit, steps: [install, { ...check, targets: [] }] }], labels],
+    ["shared label", [{ ...unit, steps: [install, { ...check, targets: install.targets }] }], [
+      "//:install",
+      "//:install"
+    ]],
+    ["reversed targets", [unit], [...labels].reverse()],
+    ["wrong check target", [unit], ["//:install", "//:other"]],
+    ["different install", [{ ...unit, steps: [{ ...install, written: "bun install" }, check] }], labels],
+    ["different check", [{ ...unit, steps: [install, { ...check, written: "bun test" }] }], labels]
+  ]
+  it.each(cases)("refuses %s before launching the machine", (_, units, selected) => {
+    expect(Effect.runSync(Effect.flip(nativeBunUnit(units, selected, bun)))).toStrictEqual({
+      code: "invalid-document",
+      message: "the generated Bun steps do not match the job",
+      part: "replay"
+    })
+  })
+})
 
 describe("replayable", () => {
   it("makes a unit of every job the CI holds, and of no other", () => {

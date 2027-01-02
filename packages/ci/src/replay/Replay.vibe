@@ -283,6 +283,31 @@ export const replayJobs = (
 }
 
 /**
+ * The native runner may replace a generated job only when both commands
+ * and their target labels agree in order. Check before creating a machine.
+ *
+ * @category internals
+ * @since Unreleased
+ */
+export effect function nativeBunUnit(
+  units: ReadonlyArray<Unit>,
+  labels: ReadonlyArray<string>,
+  bun: NonNullable<TargetMap["bun"]>
+): Unit!Failure {
+  const unit = units[0]
+  const install = unit?.steps[0]
+  const check = unit?.steps[1]
+  if (
+    !unit || !install || !check || units.length !== 1 || unit.variant !== undefined || unit.needs.length ||
+    !unit.machine || unit.steps.length !== 2 ||
+    labels.length !== 2 || install.targets.length !== 1 || check.targets.length !== 1 ||
+    labels[0] === labels[1] || install.targets[0] !== labels[0] || check.targets[0] !== labels[1] ||
+    install.written.trim() !== bun.install || check.written.trim() !== bun.check
+  ) throw failure("invalid-document", "the generated Bun steps do not match the job")
+  return unit
+}
+
+/**
  * A coordinator may exit while stopped targets are being collected. Once
  * the watch has declared a stall, a cold retry would run those targets twice.
  *
@@ -1617,15 +1642,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       spent: Spent | undefined,
       later: Array<Scope.Closeable> | undefined
     ) {
-      const unit = own.units[0]
-      const install = unit?.steps[0]
-      const check = unit?.steps[1]
-      if (
-        !unit || !install || !check || own.units.length !== 1 || unit.variant !== undefined || unit.needs.length ||
-        !unit.machine || unit.steps.length !== 2 ||
-        own.labels.length !== 2 || install.targets.length !== 1 || check.targets.length !== 1 ||
-        install.written.trim() !== bun.install || check.written.trim() !== bun.check
-      ) throw failure("invalid-document", "the generated Bun steps do not match the job")
+      const unit = try nativeBunUnit(own.units, own.labels, bun)
       const directory = path.join(downloads, bun.downloadKey)
       try orFail(fs.makeDirectory(directory, { recursive: true }), "could not make the Bun download directory")
       const given = try givenAt(commit, places.normal, own)
