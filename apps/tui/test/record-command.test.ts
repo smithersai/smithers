@@ -506,6 +506,63 @@ it("counts a done worker saved without a launch when its file is missing or its 
   }
 })
 
+it("counts an active worker saved without a launch when its file is missing or its first write was cut short", () => {
+  const chat = Session.create(cwd)
+  const worker = Session.create(cwd, "worker")
+  const tab = { id: "fix", depth: 0, title: "Fix", prompt: "fix add", seat: "local", file: worker.file, startedAt: 1 }
+  const read = () => {
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({
+    type: "shell",
+    at: 2,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const evidence = read()
+  expect(evidence.turns).not.toHaveLength(0)
+  const withoutHistory = { ...evidence, workersWithoutHistory: 1 }
+
+  worker.append({ type: "user", at: 3, text: "fix add" })
+  const saved = readFileSync(worker.file, "utf8")
+  const header = saved.slice(0, saved.indexOf("\n") + 1)
+  for (const status of ["running", "waiting", "parked"] as const) {
+    chat.append({ type: "tab", tab: { ...tab, status } })
+    const conversation = readFileSync(chat.file)
+
+    rmSync(worker.file)
+    expect(read()).toEqual(withoutHistory)
+    expect(lstatSync(worker.file, { throwIfNoEntry: false })).toBeUndefined()
+
+    for (const torn of ["", "\n", saved.slice(0, 20), `${header}{`, saved.slice(0, -2)]) {
+      writeFileSync(worker.file, torn)
+      expect(read()).toEqual(withoutHistory)
+      expect(readFileSync(worker.file, "utf8")).toBe(torn)
+    }
+    // A lone header, a finished unreadable line and a foreign file are still damage.
+    for (const data of [header, "damaged\n", saved.replace(cwd, root)]) {
+      writeFileSync(worker.file, data)
+      expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+      expect(readFileSync(worker.file, "utf8")).toBe(data)
+    }
+    // A whole first request is history, so the worker is not counted.
+    writeFileSync(worker.file, saved)
+    expect(read()).not.toHaveProperty("workersWithoutHistory")
+    expect(readFileSync(worker.file, "utf8")).toBe(saved)
+    expect(readFileSync(chat.file)).toEqual(conversation)
+  }
+
+  // A failed read is not a missing file, whatever the status is.
+  const workers = join(Session.directory(cwd), "workers")
+  rmSync(workers, { recursive: true, force: true })
+  writeFileSync(workers, "")
+  expect(() => lstatSync(worker.file)).toThrow("ENOTDIR")
+  expect(inspect(cwd)).toEqual({ error: "Could not read worker 1 of the latest session." })
+})
+
 it("counts a finished worker whose file lost its own receipt, even after an earlier completed run", () => {
   const chat = Session.create(cwd)
   const worker = Session.create(cwd, "worker")

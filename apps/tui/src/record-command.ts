@@ -65,20 +65,16 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
       const least = Session.leastRecords(tab)
       // A file whose first write was cut short holds no more history than a missing one.
-      const records = Session.ifPresent(() => load(path, cwd))
-      const count = records?.length ?? 0
-      if (count === 0) {
-        // A failed or done worker is past its first event, even in an older save that holds no launch.
-        if (least > 0 || tab.status === "failed" || tab.status === "done") {
-          workersWithoutHistory++
-          continue
-        }
-        if (pending) continue
+      const records = Session.ifPresent(() => load(path, cwd)) ?? []
+      if (records.length === 0) {
+        // Any other worker has started, even in an older save that holds no launch.
+        if (least > 0 || !pending) workersWithoutHistory++
+        continue
       }
       const saved = restore(path, cwd, records).transcript.items
       // A shorter file holds at most the records before this run, none of the run's own work.
       // A finished run's file without its receipt was cut short, so its work is incomplete.
-      if (count < least || Session.receiptLost(tab, records ?? [])) {
+      if (records.length < least || Session.receiptLost(tab, records)) {
         workersWithoutHistory++
         continue
       }

@@ -255,8 +255,9 @@ that the workspace change summary skips.
 
 With `smthrs code`, an existing `SMITHERS_TUI_APPROVE=deny` remains in force.
 An explicit `--approve` takes precedence. In a saved record, a positive
-`workersWithoutHistory` counts failed workers with no readable history file.
-Inspect their failures before assuming the record covers every action.
+`workersWithoutHistory` counts started workers whose history file is missing or
+known to be incomplete. The record omits the actions of those workers. Inspect
+their work before assuming the record covers every action.
 
 With a workspace plugin, `--approve ask`
 (or `SMITHERS_TUI_APPROVE=ask`) makes each wait for **y**/**n** (**Alt+Y**/**Alt+N** in agent tabs); `deny` refuses
