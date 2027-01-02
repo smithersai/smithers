@@ -6,7 +6,10 @@
 
 - In Code Mode, a standalone `await ctx.call(name, input)` prints its result once. Assign or discard the value to keep it out of the next prompt.
 
-- Give Qwen3.5-9B a worked example and a page of recent exchanges in Code Mode when the host provides read, edit and shell flows.
+- Give Qwen3.5-9B a worked example and a page of recent exchanges in Code Mode
+  when the host provides the standard read, edit and shell flows. Custom
+  flows with the same names can accept different inputs and receive no
+  standard example.
 
 - Use `CellTurn.Input.frameScopedReads` for live reads whose inputs can change
   outside the measured tree. Replaying the same frame can reuse its answer.

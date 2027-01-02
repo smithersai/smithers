@@ -868,11 +868,6 @@ describe("coverage conformance", () => {
       // The event switch exhausts its discriminated union and assigns its
       // default to `never`; typed journal events cannot enter that fallback.
       "smithers/agent/src/AgentSession.ts": 1,
-      // `fenced`'s `info` and `body` groups are mandatory (outside any
-      // alternation or quantifier), so they participate in every match; the
-      // fallbacks only discharge the optional type on
-      // `RegExpMatchArray.groups`.
-      "smithers/agent/harness/src/internal/fence.ts": 2,
       // Admitted Values have a defined JSON representation (5c90b4d4).
       "smithers/ui/views/src/Bridge.ts": 1,
       // Two load-time timeout guards inside the QuickJS presentation realm whose

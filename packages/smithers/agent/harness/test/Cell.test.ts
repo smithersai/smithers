@@ -120,6 +120,22 @@ describe("Cell.extract", () => {
     expect(extracted.source.digest).toBe(Cell.source("").digest)
   })
 
+  it("keeps empty tagged cells after quoted and untagged examples, even at end of input", () => {
+    const examples = ["~~~", fenced("cell", "quoted"), "~~~", fenced("", "untagged"), ""].join("\n")
+    for (const closing of ["", "\n```"]) {
+      const text = examples + "```cell" + closing
+      expect(cellBlocks(text)).toEqual([{
+        body: "",
+        language: "javascript",
+        explicit: true,
+        closed: closing.length > 0,
+        start: examples.length,
+        end: text.length
+      }])
+      expect(stripCells(text)).toBe(examples)
+    }
+  })
+
   it("preserves inline backticks in strings and comments through the actual closing fence", () => {
     for (
       const body of [

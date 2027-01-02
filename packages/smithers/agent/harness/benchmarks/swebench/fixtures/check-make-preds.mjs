@@ -31,7 +31,7 @@ const evaluate = join(rig, "evaluate.sh")
 const scratch = mkdtempSync(join(tmpdir(), "swb-make-preds [1]+-"))
 const runIds = []
 
-// Git Bash converts absolute arguments for native Node. The diagnostics
+// evaluate.sh converts the two paths for native Node. The diagnostics
 // name native files, while run-paths.sh emits Bash paths quoted with %q.
 const missingFiles = (stderr) => {
   const prefix = "make-preds: no patch file at "
@@ -114,6 +114,17 @@ try {
   assert.equal(flows.status, 0, flows.stdout + flows.stderr)
   assert.equal(flows.preds[id].model_patch, PATCH, "flows patches are read under SWB_ARTIFACT_ROOT")
   assert.equal(flows.preds[id].model_name_or_path, "flows-cell-harness")
+
+  // Git Bash can leave /tmp untranslated for native Node. Force that
+  // boundary and use a model label that looks like a path, but is data.
+  const label = "/models/example [1]+"
+  const explicit = evaluateRun([id], {
+    MSYS2_ARG_CONV_EXCL: "*",
+    SWB_ARTIFACT_ROOT: shellArtifacts,
+    SWB_MODEL_NAME: label
+  })
+  assert.equal(explicit.status, 0, explicit.stdout + explicit.stderr)
+  assert.deepEqual(explicit.preds, { [id]: { instance_id: id, model_name_or_path: label, model_patch: PATCH } })
 
   const codex = evaluateRun([id], { SWB_ARTIFACT_ROOT: shellArtifacts, HARNESS: "codex" })
   assert.equal(codex.status, 0, codex.stdout + codex.stderr)

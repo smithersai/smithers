@@ -972,6 +972,9 @@ prediction, graded `empty patch` — the agent changed nothing. Every writer
 (`run-instance.sh`, `run-instance-codex.sh`, the full-benchmark archives,
 `select-candidate.mjs`) writes the file, empty or not, once a run finishes.
 `SWB_PREDS_ONLY=1` writes the predictions file and stops before grading.
+On Windows, use Git Bash paths for the artifact root and patch directory.
+The evaluator converts those paths for native Node and preserves the model
+label exactly, even if it starts with a slash.
 `fixtures/check-make-preds.mjs`, in `verify.sh`, pins all of it.
 
 `SWB_EVAL_WORKERS` sets the evaluator's concurrency (default 1; raising it loses

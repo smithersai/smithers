@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- Leave open runs with newer prompt versions for a compatible host. Calling
+  `run` or `start` with their ID refuses the request. Calling `flow.resume`
+  leaves the run open, and `flow.interrupt` still cancels it.
+
 - The workspace edit flow rejects a `newString` identical to the supplied
   `oldString` or `expect` before writing or reporting a replacement.
 

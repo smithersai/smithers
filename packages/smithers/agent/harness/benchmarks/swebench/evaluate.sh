@@ -135,7 +135,17 @@ fi
 # A requested instance with no patch file refuses the whole grading: it is a run
 # that never finished or a directory that is not where the run wrote, and
 # grading it as an empty prediction would report a rig fault as a zero.
-if ! node "$S/lib/make-preds.mjs" "$PATCHES" "$MODEL" "$SUFFIX" "$@" > "$S/preds-$RUN_ID.json"; then
+write_predictions() {
+  local script="$S/lib/make-preds.mjs" patches="$PATCHES"
+  # Git Bash can see a mount such as /tmp that native Node cannot. Convert
+  # only the two paths. A model name or instance ID must arrive verbatim.
+  if command -v cygpath >/dev/null; then
+    script="$(cygpath -m "$script")" || return 1
+    patches="$(cygpath -m "$patches")" || return 1
+  fi
+  MSYS2_ARG_CONV_EXCL='*' node "$script" "$patches" "$MODEL" "$SUFFIX" "$@"
+}
+if ! write_predictions "$@" > "$S/preds-$RUN_ID.json"; then
   rm -f "$S/preds-$RUN_ID.json"
   echo "evaluate.sh: refusing to grade; see the missing patch files above"
   exit 1

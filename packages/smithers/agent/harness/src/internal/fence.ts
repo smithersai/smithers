@@ -56,12 +56,13 @@ export interface Block {
 export const cellBlocks = (text: string): ReadonlyArray<Block> => {
   const blocks: Array<Block> = []
   for (const match of text.matchAll(fenced)) {
-    // A Markdown quote has no `info` group, so it is skipped like an untagged fence.
-    const tokens = tokensOf(match.groups?.info ?? "")
+    // A Markdown quote has no body capture. A tagged cell can have an empty one.
+    const body = match.groups?.body
+    const info = match.groups?.info
+    if (body === undefined || !info) continue
+    const tokens = tokensOf(info)
     const language = languageOf(tokens)
     if (language === undefined) continue
-    /* v8 ignore next -- only `tripleFence` produces a tagged `info`, and `body` is mandatory there, so a match that reached here carries both */
-    const body = match.groups?.body ?? ""
     blocks.push({
       language,
       explicit: tokens.has("cell"),
