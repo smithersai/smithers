@@ -423,6 +423,21 @@ const workedExample = [
   "```"
 ].join("\n")
 
+/**
+ * The `code` profile's worked example and history budget, limited to the tested
+ * model with workspace flows. Every other run gets neither.
+ * @since Unreleased
+ * @private
+ */
+export const codeWorkspace = (
+  modelId: string,
+  names: ReadonlyArray<string>
+): { readonly example: string; readonly historyTokens: number } | undefined => {
+  const tested = /^(?:openai[:/])?qwen3\.5-9b(?:[-._]|$)/i.test(modelId) &&
+    ["read", "edit", "bash"].every((name) => names.includes(name))
+  return tested ? { example: workedExample, historyTokens: 4096 } : undefined
+}
+
 // The resolved model selects only the worked example. The REPL, evidence
 // rules, available flows, permissions and their input schemas remain identical.
 // Keep the default lesson for custom catalogs and unfamiliar model ids.
@@ -543,13 +558,13 @@ export const make = (
   const facts = environmentText(environment, profile)
   if (profile === "code") {
     const names = Object.keys(flows).sort()
-    const recent = CodeMode.usesWorkspaceExample(modelId, names)
-    const contract = CodeMode.contract(recent)
+    const policy = codeWorkspace(modelId, names)
+    const contract = CodeMode.contract(policy?.historyTokens)
     const text = names.length === 0 ? contract : contract +
       " Use await ctx.call(name, input) with an object. Success returns fields directly. Only failures have ok === false. Schemas in ctx.flows. Flows: " +
       "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
       "\n</untrusted-data>" +
-      (recent ? "\n" + workedExample : flows.bash === undefined ? "" : "\nExample cell\n" + CodeMode.shellExample)
+      (policy ? "\n" + policy.example : flows.bash === undefined ? "" : "\nExample cell\n" + CodeMode.shellExample)
     return [
       { id: "cell-contract", text, digest: digest("cell-contract", text) },
       ...(facts === undefined

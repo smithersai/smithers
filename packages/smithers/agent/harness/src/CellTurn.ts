@@ -3958,9 +3958,10 @@ const resumed = (
         settling.contextWindow.modelId,
         settling.input
       )
-      const recent = settling.input.codeModeLanguage === undefined &&
-        CodeMode.usesWorkspaceExample(moved.modelId, settling.input.flows.map((flow) => flow.name))
-      const window = CodeMode.next(moved, cell, output, inserts, recent)
+      const historyTokens = settling.input.codeModeLanguage === undefined
+        ? cellPrompt.codeWorkspace(moved.modelId, settling.input.flows.map((flow) => flow.name))?.historyTokens
+        : undefined
+      const window = CodeMode.next(moved, cell, output, inserts, historyTokens)
       return {
         _tag: "Continue",
         state: advance(state, {

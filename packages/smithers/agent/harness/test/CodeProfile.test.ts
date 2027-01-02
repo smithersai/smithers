@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import * as Cell from "../src/Cell.ts"
 import * as CellTurn from "../src/CellTurn.ts"
 import * as ContextWindow from "../src/ContextWindow.ts"
+import * as cellPrompt from "../src/internal/cellPrompt.ts"
 import * as CodeMode from "../src/internal/codeMode.ts"
 import * as Steering from "../src/Steering.ts"
 import { descriptor, emits, of, type Options, pattern, prose, run } from "./fixtures/cellTurn.ts"
@@ -166,8 +167,8 @@ describe("code profile", () => {
 
   it("caps related exchanges and drops older ones across a large observation", () => {
     const advance = (w: ContextWindow.ContextWindow, output: string) =>
-      CodeMode.next(w, "console.log(value)", output, [], true)
-    let w = CodeMode.next(start, "first", "forgotten", [ModelRequest.Message.user("Keep this correction.")], true)
+      CodeMode.next(w, "console.log(value)", output, [], 4096)
+    let w = CodeMode.next(start, "first", "forgotten", [ModelRequest.Message.user("Keep this correction.")], 4096)
     for (let i = 1; i < 40; i++) w = advance(w, "receipt-" + i)
     const tail = () => w.segments.filter((s) => s.zone === "tail" && s.kind === "transcript")
     expect(tail()).toHaveLength(40)
@@ -181,11 +182,31 @@ describe("code profile", () => {
     expect(JSON.stringify(w.segments)).toContain("Keep this correction.")
   })
 
+  it("gives a history budget only to the tested model with every workspace flow", () => {
+    const model = "openai:Qwen3.5-9B-Q4_K_M.gguf"
+    const names = ["bash", "edit", "read"]
+    expect(cellPrompt.codeWorkspace(model, names)?.historyTokens).toBe(4096)
+    expect(cellPrompt.codeWorkspace(model, [])).toBeUndefined()
+    expect(cellPrompt.codeWorkspace(model, ["bash", "read"])).toBeUndefined()
+    expect(cellPrompt.codeWorkspace("qwen3.5-90b", names)).toBeUndefined()
+  })
+
+  it("keeps the previous exchange at the exact budget and drops it one token short", () => {
+    const first = CodeMode.next(start, "first()", "one", [])
+    const alone = CodeMode.next(first, "second()", "two", [])
+    expect(JSON.stringify(alone.segments)).not.toContain("first()")
+    const budget = first.tokens.tail.value + alone.tokens.tail.value
+    const exact = CodeMode.next(first, "second()", "two", [], budget)
+    expect(exact.segments).toEqual([...first.segments, ...alone.segments.slice(-1)])
+    const short = CodeMode.next(first, "second()", "two", [], budget - 1)
+    expect(short.segments).toEqual(alone.segments)
+  })
+
   it("starts a new page with the result that would overflow it", () => {
-    const read = CodeMode.next(start, "read()", "a".repeat(10_000), [], true)
-    const test = CodeMode.next(read, "test()", "ReferenceError" + "x".repeat(8000), [], true)
+    const read = CodeMode.next(start, "read()", "a".repeat(10_000), [], 4096)
+    const test = CodeMode.next(read, "test()", "ReferenceError" + "x".repeat(8000), [], 4096)
     expect(test.tokens.tail.value).toBeLessThanOrEqual(4096)
-    const next = CodeMode.next(test, "inspect()", "changed lines", [], true)
+    const next = CodeMode.next(test, "inspect()", "changed lines", [], 4096)
     expect(JSON.stringify(next.segments)).toContain("ReferenceError")
     expect(JSON.stringify(next.segments)).not.toContain("read()")
   })
