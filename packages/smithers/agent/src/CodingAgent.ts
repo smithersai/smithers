@@ -63,7 +63,8 @@ const declarationOf = (seat: string, system: ReadonlyArray<string> = [], revisio
  * A prompt, stored as `{ v2, declaration }`, so a run recorded under other values
  * is never started over. Earlier releases stored `{ v1 }` or a bare string. This
  * release leaves their open runs unsettled, and they refuse its runs. A later
- * change that recorded runs cannot resume under needs a new key.
+ * change that recorded runs cannot resume under needs the next `vN` key, which
+ * this release leaves unclaimed.
  */
 const promptOf = (declaration: ReturnType<typeof declarationOf>) =>
   Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
@@ -94,9 +95,26 @@ const legacyDeclaration = "legacy-prompt"
 const isLegacyPrompt = Schema.is(Schema.Struct({
   prompt: Schema.Union([
     Schema.String.check(Schema.isPattern(/\S/)),
-    Schema.Struct({ v1: Schema.String.check(Schema.isPattern(/\S/)) })
+    Schema.Struct({
+      v1: Schema.String.check(Schema.isPattern(/\S/)),
+      // A prompt that also names `v2` is judged as `v2`, so a malformed one is still refused.
+      v2: Schema.optionalKey(Schema.Never)
+    })
   ])
 }))
+
+/** The declaration reported for prompts of later releases. It is not a digest, so no agent declares it. */
+const futureDeclaration = "future-prompt"
+
+/** Whether an encoded payload holds a prompt object, whatever its keys. */
+const hasPromptObject = Schema.is(Schema.Struct({ prompt: Schema.Record(Schema.String, Schema.Unknown) }))
+
+/**
+ * Whether an encoded payload names a prompt version after `v2`. Only the key is
+ * read, because this release cannot know what a later one stores beside it.
+ */
+const isFuturePrompt = (payload: unknown): boolean =>
+  hasPromptObject(payload) && Object.keys(payload.prompt).some((key) => /^v(?:[3-9]|[1-9][0-9]+)$/.test(key))
 
 /**
  * A digest of an output schema's encoded and decoded forms, so two schemas that
@@ -145,6 +163,8 @@ const define = <const Name extends string, Output extends Schema.Top>(
     .annotate(PayloadDeclaration, {
       value: declaration,
       recorded: (payload: unknown) => {
+        // The newest version named decides, so a later release's prompt is never claimed, even if it also holds `v2`.
+        if (isFuturePrompt(payload)) return futureDeclaration
         if (isStoredPrompt(payload)) return payload.prompt.declaration
         // No agent matches an earlier format, so its open runs stay open. Anything else is a malformed prompt.
         return isLegacyPrompt(payload) ? legacyDeclaration : undefined
@@ -165,7 +185,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
      * refused too, and `.flow.resume` leaves the open run for a host with the
      * original values.
      *
-     * An open run stored in an older prompt format never continues here either.
+     * An open run stored in an older or newer prompt format never continues here either.
      * `run` and `start` refuse its id, `.flow.resume` leaves it open, and
      * `.flow.interrupt` cancels it. Runs recorded before the output schema was
      * tracked still settle as refused when only that schema changed.

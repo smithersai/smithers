@@ -167,6 +167,30 @@ const earlierV1 = Flow.make(reviewer.flow._tag, {
   error: AgentAction.AgentFailure
 })
 
+/** The declaration `reviewer` stores with each prompt. */
+const reviewerDeclaration = Digest.digest(JSON.stringify([configuration.seat, configuration.system]))
+
+/** A later declaration of `reviewer` that stores each prompt under a version this release does not know. */
+const laterV3 = Flow.make(reviewer.flow._tag, {
+  modelInvocable: false,
+  model: configuration.seat,
+  system: configuration.system,
+  payload: {
+    prompt: Schema.Struct({
+      v2: Schema.optionalKey(Schema.String),
+      v3: Schema.Struct({ text: Schema.String }),
+      declaration: Schema.String
+    })
+  },
+  prompt: ({ prompt }) => prompt.v3.text,
+  success: Schema.String,
+  error: AgentAction.AgentFailure
+})
+const laterV3Layer = Interpreter.layerWithImplementations(
+  laterV3,
+  AgentAction.implement(laterV3.action, { ...configuration, prompt: laterV3.prompt })
+)
+
 /** `reviewer` as declared before runs recorded an output contract. */
 const unguardedFlow = reviewer.flow.annotate(OutputContract, undefined) as typeof reviewer.flow
 const unguarded: typeof reviewer = {
@@ -642,6 +666,26 @@ describe("CodingAgent", () => {
       ),
       start: (prompt: string, executionId: string) =>
         earlierV1.execute({ prompt: { v1: prompt } }, { executionId, discard: true })
+    },
+    {
+      // The declaration matches this host, so only the unknown version can keep the run unclaimed.
+      format: "v3",
+      layer: laterV3Layer,
+      start: (prompt: string, executionId: string) =>
+        laterV3.execute(
+          { prompt: { v3: { text: prompt }, declaration: reviewerDeclaration } },
+          { executionId, discard: true }
+        )
+    },
+    {
+      // This host could read the `v2` half, but the newest version named decides.
+      format: "mixed v2 and v3",
+      layer: laterV3Layer,
+      start: (prompt: string, executionId: string) =>
+        laterV3.execute(
+          { prompt: { v2: prompt, v3: { text: prompt }, declaration: reviewerDeclaration } },
+          { executionId, discard: true }
+        )
     }
   ])("leaves an open run with a $format prompt unclaimed until it is cancelled", async ({ layer, start }) => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
@@ -684,7 +728,7 @@ describe("CodingAgent", () => {
           yield* reviewer.flow.interrupt(executionId).pipe(Effect.timeout("20 seconds"))
           expect(yield* cancelledRow(root, executionId)).toEqual({ status: "cancelled", ...unowned })
           expect(calls).toBe(0)
-          // The same host answers fresh work, so only the earlier format kept it from running.
+          // The same host answers fresh work, so only the stored format kept it from running.
           expect(yield* reviewer.run(task)).toBe("answer 1")
         }).pipe(Effect.provide(reviewer.layer.pipe(
           Layer.provideMerge(CodingAgent.layerHost()),
@@ -811,6 +855,58 @@ describe("CodingAgent", () => {
     expect(() => Schema.decodeUnknownSync(codecOf("1"))(unrevised)).toThrow()
     expect(() => Schema.decodeUnknownSync(codecOf())(first)).toThrow()
     expect(() => Schema.decodeUnknownSync(codecOf("2"))(first)).toThrow()
+  })
+
+  it("reports a reserved declaration for any later prompt version, whatever it stores", () => {
+    const declared = Context.get(reviewer.flow.annotations, PayloadDeclaration)
+    const declaration = reviewerDeclaration
+    const v2 = "Review once."
+    // The reserved value is not a digest, so it never equals the declaration of an agent.
+    expect(declared?.value).toBe(declaration)
+    for (
+      const prompt of [
+        // A matching declaration does not make a later format readable here.
+        { v3: v2, declaration },
+        { v3: v2 },
+        { v3: null },
+        { v3: { parts: [v2] }, declaration: 1 },
+        { v9: v2, declaration },
+        { v10: v2, declaration },
+        { v20: v2, declaration },
+        { v123456789012345678901234567890: v2, declaration },
+        // The newest version named decides, whether or not the older ones are well formed.
+        { v1: v2, v3: v2 },
+        { v2, v3: v2, declaration },
+        { v2: 1, v3: v2, declaration },
+        { v1: v2, v2, v3: v2, declaration }
+      ]
+    ) {
+      expect(declared?.recorded({ prompt }), JSON.stringify(prompt)).toBe("future-prompt")
+    }
+  })
+
+  it("does not mistake a malformed or current prompt for a later version", () => {
+    const declared = Context.get(reviewer.flow.annotations, PayloadDeclaration)
+    const declaration = reviewerDeclaration
+    const v2 = "Review once."
+    for (
+      const key of ["v", "v0", "v00", "v03", "v010", "V3", "v3a", "v3.0", "v-3", " v3", "v3 ", "v3\n", "\nv3", "3"]
+    ) {
+      const label = JSON.stringify(key)
+      // Without a canonical version the prompt is malformed, so a host refuses it.
+      expect(declared?.recorded({ prompt: { [key]: v2, declaration } }), label).toBeUndefined()
+      // Beside a valid current prompt the key is ignored, as any unknown key is.
+      expect(declared?.recorded({ prompt: { v2, declaration, [key]: v2 } }), label).toBe(declaration)
+    }
+    // Only a key of the prompt itself names a version.
+    expect(declared?.recorded({ prompt: "v3" })).toBe("legacy-prompt")
+    expect(declared?.recorded({ prompt: ["v3"] })).toBeUndefined()
+    expect(declared?.recorded({ prompt: null })).toBeUndefined()
+    expect(declared?.recorded({ v3: v2 })).toBeUndefined()
+    // `v2` decides over `v1`, so a malformed current prompt is not left open as a legacy one.
+    expect(declared?.recorded({ prompt: { v1: v2, v2, declaration } })).toBe(declaration)
+    expect(declared?.recorded({ prompt: { v1: v2, v2: 1, declaration } })).toBeUndefined()
+    expect(declared?.recorded({ prompt: { v1: v2, v2 } })).toBeUndefined()
   })
 
   it("reads another declaration only from a well formed stored prompt", () => {
