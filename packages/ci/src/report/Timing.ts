@@ -65,6 +65,26 @@ const minimumRelativeSavingsMs = (baseline: number) => baseline / 10
 const meaningful = (baseline: number, saved: number) =>
   saved >= minimumWallSavingsMs && saved >= minimumRelativeSavingsMs(baseline)
 
+// Compare integer totals before computing the mean so separately rounded
+// baseline and normal means cannot push exact savings below a threshold.
+const exactWallSavings = (pairs: ReplayReport["commits"]) => {
+  let baselineMs = 0
+  let normalMs = 0
+  for (const { baseline, normal } of pairs) {
+    if (!Number.isSafeInteger(baseline.wallMs) || !Number.isSafeInteger(normal.wallMs)) return undefined
+    baselineMs += baseline.wallMs
+    normalMs += normal.wallMs
+  }
+  if (!Number.isSafeInteger(baselineMs) || !Number.isSafeInteger(normalMs)) return undefined
+
+  const savedMs = baselineMs - normalMs
+  return {
+    wallSavedMs: savedMs / pairs.length,
+    meetsWallMinimum: savedMs >= minimumWallSavingsMs * pairs.length,
+    meetsRelativeMinimum: savedMs >= minimumRelativeSavingsMs(baselineMs)
+  }
+}
+
 // Compare each change only with its own baseline. A cache hit and a quicker
 // run can coincide without one causing the other.
 const reuseTiming = (pairs: ReplayReport["commits"]) => {
@@ -130,7 +150,8 @@ const advise = (report: ReplayReport, sample: Sample | null): Advice => {
   // to avoid overflow, including when some pairs have opposite signs.
   const average = (mode: "baseline" | "normal", key: "workMs" | "cpuMs") =>
     pairs.reduce((avg, pair, i) => avg + (pair[mode][key]! - avg) / (i + 1), 0)
-  const wallSavedMs = sample.baselineMeanMs - sample.normalMeanMs
+  const exactWall = exactWallSavings(pairs)
+  const wallSavedMs = exactWall?.wallSavedMs ?? (sample.baselineMeanMs - sample.normalMeanMs)
   const workSavedMs = average("baseline", "workMs") - average("normal", "workMs")
   const savings = {
     wallSavedMs,
@@ -141,8 +162,9 @@ const advise = (report: ReplayReport, sample: Sample | null): Advice => {
   }
   const wins =
     pairs.filter(({ baseline, normal }) => meaningful(baseline.wallMs, baseline.wallMs - normal.wallMs)).length
-  const meetsWallMinimum = wallSavedMs >= minimumWallSavingsMs
-  const meetsRelativeMinimum = wallSavedMs >= minimumRelativeSavingsMs(sample.baselineMeanMs)
+  const meetsWallMinimum = exactWall?.meetsWallMinimum ?? (wallSavedMs >= minimumWallSavingsMs)
+  const meetsRelativeMinimum = exactWall?.meetsRelativeMinimum ??
+    (wallSavedMs >= minimumRelativeSavingsMs(sample.baselineMeanMs))
   const lacksMajority = wins <= pairs.length / 2
   if (!meetsWallMinimum || !meetsRelativeMinimum || lacksMajority) {
     const missed = [meetsWallMinimum ? "" : "5s", meetsRelativeMinimum ? "" : "10%"].filter(Boolean).join(" and ")

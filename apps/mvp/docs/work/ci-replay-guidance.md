@@ -24,3 +24,10 @@ qualified. Sub-millisecond changes retain their direction.
 The regression in `packages/ci/test/report/Round2.test.ts` uses five
 commits. Four saved five seconds each and one saved 4,848 milliseconds.
 The average was 4,969.6 milliseconds. The recommendation stays unchanged.
+
+For whole milliseconds with safe integer totals, compare total savings
+with five seconds per commit and one tenth of the baseline total. Subtract
+before dividing so an exact win survives averaging. The tests cover both
+thresholds, one millisecond short, and changes in commit order. Fractional
+measurements and totals outside the safe integer range still use the
+overflow-resistant means.

@@ -571,6 +571,91 @@ describe("recommendations for normal mode", () => {
     expect(recommendationOf(native).next).not.toContain("apply")
   })
 
+  it.each(
+    [
+      ["5s", [[9999, 4999], [9999, 4999], [10001, 5001]], 5000, "5.0s less"],
+      ["10%", [[100000, 90000], [100000, 90000], [100010, 90009]], 30001 / 3, "10.0s less"]
+    ] as const
+  )("qualifies at exactly %s regardless of commit order", (_threshold, times, saved, label) => {
+    const [first, second, third] = times
+    for (const order of [[first, second, third], [first, third, second], [third, first, second]]) {
+      const report = measured(...order)
+      const advice = recommendationOf(report)
+      expect(advice).toMatchObject({ decision: "trial", wallSavedMs: saved, workSavedMs: 60000, cpuSavedMs: -10000 })
+      expect(advice.reason).toBe("Elapsed time fell by at least 5s and 10% on average and on 3 of 3 commits.")
+      for (const render of [text, html]) {
+        const output = render(report)
+        expect(output).toContain("Try normal mode alongside CI")
+        expect(output).toContain(`elapsed ${label}`)
+        expect(output).toContain(advice.reason)
+      }
+    }
+  })
+
+  it.each(
+    [
+      ["5s", [[10000, 5000], [10000, 5000], [10000, 5001]], 14999 / 3],
+      ["10%", [[100000, 90000], [100000, 90000], [100000, 90001]], 29999 / 3]
+    ] as const
+  )("declines when the average falls just below %s even with a majority", (threshold, times, saved) => {
+    const report = measured(...times)
+    const advice = recommendationOf(report)
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: saved })
+    expect(advice.reason).toBe(`Average savings fell short of ${threshold}. 2 of 3 commits saved at least 5s and 10%.`)
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("Keep CI unchanged")
+      expect(output).toContain(advice.reason)
+      expect(output).not.toContain("apply --check")
+    }
+  })
+
+  it.each([10000.5, Number.MAX_VALUE])("keeps finite average savings for a %s ms baseline", (baseline) => {
+    const pair = [baseline, baseline / 2] as const
+    expect(recommendationOf(measured(pair, pair, pair))).toMatchObject({
+      decision: "trial",
+      wallSavedMs: baseline / 2
+    })
+  })
+
+  it.each(
+    [
+      ["baseline", [2 ** 52 + 1, 2 ** 51], "trial"],
+      ["normal", [2 ** 51, 2 ** 52 + 1], "no-change"]
+    ] as const
+  )(
+    "keeps finite average savings when only the %s total is outside the safe integer range",
+    (_mode, pair, decision) => {
+      // The larger total would round away a millisecond if added as a number.
+      const [baseline, normal] = pair
+      expect(recommendationOf(measured(pair, pair, pair))).toMatchObject({
+        decision,
+        wallSavedMs: baseline - normal
+      })
+    }
+  )
+
+  it("preserves fractional normal times with an integer baseline", () => {
+    const pair = [10000, 5000.5] as const
+    const advice = recommendationOf(measured(pair, pair, pair))
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: 4999.5 })
+    expect(advice.reason).toBe(
+      "Average savings fell short of 5s. 0 of 3 commits saved at least 5s and 10%. A trial needs both on most commits."
+    )
+  })
+
+  it("rounds a 220.5ms average elapsed increase to 221ms in both reports", () => {
+    const pairs = Array.from({ length: 10 }, (_, index) => [10000, index < 5 ? 10220 : 10221] as const)
+    const report = measured(...pairs)
+    const advice = recommendationOf(report)
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: -220.5 })
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("elapsed 221ms more")
+      expect(output).not.toContain("elapsed 220ms more")
+    }
+  })
+
   it("shows extra summed work on a quicker run, without inventing missing CPU data", () => {
     const { cpuMs: _cpu, ...totals } = first.normal
     const trial = replaceFirst({ normal: { ...totals, workMs: 330000 } })
