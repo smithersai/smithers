@@ -62,6 +62,45 @@ test("splat redirects and literal exceptions resolve in file order", (t) => {
   assert.deepEqual(checkBuiltSite(root).failures, [])
 })
 
+test("a versioned splat matches literal dots and its entire suffix before later rules", (t) => {
+  const root = fixture(t, {
+    "docs/sdk/flow/index.html": "<h2 id=\"run\">Run</h2>",
+    "_redirects": [
+      "/v1.0/*/index.html /docs/:splat/ 301",
+      "/v1.0/sdk/flow/index.html /shadowed/ 301",
+      "/v1.0/* /archive/:splat 301"
+    ].join("\n")
+  })
+  const links = ["/v1.0/sdk/flow/index.html?lang=en#run", "/v1x0/sdk/flow/index.html", "/v1.0/sdk/flow/index.html.bak"]
+  assert.deepEqual(checkBuiltSite(root, links).failures, [
+    "release URL: missing /v1x0/sdk/flow/index.html (resolved to /v1x0/sdk/flow/index.html)",
+    "release URL: missing /v1.0/sdk/flow/index.html.bak (resolved to /archive/sdk/flow/index.html.bak)"
+  ])
+})
+
+test("unsupported redirects identify the offending rule on its original line", (t) => {
+  const root = fixture(t, { "guide/index.html": "<h1>Guide</h1>" })
+  const check = (rule) => {
+    writeFileSync(join(root, "_redirects"), `# Guides\n\n/old /guide/\n  ${rule}  \n`)
+    return checkBuiltSite(root, ["/legacy"]).failures
+  }
+  for (const status of [301, 302, 303, 307, 308]) {
+    assert.deepEqual(check(`/legacy /guide/ ${status}`), [])
+  }
+  const unsupported = [
+    "/legacy",
+    "/legacy /guide/ 304",
+    "/legacy /guide/ 301 extra",
+    "/legacy/:name /guide/",
+    "/legacy/*/* /guide/:splat",
+    "/legacy/* /guide/:name",
+    "/legacy /guide/:splat"
+  ]
+  for (const rule of unsupported) {
+    assert.throws(() => check(rule), { message: `_redirects:4: unsupported redirect: ${rule}` })
+  }
+})
+
 test("more than 100 rules after the first splat rule fail, matching Cloudflare's dynamic-rule limit", (t) => {
   const literals = Array.from({ length: 101 }, (_, i) => `/old${i} /new/ 301`).join("\n")
   const pages = { "new/index.html": "<h1>New</h1>", "api/x/index.html": "<h1>x</h1>" }
@@ -69,6 +108,20 @@ test("more than 100 rules after the first splat rule fail, matching Cloudflare's
   assert.throws(() => checkBuiltSite(late), /102 rules from the first splat rule onward count as dynamic/)
   const ordered = fixture(t, { ...pages, "_redirects": `${literals}\n/api/* /api/:splat/ 301\n` })
   assert.deepEqual(checkBuiltSite(ordered).failures, [])
+})
+
+test("redirect quotas allow 2,000 static and 100 dynamic rules together and reject one extra in either group", (t) => {
+  const root = fixture(t, { "guide/index.html": "<h1>Guide</h1>" })
+  const before = Array.from({ length: 2000 }, (_, i) => `/old/${i} https://example.test/archive/${i} 301`)
+  const after = Array.from({ length: 99 }, (_, i) => `/legacy/${i} /guide/ 301`)
+  const rules = [...before, "", "# Dynamic rules", "/docs/* /:splat 301", ...after]
+  const check = (lines) => {
+    writeFileSync(join(root, "_redirects"), lines.join("\n"))
+    return checkBuiltSite(root, ["/docs/guide/"]).failures
+  }
+  assert.deepEqual(check(rules), [])
+  assert.throws(() => check(["/extra /guide/ 301", ...rules]), /2001 static rules exceed/)
+  assert.throws(() => check([...rules, "/extra /guide/ 301"]), /_redirects:2003: 101 rules from the first splat/)
 })
 
 test("missing redirect destinations and cycles fail even without a page linking them", (t) => {
@@ -79,6 +132,72 @@ test("missing redirect destinations and cycles fail even without a page linking 
   const { failures } = checkBuiltSite(root)
   assert.ok(failures.some((failure) => /missing \/old/.test(failure)))
   assert.ok(failures.some((failure) => /redirect cycle/.test(failure)))
+})
+
+function* triples(values) {
+  for (const a of values) {
+    for (const b of values) {
+      for (const c of values) yield [a, b, c]
+    }
+  }
+}
+
+test("all three-alias graphs distinguish a built page, a missing page and the entry to a cycle", (t) => {
+  const root = fixture(t, { "guide/index.html": "<h1>Guide</h1>" })
+  const aliases = ["/a", "/b", "/c"]
+  for (const [a, b, c] of triples([...aliases, "/guide/", "/missing"])) {
+    const edges = { "/a": a, "/b": b, "/c": c }
+    const rules = aliases.map((path) => `${path} ${edges[path]} 301`).join("\n")
+    writeFileSync(join(root, "_redirects"), rules)
+
+    // A length-three walk must have reached a terminal or repeated an alias.
+    // Keep terminals fixed and read the first repeated vertex from the complete walk.
+    const expected = aliases.flatMap((source) => {
+      const walk = [source]
+      for (let hop = 0; hop < aliases.length; hop++) {
+        const path = walk.at(-1)
+        walk.push(edges[path] ?? path)
+      }
+      if (walk.includes("/guide/")) return []
+      if (walk.includes("/missing")) return [`_redirects: missing ${source} (resolved to /missing)`]
+      const entry = walk.find((path, index) => walk.lastIndexOf(path) > index)
+      return [`_redirects: redirect cycle or excessive chain at ${entry}: ${source}`]
+    })
+    assert.deepEqual(checkBuiltSite(root).failures, expected, rules)
+  }
+})
+
+test("the last explicit fragment wins across three splat redirects, including an empty fragment", (t) => {
+  const root = fixture(t, { "docs/guide/start/index.html": "<h2 id=\"café\">Café</h2>" })
+  // Decode once at the destination. The double-encoded spelling names a different heading.
+  const present = "#caf%C3%A9"
+  const incoming = ["", present, "#caf%25C3%25A9"]
+  const references = incoming.map((hash) => `/v1/guide/start${hash}`)
+  for (const [first, second, third] of triples(["", "#", present, "#retired"])) {
+    const rules = [
+      `/v1/* /v2/:splat${first} 301`,
+      `/v2/* /v3/:splat${second} 302`,
+      `/v3/* /docs/:splat/${third} 308`
+    ].join("\n")
+    writeFileSync(join(root, "_redirects"), rules)
+    const expected = incoming.flatMap((hash, index) => {
+      const final = third || second || first || hash
+      if (["", "#", present].includes(final)) return []
+      return [`release URL: missing anchor ${references[index]} (resolved to /docs/guide/start/${final})`]
+    })
+    assert.deepEqual(checkBuiltSite(root, references).failures, expected, rules)
+  }
+})
+
+test("the 32-path budget includes the final page, even for an acyclic splat chain", (t) => {
+  const root = fixture(t, {
+    "v32/guide/index.html": "<h2 id=\"start\">Start</h2>",
+    "_redirects": Array.from({ length: 32 }, (_, i) => `/v${i}/* /v${i + 1}/:splat 301`).join("\n")
+  })
+  assert.deepEqual(checkBuiltSite(root, ["/v1/guide#start", "/v1/guide#gone", "/v0/guide#start"]).failures, [
+    "release URL: missing anchor /v1/guide#gone (resolved to /v32/guide#gone)",
+    "release URL: redirect cycle or excessive chain at /v32/guide: /v0/guide#start"
+  ])
 })
 
 test("page links and assets retain their existing checks", (t) => {
