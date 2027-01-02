@@ -1,6 +1,7 @@
 /** The default agent keeps its bindings and human corrections across a short transcript. */
 import { ModelRequest } from "@smthrs/model"
 import * as ModelError from "@smthrs/model/ModelError"
+import { Descriptor } from "@smthrs/registry"
 import { Effect, Option } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Cell from "../src/Cell.ts"
@@ -41,6 +42,10 @@ const code = (
       revalidations: 0
     })
   })
+
+/** A fixture carrying the mark `StandardFlows` puts on its own binding of that name. */
+const standard = (name: string) =>
+  new Descriptor.FlowDescriptor({ ...descriptor(name), frontmatter: { standardFlow: name } })
 
 const followUp = (message: string) => {
   const inserts = [ModelRequest.Message.user(message)]
@@ -125,7 +130,7 @@ describe("code profile", () => {
   })
 
   it("uses worked examples only for the matching model and workspace flows", () => {
-    const flows = ["bash", "read", "edit"].map((name) => descriptor(name))
+    const flows = ["bash", "read", "edit"].map((name) => standard(name))
     const text = (modelId: string, tools = flows) => {
       const window = ContextWindow.make({ modelId, segments: start.segments })
       const taught = CellTurn.teach(window, tools, undefined, undefined, "code")
@@ -141,7 +146,7 @@ describe("code profile", () => {
   })
 
   it("runs the workspace example and checks the edit with a bounded command", async () => {
-    const flows = ["bash", "read", "edit"].map((name) => descriptor(name))
+    const flows = ["bash", "read", "edit"].map((name) => standard(name))
     const window = ContextWindow.make({ modelId: "qwen3.5-9b", segments: start.segments })
     const taught = CellTurn.teach(window, flows, undefined, undefined, "code")
     const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
@@ -184,11 +189,23 @@ describe("code profile", () => {
 
   it("gives a history budget only to the tested model with every workspace flow", () => {
     const model = "openai:Qwen3.5-9B-Q4_K_M.gguf"
-    const names = ["bash", "edit", "read"]
-    expect(cellPrompt.codeWorkspace(model, names)?.historyTokens).toBe(4096)
+    const flows = ["bash", "edit", "read"].map((name) => standard(name))
+    expect(cellPrompt.codeWorkspace(model, flows)?.historyTokens).toBe(4096)
     expect(cellPrompt.codeWorkspace(model, [])).toBeUndefined()
-    expect(cellPrompt.codeWorkspace(model, ["bash", "read"])).toBeUndefined()
-    expect(cellPrompt.codeWorkspace("qwen3.5-90b", names)).toBeUndefined()
+    expect(cellPrompt.codeWorkspace(model, flows.filter((flow) => flow.name !== "edit"))).toBeUndefined()
+    expect(cellPrompt.codeWorkspace("qwen3.5-90b", flows)).toBeUndefined()
+  })
+
+  it.each(["bash", "edit", "read"])("teaches no workspace example or history when %s is a custom flow", (name) => {
+    const model = "openai:Qwen3.5-9B-Q4_K_M.gguf"
+    const flows = ["bash", "edit", "read"].map((other) => other === name ? descriptor(other) : standard(other))
+    const window = ContextWindow.make({ modelId: model, segments: start.segments })
+    const taught = CellTurn.teach(window, flows, undefined, undefined, "code")
+    const text = ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+    expect(cellPrompt.codeWorkspace(model, flows)).toBeUndefined()
+    expect(text).toContain("Only the last cell")
+    expect(text).not.toContain("src/math.js")
+    expect(text.includes(CodeMode.shellExample)).toBe(name !== "bash")
   })
 
   it("keeps the previous exchange at the exact budget and drops it one token short", () => {
@@ -218,9 +235,20 @@ describe("code profile", () => {
     )
   })
 
+  it("omits the standard shell example after a shell fence when bash is a custom flow", async () => {
+    const { events, model } = await code({
+      flows: [descriptor("bash")],
+      script: [prose(fence("bash", "ls")), emits("ctx.done('done')")]
+    })
+    const note = JSON.stringify(model.recorder.requests[1]!.messages.at(-1)!.content)
+    expect(of(events, "cell-call-settled")).toHaveLength(0)
+    expect(note).toContain("No cell was found")
+    expect(note).not.toContain("ctx.call")
+  })
+
   it("shows a JavaScript example after a shell fence without running the command", async () => {
     const shell = prose("```bash\nls\n```")
-    for (const flows of [[], [descriptor("bash")]]) {
+    for (const flows of [[], [standard("bash")]]) {
       const { events, model } = await code({ flows, script: [shell, emits("ctx.done('done')")] })
       const note = model.recorder.requests[1]!.messages.at(-1)!.content
       expect(of(events, "cell-call-settled")).toHaveLength(0)

@@ -1355,12 +1355,16 @@ export const teach = (
   profile?: Profile,
   language?: Input["codeModeLanguage"]
 ): ContextWindow.ContextWindow => {
-  const projections: Record<string, Cell.FlowProjection & Pick<Descriptor.FlowDescriptor, "provenance" | "path">> = {}
+  const projections: Record<
+    string,
+    Cell.FlowProjection & Pick<Descriptor.FlowDescriptor, "provenance" | "path" | "frontmatter">
+  > = {}
   for (const descriptor of flows) {
     projections[descriptor.name] = {
       ...Cell.project(descriptor),
       provenance: descriptor.provenance,
-      path: descriptor.path
+      path: descriptor.path,
+      frontmatter: descriptor.frontmatter
     }
   }
   const taught = (language === undefined
@@ -3959,7 +3963,7 @@ const resumed = (
         settling.input
       )
       const historyTokens = settling.input.codeModeLanguage === undefined
-        ? cellPrompt.codeWorkspace(moved.modelId, settling.input.flows.map((flow) => flow.name))?.historyTokens
+        ? cellPrompt.codeWorkspace(moved.modelId, settling.input.flows)?.historyTokens
         : undefined
       const window = CodeMode.next(moved, cell, output, inserts, historyTokens)
       return {
@@ -4288,7 +4292,7 @@ const frame = (
         failureFrames: failureKey === state.failureKey ? state.failureFrames + 1 : 1
       }, { mutated: false, checks: [] })
       const hint = input.profile === "code" && rejection.code === "no_cell" && input.flows.some((flow) =>
-          flow.name === "bash"
+          flow.name === "bash" && cellPrompt.isStandard(flow)
         )
         ? rejection.message + "\nNothing ran. For shell commands use this JavaScript form.\n" + CodeMode.shellExample
         : rejection.message

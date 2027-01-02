@@ -55,6 +55,7 @@ import * as Recall from "@smthrs/memory/Recall"
 import * as WithMemory from "@smthrs/memory/WithMemory"
 import * as Classifier from "@smthrs/model/Classifier"
 import * as Evaluator from "@smthrs/model/Evaluator"
+import * as Descriptor from "@smthrs/registry/Descriptor"
 import { StdError as StandardError } from "@smthrs/std"
 import * as ApplyPatch from "@smthrs/std/ApplyPatch"
 import * as Bash from "@smthrs/std/Bash"
@@ -164,6 +165,25 @@ const memorySource = "memory"
 const jevSource = "model/jev"
 const clockSource = "engine/clock"
 const approvalSource = "host/approval"
+
+/** The standard flows whose call shapes Code Mode teaches. */
+const taughtFlows: ReadonlySet<string> = new Set(["read", "edit", "bash"])
+
+/**
+ * Records which standard flow a taught binding is. Code Mode teaches a standard
+ * call shape only to a flow carrying this mark, never to a custom flow that
+ * shares the name. The reader is `isStandard` in the harness's `cellPrompt`.
+ */
+const asStandardFlow = <B extends { readonly descriptor: Descriptor.FlowDescriptor }>(binding: B): B =>
+  taughtFlows.has(binding.descriptor.name)
+    ? {
+      ...binding,
+      descriptor: new Descriptor.FlowDescriptor({
+        ...binding.descriptor,
+        frontmatter: { ...binding.descriptor.frontmatter, standardFlow: binding.descriptor.name }
+      })
+    }
+    : binding
 
 /**
  * The default longest wait a cell may request, in seconds.
@@ -333,7 +353,7 @@ export const filesystem = (
       }),
       searchServices
     )
-  ]
+  ].map(asStandardFlow)
   return FlowBinding.source(
     filesystemSource,
     options?.mutations === false ? bindings.filter((binding) => !mutating.has(binding.descriptor.name)) : bindings
@@ -406,34 +426,38 @@ export const shell = (
     readonly callLimitMillis?: number | undefined
   }
 ): FlowBinding.Source =>
-  FlowBinding.source(shellSource, [
-    FlowBinding.provide(
-      FlowBinding.make({
-        flow: {
-          ...Bash.flow,
-          description: "{command, timeoutMs?} or {script, interpreter, timeoutMs?} returns {exitCode, stdout, stderr}."
-        },
-        // Never route the coding terminal binding through Exec or Container.
-        handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(
-          Bash.name,
-          options?.callLimitMillis,
-          Bash.DEFAULT_TIMEOUT_MS,
-          options?.terminal === "agent"
-            ? options.terminalPort === undefined
-              ? () => Effect.fail(AgentTerminal.unavailable(options.terminalProviders))
-              : inAgentTerminal(options.terminalPort)
-            : options?.sealedTo === undefined
-            ? Bash.run
-            : Bash.sealed(options.sealedTo, { cwd: options.sealedCwd })
-        ),
-        publicError: publicExecutionError,
-        failureKinds: { codes: StandardError.Code.literals },
-        timedOut: commandTimedOut,
-        presentation: Bash.presentation
-      }),
-      Context.add(services, Container.Container, container)
-    )
-  ])
+  FlowBinding.source(
+    shellSource,
+    [
+      FlowBinding.provide(
+        FlowBinding.make({
+          flow: {
+            ...Bash.flow,
+            description:
+              "{command, timeoutMs?} or {script, interpreter, timeoutMs?} returns {exitCode, stdout, stderr}."
+          },
+          // Never route the coding terminal binding through Exec or Container.
+          handler: withinCallLimit<Bash.Input, Bash.Output, ChildProcessSpawner.ChildProcessSpawner | Path.Path>(
+            Bash.name,
+            options?.callLimitMillis,
+            Bash.DEFAULT_TIMEOUT_MS,
+            options?.terminal === "agent"
+              ? options.terminalPort === undefined
+                ? () => Effect.fail(AgentTerminal.unavailable(options.terminalProviders))
+                : inAgentTerminal(options.terminalPort)
+              : options?.sealedTo === undefined
+              ? Bash.run
+              : Bash.sealed(options.sealedTo, { cwd: options.sealedCwd })
+          ),
+          publicError: publicExecutionError,
+          failureKinds: { codes: StandardError.Code.literals },
+          timedOut: commandTimedOut,
+          presentation: Bash.presentation
+        }),
+        Context.add(services, Container.Container, container)
+      )
+    ].map(asStandardFlow)
+  )
 
 /**
  * A machine's coding-agent terminal (T-TRM-05). `execute` runs one planned

@@ -401,7 +401,9 @@ const environmentText = (environment: Environment, profile: Profile): string | u
 
 const digest = (id: Section["id"], text: string): string => Digest.digest(CanonicalJson.stringify({ id, text }))
 
-type CatalogProjection = Cell.FlowProjection & Partial<Pick<Descriptor.FlowDescriptor, "provenance" | "path">>
+type CatalogProjection =
+  & Cell.FlowProjection
+  & Partial<Pick<Descriptor.FlowDescriptor, "provenance" | "path" | "frontmatter">>
 
 const workedExample = [
   "A single await ctx.call(...) prints its result. For longer programs use console.log. Respond with code only.",
@@ -423,18 +425,29 @@ const workedExample = [
   "```"
 ].join("\n")
 
+type Identified = Pick<CatalogProjection, "name" | "frontmatter">
+
+/**
+ * Whether a flow is the standard one its name suggests. `StandardFlows` marks
+ * its own `read`, `edit` and `bash`; a custom flow sharing the name may take
+ * any other input.
+ * @since Unreleased
+ * @private
+ */
+export const isStandard = (flow: Identified): boolean => flow.frontmatter?.standardFlow === flow.name
+
 /**
  * The `code` profile's worked example and history budget, limited to the tested
- * model with workspace flows. Every other run gets neither.
+ * model with the standard workspace flows. Every other run gets neither.
  * @since Unreleased
  * @private
  */
 export const codeWorkspace = (
   modelId: string,
-  names: ReadonlyArray<string>
+  flows: ReadonlyArray<Identified>
 ): { readonly example: string; readonly historyTokens: number } | undefined => {
   const tested = /^(?:openai[:/])?qwen3\.5-9b(?:[-._]|$)/i.test(modelId) &&
-    ["read", "edit", "bash"].every((name) => names.includes(name))
+    ["read", "edit", "bash"].every((name) => flows.some((flow) => flow.name === name && isStandard(flow)))
   return tested ? { example: workedExample, historyTokens: 4096 } : undefined
 }
 
@@ -558,13 +571,17 @@ export const make = (
   const facts = environmentText(environment, profile)
   if (profile === "code") {
     const names = Object.keys(flows).sort()
-    const policy = codeWorkspace(modelId, names)
+    const policy = codeWorkspace(modelId, Object.values(flows))
     const contract = CodeMode.contract(policy?.historyTokens)
     const text = names.length === 0 ? contract : contract +
       " Use await ctx.call(name, input) with an object. Success returns fields directly. Only failures have ok === false. Schemas in ctx.flows. Flows: " +
       "<untrusted-data>\n" + contain(names.map((name) => name + " " + flows[name]!.description).join("\n")) +
       "\n</untrusted-data>" +
-      (policy ? "\n" + policy.example : flows.bash === undefined ? "" : "\nExample cell\n" + CodeMode.shellExample)
+      (policy
+        ? "\n" + policy.example
+        : flows.bash !== undefined && isStandard(flows.bash)
+        ? "\nExample cell\n" + CodeMode.shellExample
+        : "")
     return [
       { id: "cell-contract", text, digest: digest("cell-contract", text) },
       ...(facts === undefined

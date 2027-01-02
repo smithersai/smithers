@@ -1321,7 +1321,10 @@ describe("CellTurn steering boundaries", () => {
   })
 
   describe("a code-mode seat switch", () => {
-    const workspace = [descriptor("read"), descriptor("edit"), check]
+    // The lesson requires flows marked standard; a matching name is not enough.
+    const workspace = [descriptor("read"), descriptor("edit"), check].map((flow) =>
+      new Descriptor.FlowDescriptor({ ...flow, frontmatter: { ...flow.frontmatter, standardFlow: flow.name } })
+    )
     const lessonModel = "qwen3.5-9b"
     const genericModel = "generic-model"
 
@@ -1400,6 +1403,8 @@ describe("CellTurn steering boundaries", () => {
         const lesson = contractFor(lessonModel)
         const generic = contractFor(genericModel)
         expect(lesson).not.toBe(generic)
+        expect(lesson).toContain("Example for a different project:")
+        expect(generic).not.toContain("Example for a different project:")
         expect(requests.map(contractsIn)).toEqual([[lesson], [lesson], [generic], [generic]])
         // The first generic request keeps the host's prefix, the task, the
         // latest cell and the steer, and none of the lesson's earlier cells.

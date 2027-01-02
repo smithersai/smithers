@@ -106,6 +106,55 @@ const clockServices = Context.empty() as Context.Context<
   (EffectDigest.Digest | SecureRandom.SecureRandom) | FlowRuntime.FlowRuntime | FlowRuntime.FlowInstance
 >
 
+describe("Code Mode teaching over standard bindings", () => {
+  const qwen = "openai:Qwen3.5-9B-Q4_K_M.gguf"
+  const shellExample = "\nExample cell\n```cell\nconsole.log(await ctx.call(\"bash\", {command: \"ls\"}))\n```"
+  const descriptorsOf = (...sources: ReadonlyArray<FlowBinding.Source>) =>
+    sources.flatMap((source) => Effect.runSync(source.bindings()).map((binding) => binding.descriptor))
+  const teaching = (modelId: string, flows: ReadonlyArray<Descriptor.FlowDescriptor>) => {
+    const window = ContextWindow.make({ modelId, segments: [] })
+    const taught = CellTurn.teach(window, flows, undefined, undefined, "code")
+    return ContextWindow.render(taught).system.map((part) => part.text).join("\n")
+  }
+  const local = descriptorsOf(StandardFlows.filesystem(filesystemServices), StandardFlows.shell(shellServices))
+  const terminal = descriptorsOf(
+    StandardFlows.filesystem(filesystemServices, undefined, { remote: true }),
+    StandardFlows.shell(shellServices, undefined, { terminal: "agent" })
+  )
+  /** A custom flow with the standard name, description, path and provenance but its own input. */
+  const homonym = (flow: Descriptor.FlowDescriptor) =>
+    new Descriptor.FlowDescriptor({ ...flow, input: new Descriptor.SchemaRefNone(), frontmatter: {} })
+
+  it("marks only the flows whose calls Code Mode teaches", () => {
+    const marked = local.filter((flow) => flow.frontmatter.standardFlow !== undefined)
+    expect(marked.map((flow) => flow.name).sort()).toEqual(["bash", "edit", "read"])
+  })
+
+  it.each([{ host: "local", flows: local }, { host: "terminal", flows: terminal }])(
+    "teaches the standard calls for the $host flows",
+    ({ flows }) => {
+      const tested = teaching(qwen, flows)
+      expect(tested).toContain("Only recent cells")
+      expect(tested).toContain("ctx.call(\"bash\", {command: \"ls && cat src/math.js test/math.js\"})")
+      expect(tested).toContain("ctx.call(\"edit\", {path: \"src/math.js\"")
+      const other = teaching("test-model", flows)
+      expect(other).toContain("Only the last cell")
+      expect(other).toContain(shellExample)
+      expect(other).not.toContain("src/math.js")
+    }
+  )
+
+  it.each(["bash", "edit", "read"])("does not teach standard calls for a custom %s", (name) => {
+    const flows = local.map((flow) => flow.name === name ? homonym(flow) : flow)
+    for (const modelId of [qwen, "test-model"]) {
+      const text = teaching(modelId, flows)
+      expect(text).toContain("Only the last cell")
+      expect(text).not.toContain("src/math.js")
+      expect(text.includes(shellExample)).toBe(name !== "bash")
+    }
+  })
+})
+
 /** The catalog `docs/guides/capabilities.md` promises, helper by helper. */
 const promised: ReadonlyArray<{
   readonly source: FlowBinding.Source
