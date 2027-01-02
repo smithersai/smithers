@@ -8,14 +8,14 @@ const isHeader = (header: Session.Record | undefined, cwd: string): boolean =>
   header?.type === "session" && header.version === 1 && header.cwd === cwd &&
   typeof header.id === "string" && header.id !== "" && Number.isFinite(header.createdAt)
 
+const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+
 /** The whole records of a regular file, or none when its header or first request was cut short. */
 const load = (file: string, cwd: string) => {
   if (!lstatSync(file).isFile()) throw new Session.Corrupt(file, 1)
   const records = Session.load(file)
   if (records.length > 1) return records
   const text = readFileSync(file, "utf8").trimStart()
-  // `Session.load` drops an unreadable last line. Once its newline is written, that line is damage, not a torn write.
-  if (records.length === 0 && text.includes("\n")) throw new Session.Corrupt(file, 1)
   // Text after the last newline, below a lone header, is a first request cut short. A bare header has no such text.
   const end = text.lastIndexOf("\n")
   const torn = end >= 0 && text.slice(end + 1).trim() !== ""
@@ -58,15 +58,16 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
     const { transcript, workspace } = restore(file, cwd)
     const items = [...transcript.items]
     const owners = new Map<(typeof items)[number], string>()
-    // Edits and checks live in the workers referenced by this conversation.
-    const workers = resolve(dirname(file), "workers")
+    // Edits and checks live in the workers referenced by this conversation. Workers started after a legacy
+    // conversation is continued live in the current folder, not beside its file.
+    const beside = resolve(dirname(file), "workers")
+    const current = resolve(Session.directory(cwd), "workers")
     let workersWithoutHistory = 0
     for (const tab of workspace.tabs) {
       const path = resolve(cwd, tab.file)
-      if (
-        dirname(path) !== workers || !path.endsWith(".jsonl") ||
-        lstatSync(workers, { throwIfNoEntry: false })?.isSymbolicLink()
-      ) return { error: "Invalid worker session path." }
+      const workers = dirname(path)
+      const known = workers === beside || (workers === current && !isLink(dirname(current)))
+      if (!known || !path.endsWith(".jsonl") || isLink(workers)) return { error: "Invalid worker session path." }
       // A request is durable before the worker writes its first event.
       const pending = tab.status === "queued" || tab.status === "requested" || tab.status === "cancelled"
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.

@@ -3,13 +3,17 @@ import { afterEach, beforeEach, expect, it } from "bun:test"
 import { execFile } from "node:child_process"
 import {
   appendFileSync,
+  copyFileSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   utimesSync,
   writeFileSync
 } from "node:fs"
@@ -119,6 +123,7 @@ it("refuses damaged, malformed and foreign sessions without quarantining them or
       "not JSON",
       saved.replace(cwd, root),
       saved.replace("\"version\":1", "\"version\":2"),
+      saved + "private\n",
       saved + "{\"type\":\"user\"}\n",
       saved + "private\n{\"type\":\"user\",\"at\":3,\"text\":\"private\"}\n"
     ]
@@ -417,6 +422,79 @@ it("folds real saved worker calls and their patch receipts only for the selected
   expect(output.turns[0].files).toMatchObject([{ path: "math.js", added: 1, removed: 1 }])
   expect(output.turns[0].commands).toContainEqual(expect.objectContaining({ command: "node check.mjs", exitCode: 0 }))
   expect(result.json).not.toContain("a + b")
+})
+
+it("reads a continued legacy conversation's old and new workers but refuses other folders and links", () => {
+  const current = Session.directory(cwd)
+  // The legacy folder has the current name without its 12-digit hash.
+  const legacy = current.slice(0, -12)
+  const work = (at: number, exitCode: number): string => {
+    const worker = Session.create(cwd, "worker")
+    worker.append({ type: "user", at, text: "check" })
+    worker.append({
+      type: "shell",
+      at: at + 1,
+      excluded: false,
+      result: { command: "check", exitCode, cancelled: false, output: "" }
+    })
+    return worker.file
+  }
+  const tab = (id: string, file: string): Session.Record => ({
+    type: "tab",
+    tab: { id, depth: 0, title: id, prompt: "check", seat: "local", file, status: "queued", startedAt: 1 }
+  })
+  const started = Session.create(cwd)
+  started.append(tab("old", work(1, 3).replace(current, legacy)))
+  renameSync(current, legacy)
+  const chat = Session.reopen(started.file.replace(current, legacy), cwd)
+  const added = work(3, 4)
+  chat.append(tab("new", added))
+
+  const snapshot = () =>
+    readdirSync(root, { recursive: true }).map(String).sort().map((name) => {
+      const path = join(root, name)
+      return [name, lstatSync(path).isFile() ? readFileSync(path, "utf8") : ""]
+    })
+  const inspectUnchanged = () => {
+    const before = snapshot()
+    const result = inspect(cwd)
+    expect(snapshot()).toEqual(before)
+    return result
+  }
+  const accepted = inspectUnchanged()
+  if ("error" in accepted) throw new Error(accepted.error)
+  const output = JSON.parse(accepted.json)
+  expect(output.turns).toMatchObject([
+    { worker: "old", commands: [{ exitCode: 3 }] },
+    { worker: "new", commands: [{ exitCode: 4 }] }
+  ])
+  expect(output).not.toHaveProperty("workersWithoutHistory")
+
+  const refused = { error: "Invalid worker session path." }
+  for (
+    const folder of [
+      join(Session.directory(root), "workers"),
+      join(current, "other"),
+      join(current, "workers", "nested")
+    ]
+  ) {
+    const file = join(folder, "worker.jsonl")
+    mkdirSync(folder, { recursive: true })
+    copyFileSync(added, file)
+    chat.append(tab("new", file))
+    expect(inspectUnchanged()).toEqual(refused)
+  }
+
+  chat.append(tab("new", added))
+  for (const folder of [join(legacy, "workers"), join(current, "workers"), current]) {
+    const target = join(root, "target")
+    renameSync(folder, target)
+    symlinkSync(target, folder, "junction")
+    expect(inspectUnchanged()).toEqual(refused)
+    unlinkSync(folder)
+    renameSync(target, folder)
+  }
+  expect(inspectUnchanged()).toEqual(accepted)
 })
 
 it("reads a saved physical checkout through a directory alias", () => {
