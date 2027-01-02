@@ -35,6 +35,10 @@
 
 ### Fixed
 
+- Refresh the SDK embedded in the Code Mode realm so prompt flows use the
+  same restart behavior as the host. The generated source text changes
+  inside the private bundle. Public exports are unchanged.
+
 - For an unclosed object in a function call, suggest a closing brace at the
   parser location only when inserting it makes the entire cell parse.
 
