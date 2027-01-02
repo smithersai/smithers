@@ -39,6 +39,22 @@ describe("Match", () => {
     })
   })
 
+  it("reports the first indentation difference only for a unique block", () => {
+    expect(Match.nearest("a\n\tb\n\t\tc\n", "\tb\n\tc", 0)).toEqual({
+      startLine: 2,
+      endLine: 3,
+      text: "\tb\n\t\tc",
+      indent: { line: 3, actual: "\t\t", expected: "\t" }
+    })
+    expect(Match.nearest("\tb  = 1\n\tb = 1\n", "\t\tb = 1", 0)).toEqual({
+      startLine: 2,
+      endLine: 2,
+      text: "\tb = 1",
+      indent: { line: 2, actual: "\t", expected: "\t\t" }
+    })
+    expect(Match.nearest("\tb\nb\n", "  b", 0)).toEqual({ startLine: 1, endLine: 1, text: "\tb" })
+  })
+
   it("returns raw CRLF bytes in diagnostics and applied hunks", () => {
     const content = "one\r\ntwo  words\r\nthree\r\n"
     expect(Match.nearest(content, "two words", 0)).toEqual({ startLine: 2, endLine: 2, text: "two  words\r" })

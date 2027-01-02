@@ -187,14 +187,28 @@ const noChange = (path: string): StdError.StdError =>
 const literalRetry =
   "Retry without line numbers: set oldString to the shortest unique literal copied from the current text, and newString to something different."
 
-/** The failure text for an anchor that is not in the file, with the file's own bytes. */
+/** An indent as escaped data, bounded so that a long one cannot push the retry advice out of view. */
+const shownIndent = (indent: string): string =>
+  `${JSON.stringify(indent.slice(0, 40))}${indent.length > 40 ? "..." : ""} (length ${indent.length})`
+
+/**
+ * The failure text for an anchor that is not in the file, with the file's own bytes.
+ *
+ * The raw excerpt comes last because a failure view may cut a long message.
+ */
 const miss = (path: string, content: string, needle: string, subject: string): StdError.StdError => {
   const region = Match.nearest(content, needle)
+  const indent = region?.indent
+  const hint = indent === undefined
+    ? ""
+    : ` Indentation first differs at line ${indent.line}: the file has ${shownIndent(indent.actual)}, ${subject} has ${
+      shownIndent(indent.expected)
+    }.`
   return new StdError.StdError({
     code: "no_match",
     message: region === undefined
       ? `${subject} does not occur in ${path}, and no line of it occurs there either — this is the wrong file, or the region is not what you remember. Read it and anchor on what it actually holds.`
-      : `${subject} does not occur in ${path}. Lines ${region.startLine}-${region.endLine} actually hold this, raw:\n${region.text}\n\n${literalRetry}`,
+      : `${subject} does not occur in ${path}.${hint} ${literalRetry} Lines ${region.startLine}-${region.endLine} actually hold this, raw:\n${region.text}`,
     path
   })
 }

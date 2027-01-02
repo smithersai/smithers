@@ -99,6 +99,76 @@ describe("Edit anchoring", () => {
     expect(failure?.message).toContain("result  =  compute( a ,  b )")
   })
 
+  it("leads with the escaped indents when a long block differs only in indentation", async () => {
+    const fields = Array.from({ length: 10 }, (_, index) => `\t\tfield${index}: ${"x".repeat(80)},\n`).join("")
+    const block = "\tObject.defineProperty(target, key, {\n" + fields + "\t})"
+    const file = "start()\n" + block + "\nend()\n"
+    const { content, failure } = await refusal(
+      { "/f.js": file },
+      { path: "/f.js", oldString: "\t" + block, newString: "x" }
+    )
+    const visible = failure?.message.slice(0, 512)
+    expect(failure?.code).toBe("no_match")
+    expect(visible).toContain(
+      "Indentation first differs at line 2: the file has \"\\t\" (length 1), oldString has \"\\t\\t\" (length 2)."
+    )
+    expect(visible).toContain("copied from the current text, and newString to something different.")
+    expect(failure?.message).toContain("Lines 1-14 actually hold this, raw:\nstart()\n" + block + "\nend()")
+    expect(content).toBe(file)
+  })
+
+  it.each([
+    {
+      name: "a single line",
+      file: "a()\n  b()\nc()\n",
+      oldString: "    b()",
+      hint: "at line 2: the file has \"  \" (length 2), oldString has \"    \" (length 4)."
+    },
+    {
+      name: "a CRLF block",
+      file: "a()\r\n\tb()\r\n\tc()\r\n",
+      oldString: "\t\tb()\r\n\tc()\r",
+      hint: "at line 2: the file has \"\\t\" (length 1), oldString has \"\\t\\t\" (length 2)."
+    },
+    {
+      name: "a later line when the anchor starts inside its first line",
+      file: "\ta()\n\tb()\n",
+      oldString: "a()\n\t\tb()",
+      hint: "at line 2: the file has \"\\t\" (length 1), oldString has \"\\t\\t\" (length 2)."
+    },
+    {
+      name: "a very long indent",
+      file: " ".repeat(600) + "b()\n",
+      oldString: "\t".repeat(600) + "b()",
+      hint: `at line 1: the file has "${" ".repeat(40)}"... (length 600), oldString has "${
+        "\\t".repeat(40)
+      }"... (length 600).`
+    }
+  ])("names the indentation difference in $name without writing", async ({ file, oldString, hint }) => {
+    const { content, failure } = await refusal({ "/f": file }, { path: "/f", oldString, newString: "x" })
+    const visible = failure?.message.slice(0, 512)
+    expect(failure?.code).toBe("no_match")
+    expect(visible).toContain("Indentation first differs " + hint)
+    expect(visible).toContain("newString to something different.")
+    expect(content).toBe(file)
+  })
+
+  it.each([
+    { name: "duplicate lines", file: "\tx()\n\tx()\n", oldString: "\t\tx()" },
+    { name: "overlapping blocks", file: "\ta\n\ta\n\ta\n", oldString: "\t\ta\n\ta" },
+    { name: "part of a line", file: "\tprefix value\n", oldString: "\t\tvalue" },
+    { name: "different line endings", file: "\ta()\r\n\tb()\r\n", oldString: "\t\ta()\n\tb()" },
+    { name: "trailing whitespace", file: "a() \nb()\n", oldString: "a()\nb()" },
+    { name: "inner whitespace", file: "\ta  = 1\n", oldString: "\t\ta = 1" },
+    { name: "a blank anchor", file: "a\n\nb\n", oldString: "\t\t" },
+    { name: "a missing final newline", file: "\ta()", oldString: "\ta()\n" }
+  ])("does not blame indentation for $name", async ({ file, oldString }) => {
+    const { content, failure } = await refusal({ "/f": file }, { path: "/f", oldString, newString: "x" })
+    expect(failure?.code).toBe("no_match")
+    expect(failure?.message).not.toContain("Indentation")
+    expect(content).toBe(file)
+  })
+
   it("shows a later matching line when the first one is stale, without applying the edit", async () => {
     const original = "}\n\n// another block\n\ncheck()\n  if (enabled) {\n    start()\n  }\n"
     const { content, failure } = await refusal(

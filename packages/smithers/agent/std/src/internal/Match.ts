@@ -48,6 +48,8 @@ export interface Nearest {
   readonly startLine: number
   readonly endLine: number
   readonly text: string
+  /** The first line whose leading tabs and spaces differ, when a unique block differs in nothing else. */
+  readonly indent?: { readonly line: number; readonly actual: string; readonly expected: string } | undefined
 }
 
 /**
@@ -101,11 +103,14 @@ const trimmedRight = (line: string): string => line.replace(/[ \t]+$/, "")
 
 const collapsed = (line: string): string => line.replace(/[ \t]+/g, " ").trim()
 
+const unindented = (line: string): string => line.replace(/^[ \t]+/, "")
+
 const matchByLine = (
   haystack: ReadonlyArray<string>,
-  target: ReadonlyArray<string>
+  target: ReadonlyArray<string>,
+  from = 0
 ): number => {
-  if (target.length === 1) return haystack.indexOf(target[0]!)
+  if (target.length === 1) return haystack.indexOf(target[0]!, from)
   // Knuth-Morris-Pratt. After a mismatch the longest matching prefix may
   // start another block. Reuse it to avoid rescanning repeated lines.
   const prefix = new Uint32Array(target.length)
@@ -114,7 +119,7 @@ const matchByLine = (
     if (target[i] === target[n]) n++
     prefix[i] = n
   }
-  for (let i = 0, n = 0; i < haystack.length; i++) {
+  for (let i = from, n = 0; i < haystack.length; i++) {
     while (n > 0 && haystack[i] !== target[n]) n = prefix[n - 1]!
     if (haystack[i] === target[n]) n++
     if (n === target.length) return i + 1 - n
@@ -122,11 +127,34 @@ const matchByLine = (
   return -1
 }
 
+/** The only block that matches once leading tabs and spaces are ignored, with its first differing line. */
+const indentMismatch = (haystack: ReadonlyArray<string>, wanted: ReadonlyArray<string>) => {
+  const lines = haystack.map(unindented)
+  const target = wanted.map(unindented)
+  const at = matchByLine(lines, target)
+  if (at < 0 || matchByLine(lines, target, at + 1) >= 0) return undefined
+  // A needle may start inside a line, so its first line only has to end the file's line.
+  const offset = wanted.findIndex((line, index) =>
+    index === 0 ? !haystack[at]!.endsWith(line) : line !== haystack[at + index]
+  )
+  if (offset < 0) return undefined
+  const indentOf = (line: string): string => line.slice(0, line.length - target[offset]!.length)
+  return {
+    at,
+    indent: {
+      line: at + offset + 1,
+      actual: indentOf(haystack[at + offset]!),
+      expected: indentOf(wanted[offset]!)
+    }
+  }
+}
+
 /**
  * The real region a failed needle was aiming at, with its line range.
  *
- * Try the block with trailing whitespace removed, then with inner whitespace
- * collapsed. When only part survives, prefer the longest shared nonblank
+ * Prefer a unique block that differs only in indentation, and report where.
+ * Otherwise try the block with trailing whitespace removed, then with inner
+ * whitespace collapsed. When only part survives, prefer the longest shared nonblank
  * line so that a brace does not hide a more specific match. This only
  * selects the diagnostic excerpt. Edits still require an exact match.
  *
@@ -136,9 +164,10 @@ const matchByLine = (
 export const nearest = (content: string, needle: string, pad = 3): Nearest | undefined => {
   const haystack = sourceLines(content)
   const wanted = [...sourceLines(needle)]
+  const mismatch = needle.trim() === "" ? undefined : indentMismatch(haystack, wanted)
   while (wanted.length > 0 && wanted[wanted.length - 1] === "") wanted.pop()
   if (wanted.length === 0) return undefined
-  let at = matchByLine(haystack.map(trimmedRight), wanted.map(trimmedRight))
+  let at = mismatch?.at ?? matchByLine(haystack.map(trimmedRight), wanted.map(trimmedRight))
   let span = wanted.length
   if (at < 0) {
     const lines = haystack.map(collapsed)
@@ -160,7 +189,7 @@ export const nearest = (content: string, needle: string, pad = 3): Nearest | und
   if (at < 0) return undefined
   const from = Math.max(0, at - pad)
   const to = Math.min(haystack.length, at + span + pad)
-  return { startLine: from + 1, endLine: to, text: haystack.slice(from, to).join("\n") }
+  return { startLine: from + 1, endLine: to, text: haystack.slice(from, to).join("\n"), indent: mismatch?.indent }
 }
 
 /**
