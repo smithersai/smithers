@@ -10,6 +10,7 @@ import type { Failure } from "../../src/contract/Parts.vibe"
 import { generatedMark } from "../../src/native/index.vibe"
 import { run as generic } from "../../src/replay/index.vibe"
 import { inProcess } from "../cli/inProcess.vibe"
+import { replayRefusal } from "../cli/replayRefusal.ts"
 import { bin, changed, head, type Outcome, read, recorder, snapshot, spawn, temporary } from "../cli/repo.ts"
 import { ciFiles, ownPackage, ownWorkspace, refusedAt, repository } from "./repo.ts"
 
@@ -103,7 +104,7 @@ describe("smithers-ci on a repository without a workspace of its own", { timeout
   it("refuses --targets instead of ignoring it", async () => {
     const root = keep(repository(ciFiles))
     for (const args of [["--commits", "1", "--targets", "//:a"], ["replay", "--commits", "1", "--targets", "//:a"]]) {
-      expect(await run(args, root)).toEqual({
+      expect(replayRefusal(await run(args, root))).toEqual({
         code: exitCodes.unsupported,
         stdout: "",
         stderr:
@@ -141,19 +142,11 @@ describe("smithers-ci on a repository with a build file it did not write", { tim
       })
     }
     const replay = await run(["replay", "--commits", "1"], root)
-    expect(replay.code).toBe(exitCodes.unsupported)
-    expect(replay.stdout).toBe("")
-    // Slow runners can report preparation before the refusal. Require the
-    // exact final diagnostic and reject any other preceding output.
-    const expected = `smithers-ci: replay: ${kept}`
-    expect(replay.stderr.endsWith(expected), replay.stderr).toBe(true)
-    const progress = replay.stderr.slice(0, -expected.length).split("\n")
-    expect(progress.pop()).toBe("")
-    for (const line of progress) {
-      expect(line).toMatch(
-        /^smithers-ci: [1-9]\d+s elapsed · preparing replay · time remaining unknown · next update in 10s$/
-      )
-    }
+    expect(replayRefusal(replay)).toEqual({
+      code: exitCodes.unsupported,
+      stdout: "",
+      stderr: `smithers-ci: replay: ${kept}`
+    })
     expect(changed(before, snapshot(root))).toEqual([])
   })
 })

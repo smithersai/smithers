@@ -4,6 +4,7 @@
  */
 
 import { afterAll, describe, expect, it } from "vitest"
+import { replayRefusal } from "../cli/replayRefusal.ts"
 import { bin, commit, git, remove, spawn, temporary } from "../cli/repo.ts"
 
 const made: Array<string> = []
@@ -38,7 +39,7 @@ const other = process.platform === "darwin"
 describe.concurrent("a first run that cannot measure anything", () => {
   it("says in one line that every CI job runs on another system, and exits 3", async () => {
     const outcome = await spawn(bin, ["--commits", "1", "--no-apply-check"], repository(tests(other.runner)))
-    expect(outcome).toEqual({
+    expect(replayRefusal(outcome)).toEqual({
       code: 3,
       stdout: "",
       stderr: `smithers-ci: replay: every CI job of this repository ${other.line}\n`
@@ -53,9 +54,8 @@ describe.concurrent("a first run that cannot measure anything", () => {
       stdout: "",
       stderr: `smithers-ci: inventory: ${line}`
     })
-    expect((await spawn(bin, ["replay", "--commits", "1", "--no-apply-check"], root)).stderr).toBe(
-      `smithers-ci: replay: ${line}`
-    )
+    const replay = await spawn(bin, ["replay", "--commits", "1", "--no-apply-check"], root)
+    expect(replayRefusal(replay)).toEqual({ code: 3, stdout: "", stderr: `smithers-ci: replay: ${line}` })
   })
 
   it("distinguishes a recursive checkout from a different ref before setup", async () => {
@@ -83,7 +83,7 @@ describe.concurrent("a first run that cannot measure anything", () => {
     const setup = "      - uses: taiki-e/install-action@v2\n        with: { tool: no-such-tool-of-smithers-ci@9.1 }"
     const runner = process.platform === "darwin" ? "macos-latest" : "ubuntu-latest"
     const outcome = await spawn(bin, ["--commits", "1", "--no-apply-check"], repository(tests(runner, setup)))
-    expect(outcome).toEqual({
+    expect(replayRefusal(outcome)).toEqual({
       code: 3,
       stdout: "",
       stderr: [
