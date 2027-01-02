@@ -1510,7 +1510,8 @@ const renderWorkflow = (
       ? plan.legs.flatMap((leg) => languageSteps(leg.toolchains, leg.id))
       : languageSteps(plan.toolchains))
   ]
-  if (bun !== undefined) {
+  const bunRunner = plan.runners[0]
+  if (bun !== undefined && bunRunner !== undefined) {
     const run = (command: string, install: boolean) =>
       step([
         Yaml.entry("name", command),
@@ -1536,7 +1537,7 @@ const renderWorkflow = (
             Yaml.entry(
               "ci",
               Yaml.mapping([
-                Yaml.entry("runs-on", plan.runners[0]!),
+                Yaml.entry("runs-on", bunRunner),
                 Yaml.entry(
                   "steps",
                   steps([

@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
+import { parse } from "yaml"
 import { type Ci, ci, type Inventory, type Job, Step } from "../../src/contract/Inventory.vibe"
 import { labelsOf, path as targetMapPath, TargetMap } from "../../src/contract/TargetMap.vibe"
 import { mixParts, nodeParts, writesSources } from "../../src/decompose/Native.vibe"
@@ -647,6 +648,12 @@ describe("native Bun jobs", () => {
     )
     return { map, workflow: generated.find((file) => file.path === workflowPath)!.content }
   }
+
+  it.each(["ubuntu-latest", "ubuntu-22.04", "ubuntu-24.04"])("runs the direct Bun job on %s", (runsOn) => {
+    const { map, workflow } = render(verified, { runsOn })
+    expect(map.bun?.check).toBe("bun run lint")
+    expect(parse(workflow)).toMatchObject({ jobs: { ci: { "runs-on": runsOn } } })
+  })
 
   it("keeps the install, check, verification and two labels in order without a build token", () => {
     const { map, workflow: yaml } = render()
