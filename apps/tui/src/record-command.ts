@@ -1,29 +1,23 @@
 /** Inspect persisted evidence without opening a writer, recovering runs or starting the host. */
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { dirname } from "node:path"
 import { confirmed, record } from "./change-record.ts"
 import * as Session from "./session.ts"
 
-const isHeader = (header: Session.Record | undefined, cwd: string): boolean =>
-  header?.type === "session" && header.version === 1 && header.cwd === cwd &&
-  typeof header.id === "string" && header.id !== "" && Number.isFinite(header.createdAt)
-
-const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
-
 /** The whole records of a regular file, or none when its header or first request was cut short. */
 const load = (file: string, cwd: string) => {
-  if (!lstatSync(file).isFile()) throw new Session.Corrupt(file, 1)
+  Session.requireRegular(file)
   const records = Session.load(file)
   if (records.length > 1) return records
   const text = readFileSync(file, "utf8").trimStart()
   // Text after the last newline, below a lone header, is a first request cut short. A bare header has no such text.
   const end = text.lastIndexOf("\n")
   const torn = end >= 0 && text.slice(end + 1).trim() !== ""
-  return torn && isHeader(records[0], cwd) ? [] : records
+  return torn && Session.isHeaderFor(records[0], cwd) ? [] : records
 }
 
 const restore = (file: string, cwd: string, records = load(file, cwd)) => {
-  if (!isHeader(records[0], cwd) || records.length < 2) throw new Session.Corrupt(file, 1)
+  if (!Session.isHeaderFor(records[0], cwd) || records.length < 2) throw new Session.Corrupt(file, 1)
   // A `!cmd` result names its launch: each launch once, settled at most once, alike in exclusion. One naming
   // no open launch would otherwise be placed at its completion, after edits the command may not cover.
   const unpaired = Session.unpaired(records)
@@ -58,16 +52,11 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
     const { transcript, workspace } = restore(file, cwd)
     const items = [...transcript.items]
     const owners = new Map<(typeof items)[number], string>()
-    // Edits and checks live in the workers referenced by this conversation. Workers started after a legacy
-    // conversation is continued live in the current folder, not beside its file.
-    const beside = resolve(dirname(file), "workers")
-    const current = resolve(Session.directory(cwd), "workers")
+    // Edits and checks live in the workers referenced by this conversation.
     let workersWithoutHistory = 0
     for (const tab of workspace.tabs) {
-      const path = resolve(cwd, tab.file)
-      const workers = dirname(path)
-      const known = workers === beside || (workers === current && !isLink(dirname(current)))
-      if (!known || !path.endsWith(".jsonl") || isLink(workers)) return { error: "Invalid worker session path." }
+      const path = Session.workerPath(cwd, tab.file, dirname(file))
+      if (path === undefined) return { error: "Invalid worker session path." }
       // A request is durable before the worker writes its first event.
       const pending = tab.status === "queued" || tab.status === "requested" || tab.status === "cancelled"
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
@@ -76,7 +65,8 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       const records = lstatSync(path, { throwIfNoEntry: false }) === undefined ? undefined : load(path, cwd)
       const count = records?.length ?? 0
       if (count === 0) {
-        if (least > 0 || tab.status === "failed") {
+        // A failed or done worker is past its first event, even in an older save that holds no launch.
+        if (least > 0 || tab.status === "failed" || tab.status === "done") {
           workersWithoutHistory++
           continue
         }

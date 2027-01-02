@@ -63,11 +63,26 @@ type Steps = (turn: ReadonlyArray<Session.Record>) => ReadonlyArray<Session.Reco
 const isPrompt = (record: Session.Record): boolean => record.type === "user" && record.steered !== true
 
 /**
+ * The records of a print worker's `file`, for the conversation that starts with `header`. The file is opened only
+ * where conversations of that directory keep their workers, and must be saved for the same directory: a matching
+ * prompt elsewhere proves nothing. Throws otherwise, as it does for a missing file.
+ */
+const workerRecords = (header: Session.Record | undefined, file: string): ReadonlyArray<Session.Record> => {
+  if (header?.type !== "session") throw new Error("A conversation without a header owns no print worker")
+  const path = Session.workerPath(header.cwd, file)
+  if (path === undefined) throw new Error(`Print worker ${file} is outside its conversation's folders`)
+  Session.requireRegular(path)
+  const records = Session.load(path)
+  if (!Session.isHeaderFor(records[0], header.cwd)) throw new Session.Corrupt(path, 1)
+  return records
+}
+
+/**
  * The run a print turn made of its own worker: `run`, that run's records, and `steps`, the same after any
  * its file was seeded with. The worker is the root first saved in the turn, as last saved before its outcome.
  * A person can continue it later in the same file, even with the same prompt, so the run ends at its own
  * outcome, at the next prompt, or where the conversation says a later run of that file began.
- * Undefined for an interactive turn, and for a worker whose file is missing or malformed.
+ * Undefined for an interactive turn, and for a worker whose file is missing, malformed or not this conversation's.
  */
 const ownRun = (records: ReadonlyArray<Session.Record>, turn: ReadonlyArray<Session.Record>) => {
   const settled = turn.findIndex((record) => record.type === "outcome")
@@ -79,7 +94,7 @@ const ownRun = (records: ReadonlyArray<Session.Record>, turn: ReadonlyArray<Sess
   // A worker an earlier turn launched can be saved again during this one.
   if (tab === undefined || first === undefined || !turn.includes(first)) return undefined
   try {
-    const file = Session.load(tab.file)
+    const file = workerRecords(records[0], tab.file)
     const from = tab.continuedFrom ?? 0
     const later = records.find((record) =>
       record.type === "tab" && record.tab.file === tab.file && (record.tab.continuedFrom ?? 0) > from
@@ -325,28 +340,6 @@ const retelling = (
 }
 
 /**
- * A conversation as a terminal reopens it: `Session.restore` once `Session.recover` settled an
- * interrupted turn, with the `receipt` the caller appends; `tell`, the history a turn gets:
- * `entries`, which stay the answered turns alone that `/compact` counts, with the last stopped
- * turns in their places; and `compacted`, which the caller tells how many entries each `/compact`
- * removed, at the same splice. One stays before the entry that followed it, and goes once that is
- * dropped; one after every restored entry stays ahead of anything added since. A terminal's turn
- * kept its steps in the conversation, so no worker's file is opened.
- */
-export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Host["plugin"]) => {
-  const recovered = Session.recover(records)
-  const state = Session.restore(recovered.records)
-  return {
-    ...state,
-    receipt: recovered.receipt,
-    ...retelling(recovered.records, state.entries.length, plugin, (turn) => turn)
-  }
-}
-
-/** `reopened`'s `tell`, `compacted` and `stopped` for a new conversation, with no turn to tell yet. */
-export const emptyRetelling = (plugin: Host.Host["plugin"]) => retelling([], 0, plugin, (turn) => turn)
-
-/**
  * The outcome of the last turn, whose process ended before it saved one: the answer that turn's own
  * worker had already saved, so its work is not done again, or else `receipt`, which says it was interrupted.
  */
@@ -362,15 +355,46 @@ const finished = (
 }
 
 /**
+ * `records` with the last turn settled, as a terminal and print mode both open a conversation, and the
+ * `receipt` the caller appends when that turn had no outcome saved. Only then is another file opened:
+ * that of the turn's own print worker, if it has one. An outcome already saved stands.
+ */
+const settledView = (records: ReadonlyArray<Session.Record>): ReturnType<typeof Session.recover> => {
+  const recovered = Session.recover(records)
+  if (recovered.receipt === undefined) return recovered
+  const receipt = finished(records, recovered.receipt)
+  // The receipt `Session.recover` adds is its last record.
+  return { records: recovered.records.with(-1, receipt), receipt }
+}
+
+/**
+ * A conversation as a terminal reopens it: `Session.restore` of its `settledView`, with the
+ * `receipt` the caller appends; `tell`, the history a turn gets:
+ * `entries`, which stay the answered turns alone that `/compact` counts, with the last stopped
+ * turns in their places; and `compacted`, which the caller tells how many entries each `/compact`
+ * removed, at the same splice. One stays before the entry that followed it, and goes once that is
+ * dropped; one after every restored entry stays ahead of anything added since. A terminal's turn
+ * kept its steps in the conversation, so a stopped print turn is told without its worker's.
+ */
+export const reopened = (records: ReadonlyArray<Session.Record>, plugin: Host.Host["plugin"]) => {
+  const { records: settled, receipt } = settledView(records)
+  const state = Session.restore(settled)
+  return {
+    ...state,
+    receipt,
+    ...retelling(settled, state.entries.length, plugin, (turn) => turn)
+  }
+}
+
+/** `reopened`'s `tell`, `compacted` and `stopped` for a new conversation, with no turn to tell yet. */
+export const emptyRetelling = (plugin: Host.Host["plugin"]) => retelling([], 0, plugin, (turn) => turn)
+
+/**
  * What a print turn continues from, with the `receipt` the caller appends. Unlike `reopened`, it
- * reads a stopped print turn's steps, and an answer its process never saved here, from its worker's
- * file. Throws when a record is malformed.
+ * reads a stopped print turn's steps from its worker's file. Throws when a record is malformed.
  */
 const continuation = (records: ReadonlyArray<Session.Record>, plugin: Host.Host["plugin"]) => {
-  const recovered = Session.recover(records)
-  const receipt = recovered.receipt === undefined ? undefined : finished(records, recovered.receipt)
-  // The receipt `Session.recover` adds is its last record.
-  const settled = receipt === undefined ? recovered.records : recovered.records.with(-1, receipt)
+  const { records: settled, receipt } = settledView(records)
   const { entries, workspace } = Session.restore(settled)
   const turns = workspace.tabs.filter(isRoot).length
   return {

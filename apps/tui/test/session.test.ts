@@ -307,6 +307,76 @@ describe("session files", () => {
     expect(Session.list("/work/repo")).toEqual([])
   })
 
+  /** What `read` throws, as the caller of `quarantine` catches it. */
+  const quarantineCause = (read: () => unknown): unknown => {
+    try {
+      read()
+    } catch (error) {
+      return error
+    }
+    throw new Error("Expected the read to fail")
+  }
+
+  it("leaves a conversation in place when a read failed", () => {
+    const healthy = Session.create("/work/repo")
+    healthy.append({ type: "user", at: 1, text: "one" })
+    const before = readFileSync(healthy.file)
+    const folder = Session.directory("/work/repo")
+    const unreadable = quarantineCause(() => Session.load(folder))
+    const eio = Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" })
+    for (const error of [eio, unreadable]) {
+      expect(Session.quarantine(healthy.file, error)).not.toContain("Moved to")
+      expect(readFileSync(healthy.file).equals(before)).toBe(true)
+      expect(existsSync(`${healthy.file}.damaged`)).toBe(false)
+    }
+    // A path that still cannot be read is not known to be damaged either.
+    expect(Session.quarantine(folder, unreadable)).not.toContain("Moved to")
+    expect(existsSync(folder)).toBe(true)
+  })
+
+  it("leaves a conversation in place when another file is the damaged one", () => {
+    const healthy = Session.create("/work/repo")
+    healthy.append({ type: "user", at: 1, text: "one" })
+    const before = readFileSync(healthy.file)
+    const other = Session.create("/work/repo")
+    other.append({ type: "user", at: 1, text: "two" })
+    appendFileSync(other.file, "{oops\n")
+    const error = quarantineCause(() => Session.load(other.file))
+    expect(error).toBeInstanceOf(Session.Corrupt)
+    expect(Session.quarantine(healthy.file, error)).not.toContain("Moved to")
+    expect(readFileSync(healthy.file).equals(before)).toBe(true)
+    expect(existsSync(`${healthy.file}.damaged`)).toBe(false)
+    expect(existsSync(other.file)).toBe(true)
+  })
+
+  it("sets aside a conversation whose records parse but do not restore, and no healthy one for that error", () => {
+    const healthy = Session.create("/work/repo")
+    healthy.append({ type: "user", at: 1, text: "one" })
+    const malformed = Session.create("/work/repo")
+    malformed.append({ type: "user", at: 1, text: "two" })
+    appendFileSync(malformed.file, `${JSON.stringify({ type: "outcome", at: 2, prompt: "two" })}\n`)
+    const error = quarantineCause(() => Session.restore(Session.load(malformed.file)))
+    expect(Session.quarantine(healthy.file, error)).not.toContain("Moved to")
+    expect(existsSync(healthy.file)).toBe(true)
+    expect(Session.quarantine(malformed.file, error)).toContain(`Moved to ${basename(malformed.file)}.damaged.`)
+    expect(existsSync(malformed.file)).toBe(false)
+  })
+
+  it("sets a damaged file aside without replacing one set aside before", () => {
+    const damaged = Session.create("/work/repo")
+    damaged.append({ type: "user", at: 1, text: "one" })
+    appendFileSync(damaged.file, "{oops\n")
+    const content = readFileSync(damaged.file, "utf8")
+    writeFileSync(`${damaged.file}.damaged`, "earlier")
+    const said = Session.quarantine(damaged.file, quarantineCause(() => Session.load(damaged.file)))
+    const aside = /Moved to (.+)\.$/.exec(said)![1]!
+    expect(aside).not.toBe(`${basename(damaged.file)}.damaged`)
+    expect(readFileSync(join(Session.directory("/work/repo"), aside), "utf8")).toBe(content)
+    expect(readFileSync(`${damaged.file}.damaged`, "utf8")).toBe("earlier")
+    expect(existsSync(damaged.file)).toBe(false)
+    expect(Session.list("/work/repo")).toEqual([])
+  })
+
   it("lists every other session when one holds garbage", () => {
     const good = Session.create("/work/repo")
     good.append({ type: "user", at: 1, text: "good" })
@@ -520,6 +590,60 @@ describe("Session.guarded", () => {
       expect(reports).toHaveLength(1)
     }
   )
+
+  /** A guarded conversation with one saved prompt, whose disk refuses every write while `full`. */
+  const fillable = () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")
+    writeFileSync(file, "")
+    const disk = Session.reopen(file)
+    const state = { full: false }
+    const writer = Session.guarded({
+      file,
+      append: (record) => {
+        if (state.full) throw new Error("ENOSPC: no space left on device")
+        disk.append(record)
+      }
+    }, () => {})
+    const first: Session.Record = { type: "user", at: 1, text: "First" }
+    expect(writer.append(first)).toBe(true)
+    return { file, first, state, writer }
+  }
+  const launched = (id: string): Session.Record => ({ type: "shell-start", at: 2, id, excluded: false })
+  const settled = (id: string): Session.Record => ({
+    type: "shell",
+    at: 3,
+    id,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+
+  it.each(["launch", "prompt"])(
+    "saves a refused launch and a refused prompt in the order they came, %s first",
+    (kind) => {
+      const { file, first, state, writer } = fillable()
+      const prompt: Session.Record = { type: "user", at: 2, text: "Second" }
+      const refused = kind === "launch" ? [launched("a"), prompt] : [prompt, launched("a")]
+      state.full = true
+      for (const record of refused) expect(writer.append(record)).toBe(false)
+      state.full = false
+      expect(writer.append(settled("a"))).toBe(true)
+      expect(Session.load(file)).toEqual([first, ...refused, settled("a")])
+      expect(writer.hasGap()).toBe(true)
+    }
+  )
+
+  it("never saves a result without its launch, and keeps only the last refused launch", () => {
+    const { file, first, state, writer } = fillable()
+    state.full = true
+    for (const record of [launched("a"), settled("a"), launched("b")]) expect(writer.append(record)).toBe(false)
+    expect(Session.load(file)).toEqual([first])
+    state.full = false
+    expect(writer.append(settled("b"))).toBe(true)
+    const saved = Session.load(file)
+    expect(saved).toEqual([first, launched("b"), settled("b")])
+    expect(Session.unpaired(saved).size).toBe(0)
+    expect(writer.hasGap()).toBe(true)
+  })
 
   it.each([0, 1, 20])("saves a prompt once when its write throws %d bytes before its end", (missing) => {
     const file = join(mkdtempSync(join(tmpdir(), "tui-session-")), "chat.jsonl")

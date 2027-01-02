@@ -20,6 +20,7 @@ import {
   existsSync,
   fstatSync,
   ftruncateSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -33,7 +34,7 @@ import {
   writeSync
 } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import type * as Activity from "./activity.ts"
 import * as Change from "./change-record.ts"
@@ -816,7 +817,7 @@ export interface WriteFailed {
  */
 const contextRecordTypes = new Set<Record["type"]>(["user", "outcome", "shell-start", "shell", "undo"])
 
-/** A prompt or compact to save. `start` is where the file's whole records ended just before it was tried. */
+/** A prompt, launch or compact to save. `start` is where the file's whole records ended just before it was tried. */
 interface Attempt {
   readonly record: Record
   start?: number
@@ -858,6 +859,8 @@ const landed = (file: string, { record, start }: Attempt): boolean => {
  * `hasGap` stays true once a record the context depends on was refused, even after later writes succeed.
  * A refused prompt is saved once before its turn's next record, so that record never joins the turn before it.
  * The next prompt, or its own turn's refused outcome, drops it instead.
+ * A refused `!cmd` launch is saved once before the next record of any type, so it keeps its place and its result is
+ * never saved without it. One command runs at a time, so a later refused launch may replace it.
  * A `compact` whose write threw with the whole record on disk counts as saved, because a retry would drop twice.
  * A refused one leaves no gap, because its caller then drops nothing, unless the file cannot be read to tell.
  */
@@ -872,8 +875,8 @@ export const guarded = (
   let failing = false
   /** The last write threw, so the file may end partway through a record or without its newline. */
   let torn = false
-  /** The open turn's prompt, while refused. */
-  let refused: Attempt | undefined
+  /** What is refused and still to save, in order: at most the open turn's prompt and the last `!cmd`'s launch. */
+  let refused: ReadonlyArray<Attempt> = []
   let lost = false
   let gap = false
   /** Whether a compact whose write threw was saved all the same. Not knowing leaves a gap. */
@@ -892,16 +895,21 @@ export const guarded = (
       if (lost) return false
       const tried: Attempt = { record }
       const opensTurn = record.type === "user" && record.steered !== true
+      /** Whether a refusal keeps this record, to save it before the next one. */
+      const waits = opensTurn || record.type === "shell-start"
       try {
         // Without its mark the file is not this process's to read or repair.
         if (writer.held?.() !== false) {
           if (torn && existsSync(writer.file)) repairTail(writer.file)
-          if (refused !== undefined && !opensTurn && !landed(writer.file, refused)) {
-            refused.start = nextStart(writer.file)
-            writer.append(refused.record)
+          if (opensTurn) refused = refused.filter((earlier) => earlier.record.type !== "user")
+          for (const earlier of refused) {
+            if (!landed(writer.file, earlier)) {
+              earlier.start = nextStart(writer.file)
+              writer.append(earlier.record)
+            }
+            refused = refused.slice(1)
           }
-          refused = undefined
-          if (opensTurn || record.type === "compact") tried.start = nextStart(writer.file)
+          if (waits || record.type === "compact") tried.start = nextStart(writer.file)
         }
         writer.append(record)
         failing = false
@@ -911,8 +919,8 @@ export const guarded = (
         torn = true
         lost = thrown instanceof Unsaved
         // A refused outcome still ends its turn: its prompt, saved later without it, would look interrupted.
-        if (opensTurn) refused = tried
-        else if (record.type === "outcome") refused = undefined
+        if (waits) refused = [...refused.filter((earlier) => earlier.record.type !== record.type), tried]
+        else if (record.type === "outcome") refused = refused.filter((earlier) => earlier.record.type !== "user")
         if (record.type === "compact" && !lost && saved(tried)) {
           failing = false
           return true
@@ -966,6 +974,34 @@ export const load = (file: string): ReadonlyArray<Record> => {
   const records = parse(file, readFileSync(file, "utf8"))
   if (Debug.enabled) Debug.endSync("session.load", began)
   return records
+}
+
+/** Whether `record` is the whole header of a session file saved for `cwd`. */
+export const isHeaderFor = (record: Record | undefined, cwd: string): boolean =>
+  record?.type === "session" && record.version === 1 && record.cwd === cwd &&
+  typeof record.id === "string" && record.id !== "" && Number.isFinite(record.createdAt)
+
+/** Throws `Corrupt` for a link, a folder or a pipe, so that nothing reads through it. */
+export const requireRegular = (file: string): void => {
+  if (!lstatSync(file).isFile()) throw new Corrupt(file, 1)
+}
+
+const isSymlink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+
+/**
+ * The path of a worker's saved `file`, or undefined where no conversation of `cwd` keeps its workers. It must be
+ * a `.jsonl` file directly in an unlinked `workers` folder: the one in `beside`, the folder the conversation was
+ * read from, or in the current folder, where a continued legacy conversation starts its new workers.
+ * A caller that does not know `beside` accepts every unlinked folder `cwd` reads conversations from.
+ * This opens nothing: the file must still pass `requireRegular`, and its first record `isHeaderFor`.
+ */
+export const workerPath = (cwd: string, file: string, beside?: string): string | undefined => {
+  const path = resolve(cwd, file)
+  const workers = dirname(path)
+  const folders = beside === undefined ? readableDirectories(cwd) : [directory(cwd)]
+  const known = (beside !== undefined && workers === resolve(beside, "workers")) ||
+    folders.some((folder) => workers === resolve(folder, "workers") && !isSymlink(folder))
+  return known && path.endsWith(".jsonl") && !isSymlink(workers) ? path : undefined
 }
 
 /**
@@ -1026,14 +1062,41 @@ export const lastTurn = (file: string): ReadonlyArray<Record> | undefined => {
   }
 }
 
-/** Moves a file that failed to load out of the listing, beside it as `.damaged`, and says so. */
+/**
+ * Whether `file` itself is damaged: `error` names an unreadable line of it, or its records parse but do
+ * not restore. A failed read, another file's damage or a defect elsewhere is no proof of that.
+ */
+const provesDamage = (file: string, error: unknown): boolean => {
+  if (error instanceof Corrupt) return error.file === file
+  let records: ReadonlyArray<Record>
+  try {
+    records = load(file)
+  } catch {
+    return false
+  }
+  try {
+    restore(recover(records).records)
+    return false
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Moves a conversation proven damaged out of the listing, beside it as `.damaged`, and says so. Any other
+ * failure leaves it in place. A file set aside before is never replaced.
+ */
 export const quarantine = (file: string, error: unknown): string => {
   const reason = Failures.present("resume", error).sentence
+  const kept = `${reason} ${Failures.inTerminal}`
+  if (!provesDamage(file, error)) return kept
+  const plain = `${file}.damaged`
+  const aside = existsSync(plain) ? `${file}.${randomUUID()}.damaged` : plain
   try {
-    renameSync(file, `${file}.damaged`)
-    return `${reason} Moved to ${basename(file)}.damaged.`
+    renameSync(file, aside)
+    return `${reason} Moved to ${basename(aside)}.`
   } catch {
-    return `${reason} ${Failures.inTerminal}`
+    return kept
   }
 }
 

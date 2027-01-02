@@ -1,10 +1,20 @@
 import * as Seat from "@smthrs/agent/Seat"
 import * as Evaluator from "@smthrs/model/Evaluator"
-import { expect, it } from "bun:test"
+import { expect, it, spyOn } from "bun:test"
 import { Effect } from "effect"
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import * as Context from "../src/context.ts"
 import type * as Host from "../src/host.ts"
 import * as Log from "../src/log.ts"
@@ -1456,7 +1466,7 @@ it("hands a worker the ends of its history from whole characters", async () => {
   }
 })
 
-it("tells a reopened terminal a killed print run without opening any worker's file", async () => {
+it("tells a reopened terminal a killed print run without its worker's steps", async () => {
   const { host, inputs } = fake()
   const opened = open(host.cwd, false)
   void Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation: opened })
@@ -1610,12 +1620,209 @@ it("keeps a stop its conversation already saved, though the print worker had ans
   settle({ _tag: "done", answer: "Renamed it." })
   await printed
   loseRecords(file, (record) => record.type === "outcome")
-  // A terminal opens no worker's file, so it settles the turn as interrupted.
-  settledByTerminal(file)
+  // A terminal that never asked the worker settled the turn as interrupted.
+  Session.reopen(file).append(Session.recover(Session.load(file)).receipt!)
+  expect(Print.reopened(Session.load(file), "supervised").receipt).toBeUndefined()
   const { history } = open(cwd, true)
   expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
   expect(JSON.stringify(history)).toContain("This run stopped before it finished.")
   expect(outcomesIn(file)).toEqual([Session.interrupted])
+})
+
+for (const unchecked of [{}, { unchecked: true }] as const) {
+  for (const order of [["terminal", "print"], ["print", "terminal"]] as const) {
+    const kind = "unchecked" in unchecked ? "unchecked" : "checked"
+    it(`recovers once the ${kind} answer of a killed print run opened by ${order.join(" then ")}`, async () => {
+      const { cwd, file, printed, settle } = await startedPrintRun()
+      settle({ _tag: "done", answer: "42", ...unchecked })
+      await printed
+      loseRecords(file, (record) => record.type === "outcome")
+      const openedBy = {
+        terminal: () => {
+          const { entries, receipt, tell } = Print.reopened(Session.load(file), "supervised")
+          if (receipt !== undefined) Session.reopen(file).append(receipt)
+          return tell(entries)
+        },
+        print: () => {
+          const { history, release } = open(cwd, true)
+          release?.()
+          return history
+        }
+      }
+      for (const by of order) {
+        expect(openedBy[by]()).toMatchObject([{ kind: "exchange", user: "Rename it", answer: "42" }])
+        expect(outcomesIn(file)).toEqual([{ _tag: "done", answer: "42", ...unchecked }])
+      }
+    })
+  }
+}
+
+it("gives each of two print runs of one prompt only its own answer when a terminal opens them first", async () => {
+  const { cwd, file, printed, settle } = await startedPrintRun()
+  settle({ _tag: "done", answer: "41" })
+  await printed
+  const { host, controls } = fake({ cwd })
+  const conversation = open(cwd, true)
+  const repeated = Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  // The second worker has not answered yet, and the first one's answer is not its own.
+  expect(Print.reopened(Session.load(file), "supervised").receipt?.outcome).toEqual(Session.interrupted)
+  controls.get(conversation.root)!({ _tag: "done", answer: "42" })
+  await repeated
+  loseRecords(file, (record) => record.type === "outcome" && record.outcome.answer === "42")
+  const expected: ReturnType<typeof outcomesIn> = [{ _tag: "done", answer: "41" }, { _tag: "done", answer: "42" }]
+  settledByTerminal(file)
+  expect(outcomesIn(file)).toEqual(expected)
+  expect(open(cwd, true).history).toMatchObject([
+    { kind: "exchange", user: "Rename it", answer: "41" },
+    { kind: "exchange", user: "Rename it", answer: "42" }
+  ])
+  expect(outcomesIn(file)).toEqual(expected)
+})
+
+for (const answered of [true, false]) {
+  const name = answered ? "an answered" : "a stopped"
+  it(`keeps a person's later identical prompt out of ${name} print run a terminal opens first`, async () => {
+    const { cwd, file, tab, printed, settle } = await startedPrintRun()
+    if (answered) {
+      settle({ _tag: "done", answer: "Renamed it." })
+      await printed
+      loseRecords(file, (record) => record.type === "outcome")
+    }
+    continuedByHand(file, tab, "Rename it")
+    const expected: ReturnType<typeof outcomesIn> = [
+      answered ? { _tag: "done", answer: "Renamed it." } : Session.interrupted
+    ]
+    settledByTerminal(file)
+    expect(outcomesIn(file)).toEqual(expected)
+    expect(JSON.stringify(open(cwd, true).history)).not.toContain(byHandSentinel)
+    expect(outcomesIn(file)).toEqual(expected)
+  })
+}
+
+it("settles a killed print run as interrupted in a terminal when its worker's file is damaged", async () => {
+  const { file, tab, printed, settle } = await startedPrintRun()
+  settle({ _tag: "done", answer: "Renamed it." })
+  await printed
+  loseRecords(file, (record) => record.type === "outcome")
+  appendFileSync(tab.file, "{oops\n")
+  settledByTerminal(file)
+  expect(outcomesIn(file)).toEqual([Session.interrupted])
+})
+
+/** A print run killed once its worker had saved an answer, before its conversation did. */
+const answeredPrintRun = async () => {
+  const { cwd, file, tab, printed, settle } = await startedPrintRun()
+  settle({ _tag: "done", answer: "Renamed it." })
+  await printed
+  loseRecords(file, (record) => record.type === "outcome")
+  return { cwd, file, worker: tab.file }
+}
+
+const moved = (from: string, to: string) => {
+  mkdirSync(dirname(to), { recursive: true })
+  renameSync(from, to)
+  return to
+}
+
+/** Makes the conversation `file` name its worker at `to` instead of `from`. */
+const repoint = (file: string, from: string, to: string) =>
+  writeFileSync(file, readFileSync(file, "utf8").replaceAll(JSON.stringify(from), JSON.stringify(to)))
+
+/** Expects a terminal and then print mode to open `file` as interrupted, without its worker's answer or steps. */
+const expectInterrupted = (cwd: string, file: string) => {
+  expect(Print.reopened(Session.load(file), "supervised").receipt?.outcome).toEqual(Session.interrupted)
+  const { history } = open(cwd, true)
+  expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+  const told = JSON.stringify(history)
+  expect(told).not.toContain("Renamed it.")
+  expect(told).not.toContain("renamed src/index.js")
+  expect(outcomesIn(file)).toEqual([Session.interrupted])
+}
+
+/** Each puts a whole worker, its header and prompt still matching, out of place and returns the path to name. */
+const misplaced = {
+  "in another directory's workers folder": (worker: string) =>
+    moved(worker, Session.create(mkdtempSync(join(tmpdir(), "tui-other-")), "worker").file),
+  "below its workers folder": (worker: string) => moved(worker, join(dirname(worker), "nested", basename(worker))),
+  "in a file of another kind": (worker: string) => moved(worker, `${worker}.saved`),
+  "behind a linked file": (worker: string) => {
+    symlinkSync(moved(worker, `${worker}.saved`), worker)
+    return worker
+  },
+  "behind a linked workers folder": (worker: string) => {
+    const workers = dirname(worker)
+    symlinkSync(moved(workers, `${workers}-saved`), workers)
+    return worker
+  }
+}
+
+for (const [where, misplace] of Object.entries(misplaced)) {
+  it(`never loads a killed print run's worker ${where}`, async () => {
+    const { cwd, file, worker } = await answeredPrintRun()
+    const named = misplace(worker)
+    repoint(file, worker, named)
+    const before = readFileSync(named, "utf8")
+    expect(before).toContain("Renamed it.")
+    const load = spyOn(Session, "load")
+    try {
+      expectInterrupted(cwd, file)
+      expect(load).toHaveBeenCalledWith(file)
+      expect(load).not.toHaveBeenCalledWith(named)
+    } finally {
+      load.mockRestore()
+    }
+    expect(readFileSync(named, "utf8")).toBe(before)
+  })
+}
+
+for (
+  const [fault, change] of Object.entries({
+    "names another directory": { cwd: "/another/project" },
+    "has an unknown version": { version: 2 },
+    "has no id": { id: "" },
+    "is missing": { type: "name", name: "Renames a file" }
+  })
+) {
+  it(`takes no answer or steps from a killed print run's worker whose header ${fault}`, async () => {
+    const { cwd, file, worker } = await answeredPrintRun()
+    const [header, ...rest] = readFileSync(worker, "utf8").split("\n")
+    const foreign = [JSON.stringify({ ...JSON.parse(header!), ...change }), ...rest].join("\n")
+    expect(foreign).toContain("Renamed it.")
+    writeFileSync(worker, foreign)
+    expectInterrupted(cwd, file)
+    expect(readFileSync(worker, "utf8")).toBe(foreign)
+  })
+}
+
+it("recovers a killed print run's answer from a worker in its directory's legacy folder", async () => {
+  const { cwd, file, worker } = await answeredPrintRun()
+  // The legacy folder has the current one's name without its 12-character hash.
+  const legacy = join(Session.directory(cwd).slice(0, -12), "workers", basename(worker))
+  repoint(file, worker, moved(worker, legacy))
+  const answered = { _tag: "done", answer: "Renamed it." } as const
+  expect(Print.reopened(Session.load(file), "supervised").receipt?.outcome).toEqual(answered)
+  expect(open(cwd, true).history).toMatchObject([{ kind: "exchange", user: "Rename it", answer: "Renamed it." }])
+  expect(outcomesIn(file)).toEqual([answered])
+})
+
+it("opens no worker's file in a terminal for a settled turn or one a terminal ran", async () => {
+  const { file, tab } = await startedPrintRun()
+  settledByTerminal(file)
+  const settled = Session.load(file)
+  const terminal = Session.reopen(file)
+  terminal.append({ type: "user", at: Date.now(), text: "Rename it", by: "user" })
+  // The print worker of the earlier turn, saved again during this one.
+  terminal.append({ type: "tab", tab })
+  const interrupted = Session.load(file)
+  const load = spyOn(Session, "load")
+  try {
+    expect(Print.reopened(settled, "supervised").receipt).toBeUndefined()
+    expect(Print.reopened(interrupted, "supervised").receipt?.outcome).toEqual(Session.interrupted)
+    expect(load).not.toHaveBeenCalled()
+  } finally {
+    load.mockRestore()
+  }
 })
 
 it("says once that a conversation could not be saved, and still answers", async () => {
@@ -1678,6 +1885,31 @@ it("sets a malformed conversation aside on --continue and leaves no mark", () =>
   expect(markedHere(file)).toBe(false)
   // The damage is out of the way of the next run.
   expect(Print.conversation(cwd, true)).toEqual({ error: "No conversation to continue in this directory" })
+})
+
+it("leaves a conversation in place and unmarked when --continue cannot read it", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tui-print-"))
+  const first = open(cwd, false)
+  const file = first.writer.file
+  first.writer.append({ type: "user", at: 1, text: "Rename it", by: "user" })
+  first.release?.()
+  const before = readFileSync(file, "utf8")
+  const load = spyOn(Session, "load").mockImplementation(() => {
+    throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" })
+  })
+  try {
+    const refused = Print.conversation(cwd, true)
+    expect(load).toHaveBeenCalledWith(file)
+    expect(refused).toHaveProperty("error")
+    expect("error" in refused && refused.error).not.toContain("Moved to")
+  } finally {
+    load.mockRestore()
+  }
+  expect(readFileSync(file, "utf8")).toBe(before)
+  expect(existsSync(`${file}.damaged`)).toBe(false)
+  expect(markedHere(file)).toBe(false)
+  // Once the disk reads again, so does the conversation.
+  expect(open(cwd, true).history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
 })
 
 it("keeps a conversation whose stopped worker's file is malformed", async () => {

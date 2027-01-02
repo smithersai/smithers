@@ -306,7 +306,11 @@ export const review = (
     }))
     commands.reverse()
     const last = commands.findLast(decides)
-    const checks = ChangeRecord.evaluate(lastAttempt > lastEdit ? { exitCode: last?.exitCode } : undefined, undefined)
+    const verdict = ChangeRecord.evaluate(lastAttempt > lastEdit ? { exitCode: last?.exitCode } : undefined, undefined)
+    // A deciding command is a recorded attempt: a later edit means it no longer counts, not that nothing ran.
+    const checks = verdict.status === "not-run" && last !== undefined
+      ? { ...verdict, reason: "No check since the last edit" }
+      : verdict
     return { anchor, turn, files, commands, checks, ...(worker === undefined ? {} : { worker: safe(worker) }) }
   })
 }

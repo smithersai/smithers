@@ -105,6 +105,48 @@ it("prints only the latest saved change record without starting the terminal or 
   expect(readdirSync(Session.root())).toHaveLength(1)
 }, 65_000)
 
+it("prints no check since the last edit only for a turn whose check came before its edit", async () => {
+  const chat = Session.create(cwd)
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+    .map((line): Extract<Session.Record, { type: "event" }> => ({ ...JSON.parse(line), type: "event" }))
+  const start = events.findIndex(({ event }) => event._tag === "cell-call-started" && event.call.flowName === "edit")
+  const settled = events[start + 1]!
+  if (settled.event._tag !== "cell-call-settled") throw new Error("Expected a recorded settlement")
+  const shell = (at: number, command: string): Session.Record => ({
+    type: "shell",
+    at,
+    excluded: false,
+    result: { command, output: "", exitCode: 0, cancelled: false }
+  })
+  chat.append({ type: "user", at: 1, text: "fix add" })
+  chat.append(shell(2, "npm test"))
+  chat.append({ ...events.find(({ event }) => event._tag === "cell-produced")!, at: 3 })
+  chat.append({ ...events[start]!, at: 4 })
+  chat.append({
+    type: "patch",
+    receipt: {
+      call: Changes.identity(settled.event.identity),
+      patches: [{ path: "math.js", patch: "--- math.js\n+++ math.js\n@@ -1 +1 @@\n-a - b\n+a + b\n" }]
+    }
+  })
+  chat.append({ ...settled, at: 5 })
+  chat.append({ type: "user", at: 6, text: "inspect" })
+  chat.append(shell(7, "git status"))
+  chat.append({ type: "user", at: 8, text: "check" })
+  chat.append(shell(9, "npm test"))
+  const result = await run(true)
+  expect(result.status, result.stderr).toBe(0)
+  const { turns } = JSON.parse(result.stdout)
+  expect(turns.map((turn: { checks: unknown }) => turn.checks)).toEqual([
+    { status: "not-run", reason: "No check since the last edit" },
+    { status: "not-run", reason: "No attempt recorded" },
+    { status: "unknown", reason: "Run inputs unverified" }
+  ])
+  expect(turns[0].commands).toEqual([
+    expect.objectContaining({ command: "npm test", exitCode: 0, editedAfter: { path: "math.js", turn: 1 } })
+  ])
+}, 65_000)
+
 it("fails on a missing session without creating storage", async () => {
   const result = await run()
   expect(result.status, result.stderr).toBe(1)
@@ -321,6 +363,56 @@ it("keeps the conversation's evidence when a worker's first request was cut shor
       expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
       expect(readFileSync(worker.file, "utf8")).toBe(data)
     }
+  }
+})
+
+it("counts a done worker saved without a launch when its file is missing or its first write was cut short", () => {
+  const chat = Session.create(cwd)
+  const worker = Session.create(cwd, "worker")
+  const read = () => {
+    const result = inspect(cwd)
+    if ("error" in result) throw new Error(result.error)
+    return JSON.parse(result.json)
+  }
+  chat.append({ type: "user", at: 1, text: "check" })
+  chat.append({
+    type: "shell",
+    at: 2,
+    excluded: false,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const evidence = read()
+  expect(evidence.turns).not.toHaveLength(0)
+  const withoutHistory = { ...evidence, workersWithoutHistory: 1 }
+  chat.append({
+    type: "tab",
+    tab: {
+      id: "fix",
+      depth: 0,
+      title: "Fix",
+      prompt: "fix add",
+      seat: "local",
+      file: worker.file,
+      status: "done",
+      startedAt: 1
+    }
+  })
+  expect(lstatSync(worker.file, { throwIfNoEntry: false })).toBeUndefined()
+  expect(read()).toEqual(withoutHistory)
+
+  worker.append({ type: "user", at: 3, text: "fix add" })
+  const saved = readFileSync(worker.file, "utf8")
+  const header = saved.slice(0, saved.indexOf("\n") + 1)
+  for (const torn of ["", "\n", saved.slice(0, 20), `${header}{`, saved.slice(0, -2)]) {
+    writeFileSync(worker.file, torn)
+    expect(read()).toEqual(withoutHistory)
+    expect(readFileSync(worker.file, "utf8")).toBe(torn)
+  }
+  // A lone header, a finished unreadable line and a foreign file are still damage.
+  for (const data of [header, "damaged\n", saved.replace(cwd, root)]) {
+    writeFileSync(worker.file, data)
+    expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
+    expect(readFileSync(worker.file, "utf8")).toBe(data)
   }
 })
 
@@ -575,6 +667,125 @@ it("never certifies a !cmd whose process ended before its result, and keeps canc
   expect(turn.commands.map((command: { exitCode?: number }) => command.exitCode)).toEqual([0, 1, undefined, undefined])
   expect(turn.checks).toEqual(ChangeRecord.evaluate({ exitCode: undefined }, undefined))
   expect(readFileSync(chat.file)).toEqual(before)
+})
+
+it.each(
+  [
+    ["before", false],
+    ["before", true],
+    ["torn", false],
+    ["torn", true],
+    ["landed", false],
+    ["landed", true]
+  ] as const
+)("reads a !cmd whose launch write failed once (%s) as a healthy journal does: excluded=%j", (fail, excluded) => {
+  const events = readFileSync(join(import.meta.dir, "fixtures/fix-add.jsonl"), "utf8").trim().split("\n")
+    .map((line): Extract<Session.Record, { type: "event" }> => JSON.parse(line))
+    .filter(({ event }) => event._tag !== "model-delta")
+  const times = events.map(({ at }) => at)
+  const launch: Session.Record = {
+    type: "shell-start",
+    at: Math.min(...times) - 1,
+    id: "launch",
+    excluded,
+    label: "npm test"
+  }
+  const records: Array<Session.Record> = [{ type: "user", at: Math.min(...times) - 2, text: "fix add" }, launch]
+  for (const { at, event } of events) {
+    records.push({ type: "event", at, event })
+    if (event._tag === "cell-call-settled" && event.flowName === "edit") {
+      records.push({
+        type: "patch",
+        receipt: {
+          call: Changes.identity(event.identity),
+          patches: [{ path: "math.js", patch: "--- math.js\n+++ math.js\n@@ -1 +1 @@\n-a - b\n+a + b\n" }]
+        }
+      })
+    }
+  }
+  records.push({ type: "user", at: Math.max(...times) + 1, text: "next task" })
+  records.push({
+    type: "shell",
+    at: Math.max(...times) + 2,
+    id: "launch",
+    excluded,
+    result: { command: "npm test", output: "", exitCode: 0, cancelled: false }
+  })
+  const healthy = Session.create(cwd)
+  for (const record of records) healthy.append(record)
+  const expected = inspect(cwd)
+  if ("error" in expected) throw new Error(expected.error)
+  utimesSync(healthy.file, 1, 1)
+
+  const disk = Session.create(cwd)
+  const failures: Array<Session.WriteFailed> = []
+  const chat = Session.guarded({
+    file: disk.file,
+    append: (record) => {
+      // Only the launch's first write fails.
+      if (record !== launch || failures.length > 0) return disk.append(record)
+      if (fail === "torn") appendFileSync(disk.file, `{"type":"shell-start","at"`)
+      if (fail === "landed") disk.append(record)
+      throw new Error("EIO: i/o error")
+    }
+  }, (failure) => failures.push(failure))
+  for (const record of records) expect(chat.append(record)).toBe(record !== launch)
+  expect(failures).toHaveLength(1)
+  expect(chat.hasGap()).toBe(true)
+
+  const saved = Session.load(chat.file)
+  expect(saved.slice(1)).toEqual(Session.load(healthy.file).slice(1))
+  expect(saved[2]).toMatchObject({ type: "shell-start", id: "launch", excluded })
+  // An excluded command's name is not saved with its launch, nor its result told to the agent.
+  expect("label" in saved[2]!).toBe(!excluded)
+  expect(Session.restore(saved).entries).toHaveLength(excluded ? 0 : 1)
+
+  const result = inspect(cwd)
+  if ("error" in result) throw new Error(result.error)
+  expect(result).toEqual(expected)
+  const { turns } = JSON.parse(result.json)
+  expect(turns[0].commands).toContainEqual(expect.objectContaining({ command: "npm test", exitCode: 0 }))
+  expect(turns.at(-1).commands).toEqual([])
+})
+
+it("reads a !cmd whose launch and result were both refused as unknown, and keeps the next command's result", () => {
+  const disk = Session.create(cwd)
+  let full = false
+  const chat = Session.guarded({
+    file: disk.file,
+    append: (record) => {
+      if (full) throw new Error("ENOSPC: no space left on device")
+      disk.append(record)
+    }
+  }, () => {})
+  const launch = (at: number, id: string): Session.Record => ({ type: "shell-start", at, id, excluded: false })
+  const done = (at: number, id: string, command: string): Session.Record => ({
+    type: "shell",
+    at,
+    id,
+    excluded: false,
+    result: { command, output: "", exitCode: 0, cancelled: false }
+  })
+  expect(chat.append({ type: "user", at: 1, text: "check" })).toBe(true)
+  full = true
+  expect(chat.append(launch(2, "refused"))).toBe(false)
+  expect(chat.append(done(3, "refused", "npm test"))).toBe(false)
+  full = false
+  expect(chat.append(launch(4, "next"))).toBe(true)
+  expect(chat.append(done(5, "next", "npm run lint"))).toBe(true)
+  expect(Session.load(chat.file).slice(2)).toEqual([
+    launch(2, "refused"),
+    launch(4, "next"),
+    done(5, "next", "npm run lint")
+  ])
+  const result = inspect(cwd)
+  if ("error" in result) throw new Error(result.error)
+  const [turn] = JSON.parse(result.json).turns
+  expect(turn.commands).toEqual([
+    expect.objectContaining({ outcome: "unknown" }),
+    expect.objectContaining({ command: "npm run lint", outcome: "exited", exitCode: 0 })
+  ])
+  expect(turn.commands[0]).not.toHaveProperty("exitCode")
 })
 
 it("claims no order between saved workers sharing a millisecond, and still finds a later edit by another worker", () => {

@@ -231,6 +231,9 @@ const turnOf = (calls: ReadonlyArray<Transcript.Call>) =>
     calls: [...calls]
   }]).turns[0]!
 
+/** The verdict of a turn whose last check came before its last edit. */
+const uncovered: ChangeRecord.Verdict = { status: "not-run", reason: "No check since the last edit" }
+
 test("a successful plain inspection cannot hide an earlier failed check", () => {
   const calls = [edited, ran("npm test", 3, 1), ran("git status", 4, 0), ran("jj diff", 5, 0)]
   const turn = turnOf(calls)
@@ -253,9 +256,16 @@ test("an edit followed only by plain inspections still has checks not run", () =
     expect(turn.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
     expect(turn.checks.status).toBe("not-run")
     expect(Change.headline(turn)).toBe("checks not run")
+    // An inspection before the edit was no check either.
+    expect(turnOf([ran(subject, 1, 0), edited]).checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
   }
   const earlier = turnOf([ran("npm test", 1, 0), edited, ran("git diff", 3, 0)])
   expect(earlier.checks.status).toBe("not-run")
+  expect(earlier.checks).toEqual(uncovered)
+  // Without any command, edited or not, there is still no attempt.
+  for (const calls of [[], [edited]]) {
+    expect(turnOf(calls).checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+  }
   expect(Change.headline(earlier))
     .toBe("no check since edit · npm test exit 0 · historical · math.js edited after command started")
 })
@@ -329,7 +339,7 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
     editedAfter: { path: "math.js", turn: 1 },
     staleInput: { path: "math.js", turn: 1, when: "during" }
   })
-  expect(during.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+  expect(during.checks).toEqual(uncovered)
   expect(Change.headline(during)).toBe("no check since edit · npm test exit 0 · stale · math.js changed during command")
   const after = turnOf([{ ...long, endedAt: 3 }, { ...edited, startedAt: 3, endedAt: 4 }])
   expect(after.commands[0]!.staleInput).toEqual({ path: "math.js", turn: 1, when: "after" })
@@ -338,6 +348,8 @@ test("a check that starts before an edit ends cannot check it, and ties keep jou
   expect(before.commands[0]).not.toHaveProperty("editedAfter")
   expect(before.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
   expect(Change.headline(before)).toBe("npm test exit 0 · historical · inputs unverified")
+  const again = turnOf([ran("npm test", 1, 1), edited, ran("npm test", 3, 0)])
+  expect(again.checks).toEqual(ChangeRecord.evaluate({ exitCode: 0 }, undefined))
   const formatted = turnOf([edited, { ...ran("npm run fmt", 3, 0), patches: [patch] }])
   expect(formatted.checks.status).toBe("not-run")
   expect(Change.headline(formatted))
@@ -354,9 +366,13 @@ test("a stopped, running or denied command with a spurious exit 0 has no confirm
   }
   const stopped = turnOf([{ ...ran("npm test", 1, 0), status: "stopped" }, edited])
   expect(Change.headline(stopped)).toBe("checks not run · stopped · no confirmed exit")
+  expect(stopped.checks).toEqual(uncovered)
   const denied = turnOf([edited, { ...ran("npm test", 3, 0), status: "failed", denied: true }])
   expect(denied.commands[0]).not.toHaveProperty("exitCode")
   expect(Change.headline(denied)).toBe("checks not run · denied")
+  expect(denied.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+  const deniedFirst = turnOf([{ ...ran("npm test", 1, 0), status: "failed", denied: true }, edited])
+  expect(deniedFirst.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
   const transcript: Transcript.Transcript = {
     ...Transcript.empty,
     items: [{
@@ -931,7 +947,7 @@ test("an edit in a later cell leaves checks not run when the clock goes back aft
   // The clock goes back between the cells, or already during the check.
   for (const endedAt of [1100, 700]) {
     const turn = turnsOf({ fix: [[checkAt(1000, endedAt)], [editAt(700)]] })[0]!
-    expect(turn.checks).toEqual(ChangeRecord.evaluate(undefined, undefined))
+    expect(turn.checks).toEqual(uncovered)
     expect(turn.checks.status).toBe("not-run")
     expect(turn.commands).toHaveLength(1)
     expect(turn.commands[0]).toMatchObject({
