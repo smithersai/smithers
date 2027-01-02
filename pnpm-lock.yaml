@@ -22185,7 +22185,7 @@ snapshots:
       '@codemirror/streamparser': 6.0.0
       '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.2
-      '@lezer/highlight': 1.2.3
+      '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.10
       style-mod: 4.1.3
 

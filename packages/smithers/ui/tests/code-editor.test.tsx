@@ -217,3 +217,27 @@ test.each(["tsx", "TSX", "TsX", "jsx", "JSX", "JsX"])("language %s parses JSX on
   tree.iterate({ enter: node => { if (node.type.isError) errors.push(node.name) } })
   expect(errors).toEqual([])
 })
+
+test("code editor renders syntax decorations and updates them when the language changes", () => {
+  const { host, root, props, view } = mount("// 😀\nconst x = 1", "javascript")
+  const decoratedRanges = () => Array.from(
+    view.contentDOM.querySelectorAll(".cm-line > span[class]"),
+    span => {
+      const from = view.posAtDOM(span)
+      const text = span.textContent ?? ""
+      return { from, to: from + text.length, text }
+    },
+  )
+  const comment = { from: 0, to: 5, text: "// 😀" }
+  const keyword = { from: 6, to: 11, text: "const" }
+  expect(decoratedRanges()).toContainEqual(comment)
+  expect(decoratedRanges()).toContainEqual(keyword)
+
+  act(() => root.render(<CodeEditorView {...props} language="text" />))
+  expect(decoratedRanges()).toEqual([])
+
+  act(() => root.render(<CodeEditorView {...props} />))
+  expect(EditorView.findFromDOM(host.querySelector(".cm-editor")!)).toBe(view)
+  expect(decoratedRanges()).toContainEqual(comment)
+  expect(decoratedRanges()).toContainEqual(keyword)
+})
