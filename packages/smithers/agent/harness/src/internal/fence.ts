@@ -7,8 +7,16 @@
  */
 
 // An opener that ends the reply without a newline is still an open block.
-const fenced =
-  /^```(?<info>[^\n`]*)(?:\r?\n|(?![\s\S]))(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/gm
+const tripleFence =
+  /^```(?<info>[^\n`]*)(?:\r?\n|(?![\s\S]))(?<body>[\s\S]*?)(?:\n?(?<close>^```[ \t]*(?=\r?$))|(?![\s\S]))/m
+
+// A longer backtick fence or a tilde fence quotes Markdown. Each is matched
+// whole, through a closer of its own kind at least as long as its opener or the
+// end of the reply, so a fence inside it is never read as a block.
+const tickQuote = /^ {0,3}(?<ticks>`{4,})[^\n`]*$[\s\S]*?(?:^ {0,3}\k<ticks>`*[ \t]*$|(?![\s\S]))/m
+const tildeQuote = /^ {0,3}(?<tildes>~{3,})[^\n]*$[\s\S]*?(?:^ {0,3}\k<tildes>~*[ \t]*$|(?![\s\S]))/m
+
+const fenced = new RegExp([tripleFence, tickQuote, tildeQuote].map((part) => part.source).join("|"), "gm")
 
 const tokensOf = (info: string): ReadonlySet<string> =>
   new Set(info.trim().toLowerCase().split(/\s+/).filter((token) => token.length > 0))
@@ -38,7 +46,8 @@ export interface Block {
 
 /**
  * Every fenced block tagged `cell`, `js`, `javascript`, `ts` or `typescript`,
- * in reply order. Blocks with any other info string are skipped.
+ * in reply order. Blocks with any other info string are skipped, and so is
+ * everything quoted inside a longer backtick fence or a tilde fence.
  *
  * @since 1.0.0-rc.16
  * @private
@@ -46,11 +55,11 @@ export interface Block {
 export const cellBlocks = (text: string): ReadonlyArray<Block> => {
   const blocks: Array<Block> = []
   for (const match of text.matchAll(fenced)) {
-    /* v8 ignore next -- `info` is a mandatory group of `fenced`, outside any alternation or quantifier, so it participates in every match; the default only discharges the optional type TypeScript gives `RegExpMatchArray.groups` */
+    // A Markdown quote has no `info` group, so it is skipped like an untagged fence.
     const tokens = tokensOf(match.groups?.info ?? "")
     const language = languageOf(tokens)
     if (language === undefined) continue
-    /* v8 ignore next -- `body` is likewise mandatory in `fenced`; a match that reached here already produced `info`, so `groups` is present and carries both */
+    /* v8 ignore next -- only `tripleFence` produces a tagged `info`, and `body` is mandatory there, so a match that reached here carries both */
     const body = match.groups?.body ?? ""
     blocks.push({
       language,

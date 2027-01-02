@@ -2,7 +2,9 @@ import * as Descriptor from "@smthrs/registry/Descriptor"
 import { Option, Result } from "effect"
 import { describe, expect, it } from "vitest"
 import * as Cell from "../src/Cell.ts"
+import * as DoneText from "../src/DoneText.ts"
 import * as FlowBinding from "../src/FlowBinding.ts"
+import { cellBlocks, preferExplicitCells, stripCells } from "../src/internal/fence.ts"
 import { batchedReply } from "./fixtures/batchedReplies.ts"
 import { rejectedCell, rejectedCellNames } from "./fixtures/rejectedCells.ts"
 
@@ -194,6 +196,114 @@ describe("Cell.extract", () => {
     ) {
       expect(Cell.extract(fenced("cell", body))._tag, body).toBe("Success")
     }
+  })
+})
+
+describe("a cell quoted inside a longer Markdown fence", () => {
+  const example = fenced("cell", "ctx.done(\"quoted\")")
+  const genuine = fenced("cell", "ctx.done(\"real\")")
+  const codeOf = (text: string): string | undefined => {
+    const extracted = Cell.extract(text)
+    return extracted._tag === "Failure" ? extracted.failure.code : undefined
+  }
+  const quotes = [
+    ["````markdown", "````"],
+    ["````", "``````"],
+    ["``````` md", "```````"],
+    ["~~~markdown", "~~~"],
+    ["~~~~~", "~~~~~~~"],
+    ["~~~ md ```", "~~~"],
+    ["  ````markdown", "   ```` \t"]
+  ] as const
+
+  for (const eol of ["\n", "\r\n"]) {
+    for (const [opener, closer] of quotes) {
+      const label = JSON.stringify(opener + eol)
+      const quote = [opener, example, closer].join("\n").replaceAll("\n", eol)
+
+      it(`reads no cell from ${label} at any point of the stream`, () => {
+        for (let length = 0; length <= quote.length; length++) {
+          const reply = quote.slice(0, length)
+          expect(cellBlocks(reply), JSON.stringify(reply)).toEqual([])
+        }
+        expect(codeOf(quote)).toBe("no_cell")
+        expect(DoneText.project(quote)).toEqual(Option.none())
+        expect(preferExplicitCells(quote)).toBe(quote)
+        expect(stripCells(quote)).toBe(quote)
+      })
+
+      it(`reads only the genuine cell that follows ${label}`, () => {
+        const before = quote + eol + eol
+        const cell = genuine.replaceAll("\n", eol)
+        const after = eol + eol + "after"
+        const reply = before + cell + after
+
+        expect(cellBlocks(reply)).toEqual([{
+          language: "javascript",
+          explicit: true,
+          body: "ctx.done(\"real\")" + eol.slice(0, -1),
+          start: before.length,
+          end: before.length + cell.length,
+          closed: true
+        }])
+        expect(Result.getOrThrow(Cell.extract(reply))).toEqual(Result.getOrThrow(Cell.extract(cell)))
+        expect(DoneText.project(reply)).toEqual(Option.some("real"))
+        expect(preferExplicitCells(reply)).toBe(cell)
+        expect(stripCells(reply)).toBe(before + after)
+      })
+    }
+  }
+
+  it("stays quoted until a closer of the same kind and at least the same length", () => {
+    for (
+      const [marker, other] of [
+        ["`````", "````"],
+        ["~~~~", "~~~"],
+        ["````", "~~~~"],
+        ["~~~", "```"],
+        ["````", "````~"],
+        ["~~~", "~~~`"],
+        ["````", "```` text"],
+        ["````", "    ````"]
+      ] as const
+    ) {
+      const open = [marker + "md", example, other, genuine].join("\n")
+      expect(cellBlocks(open), open).toEqual([])
+      expect(codeOf(open), open).toBe("no_cell")
+
+      const closed = [open, marker, genuine].join("\n")
+      expect(cellBlocks(closed).map((block) => block.start), closed).toEqual([closed.length - genuine.length])
+    }
+  })
+
+  it("still reports a genuine cell truncated after a quote", () => {
+    const reply = ["````md", example, "````", "```cell", "ctx.done(\"cut"].join("\n")
+    expect(codeOf(reply)).toBe("output_truncated")
+    expect(DoneText.project(reply)).toEqual(Option.some("cut"))
+  })
+
+  it("never runs a longer or tilde fence, whatever its tag", () => {
+    for (const marker of ["````", "~~~", "~~~~"]) {
+      expect(codeOf(marker + "cell\nctx.done(\"quoted\")\n" + marker), marker).toBe("no_cell")
+    }
+  })
+
+  it("closes a cell only at a triple-backtick line, so longer and tilde lines stay in its body", () => {
+    const body = "const text = String.raw`\n~~~\n`\n/*\n````md\n````\n*/\nctx.done(text)"
+    expect(Result.getOrThrow(Cell.extract(fenced("cell", body))).source.text).toBe(body)
+    expect(codeOf("```cell\nreturn 1\n````")).toBe("output_truncated")
+  })
+
+  it("does not read inline code delimited by longer backticks as a quote", () => {
+    const reply = "````inline```` code starts this line\n" + genuine
+    expect(cellBlocks(reply).map((block) => block.start)).toEqual([reply.length - genuine.length])
+  })
+
+  it("reads very long backtick runs without quadratic backtracking", () => {
+    const ticks = "`".repeat(100_000)
+    const reply = [ticks + " inline `", ticks + "md", example, ticks + " text", ticks.slice(1), ticks, genuine]
+      .join("\n")
+    expect(cellBlocks(reply).map((block) => block.start)).toEqual([reply.length - genuine.length])
   })
 })
 
