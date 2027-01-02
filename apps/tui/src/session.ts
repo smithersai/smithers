@@ -1257,9 +1257,15 @@ export type Fork =
 /**
  * The records a fork copies from `file`, saved by a tab of the conversation in `source` under `header`.
  * A worker's request is saved before its file, so a missing or cut-short file holds none.
- * A file that conversation does not own throws `Corrupt`.
+ * `later` is the first run that continued the file after the fork point: only the records before it are copied.
+ * A file that conversation does not own, or that `later` cannot have continued, throws `Corrupt`.
  */
-const forkedWorkerRecords = (source: string, header: Record | undefined, file: string): ReadonlyArray<Record> => {
+const forkedWorkerRecords = (
+  source: string,
+  header: Record | undefined,
+  file: string,
+  later?: Workspace.Tab
+): ReadonlyArray<Record> => {
   const beside = dirname(source)
   const cwd = header?.type === "session" ? header.cwd : beside
   const saved = resolve(cwd, file)
@@ -1269,12 +1275,29 @@ const forkedWorkerRecords = (source: string, header: Record | undefined, file: s
   requireRegular(path)
   const records = load(path)
   if (records.length > 0 && !isHeaderFor(records[0], cwd)) throw new Corrupt(path, 1)
-  return records.filter((record) => record.type !== "session")
+  // `continuedFrom` counts the header, so the cut comes before the header is dropped.
+  const end = later === undefined ? records.length : later.continuedFrom ?? -1
+  if (!Number.isInteger(end) || end < 0 || end > records.length) throw new Corrupt(path, 1)
+  return records.slice(0, end).filter((record) => record.type !== "session")
+}
+
+/**
+ * Whether `tab` was saved by a run that continued the run `scoped` was saved by.
+ * Saves from before continuation ids tell runs apart by where they began, which a first run leaves out.
+ * A run that stopped before its first record began where the next one did, so only their prompts differ.
+ */
+const continuesRun = (tab: Workspace.Tab, scoped: Workspace.Tab): boolean => {
+  if (tab.continuationId !== scoped.continuationId) return true
+  const start = tab.continuedFrom ?? -1
+  const scopedStart = scoped.continuedFrom ?? -1
+  if (start !== scopedStart) return start > scopedStart
+  return tab.continuationId === undefined && start >= 0 && tab.prompt !== scoped.prompt
 }
 
 /**
  * pi's /fork: a new session holding `source`'s records before `turn`. `source` is only read.
- * Throws `Corrupt` when a tab names a saved worker that `source` does not own.
+ * Throws `Corrupt` when a tab names a saved worker that `source` does not own,
+ * or one continued after `turn` from a position its file does not have.
  */
 export const fork = (source: string, cwd: string, turn: Turn): Fork => {
   const records = load(source)
@@ -1284,16 +1307,27 @@ export const fork = (source: string, cwd: string, turn: Turn): Fork => {
   const before: ReadonlyArray<Record> = records.slice(0, turn.index).filter((record) =>
     record.type !== "session" && record.type !== "queued" && record.type !== "dequeued"
   )
-  // A worker started before the fork point may have settled after it: carry its last record, not a stale `requested`.
+  // A worker started before the fork point may have settled after it: carry that run's last record, not a stale
+  // `requested`. A run that continued the worker after the fork point stays behind.
   type TabRecord = Extract<Record, { readonly type: "tab" }>
   const key = (tab: Workspace.Tab) => `${tab.id}\0${tab.file}`
   const last = new Map<string, TabRecord>()
-  for (const record of records) if (record.type === "tab") last.set(key(record.tab), record)
-  const settled = new Set<TabRecord>()
-  for (const record of before) if (record.type === "tab") settled.add(last.get(key(record.tab))!)
+  for (const record of before) if (record.type === "tab") last.set(key(record.tab), record)
+  /** By file, the first save of a run that continued it after the fork point. */
+  const later = new Map<string, Workspace.Tab>()
+  for (const record of records.slice(turn.index)) {
+    if (record.type !== "tab") continue
+    const scoped = last.get(key(record.tab))?.tab
+    if (scoped === undefined) continue
+    if (!continuesRun(record.tab, scoped)) last.set(key(record.tab), record)
+    else if (!later.has(record.tab.file)) later.set(record.tab.file, record.tab)
+  }
+  const settled = new Set(last.values())
   // Every worker is checked before any copy is written, so a refused fork leaves nothing behind.
   const seeds = new Map(
-    [...settled].map(({ tab }) => [tab.file, forkedWorkerRecords(source, records[0], tab.file)] as const)
+    [...new Set([...settled].map(({ tab }) => tab.file))].map((file) =>
+      [file, forkedWorkerRecords(source, records[0], file, later.get(file))] as const
+    )
   )
   const copies = new Map<string, string>()
   try {
