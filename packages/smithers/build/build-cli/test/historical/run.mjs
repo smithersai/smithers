@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { historicalTests } from "./suites.mjs"
 
 process.env.ELAN_TOOLCHAIN = "leanprover/lean4:v4.32.0"
 const lean = (...args) => execFileSync("lean", args, { encoding: "utf8", timeout: 60000 })
@@ -30,7 +31,8 @@ try {
 }
 
 const files = (await readdir(directory)).filter((name) => name.endsWith(".node.test.mjs")).sort()
-assert.ok(files.length >= 11)
+assert.ok(files.length >= 13)
+assert.deepEqual(files, historicalTests, "register every historical Node suite in suites.mjs")
 execFileSync(process.execPath, [
   "--expose-gc",
   ...(process.env.SMITHERS_HISTORY_COVERAGE === "1"
@@ -38,5 +40,5 @@ execFileSync(process.execPath, [
     : []),
   "--test",
   "--test-concurrency=1",
-  ...files.map((name) => join(directory, name))
+  ...historicalTests.map((name) => join(directory, name))
 ], { stdio: "inherit", timeout: 240000 })

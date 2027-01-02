@@ -8,6 +8,10 @@ node packages/smithers/build/build-cli/test/historical/run.mjs
 
 The root `//:verifyLean` target runs the package's `verify:lean` script. Each file runs in a separate Node process. The suite enables explicit garbage collection. Set `SMITHERS_HISTORY_COVERAGE=1` to record coverage of loaded production modules. Transport tests bind to loopback and need no external services. Vitest coverage thresholds are unchanged.
 
+Add each new `*.node.test.mjs` filename to [suites.mjs](suites.mjs) in alphabetical order.
+Both the Lean runner and the repository test inventory check that list against the directory.
+A missing registration or a deleted file fails the check.
+
 ## Historical scope
 
 These tests check selected behavior from the following revisions. Mutation tests alter code in child loaders to check that assertions detect a change. The separate replay suite substitutes five original pre-fix files in memory, checks their digests and Git blob IDs against the recorded manifest and expects the corresponding production tests to fail. Other imports use the current workspace. Set `SMITHERS_VALIDATE_REPLAY_SNAPSHOT=1` when auditing the captured post-fix revision. Normal runs allow the production modules to evolve.

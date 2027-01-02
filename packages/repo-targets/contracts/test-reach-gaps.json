@@ -1153,23 +1153,6 @@
     ]
   },
   {
-    "reason": "The historical runner loads these tests through //:verifyLean.",
-    "files": [
-      "packages/smithers/build/build-cli/test/historical/benchmarks.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/bridge.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/diagnostics.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/economics.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/environment.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/historical-replay.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/markdown.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/mutation.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/output.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/pathspec.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/scheduling.node.test.mjs",
-      "packages/smithers/build/build-cli/test/historical/transport.node.test.mjs"
-    ]
-  },
-  {
     "reason": "The replay runs inside a configured WhatsABI checkout.",
     "files": [
       "nix/whatsabi/affected.test.mjs"

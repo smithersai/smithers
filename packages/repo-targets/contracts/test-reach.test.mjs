@@ -13,6 +13,7 @@ import ts from "typescript"
 import * as Yaml from "yaml"
 import { releaseGates } from "../../../.smithers/flows/release/release-gates.mjs"
 import { nativeTests } from "../../../.smithers/flows/test/coding-native-gate.mjs"
+import { historicalTests } from "../../smithers/build/build-cli/test/historical/suites.mjs"
 import { requiredCommands, selects, testLabels } from "./workflow-jobs.mjs"
 import { listFiles } from "./check-tracked-hygiene.mjs"
 import { repoRoot } from "../scripts/workspace-packages.mjs"
@@ -37,6 +38,10 @@ import { repoRoot } from "../scripts/workspace-packages.mjs"
 const testFile = /\.(?:test|spec)\.(?:[cm]?[jt]sx?|vibe)$/
 const fixture = /(?:^|\/)(?:__)?fixtures?(?:__)?\//
 
+const buildCli = "packages/smithers/build/build-cli"
+const historical = buildCli + "/test/historical"
+const verifyLean = /^(?:pnpm exec )?smthrs build '\/\/:verifyLean'(?= |$)/
+
 const directTest = /^(?:node (?:--import[= ]\S+ )*--test|bun test|(?:pnpm (?:--dir \S+ )?exec )?vitest run) /
 // Even a successful filtered run can have selected no tests in a named file.
 const filteredTest = /(?:^| )(?:-t|--(?:test-only|test-name-pattern|test-skip-pattern|test-rerun-failures|testNamePattern|only))(?:[= ]|$)/
@@ -53,6 +58,11 @@ export const runsOf = (workflow) => {
     let installed = false
     for (const { command, folder } of requiredCommands({ defaults: workflow.defaults, jobs: { job } })) {
       labels.push(...testLabels(command))
+      // The proof target is a build. Only its historical runner executes
+      // these Node files. Never count arbitrary inputs of build targets.
+      if (folder === "." && verifyLean.test(command) && !filteredTest.test(command)) {
+        files.push(...historicalTests.map((name) => posix.join(historical, name)))
+      }
       if (folder === "." && command === 'node apps/mvp/scripts/factory/setup.mjs "$RUNNER_TEMP/factory-host"') {
         installed = true
       }
@@ -186,6 +196,41 @@ describe("test reach", () => {
     })
     const gaps = JSON.parse(readFileSync(new URL("./test-reach-gaps.json", import.meta.url), "utf8"))
     checkGaps(unreached, gaps)
+  })
+
+  it("keeps the historical Node suites on the required Lean build path", () => {
+    const read = (file) => readFileSync(join(repoRoot, file), "utf8")
+    const rows = JSON.parse(read(".smithers/target-index.json"))
+    const gate = rows.find((row) => row.label === "//:verifyLean")
+    assert.equal(gate?.rule, "Shell.Build")
+    const script = ".github/scripts/ci/verify-lean.sh"
+    assert.ok(gate.inputs.some((input) => input.kind === "file" && input.path === script))
+    assert.equal(read(script).trimEnd().split("\n").at(-1), "pnpm run verify:lean")
+    assert.equal(JSON.parse(read("package.json")).scripts["verify:lean"], "pnpm --recursive --if-present run verify:lean")
+    assert.equal(JSON.parse(read(buildCli + "/package.json")).scripts["verify:lean"], "node test/historical/run.mjs")
+    const names = readdirSync(join(repoRoot, historical)).filter((name) => name.endsWith(".node.test.mjs")).sort()
+    assert.deepEqual(historicalTests, names)
+    const selected = runsOf(Yaml.parse(read(".github/workflows/ci.yml"))).files
+    for (const name of names) assert.ok(selected.includes(posix.join(historical, name)), name)
+  })
+
+  it("credits only the registered suites of an enforced, unfiltered root Lean build", () => {
+    const run = "pnpm exec smthrs build '//:verifyLean'"
+    const files = (step, job = {}) => runsOf({ jobs: { proofs: { ...job, steps: [step] } } }).files
+    const all = files({ run })
+    assert.ok(all.includes(historical + "/operation-group.node.test.mjs"))
+    assert.deepEqual(all, historicalTests.map((name) => posix.join(historical, name)))
+    assert.deepEqual(files({ run }, { "continue-on-error": true }), [])
+    for (const step of [
+      { run, if: false },
+      { run, "continue-on-error": true },
+      { run, "working-directory": buildCli },
+      { run: "echo " + run },
+      { run: run + " || true" },
+      { run: run + " --dry-run" },
+      { run: run + " --test-name-pattern=some" },
+      { run: "pnpm exec smthrs build '//:verifyLeanExtra'" }
+    ]) assert.deepEqual(files(step), [])
   })
 
   it("runs reference checks both by name in CI and through their package docs", () => {
