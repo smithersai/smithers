@@ -1,8 +1,6 @@
 # Smithers CI
 
-**Drop-in, self-optimizing CI built from first principles.**
-
-Attach one Smithers factory to any Git repository, with **no checked-in configuration**. Smithers folds your Git history commit by commit into a private, progressively refined Bazel-style target graph. It combines system-call tracing, synchronous runtime guards and an optimistic language server into one real-time classifier, and pairs fast speculative feedback (`unsafe head`) with deterministic verification (`safe head`).
+**Compare fresh and cached CI runs on your own Git history.**
 
 [Website](https://ci.smithers.sh) · [Quickstart](https://ci.smithers.sh/docs/getting-started/quickstart) · [Two Heads](https://ci.smithers.sh/docs/concepts/heads) · [Connect an Agent](https://ci.smithers.sh/docs/getting-started/agents) · [Status](https://ci.smithers.sh/status)
 
@@ -10,11 +8,55 @@ Attach one Smithers factory to any Git repository, with **no checked-in configur
 
 ---
 
-## Quickstart (Zero Repo Edits)
+<a id="quickstart-zero-repo-edits"></a>
 
-> **Prerequisites & Trust:** Run locally only in a **trusted** checkout on Linux with `bubblewrap`, Git, Node.js 22.19+ (walkthrough tested on Node.js 26.15.1), and at least 5 GB (or 2%) of free disk space. A Linux VM works on macOS and Windows. Git history executes code: for untrusted repositories, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted). Keep the version pin: npm’s `latest` tag is a bootstrap package with no executable.
+## Quickstart
 
-Run the verified pinned command from [ci.smithers.sh/#attach](https://ci.smithers.sh/#attach), or with `smithers-ci` installed:
+The published walkthrough uses TypeScript. Run it in a **trusted** checkout on Linux with Git, `bubblewrap` and Node.js 22.19+ (walkthrough tested on Node.js 26.15.1). On Node 26, use that tested version or newer. On macOS or Windows, use a Linux VM. For untrusted code, use an [isolated sandbox](https://ci.smithers.sh/docs/about/untrusted).
+
+Keep the version pin. The npm `latest` package has no executable.
+
+From your repository root, list the jobs Smithers can read and the steps it can't replay.
+
+```sh
+npx --yes smithers-ci@1.0.0-rc.31 inventory
+```
+
+Inventory doesn't run your jobs or generate CI files. Check for missing jobs and unsupported steps. If every job is blocked, resolve the blockers before replay.
+
+## Inventory and Replay
+
+For JSON, run `npx smithers-ci@1.0.0-rc.31 inventory --json`. With Bun, use the same version.
+
+```sh
+bunx smithers-ci@1.0.0-rc.31 inventory --json
+```
+
+Replay executes code from your Git history. Check the disk that holds your temporary folder. Replay pauses below 5 GB or 2% free space, whichever is larger. Large jobs may need much more.
+
+[Verify the build graph](https://ci.smithers.sh/docs/getting-started/quickstart#verify-the-build-graph) in a disposable copy. Then compare one commit with and without caching.
+
+```sh
+npx --yes smithers-ci@1.0.0-rc.31 --commits 1
+```
+
+Check which jobs ran and whether their results agree before comparing times. A full replay needs at least 11 first-parent commits. Smithers uses the oldest for warmup and measures the next ten.
+
+```sh
+npx --yes smithers-ci@1.0.0-rc.31 --commits 10
+```
+
+Keep your existing checks required. If you decide to [generate CI files](https://ci.smithers.sh/docs/getting-started/quickstart#make-it-your-ci), review the changes and check `.smithers/ci/NOT-REPRODUCED.txt` if present. Even a successful `apply` can omit jobs and their dependents.
+
+For a guided walkthrough, paste this into your coding agent.
+
+```text
+Read https://ci.smithers.sh/prompt.md and follow it to onboard me onto Smithers CI in this repository.
+```
+
+## Factory commands (unreleased)
+
+Attach one Smithers factory to any Git repository, with **no checked-in configuration**. Smithers folds your Git history commit by commit into a private, progressively refined Bazel-style target graph. It combines system-call tracing, synchronous runtime guards and an optimistic language server into one real-time classifier, and pairs fast speculative feedback (`unsafe head`) with deterministic verification (`safe head`).
 
 ```sh
 smithers-ci attach
@@ -36,7 +78,7 @@ GitHub       local only (no GitHub writes)
 
 If a required check needs a runner or tool that isn't present (for example, a macOS job on Linux), `status` shows the blocker and keeps `safe head` unverified rather than faking a pass.
 
-## Everyday Commands
+### Everyday Commands
 
 ```sh
 smithers-ci status                    # Unsafe head, safe head, GitHub state, cache health and blockers
@@ -52,13 +94,13 @@ smithers-ci watch                     # Stream live events (Ctrl-C disconnects w
 smithers-ci detach                    # Stop following this repository (keeps private receipts)
 ```
 
-## Two Heads & One Self-Healing Primitive
+### Two Heads & One Self-Healing Primitive
 
 - **`unsafe head` (speculative):** Runs fast on every commit through the real-time classifier, the optimistic language server and synchronous runtime guards. Merges advance immediately inside Smithers.
 - **`safe head` (deterministic):** Backed by Smithers' Bazel-grade engine. Leapfrogs straight to the latest `unsafe head` and advances only when every required check passes deterministically. When connected to GitHub, `main` fast-forwards to `safe head` by default. Smithers **never** force-pushes GitHub `main`.
 - **One recovery primitive, `bisect → lock HEAD → reorg + rebase`:** Handles runtime-guard traps, `safe head` failures, catastrophic cache breaks, cold-audit failures, merge-queue withdrawals and local-first sync. A faulty optimization is corrected at the same revision without blaming contributors.
 
-## Only Two Knobs (No Repo Config Files)
+### Only Two Knobs (No Repo Config Files)
 
 ```sh
 smithers-ci settings
@@ -68,7 +110,7 @@ smithers-ci settings set --confidence 99 --budget-minutes 60 --throughput balanc
 - **Confidence (default `99%`):** The target share of genuinely failing changes caught early on `unsafe head`. It is never a probability that a pull request passes. Until enough history calibrates it, Smithers runs every check, highest risk first. At `100%`, every check runs early. Every required check passes on `safe head` at every setting.
 - **CI budget, throughput and Ultra-Fast Mode:** Guides optional work; required verification, repairs and 24-hour cold audits always run. Under queue spikes, Ultra-Fast Mode groups low-risk pull requests using the classifier plus a veto-only model review, and marks every skipped interior commit **`UNRUN · Ultra-Fast Mode`**.
 
-## Cache Health & Model-Driven Silencing
+### Cache Health & Model-Driven Silencing
 
 Both the classifier and the strict Bazel engine route cache anomalies explicitly:
 
@@ -76,7 +118,7 @@ Both the classifier and the strict Bazel engine route cache anomalies explicitly
 - **Actionable misses** become verified agent fixes to the private build graph.
 - **Recurring expected patterns** (for example, an intentional `GIT_SHA` stamp that misses every two or three commits) can be silenced from repeat investigation by the model. Inspect and reverse them with `smithers-ci cache silences` and `smithers-ci cache unsilence <id> --reason "..."`.
 
-## Connect Your Coding Agent (MCP)
+### Connect Your Coding Agent (MCP)
 
 ```sh
 smithers-ci mcp --factory             # Read-only stdio MCP (Claude Code, Codex, Cursor, Gemini CLI)
@@ -84,28 +126,6 @@ smithers-ci mcp --factory --allow-run # Adds sync and verify only (never setting
 ```
 
 The existing `smithers-ci mcp` (code-mode cell), `smithers-ci check` and `smithers-ci status <32-hex-run-id>` keep working.
-
-## Inventory and Replay
-
-These commands run in the published release today. Inspect which CI jobs Smithers can replay:
-
-```sh
-bunx smithers-ci@1.0.0-rc.31 inventory --json
-```
-
-With npm, run `npx smithers-ci@1.0.0-rc.31 inventory --json`. Before timing history, [verify the build graph](https://ci.smithers.sh/docs/getting-started/quickstart#verify-the-build-graph). A full replay needs at least 11 first-parent commits: Smithers uses the oldest for warmup and measures the next ten. Check which jobs ran and whether results agree before comparing times.
-
-```sh
-bunx smithers-ci@1.0.0-rc.31 inventory             # List jobs and unsupported steps.
-bunx smithers-ci@1.0.0-rc.31 replay --commits 1    # Check one pair after warmup before extending to ten.
-bunx smithers-ci@1.0.0-rc.31 apply                 # Generate CI files for supported jobs.
-```
-
-Or paste this into any coding agent:
-
-```text
-Read https://ci.smithers.sh/prompt.md and follow it to onboard me onto Smithers CI in this repository.
-```
 
 ---
 

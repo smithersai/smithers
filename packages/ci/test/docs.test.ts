@@ -459,8 +459,14 @@ describe("every docs page", () => {
   })
 
   it("says which package commands are unreleased and keeps the runnable inventory pinned", () => {
+    const guide = read("docs/getting-started/quickstart.md")
+    const inventory = guide.match(/^npx --yes smithers-ci@\d\S+ inventory$/m)?.[0]
+    expect(inventory).toBeDefined()
     for (const page of ["README.md", "scripts/npm-readme.md"]) {
       const text = read(page)
+      const lines = text.split(/\r?\n/)
+      const first = lines.findIndex((line) => /^ {0,3}(?:`{3,}|~{3,})/.test(line))
+      expect(lines.slice(first, first + 3), page).toEqual(["```sh", inventory, "```"])
       const intro = text.split("## ")[0]!
       expect(intro, page).toContain(
         "are not in a published release yet. [Inventory and replay](#inventory-and-replay) run today."
