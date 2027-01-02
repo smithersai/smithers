@@ -151,6 +151,45 @@ that check. Never turn an empty selection into an unfiltered invocation.
 Undeclared imports, generated inputs and repository-wide lint rules can
 invalidate a prediction. Audit with the full command before relying on it.
 
+### Incremental TypeScript
+
+For a Turbo typecheck, pass every workspace manifest, the root Turbo config,
+all TypeScript configs and their local bases in `files`. For example, the
+following keeps the original task and its prerequisite builds.
+
+```ts
+import { execFileSync } from "node:child_process"
+import { Predictive } from "smithers-ci"
+
+const script = "typecheck:tsc"
+const filters = Predictive.turboTypecheckFilters({ files, changed, script })
+if (filters !== undefined) {
+  execFileSync("turbo", ["run", script, ...filters], { stdio: "inherit" })
+}
+```
+
+An empty array runs the full task. Only `undefined` skips it. TypeScript
+project references, paths, files, includes and inherited local config
+inputs add consumers to the package graph. Changes to declaration files,
+compiler settings and shared inputs keep the full run. Keep Turbo's input
+hashes complete too. Use `--force` when Turbo cannot track a dependency
+and for periodic full checks. A filter alone cannot invalidate a task cache.
+
+Keep `tsc -b` intact so TypeScript manages reference order and incremental
+builds. Preserve the worker's outputs alongside its build info. On trusted
+persistent workers, replace the arguments of a standalone
+`tsc -p tsconfig.json --noEmit` without project references with
+`Predictive.incrementalTypecheckArgs({ project: "tsconfig.json", environment, stateDirectory })`.
+Give each worker its own writable state directory and use a stable working
+directory. Include the repository, compiler version, platform, lockfile
+and effective configuration in the environment identity. Leave either
+identity or directory empty to run without adding incremental flags.
+TypeScript still checks the project on each invocation.
+
+Keep a full check for implicit inputs such as generated files, installed
+presets, cross-package relative imports and custom project layouts. The
+planner predicts work and never certifies a passing result.
+
 ## Reuse a prepared Bun or npm workspace
 
 On the same trusted worker, keep a record of the last successful installation.

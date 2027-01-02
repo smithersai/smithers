@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { selectCheckFiles, selectWorkspaceChecks, workspaceInstallKey } from "../../src/predictive/WorkspaceChecks.ts"
+import {
+  incrementalTypecheckArgs,
+  selectCheckFiles,
+  selectWorkspaceChecks,
+  turboTypecheckFilters,
+  workspaceInstallKey
+} from "../../src/predictive/WorkspaceChecks.ts"
 
 const manifest = (name: string, extra = {}) =>
   JSON.stringify({ name, scripts: { typecheck: "tsc --noEmit" }, ...extra })
@@ -180,5 +186,135 @@ describe("prepared workspace identity", () => {
     for (const [path, value] of [["bun.lock", ""], ["bad/../package.json", "a"]] as const) {
       expect(workspaceInstallKey({ ...options, files: new Map(files).set(path, value) })).toBeUndefined()
     }
+  })
+})
+
+describe("incremental typechecking", () => {
+  const filters = (files: Map<string, string>, ...changed: Array<string>) =>
+    turboTypecheckFilters({ files, changed, script: "typecheck" })
+
+  it("distinguishes a skipped check from a full Turbo invocation", () => {
+    const files = snapshot()
+    expect(filters(files)).toBeUndefined()
+    expect(filters(files, "packages/fixture/read.ts")).toBeUndefined()
+    expect(filters(files, "packages/desktop/src/main.ts")).toEqual(["--filter=desktop"])
+    expect(filters(files, "packages/app/src/new.ts", "packages/sdk/src/old.ts")).toEqual([])
+    expect(filters(files, "unknown/file.ts")).toEqual([])
+    expect(filters(files, "packages/app/tsconfig.test.json")).toEqual([])
+    expect(filters(files, "packages/app/types.d.mts")).toEqual([])
+  })
+
+  it.each([
+    "{ // reference\n \"references\": [{\"path\": \"../sdk\"},], }",
+    "{\"references\": [{\"path\": \"../sdk/tsconfig.lib.json\"}]}",
+    "{\"compilerOptions\": {\"paths\": {\"other/*\": [\"./src/*\", \"../sdk/src/*\"]}}}",
+    "{\"include\": [\"../sdk/**/*.ts\"]}",
+    "{\"files\": [\"../sdk/index.ts\"]}"
+  ])("follows TypeScript inputs across cycles and re-reads changed configs: %s", (text) => {
+    const config = "packages/app/tsconfig.build.json"
+    const files = snapshot().set("packages/unrelated/package.json", manifest("unrelated")).set(config, text)
+    const changed = "packages/sdk/index.ts"
+    expect(filters(files, changed)).toEqual(["--filter=@lib/sdk", "--filter=app", "--filter=desktop", "--filter=other"])
+    expect(plan([changed], files)).toEqual({ scope: "packages", packages: ["other"] })
+    expect(filters(files.set(config, "{}"), changed)).toEqual(["--filter=other"])
+  })
+
+  it.each([
+    "{",
+    "[]",
+    "{\"references\":1}",
+    "{\"references\":[{}]}",
+    "{\"references\":[{\"path\":\"../../missing\"}]}",
+    "{\"references\":[{\"path\":\"/outside\"}]}",
+    "{\"references\":[{\"path\":\"../../../app\"}]}",
+    "{\"compilerOptions\":{\"baseUrl\":\".\"}}",
+    "{\"compilerOptions\":{\"paths\":{\"x\":true}}}",
+    "{\"compilerOptions\":{\"paths\":{\"x\":[\"../*/src\"]}}}",
+    "{\"files\":false}"
+  ])("widens on an ambiguous project graph: %s", (text) => {
+    const files = snapshot().set("packages/app/tsconfig.json", text)
+    expect(filters(files, "packages/desktop/src/main.ts")).toEqual([])
+  })
+
+  it("resolves inherited aliases at their declaring config, even outside the workspaces", () => {
+    const files = snapshot()
+      .set("packages/unrelated/package.json", manifest("unrelated"))
+      .set("packages/app/tsconfig.json", "{\"extends\":[\"@org/preset\",\"../../tsconfig.shared\"]}")
+      .set("tsconfig.shared.json", "{\"extends\":\"./configs/tsconfig.json\"}")
+      .set("configs/tsconfig.json", "{\"compilerOptions\":{\"paths\":{\"lib\":[\"../packages/sdk/src\"]}}}")
+    expect(filters(files, "packages/sdk/src/x.ts")).toEqual([
+      "--filter=@lib/sdk",
+      "--filter=app",
+      "--filter=desktop",
+      "--filter=other"
+    ])
+    files.set("configs/tsconfig.json", "{\"extends\":\"../tsconfig.shared.json\"}")
+    expect(filters(files, "packages/sdk/src/x.ts")).toEqual([])
+    files.delete("configs/tsconfig.json")
+    expect(filters(files, "packages/sdk/src/x.ts")).toEqual([])
+  })
+
+  it("keeps root tasks, missing workspace scripts and ambiguous substitutions", () => {
+    const files = snapshot()
+    const source = "packages/desktop/src/main.ts"
+    expect(filters(files.set("turbo.json", "{\"tasks\":{\"//#typecheck\":{}}}"), source)).toEqual([])
+    expect(filters(files.set("turbo.json", "{ \"tasks\": { \"typecheck\": {} } }"), source)).toEqual([
+      "--filter=desktop"
+    ])
+    expect(turboTypecheckFilters({ files, changed: [source], script: "root-only" })).toEqual([])
+    for (const target of ["${unknown}/../desktop", "foo/*/../desktop"]) {
+      files.set("packages/app/tsconfig.json", JSON.stringify({ include: [target] }))
+      expect(filters(files, source)).toEqual([])
+    }
+  })
+
+  it("anchors configDir at the consuming project when inherited", () => {
+    const files = snapshot()
+      .set("packages/app/tsconfig.json", "{\"extends\":\"../../tsconfig.shared.json\"}")
+      .set("tsconfig.shared.json", "{\"include\":[\"${configDir}/../fixture/*.ts\"]}")
+    expect(filters(files, "packages/fixture/new.ts")).toEqual(["--filter=@lib/sdk", "--filter=app", "--filter=desktop"])
+    expect(filters(files, "packages/desktop/src/main.ts")).toEqual(["--filter=desktop"])
+  })
+
+  it("checks shared Turbo globs before exclusions and accepts relative workspace patterns", () => {
+    const files = snapshot()
+      .set("package.json", "{\"workspaces\":[\"./packages/*\"]}")
+      .set("turbo.jsonc", "{\"tasks\":{\"typecheck\":{}}, \"globalDependencies\":[\"packages/desktop/codegen/**\"]}")
+    expect(filters(files, "packages/desktop/main.ts")).toEqual(["--filter=desktop"])
+    const shared = "packages/desktop/codegen/item.ts"
+    expect(
+      turboTypecheckFilters({
+        files,
+        changed: [shared],
+        exclude: [shared],
+        script: "typecheck"
+      })
+    ).toEqual([])
+  })
+
+  it("tracks the target of an npm alias as well as its local name", () => {
+    const files = snapshot().set(
+      "packages/sdk/package.json",
+      manifest("other", { dependencies: { alias: "npm:desktop@1" } })
+    )
+    expect(filters(files, "packages/desktop/src/main.ts")).toEqual(["--filter=desktop", "--filter=other"])
+  })
+
+  it("isolates compiler state by environment and project and omits reuse without an identity", () => {
+    const args = (project = "packages/app/tsconfig.json", environment = "ts-7.1/linux/lock/config") =>
+      incrementalTypecheckArgs({ project, environment, stateDirectory: ".state" })
+    const plain = ["--project", "packages/app/tsconfig.json", "--noEmit"]
+    expect(args(undefined, " ")).toEqual(plain)
+    expect(args()).toEqual([
+      ...plain,
+      "--incremental",
+      "--tsBuildInfoFile",
+      expect.stringMatching(
+        /^\.state\/[a-f0-9]{64}\.tsbuildinfo$/
+      )
+    ])
+    expect(args()[5]).toBe(args()[5])
+    expect(args("packages/other/tsconfig.json")[5]).not.toBe(args()[5])
+    expect(args(undefined, "new compiler")[5]).not.toBe(args()[5])
   })
 })
