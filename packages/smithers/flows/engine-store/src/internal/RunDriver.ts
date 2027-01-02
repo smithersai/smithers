@@ -29,7 +29,7 @@ import * as DurableEngineState from "../DurableEngineState.ts"
 import * as EngineStoreMetrics from "../EngineStoreMetrics.ts"
 import { EventTypes } from "../EventTypes.ts"
 import * as ExecutionFacts from "../ExecutionFacts.ts"
-import { type OnParentExit, OutputContract, type ReleaseCause, RunState } from "../RunState.ts"
+import { type OnParentExit, OutputContract, PayloadDeclaration, type ReleaseCause, RunState } from "../RunState.ts"
 import * as WakeBus from "../WakeBus.ts"
 import * as ActionPersistence from "./ActionPersistence.ts"
 import * as EffectRecords from "./EffectRecords.ts"
@@ -531,9 +531,9 @@ interface Driver {
   readonly isAlive: Ownership.LivenessCheck
   readonly registrations: Map<string, Array<Registration>>
   /**
-   * Flows already warned about waking without a registration here (issue
-   * #62): the sweep retries every heartbeat, so the warning is emitted
-   * once per flow, not once per tick or per run, and the set is bounded by
+   * Flow and reason pairs already warned about waking without a matching
+   * registration here (issue #62). The sweep retries every heartbeat, so the
+   * warning is emitted once per pair, not once per tick or per run, and the set is bounded by
    * the flow names the store holds. Cleared on every registration — a
    * newly registered flow makes previously dropped runs drivable again.
    */
@@ -1911,18 +1911,38 @@ const cancelOwned = (
 /** The output contract a flow declares, or `undefined` when it declares none. */
 const outputContractOf = (flow: Flow.Any): string | undefined => Context.get(flow.annotations, OutputContract)
 
+/** What a flow binds its stored payloads to, or `undefined` when it binds them to nothing. */
+const payloadDeclarationOf = (flow: Flow.Any) => Context.get(flow.annotations, PayloadDeclaration)
+
 /**
- * The latest registration of a flow that declares `outputContract`. A run or
- * caller without a contract takes the latest registration, whatever it declares.
+ * The latest registration of a flow that declares `outputContract` and the
+ * payload declaration `declarationFor` answers. A run or caller without one of
+ * them accepts any registration in that respect.
  */
 const registrationFor = (
   driver: Driver,
   flowName: string,
-  outputContract: string | undefined
+  outputContract: string | undefined,
+  declarationFor: (flow: Flow.Any) => string | undefined = () => undefined
 ): Registration | undefined =>
-  driver.registrations.get(flowName)?.filter((registration) =>
-    outputContract === undefined || outputContractOf(registration.flow) === outputContract
-  ).at(-1)
+  driver.registrations.get(flowName)?.filter(({ flow }) => {
+    const declaration = declarationFor(flow)
+    return (outputContract === undefined || outputContractOf(flow) === outputContract) &&
+      (declaration === undefined || declaration === payloadDeclarationOf(flow)?.value)
+  }).at(-1)
+
+/** The latest registration matching the contract and declaration a run was recorded with. */
+const registrationForRun = (driver: Driver, state: RunState): Registration | undefined =>
+  registrationFor(
+    driver,
+    state.flowName,
+    state.outputContract,
+    (flow) => payloadDeclarationOf(flow)?.recorded(state.payload)
+  )
+
+/** What the registrations of a flow declare differently, once none of them matches. */
+const mismatchOf = (driver: Driver, flowName: string, outputContract: string | undefined): string =>
+  registrationFor(driver, flowName, outputContract) === undefined ? "output schema" : "declaration"
 
 /**
  * Admits the cancellation run `runId`'s flow declares (`Flow.OnCancel`), with
@@ -1937,7 +1957,7 @@ const admitCancellationRun = (
   state: RunState
 ): Effect.Effect<string | undefined> =>
   Effect.gen(function*() {
-    const registration = registrationFor(driver, state.flowName, state.outputContract)
+    const registration = registrationForRun(driver, state)
     if (registration === undefined) return undefined
     const declared = Context.getOption(registration.flow.annotations, Flow.OnCancel)
     if (Option.isNone(declared)) return undefined
@@ -2914,8 +2934,9 @@ const driveRun = (
     if (initial === undefined) return
     const state = yield* decodeState(initial.stateJson)
     attempt.state = state
-    // Checked before the claim, so a host with another output contract never takes the run from a matching one.
-    const registration = registrationFor(driver, state.flowName, state.outputContract)
+    // Checked before the claim, so a host with another output contract or
+    // declaration never takes the run from a matching one.
+    const registration = registrationForRun(driver, state)
     if (registration === undefined) return yield* driveUnregistered(driver, executionId, initial, state)
     // Selection and ownership are one synchronous operation, before claim can
     // yield to registration teardown.
@@ -2936,8 +2957,9 @@ const driveRun = (
 
 /**
  * Answers a wake for a run whose flow this process has not registered, or has
- * registered only with another output contract: it can still close a run whose cancellation was requested, and otherwise
- * leaves the run for a worker that registers the flow.
+ * registered only with another output contract or declaration. It can still
+ * close a run whose cancellation was requested, and otherwise leaves the run
+ * for a worker that registers the flow it was recorded with.
  */
 const driveUnregistered = (
   driver: Driver,
@@ -2983,16 +3005,18 @@ const driveUnregistered = (
     // restart the sweep re-drives released rows before (or without)
     // the flow ever registering here. Dropping the wake silently made
     // the #39 reclaim guarantee invisibly conditional on registration
-    // (issue #62): warn (once per flow, the sweep retries every
+    // (issue #62): warn (once per flow and reason, the sweep retries every
     // heartbeat) and leave the durable waiting row untouched so any
     // process that does register the flow still reclaims the run.
-    if (driver.warnedUnregistered.has(state.flowName)) return
-    driver.warnedUnregistered.add(state.flowName)
+    const mismatch = mismatchOf(driver, state.flowName, state.outputContract)
     const reason = driver.registrations.has(state.flowName)
-      ? "which is registered in this process with a different output schema; leaving it parked for a worker that registers the original one"
+      ? `which is registered in this process with a different ${mismatch}; leaving it parked for a worker that registers the original one`
       : "which is not registered in this process; leaving it parked for a worker that registers the flow"
+    const warning = `${state.flowName}, ${reason}`
+    if (driver.warnedUnregistered.has(warning)) return
+    driver.warnedUnregistered.add(warning)
     yield* Effect.logWarning(
-      `engine-store: run ${executionId} woke for flow ${state.flowName}, ${reason}`,
+      `engine-store: run ${executionId} woke for flow ${warning}`,
       { runId: executionId, flowName: state.flowName }
     )
   })
@@ -4712,13 +4736,15 @@ type ExecuteOptions<Discard extends boolean> = Admission & {
 
 /** Admission must never create work the current host has no implementation for. */
 const requireRegistration = (driver: Driver, flow: Flow.Any) =>
-  registrationFor(driver, flow._tag, outputContractOf(flow)) !== undefined
+  registrationFor(driver, flow._tag, outputContractOf(flow), () => payloadDeclarationOf(flow)?.value) !== undefined
     ? Effect.void
     : Effect.die(
       new FlowEngine.FlowNotRegistered({
         flowName: flow._tag,
         message: `Flow ${flow._tag} is not registered` +
-          (driver.registrations.has(flow._tag) ? " with this output schema" : "")
+          (driver.registrations.has(flow._tag)
+            ? ` with this ${mismatchOf(driver, flow._tag, outputContractOf(flow))}`
+            : "")
       })
     )
 

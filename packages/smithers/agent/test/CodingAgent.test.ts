@@ -3,13 +3,13 @@ import { AgentAction, Budget, CodingAgent, EventSink, QuotaPolicy, ScriptedJudge
 import * as Entry from "@smthrs/agent/CodingAgent"
 import * as Digest from "@smthrs/core/Digest"
 import { FlowEngine } from "@smthrs/engine"
-import { OutputContract } from "@smthrs/engine-store/RunState"
+import { OutputContract, PayloadDeclaration } from "@smthrs/engine-store/RunState"
 import { Flow, Interpreter } from "@smthrs/flow"
 import * as Model from "@smthrs/model/Model"
 import { Node } from "@smthrs/plan"
 import { NodeRuntime } from "@smthrs/platform-node"
 import { ScriptedModel } from "@smthrs/testing"
-import { Deferred, Effect, Exit, Layer, Option, Schedule, Schema, Stream } from "effect"
+import { Cause, Context, Deferred, Effect, Exit, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -64,19 +64,32 @@ const settled = (poll: ReturnType<typeof reviewer.flow.poll>) =>
     Effect.timeout("20 seconds")
   )
 
+/** The status and ownership of a run, read from the database itself. */
+const storedRow = (root: string, runId: string) => {
+  const database = new DatabaseSync(join(root, "turns.sqlite"), { readOnly: true })
+  try {
+    return database.prepare(
+      `SELECT status, owner_host_id, owner_pid, owner_nonce, claim_host_id, claim_pid, claim_nonce
+       FROM flows_runs WHERE run_id = ?`
+    ).get(runId) as unknown as { readonly status: string } | undefined
+  } finally {
+    database.close()
+  }
+}
+
+/** The ownership columns of a run that no host holds. */
+const unowned = {
+  owner_host_id: null,
+  owner_pid: null,
+  owner_nonce: null,
+  claim_host_id: null,
+  claim_pid: null,
+  claim_nonce: null
+}
+
 /** The stored row of a cancelled run, which has no result to poll. It must be recorded before the deadline. */
 const cancelledRow = (root: string, runId: string) =>
-  Effect.sync(() => {
-    const database = new DatabaseSync(join(root, "turns.sqlite"), { readOnly: true })
-    try {
-      return database.prepare(
-        `SELECT status, owner_host_id, owner_pid, owner_nonce, claim_host_id, claim_pid, claim_nonce
-         FROM flows_runs WHERE run_id = ?`
-      ).get(runId) as unknown as { readonly status: string } | undefined
-    } finally {
-      database.close()
-    }
-  }).pipe(
+  Effect.sync(() => storedRow(root, runId)).pipe(
     // A database error is a defect, so only a row that is not cancelled yet is read again.
     Effect.flatMap((row) => row?.status === "cancelled" ? Effect.succeed(row) : Effect.fail("pending")),
     Effect.retry(Schedule.spaced("20 millis")),
@@ -341,14 +354,18 @@ describe("CodingAgent", () => {
 
   it.each([
     { changed: "system", options: { ...configuration, system: ["Review only the tests."] } },
-    { changed: "seat", options: { ...configuration, seat: "second-reviewer" } }
-  ])("never repeats the finished turn when the $changed changes after its host is released", async ({ options }) => {
+    { changed: "seat", options: { ...configuration, seat: "second-reviewer" } },
+    { changed: "revision", options: { ...configuration, revision: "2" } }
+  ])("leaves an open run for a matching host when the $changed changes", async ({ options }) => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const { executionId, task } = midRun
     const revised = CodingAgent.make("test/review", options)
     const events: Array<string> = []
     try {
       const requests = await releaseBetweenCells(root)
+      const model = secondTurn(requests)
+      const released = storedRow(root, executionId)
+      expect(released).toEqual({ status: expect.any(String), ...unowned })
       await Effect.runPromise(
         Effect.gen(function*() {
           // Reusing the id of the open run with the same prompt is a typed conflict.
@@ -359,15 +376,60 @@ describe("CodingAgent", () => {
             code: "execution_identity_conflict",
             field: "payload"
           })
-          // Resuming the run directly returns, and the run settles refused.
+          // Resuming the run directly returns, and the run stays open and unowned while this host is up.
           expect(yield* revised.flow.resume(executionId).pipe(Effect.timeout("20 seconds"))).toBeUndefined()
-          const exit = yield* settled(revised.flow.poll(executionId))
-          expect(Exit.isFailure(exit) && Interpreter.refusalCode(exit.cause)).toEqual(Option.some("payload_changed"))
-        }).pipe(Effect.provide(sqliteHost(revised, root, "after", secondTurn(requests), events)))
+          const exit = yield* settled(revised.flow.poll(executionId)).pipe(Effect.timeoutOption("1 second"))
+          expect(exit).toEqual(Option.none())
+          expect(storedRow(root, executionId)).toEqual(released)
+        }).pipe(Effect.provide(sqliteHost(revised, root, "after", model, events)))
       )
-      // Only the first host's two requests exist, and the new host reached neither a model nor a tool.
+      // Only the first host's two requests exist, and the changed host never started the agent.
       expect(requests).toHaveLength(2)
-      expect(events.filter((tag) => /^(model|cell)-/.test(tag))).toEqual([])
+      expect(events).toEqual([])
+
+      const answer = await Effect.runPromise(
+        reviewer.run(task, { executionId }).pipe(
+          Effect.timeout("60 seconds"),
+          Effect.provide(sqliteHost(reviewer, root, "restored", model, events))
+        )
+      )
+      expect(answer).toBe("ahpla/ateb")
+      // The original host asked only for the turn that was cut off, and finished the run once.
+      expect(requests).toHaveLength(3)
+      expect(requests[2]).toBe(requests[1])
+      expect(events.filter((tag) => tag === "resolved")).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it("drives each run with the registration that declared it and admits no other declaration", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const revisionOf = (revision: string) => CodingAgent.make("test/review", { ...configuration, revision })
+    const latest = revisionOf("2")
+    let calls = 0
+    const model = ScriptedModel.make({ script: () => reply("answer " + ++calls) })
+    try {
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          // `latest` registers last, so the first run needs the older registration.
+          expect(yield* reviewer.run("Review once.")).toBe("answer 1")
+          expect(yield* latest.run("Review once.")).toBe("answer 2")
+          // An unregistered declaration is refused at admission instead of waiting forever.
+          const refused = yield* Effect.exit(revisionOf("3").run("Review once."))
+          expect(Exit.isFailure(refused) && Cause.pretty(refused.cause)).toContain(
+            "is not registered with this declaration"
+          )
+          expect(calls).toBe(2)
+        }).pipe(
+          Effect.timeout("20 seconds"),
+          Effect.provide(latest.layer.pipe(
+            Layer.provideMerge(reviewer.layer),
+            Layer.provideMerge(CodingAgent.layerHost()),
+            Layer.provideMerge(sqliteServices(root, "both", model))
+          ))
+        )
+      )
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -430,13 +492,13 @@ describe("CodingAgent", () => {
     }
   }, 180_000)
 
-  it("cancels an open run from a host whose output schema changed without driving it", async () => {
+  it.each<{ readonly changed: string; readonly revision?: string; readonly output: Schema.Codec<unknown, string> }>([
+    { changed: "output schema", output: Schema.Literals(["approve", "reject"]) },
+    { changed: "revision", revision: "2", output: Schema.String }
+  ])("cancels an open run from a host whose $changed changed without driving it", async ({ output, revision }) => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const { executionId } = midRun
-    const revised = CodingAgent.make("test/review", {
-      ...configuration,
-      output: Schema.Literals(["approve", "reject"])
-    })
+    const revised = CodingAgent.make("test/review", { ...configuration, output, revision })
     const events: Array<string> = []
     try {
       const requests = await releaseBetweenCells(root)
@@ -444,15 +506,7 @@ describe("CodingAgent", () => {
         Effect.gen(function*() {
           yield* revised.flow.interrupt(executionId).pipe(Effect.timeout("20 seconds"))
           // The run ends because it was cancelled, not because the changed host refused it.
-          expect(yield* cancelledRow(root, executionId)).toEqual({
-            status: "cancelled",
-            owner_host_id: null,
-            owner_pid: null,
-            owner_nonce: null,
-            claim_host_id: null,
-            claim_pid: null,
-            claim_nonce: null
-          })
+          expect(yield* cancelledRow(root, executionId)).toEqual({ status: "cancelled", ...unowned })
         }).pipe(Effect.provide(revised.layer.pipe(
           Layer.provideMerge(CodingAgent.layerHost()),
           Layer.provideMerge(sqliteServices(root, "after", secondTurn(requests))),
@@ -708,6 +762,42 @@ describe("CodingAgent", () => {
     expect(() => Schema.decodeUnknownSync(codecOf("1"))(unrevised)).toThrow()
     expect(() => Schema.decodeUnknownSync(codecOf())(first)).toThrow()
     expect(() => Schema.decodeUnknownSync(codecOf("2"))(first)).toThrow()
+  })
+
+  it("reads another declaration only from a well formed stored prompt", () => {
+    const declared = Context.get(reviewer.flow.annotations, PayloadDeclaration)
+    const { seat, system } = configuration
+    const v2 = "Review once."
+    const other = Digest.digest(JSON.stringify([seat, system, "2"]))
+    expect(declared?.value).toBe(Digest.digest(JSON.stringify([seat, system])))
+    expect(declared?.recorded({ prompt: { v2, declaration: other } })).toBe(other)
+    // The bytes another revision really stores name that revision's declaration.
+    const revised = CodingAgent.make("test/review", { ...configuration, revision: "2" })
+    const stored = Schema.encodeUnknownSync(Schema.toCodecJson(revised.flow.payloadSchema))({ prompt: v2 })
+    expect(declared?.recorded(stored)).toBe(other)
+    // Anything else names no declaration, so a host still refuses it instead of leaving it open forever.
+    for (
+      const prompt of [
+        v2,
+        { v1: v2 },
+        { v2 },
+        { v2: 1, declaration: other },
+        { v2: " ", declaration: other },
+        { v2, declaration: "2" },
+        // These have the length of a digest but not its form.
+        { v2, declaration: "g".repeat(64) },
+        { v2, declaration: " ".repeat(64) },
+        { v2, declaration: other.toUpperCase() },
+        { v2, declaration: other.slice(1) + "\n" },
+        // These hold a digest with extra or missing text.
+        { v2, declaration: other + "\n" },
+        { v2, declaration: other + "0" },
+        { v2, declaration: other.slice(1) }
+      ]
+    ) {
+      expect(declared?.recorded({ prompt }), JSON.stringify(prompt)).toBeUndefined()
+    }
+    expect(declared?.recorded(undefined)).toBeUndefined()
   })
 
   it("keeps the system it was declared with when the caller's array changes later", async () => {

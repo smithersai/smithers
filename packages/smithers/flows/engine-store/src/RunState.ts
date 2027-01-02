@@ -115,6 +115,30 @@ export const OutputContract = Context.Reference<string | undefined>(
 )
 
 /**
+ * A flow annotation naming the declaration its stored payloads are bound to.
+ *
+ * It suits a flow whose payload codec reads only payloads stored under its own
+ * declaration. `value` is that declaration. `recorded` reads the one named by an
+ * encoded payload, and answers `undefined` when the payload is not well formed.
+ * It runs before a run is claimed, so it must be pure and must not throw.
+ *
+ * A registration never drives a run recorded under another declaration, which
+ * leaves the run for a matching worker. Payloads that name no declaration, and
+ * flows without this annotation, keep their existing behavior.
+ *
+ * Reserved for the packages that declare flows on an author's behalf.
+ *
+ * @since 1.0.0
+ * @category annotations
+ */
+export const PayloadDeclaration = Context.Reference<
+  { readonly value: string; readonly recorded: (payload: unknown) => string | undefined } | undefined
+>(
+  "@smthrs/engine-store/RunState/PayloadDeclaration",
+  { defaultValue: () => undefined }
+)
+
+/**
  * The versioned state stored for a durable flow run: which flow it is, the
  * encoded `payload` it was started with, and — as they arrive — its
  * `result` and its cancellation timestamp.

@@ -6,7 +6,7 @@
  */
 
 import * as Digest from "@smthrs/core/Digest"
-import { OutputContract } from "@smthrs/engine-store/RunState"
+import { OutputContract, PayloadDeclaration } from "@smthrs/engine-store/RunState"
 import { Flow, Interpreter } from "@smthrs/flow"
 import { Node } from "@smthrs/plan"
 import type * as Duration from "effect/Duration"
@@ -30,9 +30,11 @@ export interface Options {
   /**
    * Names configuration the agent cannot see, such as the model behind the seat,
    * tools, grants or code inside the output schema. The sandbox engine your host
-   * selects is not inferred, so include it here when it can change. Runs recorded
-   * under another revision are refused. Omit it to keep matching runs recorded
-   * without one.
+   * selects is not inferred, so include it here when it can change. When the
+   * encoded or decoded form of the output has no JSON Schema, describe the whole
+   * output schema here, because changes to that form are not detected. Runs
+   * recorded under another revision are never continued. Omit it to keep matching
+   * runs recorded without one.
    */
   readonly revision?: string | undefined
   /** Wall-clock allowance from the first durable start, including parks. */
@@ -50,18 +52,21 @@ export interface RunOptions {
 }
 
 /**
- * A prompt, stored as `{ v2, declaration }`. The declaration is a digest of the
- * seat, the system instructions and any revision, never their text, so a run
- * recorded under other values is refused instead of started over. Without a
- * revision the digest covers only the first two, as runs already stored expect.
- * Earlier releases stored `{ v1 }` or a bare string, and each side refuses the
- * other's runs. A later change that recorded runs cannot resume under needs a
- * new key.
+ * A digest of the seat, the system instructions and any revision, never their
+ * text. Without a revision the digest covers only the first two, as runs already
+ * stored expect.
  */
-const promptOf = (seat: string, system: ReadonlyArray<string> = [], revision?: string) => {
-  const declared = revision === undefined ? [seat, system] : [seat, system, revision]
-  const declaration = Digest.digest(JSON.stringify(declared))
-  return Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
+const declarationOf = (seat: string, system: ReadonlyArray<string> = [], revision?: string) =>
+  Digest.digest(JSON.stringify(revision === undefined ? [seat, system] : [seat, system, revision]))
+
+/**
+ * A prompt, stored as `{ v2, declaration }`, so a run recorded under other values
+ * is never started over. Earlier releases stored `{ v1 }` or a bare string, and
+ * each side refuses the other's runs. A later change that recorded runs cannot
+ * resume under needs a new key.
+ */
+const promptOf = (declaration: ReturnType<typeof declarationOf>) =>
+  Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
     Schema.decodeTo(
       Schema.String.check(Schema.isPattern(/\S/)),
       SchemaTransformation.transform({
@@ -70,12 +75,23 @@ const promptOf = (seat: string, system: ReadonlyArray<string> = [], revision?: s
       })
     )
   )
-}
+
+/**
+ * Whether an encoded payload holds a stored prompt, whichever declaration it names.
+ * A declaration is always the 64 lowercase hexadecimal characters `Digest.digest` returns.
+ */
+const isStoredPrompt = Schema.is(Schema.Struct({
+  prompt: Schema.Struct({
+    v2: Schema.String.check(Schema.isPattern(/\S/)),
+    declaration: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+  })
+}))
 
 /**
  * A digest of an output schema's encoded and decoded forms, so two schemas that
  * share a wire type still differ. A form that has no JSON Schema is recorded as
  * unknown rather than refused, because such an output is a valid declaration.
+ * Changes within an unknown form go undetected, so `revision` must describe them.
  */
 const outputContractOf = (output: Schema.Top): string => {
   const formOf = (schema: Schema.Top) => {
@@ -99,12 +115,13 @@ const define = <const Name extends string, Output extends Schema.Top>(
   }
   // A private copy, so the instructions sent always match the digest stored with each prompt.
   const system = options.system && Object.freeze([...options.system])
+  const declaration = declarationOf(options.seat, system, options.revision)
   const declared = Flow.make(name, {
     modelInvocable: false,
     model: options.seat,
     system,
     deadline: options.deadline,
-    payload: { prompt: promptOf(options.seat, system, options.revision) },
+    payload: { prompt: promptOf(declaration) },
     prompt: ({ prompt }) => prompt,
     // Each model turn and call inside the loop is its own durable step, so a new host may re-enter it.
     resumable: true,
@@ -112,7 +129,13 @@ const define = <const Name extends string, Output extends Schema.Top>(
     error: AgentAction.AgentFailure
   })
   // The annotated copy keeps the same prompt and action, so its plan does not change.
-  const flow = declared.annotate(OutputContract, outputContractOf(output)) as typeof declared
+  const flow = declared
+    .annotate(OutputContract, outputContractOf(output))
+    .annotate(PayloadDeclaration, {
+      value: declaration,
+      // Text that is not a digest is a malformed prompt, not another declaration.
+      recorded: (payload: unknown) => isStoredPrompt(payload) ? payload.prompt.declaration : undefined
+    }) as typeof declared
   const implementation = AgentAction.implement(flow.action, {
     seat: options.seat,
     system,
@@ -122,16 +145,14 @@ const define = <const Name extends string, Output extends Schema.Top>(
     /**
      * Native lifecycle operations include poll, interrupt and resume.
      *
-     * Calling `.flow.resume` on an open run after its `seat`, `system` or
-     * `revision` changed settles that run as refused. The refusal is terminal, and
-     * restoring the original values does not reopen the run. To reconnect safely,
-     * call `run` or `start` with the same prompt and execution id. If the values
-     * changed, that call is refused and an open run stays unsettled.
+     * To reconnect, call `run` or `start` with the same prompt and execution id.
+     * If `seat`, `system` or `revision` changed, that call is refused and an open
+     * run stays unsettled. On a persistent runtime, a changed output schema is
+     * refused too, and `.flow.resume` leaves the open run for a host with the
+     * original values.
      *
-     * On a persistent runtime, `run` and `start` also refuse a changed output
-     * schema. `.flow.resume` then leaves the open run for a host with the original
-     * schema. Runs recorded before the output schema was tracked still settle as
-     * refused.
+     * Runs stored in an older prompt format still settle as refused. So do runs
+     * recorded before the output schema was tracked, when only that schema changed.
      */
     flow,
     /** Register once in the application's runtime, before accepting work. */

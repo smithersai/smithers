@@ -58,18 +58,23 @@ const reviewer = CodingAgent.make("app/review", {
 const answer = reviewer.run("Check the return type.", { executionId: "review-1" })
 ```
 
-After any of the three values changes, use `.run` to reconnect, not
-`.flow.resume`:
+On a persistent runtime, a host where any of the three values differs never
+continues an open run or settles it as refused. The run stays open for a host
+with the original values.
 
 - `.run(prompt, { executionId })` fails with `ExecutionIdentityConflict`, whether
-  the earlier run is finished or open. It leaves an open run unsettled, so a host
-  with the original values can still continue it.
-- `.flow.resume(executionId)` is a lower-level operation. It settles an open run
-  as refused with `payload_changed`. That outcome is terminal, and restoring the
-  original values does not reopen the run.
+  the earlier run is finished or open.
+- `.flow.resume(executionId)` returns and leaves an open run as it was.
+- `.flow.interrupt(executionId)` still cancels an open run.
 
-Neither refusal asks the model or calls a tool. Finish open runs before you
-change a value, or choose a new id to run the prompt again.
+None of these asks the model or calls a tool. Keep a host with the original
+values until its open runs finish, cancel them, or choose a new id to run the
+prompt again. A retry reuses the stored prompt, so request it from a host with
+the original values.
+
+Workers from earlier releases do not make this check. One that wakes such a run
+settles it as refused with `payload_changed`, and restoring the original values
+does not reopen it. Upgrade every worker before you change a value.
 
 Apart from the output schema, described next, the guarantee covers only changes
 to `seat`, `system` and `revision`. Smithers
@@ -89,15 +94,21 @@ The digest does not cover behavior a JSON Schema cannot describe, such as the
 code inside a custom check or transformation. Change `revision` when that code
 changes.
 
+If either the encoded or the decoded form has no JSON Schema at all, the digest
+records that form as unknown and Smithers cannot detect a change to it. In that
+case `revision` must describe the whole output schema, so change it whenever the
+schema changes.
+
 Runs recorded by earlier releases, and runs opened by another flow's handoff,
 have no output digest. Change `revision` before you reconnect to one with a
 different output schema. Otherwise an open run can end as refused with
 `plan_changed`, and restoring the original schema does not reopen it.
 
 **Upgrade note:** This release stores prompts in a new format. It refuses runs
-recorded by earlier releases in the same way, even when `seat` and `system` are
-unchanged, and earlier releases refuse its runs. Finish open runs before you
-upgrade or roll back. A flow of yours that calls the agent inline stores its own
+stored in an older format, even when `seat` and `system` are unchanged, and
+permanently settles an open one as refused when it wakes. Releases that use an
+older format refuse its runs too. Finish open runs before you upgrade or roll
+back. A flow of yours that calls the agent inline stores its own
 input, so also finish its open runs before you upgrade or change the agent's
 `seat`, `system`, `revision` or output schema.
 
