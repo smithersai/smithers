@@ -5,6 +5,10 @@ The [1.0 rewrite notes](https://smithers.sh/changelogs/1.0.0-rc.0) cover the mov
 
 ## Unreleased
 
+- Train a Blood classifier to put a failing test first. Pass the number of
+  training examples per revision in `rankGroups` to `smithers-ci predict blood fit`.
+  [Learn how to group tests](packages/ci/docs/predictive-ci.md#train-a-blood-classifier).
+
 - On Windows, generator checks now restore a directory's read-only attribute
   through the native filesystem helper. Update the helper with the CLI. If
   the directory has changed identity or the helper predates this operation,

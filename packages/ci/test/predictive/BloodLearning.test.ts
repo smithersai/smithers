@@ -29,6 +29,51 @@ const model = {
 }
 
 describe("Blood learning", () => {
+  it("compares only within revisions, weights commits equally and reloads the calibrated direction", () => {
+    const failA = { x: features(1, 0, 1, 0), y: 1 }
+    const passA = { x: features(0, 0, 1, 1), y: 0 }
+    const failB = { x: features(0, 1, 0, 1), y: 1 }
+    const passB = { x: features(), y: 0 }
+    const sample = {
+      ...dataset,
+      train: [failA, passA, passA, failB, passB, { x: features(0, 0, 1), y: 0 }],
+      rankGroups: [3, 2, 1],
+      test: [failA, passA]
+    }
+    const { staticOnly, withTraces } = fitBlood(sample)
+    // Two opposing differences in the last trace feature cancel despite the duplicate pass.
+    expect(withTraces.weights.slice(10)).toEqual(Array(9).fill(0))
+    expect(withTraces.weights[1]).toBeCloseTo(7.824474952297441, 12)
+    expect(withTraces.weights[9]).toEqual(withTraces.weights[1])
+    expect(staticOnly.weights).toEqual(withTraces.weights.slice(0, 10))
+    expect(withTraces.probabilities[0]).toBeCloseTo(0.9737356202098358, 12)
+    expect(withTraces.probabilities[1]).toBeCloseTo(0.014606869267008332, 12)
+    expect(inferBlood({ ...model, weights: withTraces.weights, rows: [failA.x, passA.x] }).probabilities)
+      .toEqual(withTraces.probabilities)
+    const changed = fitBlood({ ...sample, test: [passB] })
+    expect(changed.withTraces.weights).toEqual(withTraces.weights)
+    expect(fitBlood({ ...sample, train: [passA, failA, passA, ...sample.train.slice(3)] })).toEqual(fitBlood(sample))
+  })
+
+  it("retains the pair order when pooled calibration would erase it", () => {
+    const pair = [{ x: features(1), y: 1 }, { x: features(), y: 0 }]
+    const pass = { x: features(1), y: 0 }
+    const fail = { x: features(), y: 1 }
+    const result = fitBlood({ ...dataset, train: [...pair, pass, pass, fail, fail], rankGroups: [2, 2, 2], test: pair })
+    expect(result.staticOnly.weights[1]).toBeCloseTo(1.633455897626453, 12)
+    expect(result.withTraces.probabilities).toEqual(result.staticOnly.probabilities)
+    expect(result.staticOnly.probabilities[0]).toBeCloseTo(0.6935413333672169, 12)
+    expect(result.staticOnly.probabilities[1]).toBeCloseTo(0.3064586666327831, 12)
+  })
+
+  it("rejects malformed partitions and requires a mixed training group", () => {
+    for (const rankGroups of [[], [0, 3], [-1, 4], [1.5, 1.5], [2], [4], [1, 1, 1], ["3"]]) {
+      expect(() => fitBlood({ ...dataset, rankGroups })).toThrow()
+    }
+    const tied = { ...dataset, train: [{ x: features(), y: 0 }, { x: features(), y: 1 }], rankGroups: [2] }
+    expect(fitBlood(tied).withTraces.probabilities).toEqual([0.5, 0.5])
+  })
+
   it("fits both widths on one imbalanced training split and scores the holdout in order", () => {
     const result = fitBlood(dataset)
     expect(result.schema).toBe("smithers.blood.fit.v1")

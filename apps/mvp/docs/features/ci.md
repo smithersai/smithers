@@ -25,7 +25,8 @@ to inspect its branches and calls. With the coverage compiler, you can see
 how often each function and branch ran, even when its first execution has
 left the 256-event history. [Train a Blood classifier](../../../../packages/ci/docs/predictive-ci.md#train-a-blood-classifier)
 to measure whether prior traces improve failure predictions on later
-revisions. Required checks still run.
+revisions. To put likely failures first, group the training examples by
+revision with `rankGroups`. Required checks still run.
 
 ## Target dependencies
 

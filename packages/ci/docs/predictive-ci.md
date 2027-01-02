@@ -258,6 +258,22 @@ an assertion failure or 0 for a pass). Include both outcomes in training.
 Split by revision before training. Keep every test from a revision on the
 same side and reserve the newest revisions for evaluation.
 
+To prioritize the first failure, arrange the training examples by revision
+and add `rankGroups` to the dataset. For example, `"rankGroups": [3, 2, 1]`
+groups six training examples into three revisions. The positive integer
+counts must cover exactly `train`. Leave the evaluation examples out of the
+counts. Omit the field or pass `null` to fit each example independently.
+
+For each revision with both outcomes, the trainer compares every failing
+test with every passing test and gives the revision equal weight. Include
+at least one such revision. It then calibrates the scores using all training
+outcomes, including revisions where every test passed or every test failed.
+For the [edit relevance model](https://github.com/smithersai/smithers-blood/blob/main/bench/BLOOD.md#ranking-the-first-failure),
+use the `editRelevance.v1` feature order at training and inference. Its
+18 values describe the overlap between an implementation edit, the prior
+test and the code that test executed. Mixing feature orders can give a
+plausible score for the wrong inputs.
+
 The output has `staticOnly` and `withTraces` results. Each includes weights
 starting with the intercept, probabilities in test order, Brier score and
 log loss. Lower scores indicate better probability estimates. The first
