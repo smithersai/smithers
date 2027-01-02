@@ -1,0 +1,143 @@
+import { expect, it } from "vitest"
+import type { IssueRecord } from "../src/core/conversation.vibe"
+import { canLinkIssues, issuesAfter, type IssueEdit } from "../src/core/issueGraphDecision.vibe"
+
+function issue(number: number, parent: number): IssueRecord {
+  return {
+    number,
+    parent,
+    githubId: number,
+    title: `#${number}`,
+    body: "",
+    author: "Ada",
+    age: "1d",
+    state: "open",
+    labels: [],
+    task: "",
+    assignee: "",
+    vip: "",
+    review: "",
+    path: "",
+    comments: 1,
+    notes: [{ age: "1d", author: "Ada", text: "Original", event: false }],
+  }
+}
+
+function link(number: number, parent: number): IssueEdit {
+  return {
+    op: "link",
+    number,
+    parent,
+    actor: "Bo",
+    note: `Linked to #${parent}`,
+    text: "",
+    assignee: "",
+    role: "contributor",
+    kind: "person",
+    at: "",
+  }
+}
+
+// The first row for a number determines its outgoing edge, even when later copies disagree.
+function parentsOf(items: ReadonlyArray<IssueRecord>) {
+  const edges = new Map<number, number>()
+  for (const item of items) if (!edges.has(item.number)) edges.set(item.number, item.parent)
+  return edges
+}
+
+// Flood outward along reverse edges. Map iteration visits each newly discovered issue once.
+function distancesTo(edges: ReadonlyMap<number, number>, seed: number) {
+  const distances = new Map([[seed, 0]])
+  for (const [parent, distance] of distances) {
+    for (const [id, to] of edges) {
+      if (to === parent && !distances.has(id)) distances.set(id, distance + 1)
+    }
+  }
+  return distances
+}
+
+const endpoints = [0, 1, 2, 3, 4]
+
+function* graphs(size: number, rows: ReadonlyArray<IssueRecord> = []): Generator<ReadonlyArray<IssueRecord>> {
+  if (rows.length === size) {
+    yield rows
+    return
+  }
+  for (const id of [1, 2, 3]) {
+    for (const parent of endpoints) yield* graphs(size, [...rows, issue(id, parent)])
+  }
+}
+
+// All ordered lists of 0..3 rows from {1,2,3} × {0..4}, including duplicates. 0 is root, 4 is absent.
+it.each([
+  { size: 0, links: 0, repairs: 0 },
+  { size: 1, links: 0, repairs: 0 },
+  { size: 2, links: 60, repairs: 36 },
+  { size: 3, links: 1_980, repairs: 1_080 },
+])("links only to rooted parents outside the moving subtree ($size rows)", ({ size, links, repairs }) => {
+  let checked = 0
+  let accepted = 0
+  let repaired = 0
+  for (const items of graphs(size)) {
+    const edges = parentsOf(items)
+    const rooted = distancesTo(edges, 0)
+    for (const child of endpoints) {
+      const moving = distancesTo(edges, child)
+      const expected = endpoints.filter((p) => edges.has(child) && p !== 0 && rooted.has(p) && !moving.has(p))
+      const actual = endpoints.filter((p) => canLinkIssues(items, child, p))
+      const context = `rows=${items.map((i) => `${i.number}->${i.parent}`)} child=${child}`
+      expect(actual, context).toEqual(expected)
+      checked += endpoints.length
+      for (const parent of actual) {
+        const target = items.find((i) => i.number === child)!
+        const expectedEdges = items.map((i) => [i.number, i.number === child ? parent : i.parent])
+        const after = issuesAfter(items, target, link(child, parent))
+        const proposal = `${context} parent=${parent}`
+        expect(
+          after.map((i) => [i.number, i.parent]),
+          proposal,
+        ).toEqual(expectedEdges)
+        // The transfer formula in verify/issue_graph_repair.smt2. Only the moving subtree changes depth.
+        const predicted = new Map(rooted)
+        for (const [id, distance] of moving) predicted.set(id, distance + 1 + rooted.get(parent)!)
+        expect(distancesTo(parentsOf(after), 0), proposal).toEqual(predicted)
+        accepted++
+        if (!rooted.has(child)) repaired++
+      }
+    }
+  }
+  expect({ checked, accepted, repaired }).toEqual({ checked: 25 * 15 ** size, accepted: links, repaired: repairs })
+})
+
+it.each([
+  { damage: "cycle", oldParent: 9 },
+  { damage: "missing parent", oldParent: 42 },
+])("repairs a $damage across duplicate rows and keeps both histories", ({ oldParent }) => {
+  const top = Number.MAX_SAFE_INTEGER
+  const first = issue(7, oldParent)
+  const duplicate = { ...issue(7, 0), title: "Second copy", notes: [], comments: 0 }
+  const items = [first, issue(9, 7), duplicate, issue(top, 0), issue(11, 9), issue(13, 0)]
+  const edit = link(7, top)
+  expect(canLinkIssues(items, 13, 11)).toBe(false)
+  expect(canLinkIssues(items, 7, top)).toBe(true)
+  const after = issuesAfter(items, first, edit)
+  const event = { age: "just now", author: "Bo", text: `Linked to #${top}`, event: true }
+  expect(after).toEqual([
+    { ...first, parent: top, notes: [...first.notes, event] },
+    items[1],
+    { ...duplicate, parent: top, notes: [...duplicate.notes, event] },
+    items[3],
+    items[4],
+    items[5],
+  ])
+  expect(items.map((i) => [i.parent, i.notes.length])).toEqual([
+    [oldParent, 1],
+    [7, 1],
+    [0, 0],
+    [0, 1],
+    [9, 1],
+    [0, 1],
+  ])
+  expect(canLinkIssues(after, 13, 11)).toBe(true)
+  expect(canLinkIssues(after, top, 11)).toBe(false)
+})
