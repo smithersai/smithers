@@ -99,7 +99,13 @@ export const locate = (content: string, needle: string): ReadonlyArray<Located> 
   return found
 }
 
-const trimmedRight = (line: string): string => line.replace(/[ \t]+$/, "")
+// Scan from the end. An end-anchored regex retries at every character of a
+// leading or interior run, so long indentation costs quadratic time.
+const trimmedRight = (line: string): string => {
+  let end = line.length
+  while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end--
+  return line.slice(0, end)
+}
 
 const collapsed = (line: string): string => line.replace(/[ \t]+/g, " ").trim()
 

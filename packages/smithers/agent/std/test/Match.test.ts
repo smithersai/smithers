@@ -5,20 +5,22 @@ describe("Match", () => {
   it("normalizes each line once per strategy on a repeated-prefix miss", () => {
     const haystack = Array.from({ length: 100 }, () => "same  ")
     const wanted = [...Array.from({ length: 19 }, () => "same"), "missing"]
+    const lines = new Set([...haystack, ...wanted])
     const replace = vi.spyOn(String.prototype, "replace")
+    const slice = vi.spyOn(String.prototype, "slice")
     let trimmed: number
     let collapsed: number
     let nearest: ReturnType<typeof Match.nearest>
     try {
       nearest = Match.nearest(haystack.join("\n"), wanted.join("\n"), 0)
-      trimmed = replace.mock.calls.filter(([pattern]) =>
-        pattern instanceof RegExp && pattern.source === /[ \t]+$/.source
-      ).length
+      // Trailing whitespace is removed with one slice per source line.
+      trimmed = slice.mock.contexts.filter((line) => lines.has(String(line))).length
       collapsed = replace.mock.calls.filter(([pattern]) =>
         pattern instanceof RegExp && pattern.source === /[ \t]+/g.source
       ).length
     } finally {
       replace.mockRestore()
+      slice.mockRestore()
     }
     expect(nearest).toEqual({ startLine: 1, endLine: 1, text: "same  " })
     expect(trimmed).toBe(haystack.length + wanted.length)
@@ -36,6 +38,44 @@ describe("Match", () => {
       startLine: 2,
       endLine: 3,
       text: " one\n  two\twords"
+    })
+  })
+
+  it("ignores exactly the trailing spaces and tabs for every pair of short lines", () => {
+    const trimmed = (line: string): string => line.replace(/[ \t]+$/, "")
+    const parts = ["", " ", "\t", "\r", "\u00a0", "y"]
+    const lines = [...new Set(parts.flatMap((a) => parts.flatMap((b) => parts.map((c) => `x${a}${b}${c}`))))]
+    expect(lines).toHaveLength(156)
+    const failures: Array<unknown> = []
+    for (const left of lines) {
+      for (const right of lines) {
+        // The second line always matches, so the first wins only when both trim to the same text.
+        const line = trimmed(left) === trimmed(right) ? 1 : 2
+        const text = line === 1 ? left : right
+        const actual = Match.nearest(`${left}\n${right}`, right, 0)
+        if (
+          actual?.startLine !== line || actual.endLine !== line || actual.text !== text || actual.indent !== undefined
+        ) {
+          failures.push({ left, right, line, actual })
+        }
+      }
+    }
+    expect(failures).toEqual([])
+  })
+
+  it("does not trim other trailing whitespace before a later match", () => {
+    for (const char of ["\r", "\v", "\f", "\u00a0", "\u2003", "\u3000", "\ufeff"]) {
+      expect(Match.nearest(`x${char} \nx\t`, "x", 0)).toEqual({ startLine: 2, endLine: 2, text: "x\t" })
+    }
+  })
+
+  it("keeps long leading and interior runs while ignoring a long trailing run", () => {
+    const run = " \t".repeat(8_192)
+    const line = `${run}a${run}b`
+    expect(Match.nearest(`${line}\r\n${line}${run}\n`, line, 0)).toEqual({
+      startLine: 2,
+      endLine: 2,
+      text: `${line}${run}`
     })
   })
 
