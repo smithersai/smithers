@@ -303,6 +303,36 @@ describe("a final-component swap", () => {
     })
   })
 
+  it("rejects a descriptor reporting a directory before reading and closes it exactly once", async () => {
+    await write("out/a.txt", "real")
+    const calls: Array<string> = []
+    await expect(measureOutput(root, ".", "out", {
+      io: seam({
+        openFile: async (path) => {
+          expect(path).toBe(at("out", "a.txt"))
+          const file = await defaultCaptureIo.openFile(path)
+          return {
+            stat: () => {
+              calls.push("stat")
+              return Fs.stat(at("out"), { bigint: true })
+            },
+            read: async () => {
+              calls.push("read")
+              throw new Error("unexpected read")
+            },
+            close: () => {
+              calls.push("close")
+              return file.close()
+            }
+          }
+        }
+      })
+    })).rejects.toMatchObject({
+      message: expect.stringContaining("is not a file or a directory")
+    })
+    expect(calls).toEqual(["stat", "close"])
+  })
+
   /** A character device reaches capture only through a descriptor's `fstat`. */
   it.runIf(posixOnly)("refuses a character device behind a regular-looking name", async () => {
     await write("out/a.txt", "real")

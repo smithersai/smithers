@@ -12705,7 +12705,7 @@
         "internal/ImportProbe.d.ts": "ba8824bbacaf85bc714f39181a009b564c93743ca5fe5216d141df5e66f8cdd8",
         "internal/JobProcfs.d.ts": "d79f0be9e417bfc5ee3748b6f7596f80f6ad82d693d7d0bd9392117d0c1e2144",
         "internal/NearestRealpath.d.ts": "df224700046794cc05d97e2876705469ca2a51d4dec052391231e03760bda79b",
-        "internal/PrivateStore.d.ts": "67878dc8d7ed1dbc0105524fa642c747850b11cd40550eb16f18d3af08ec909e",
+        "internal/PrivateStore.d.ts": "691e78a26d78c11480de9694116f2076377ebda3dc2b0345132997b67261e4a6",
         "internal/Process.d.ts": "ed2624023970c7ef9646035a9a1276c1726272f01afbe74c8932de69c2a6f278",
         "internal/PublicationFileSystem.d.ts": "cd7c22b4c787bd88e0a0380de5abe10da816d1fde23a5b885a858c5ddec216bc",
         "internal/ReadDirectory.d.ts": "e602ccb24291857590a24a30e7778f935cba028c648d96ec36a93e79b20ebaad",

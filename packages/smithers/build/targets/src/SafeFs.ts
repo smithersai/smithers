@@ -706,7 +706,8 @@ const withOpen = async <A>(
     checkCancelled(options)
     // A following open can reach the original inode through a newly installed link.
     // Only the native no-follow open already checked the last component for us.
-    if ((!NodeFs.constants.O_NOFOLLOW || io.open !== defaultIo.open) && (await io.lstat(entry.path)).isSymbolicLink()) {
+    const noFollow = io.open === defaultIo.open && (openFlags & NodeFs.constants.O_NOFOLLOW) !== 0
+    if (!noFollow && (await io.lstat(entry.path)).isSymbolicLink()) {
       throw linkDuringOpen(what, entry.path)
     }
     if (!before.isFile()) throw new Error(`${what} is not a regular file: ${entry.path}`)

@@ -19,3 +19,38 @@ it.runIf(process.platform !== "win32")(
     }
   }
 )
+
+it.each(["none", "collection", "store"])("flushes collection before store and closes after %s failure", (failure) => {
+  const directory = Path.join(Os.tmpdir(), "review")
+  const collection = Path.join(directory, "findings")
+  const calls: Array<string> = []
+  const refused = new Error("directory sync refused")
+  const io = {
+    constants: Fs.constants,
+    openSync: (path: Fs.PathLike, flags: string | number) => {
+      expect(flags).toBe(Fs.constants.O_RDONLY | Fs.constants.O_DIRECTORY)
+      expect([directory, collection]).toContain(path)
+      const fd = path === collection ? 41 : 42
+      calls.push(`open ${fd}`)
+      return fd
+    },
+    fsyncSync: (fd: number) => {
+      calls.push(`sync ${fd}`)
+      if ((fd === 41 ? "collection" : "store") === failure) throw refused
+    },
+    closeSync: (fd: number) => {
+      calls.push(`close ${fd}`)
+    }
+  }
+  Store.syncRecordDirectories(directory, collection, io, "win32")
+  expect(calls).toEqual([])
+  const flush = () => Store.syncRecordDirectories(directory, collection, io, "linux")
+  if (failure === "none") flush()
+  else expect(flush).toThrow(refused)
+  expect(calls).toEqual([
+    "open 41",
+    "sync 41",
+    "close 41",
+    ...(failure === "collection" ? [] : ["open 42", "sync 42", "close 42"])
+  ])
+})

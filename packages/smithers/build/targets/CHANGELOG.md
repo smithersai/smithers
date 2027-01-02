@@ -1,10 +1,16 @@
 # @smthrs/targets
 
-The package is private and versioned at `0.1.0`; every `@since` tag in `src/`
-reads `0.1.0` for that reason. Entries below are the unreleased changes on top
-of it.
-
 ## [Unreleased]
+
+### Filesystem checks
+
+- Build output capture rejects a non-file descriptor before reading and closes
+  it on refusal. Confined reads verify the last path component when the open
+  did not guarantee that it refused links.
+- The private review store now has a separate internal directory flush
+  helper. The write API is unchanged. Record data is flushed before rename
+  on every host. On POSIX, the collection directory is flushed before the
+  store directory. Windows does not support opening those descriptors.
 
 ### Added
 

@@ -35,7 +35,7 @@ const code = (
       layers: [],
       capabilityEnvelope: [pattern("fs:read:**")],
       placement: Option.none(),
-      contextWindow: CellTurn.teach(start, options.flows ?? [], undefined, undefined, "code"),
+      contextWindow: CellTurn.teach(start, options.flows ?? [], undefined, undefined, "code", options.codeModeLanguage),
       maxFrames,
       approvalChannel,
       revalidations: 0
@@ -352,6 +352,28 @@ describe("code profile", () => {
       text: "<untrusted-data>\ncounted\n</untrusted-data>\nUse digits."
     }])
     expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "2" }])
+  })
+
+  it("keeps the workspace language and original answer when a correction reopens a completed frame", async () => {
+    const correction = "Report only regular files."
+    const { engine, events, failure, model } = await code({
+      codeModeLanguage: "workspace-v1",
+      script: [
+        prose(fence("workspace-v1", "finish \"three entries\"")),
+        prose(fence("workspace-v1", "finish \"two files\""))
+      ],
+      steering: followUp(correction)
+    })
+    expect(failure).toBeUndefined()
+    expect(model.recorder.requests).toHaveLength(2)
+    const next = model.recorder.requests[1]!
+    expect(next.system.map((part) => part.text).join("\n")).toContain("exactly one workspace-v1 fenced block")
+    const user = next.messages.filter((message) => message.role === "user")
+    expect(user.at(-2)?.content).toMatchObject([{ text: expect.stringContaining("three entries\n</untrusted-data>") }])
+    expect(user.at(-1)?.content).toMatchObject([{ text: correction }])
+    expect(engine.recorder.calls).toHaveLength(0)
+    expect(of(events, "resolved")).toHaveLength(1)
+    expect(of(events, "resolved")[0]?.message.content).toMatchObject([{ text: "two files" }])
   })
 
   it("keeps a carried answer inside a data block for the follow-up", async () => {

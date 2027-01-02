@@ -107,6 +107,37 @@ it("sends the exact open directory identity and never falls back after a native 
   }
 })
 
+it("restores a POSIX directory mode only through its open descriptor and reports a refusal", async () => {
+  const handle = await Fs.open(join(root, "value"), "r")
+  try {
+    const modes: Array<number> = []
+    let refusal: Error | undefined
+    // Stand in for a POSIX directory descriptor on every test host.
+    const descriptor = Object.assign(handle, {
+      chmod: (mode: number): Promise<void> => {
+        modes.push(mode)
+        return refusal === undefined ? Promise.resolve() : Promise.reject(refusal)
+      }
+    })
+    const restore = (mode: number) =>
+      restoreDirectoryMode(
+        root,
+        join(root, "out"),
+        descriptor,
+        mode,
+        undefined,
+        "linux",
+        () => Effect.die(new Error("used the Windows restore"))
+      )
+    await expect(restore(0o750)).resolves.toBeUndefined()
+    refusal = new Error("descriptor chmod refused")
+    await expect(restore(0o700)).rejects.toBe(refusal)
+    expect(modes).toEqual([0o750, 0o700])
+  } finally {
+    await handle.close()
+  }
+})
+
 it("reports directory permission drift and restores its original mode", async () => {
   await Fs.mkdir(join(root, "out"))
   // Force a distinct initial mode even when the parent process uses umask 077.

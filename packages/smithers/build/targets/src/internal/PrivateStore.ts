@@ -51,6 +51,31 @@ const recordPath = (directory: string, name: string): string => {
 }
 
 /**
+ * Flush the collection entry before the directory that contains the collection.
+ * Windows cannot open directory descriptors for fsync. The record itself has
+ * already been flushed on every platform.
+ * @category store
+ * @since 1.0.0
+ * @private
+ */
+export const syncRecordDirectories = (
+  directory: string,
+  collection: string,
+  io: Pick<typeof NodeFs, "openSync" | "fsyncSync" | "closeSync" | "constants">,
+  platform: NodeJS.Platform = process.platform
+): void => {
+  if (platform === "win32") return
+  for (const parent of [collection, directory]) {
+    const handle = io.openSync(parent, io.constants.O_RDONLY | io.constants.O_DIRECTORY)
+    try {
+      io.fsyncSync(handle)
+    } finally {
+      io.closeSync(handle)
+    }
+  }
+}
+
+/**
  * Atomically replaces one record, readable only by its owner. Flushes its
  * bytes before replacement and its directory afterward on POSIX hosts.
  * @category store
@@ -69,17 +94,7 @@ export const write = (directory: string, name: string, value: unknown, io: typeo
       io.closeSync(descriptor)
     }
     io.renameSync(temporary, path)
-    // Windows cannot open directory descriptors for fsync.
-    if (process.platform !== "win32") {
-      for (const parent of [NodePath.dirname(path), directory]) {
-        const handle = io.openSync(parent, io.constants.O_RDONLY | io.constants.O_DIRECTORY)
-        try {
-          io.fsyncSync(handle)
-        } finally {
-          io.closeSync(handle)
-        }
-      }
-    }
+    syncRecordDirectories(directory, NodePath.dirname(path), io)
   } finally {
     io.rmSync(temporary, { force: true })
   }
