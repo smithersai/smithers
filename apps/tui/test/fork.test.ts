@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   symlinkSync,
   writeFileSync
 } from "node:fs"
@@ -169,6 +170,17 @@ describe("worker ownership across directories", () => {
     expect(copies).toHaveLength(1)
     expect(copies[0]).not.toBe(absent)
     expect(existsSync(copies[0]!)).toBe(false)
+  })
+
+  it("refuses a worker it cannot read, rather than taking its file for missing, before writing any copy", () => {
+    const unread = worker(source)
+    const file = chat(unread)
+    // A path below a regular file fails with ENOTDIR, where a missing file fails with ENOENT.
+    rmSync(dirname(unread), { recursive: true })
+    writeFileSync(dirname(unread), "")
+    const saved = readdirSync(root, { recursive: true }).sort()
+    expect(() => fork(file)).toThrow("ENOTDIR")
+    expect(readdirSync(root, { recursive: true }).sort()).toEqual(saved)
   })
 
   const refused: ReadonlyArray<readonly [name: string, save: () => string]> = [

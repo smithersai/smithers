@@ -986,7 +986,17 @@ export const requireRegular = (file: string): void => {
   if (!lstatSync(file).isFile()) throw new Corrupt(file, 1)
 }
 
-const isSymlink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+/** The result of `read`, or undefined when its file is missing. Only ENOENT means missing: any other failure is thrown. */
+export const ifPresent = <A>(read: () => A): A | undefined => {
+  try {
+    return read()
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
+    throw error
+  }
+}
+
+const isSymlink = (path: string): boolean => ifPresent(() => lstatSync(path))?.isSymbolicLink() ?? false
 
 /**
  * The path of a worker's saved `file`, or undefined where no conversation of `cwd` keeps its workers. It must be
@@ -1253,7 +1263,7 @@ const forkedWorkerRecords = (source: string, header: Record | undefined, file: s
   const beside = dirname(source)
   const cwd = header?.type === "session" ? header.cwd : beside
   const saved = resolve(cwd, file)
-  if (lstatSync(saved, { throwIfNoEntry: false }) === undefined) return []
+  if (ifPresent(() => lstatSync(saved)) === undefined) return []
   const path = isHeaderFor(header, cwd) ? workerPath(cwd, file, beside) : undefined
   if (path === undefined) throw new Corrupt(saved, 1)
   requireRegular(path)

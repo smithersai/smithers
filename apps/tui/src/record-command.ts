@@ -1,5 +1,5 @@
 /** Inspect persisted evidence without opening a writer, recovering runs or starting the host. */
-import { lstatSync, readFileSync, realpathSync } from "node:fs"
+import { readFileSync, realpathSync } from "node:fs"
 import { dirname } from "node:path"
 import { confirmed, record } from "./change-record.ts"
 import * as Session from "./session.ts"
@@ -38,6 +38,8 @@ const restore = (file: string, cwd: string, records = load(file, cwd)) => {
 }
 
 export const inspect = (cwd: string): { readonly json: string } | { readonly error: string } => {
+  // The worker being read, which a failure names by its place among the saved workers, never by saved text.
+  let worker: number | undefined
   try {
     // Prefer the stored spelling. A user can also point an alias at a physical checkout.
     let file = Session.latest(cwd)
@@ -54,7 +56,8 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
     const owners = new Map<(typeof items)[number], string>()
     // Edits and checks live in the workers referenced by this conversation.
     let workersWithoutHistory = 0
-    for (const tab of workspace.tabs) {
+    for (const [index, tab] of workspace.tabs.entries()) {
+      worker = index + 1
       const path = Session.workerPath(cwd, tab.file, dirname(file))
       if (path === undefined) return { error: "Invalid worker session path." }
       // A request is durable before the worker writes its first event.
@@ -62,7 +65,7 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
       // A launch or a continuation of saved records proves that a file existed, whatever the status is now.
       const least = Session.leastRecords(tab)
       // A file whose first write was cut short holds no more history than a missing one.
-      const records = lstatSync(path, { throwIfNoEntry: false }) === undefined ? undefined : load(path, cwd)
+      const records = Session.ifPresent(() => load(path, cwd))
       const count = records?.length ?? 0
       if (count === 0) {
         // A failed or done worker is past its first event, even in an older save that holds no launch.
@@ -85,10 +88,18 @@ export const inspect = (cwd: string): { readonly json: string } | { readonly err
         items.push(item)
       }
     }
+    worker = undefined
     if (items.length === 0 && workspace.tabs.length === 0) return { error: "The latest session has no transcript." }
     const review = record(items, cwd, owners)
     return { json: JSON.stringify(workersWithoutHistory > 0 ? { ...review, workersWithoutHistory } : review) }
   } catch (error) {
+    if (worker !== undefined) {
+      return {
+        error: error instanceof Session.Corrupt
+          ? `Worker ${worker} of the latest session is damaged at line ${error.line}.`
+          : `Could not read worker ${worker} of the latest session.`
+      }
+    }
     return {
       error: error instanceof Session.Corrupt
         ? `The latest session is damaged at line ${error.line}.`

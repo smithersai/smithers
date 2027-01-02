@@ -1,5 +1,5 @@
 import * as ChangeRecord from "@smthrs/agent/ChangeRecord"
-import { afterEach, beforeEach, expect, it } from "bun:test"
+import { afterEach, beforeEach, expect, it, spyOn } from "bun:test"
 import { execFile } from "node:child_process"
 import {
   appendFileSync,
@@ -174,6 +174,96 @@ it("refuses damaged, malformed and foreign sessions without quarantining them or
     expect(inspect(cwd)).toMatchObject({ error: expect.stringContaining("damaged") })
     expect(readFileSync(writer.file, "utf8")).toBe(data)
   }
+})
+
+it("blames damage on the latest session or on the worker that holds it, without writing or revealing contents", () => {
+  const chat = Session.create(cwd)
+  chat.append({ type: "user", at: 1, text: "private" })
+  const workers = ["private-first", "private-second"].map((id) => {
+    const worker = Session.create(cwd, "worker")
+    worker.append({ type: "user", at: 2, text: "private" })
+    chat.append({
+      type: "tab",
+      tab: { id, depth: 0, title: id, prompt: id, seat: "local", file: worker.file, status: "queued", startedAt: 1 }
+    })
+    return worker.file
+  })
+  const names = () => readdirSync(root, { recursive: true }).map(String).sort()
+  const before = names()
+  for (
+    const [file, source] of [
+      [chat.file, "The latest session"],
+      [workers[0]!, "Worker 1 of the latest session"],
+      [workers[1]!, "Worker 2 of the latest session"]
+    ] as const
+  ) {
+    const saved = readFileSync(file, "utf8")
+    const header = saved.slice(0, saved.indexOf("\n") + 1)
+    for (
+      const [data, line] of [
+        [header, 1],
+        [`${header}private\n`, 2],
+        // A whole line that is not a valid record, just after the saved ones.
+        [`${saved}{"type":"user"}\n`, saved.split("\n").length]
+      ] as const
+    ) {
+      writeFileSync(file, data)
+      expect(inspect(cwd)).toEqual({ error: `${source} is damaged at line ${line}.` })
+      expect(readFileSync(file, "utf8")).toBe(data)
+      expect(names()).toEqual(before)
+    }
+    writeFileSync(file, saved)
+    expect(inspect(cwd)).toHaveProperty("json")
+  }
+})
+
+it("blames a failed read on its worker, counting workers without a file, and any other failure on the session", () => {
+  // No worker is involved when the directory itself cannot be resolved.
+  expect(inspect(join(root, "missing"))).toEqual({ error: "Could not read the latest session." })
+  const chat = Session.create(cwd)
+  const tab = (id: string, file: string): Session.Record => ({
+    type: "tab",
+    tab: { id, depth: 0, title: id, prompt: id, seat: "local", file, status: "queued", startedAt: 1 }
+  })
+  chat.append(tab("private-first", Session.create(cwd, "worker").file))
+  expect(inspect(cwd)).toHaveProperty("json")
+  const second = Session.create(cwd, "worker").file
+  chat.append(tab("private-second", second))
+  const before = readFileSync(chat.file)
+  const missing = { json: JSON.stringify({ version: 1, turns: [] }) }
+  const failed = { error: "Could not read worker 2 of the latest session." }
+  const requireRegular = Session.requireRegular
+  const check = spyOn(Session, "requireRegular")
+  try {
+    // Only ENOENT means that the file is missing. Any other code is a failed read.
+    for (
+      const [code, expected] of [
+        ["ENOENT", missing],
+        ["ENAMETOOLONG", failed],
+        ["ENOTDIR", failed],
+        ["EACCES", failed],
+        ["EIO", failed]
+      ] as const
+    ) {
+      check.mockClear()
+      check.mockImplementation((path) => {
+        if (path === second) throw Object.assign(new Error(`${code}: private`), { code })
+        requireRegular(path)
+      })
+      expect(inspect(cwd)).toEqual(expected)
+      expect(check).toHaveBeenCalledWith(second)
+    }
+  } finally {
+    check.mockRestore()
+  }
+  expect(inspect(cwd)).toEqual(missing)
+  // The file system itself refuses a path below a regular file with ENOTDIR, whatever length of name it accepts.
+  const workers = join(Session.directory(cwd), "workers")
+  rmSync(workers, { recursive: true, force: true })
+  writeFileSync(workers, "")
+  expect(() => lstatSync(second)).toThrow("ENOTDIR")
+  expect(inspect(cwd)).toEqual({ error: "Could not read worker 1 of the latest session." })
+  expect(readFileSync(chat.file)).toEqual(before)
 })
 
 it("inspects pending workers without opening missing files or following references outside the session", () => {
