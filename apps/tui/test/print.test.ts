@@ -1472,6 +1472,152 @@ it("tells a reopened terminal a killed print run without opening any worker's fi
   expect(JSON.stringify(open(host.cwd, true).history)).toContain("renamed src/index.js")
 })
 
+/** A print run of "Rename it" after one step: what settles it, its conversation's file and its worker's tab. */
+const startedPrintRun = async () => {
+  const { host, inputs, controls } = fake()
+  const conversation = open(host.cwd, false)
+  const printed = Print.run({ host, prompt: "Rename it", workerSeat: "worker:test", delegable: [], conversation })
+  await tick()
+  const step = (event: object) => inputs.get(Print.rootId)!.onEvent(event as never)
+  step({ _tag: "cell-produced", cell: { text: "rename()" } })
+  step({ _tag: "cell-printed", text: "renamed src/index.js" })
+  const file = conversation.writer.file
+  const [tab] = Session.restore(Session.load(file)).workspace.tabs
+  return { cwd: host.cwd, file, tab: tab!, printed, settle: controls.get(Print.rootId)! }
+}
+
+const byHandSentinel = "LATER_SENTINEL"
+
+/**
+ * Saves what `Workspace.continue` and the run it starts do when a person continues the settled worker `tab`
+ * with `prompt`: a new run in the worker's own file. Records of the type `lost` never reach the disk.
+ */
+const continuedByHand = (
+  file: string,
+  tab: Extract<Session.Record, { type: "tab" }>["tab"],
+  prompt: string,
+  lost?: "user" | "tab"
+) => {
+  const next = {
+    ...tab,
+    prompt,
+    continuedFrom: Session.load(tab.file).length,
+    continuationId: "by-hand",
+    startedAt: Date.now()
+  }
+  const answer = `${byHandSentinel} answer`
+  const save = (to: string, record: Session.Record) => {
+    if (record.type !== lost) Session.reopen(to).append(record)
+  }
+  const event = (value: object): Session.Record => ({ type: "event", at: Date.now(), event: value as never })
+  save(file, { type: "tab", tab: { ...next, status: "running" } })
+  save(tab.file, { type: "user", at: Date.now(), text: prompt })
+  save(tab.file, event({ _tag: "cell-produced", cell: { text: `${byHandSentinel}()` } }))
+  save(tab.file, event({ _tag: "cell-printed", text: `${byHandSentinel} output` }))
+  save(tab.file, { type: "outcome", at: Date.now(), prompt, outcome: { _tag: "done", answer } })
+  save(file, { type: "tab", tab: { ...next, status: "done", answer } })
+}
+
+/** Settles the open turn of `file` as a terminal that opens it does. */
+const settledByTerminal = (file: string) =>
+  Session.reopen(file).append(Print.reopened(Session.load(file), "supervised").receipt!)
+
+/** Rewrites `file` without the records `lost` names, which a killed process never saved. */
+const loseRecords = (file: string, lost: (record: Session.Record) => boolean) => {
+  const lines = readFileSync(file, "utf8").trimEnd().split("\n")
+  writeFileSync(file, lines.filter((line) => !lost(JSON.parse(line))).map((line) => `${line}\n`).join(""))
+}
+
+const outcomesIn = (file: string) =>
+  Session.load(file).flatMap((record) => record.type === "outcome" ? [record.outcome] : [])
+
+for (const prompt of ["Rename it", "Now delete it"]) {
+  for (const settled of [true, false]) {
+    for (const lost of [undefined, "user", "tab"] as const) {
+      const name = `${settled ? "a settled" : "an open"} print turn, with ${lost ?? "no"} record lost`
+      it(`keeps a person's later "${prompt}" in the same worker out of ${name}`, async () => {
+        const { cwd, file, tab } = await startedPrintRun()
+        if (settled) settledByTerminal(file)
+        continuedByHand(file, tab, prompt, lost)
+        expect(readFileSync(tab.file, "utf8")).toContain(byHandSentinel)
+        const { history } = open(cwd, true)
+        expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+        const told = JSON.stringify(history)
+        expect(told).toContain("renamed src/index.js")
+        expect(told).not.toContain(byHandSentinel)
+        // The later answer never completes the turn that was stopped.
+        expect(outcomesIn(file)).toEqual([Session.interrupted])
+      })
+    }
+  }
+}
+
+it("tells a stopped terminal turn without the steps of a print worker saved again during it", async () => {
+  const { cwd, file, tab } = await startedPrintRun()
+  settledByTerminal(file)
+  const terminal = Session.reopen(file)
+  terminal.append({ type: "user", at: Date.now(), text: "Check the docs", by: "user" })
+  terminal.append({ type: "tab", tab: { ...tab, description: "Renames a file" } })
+  continuedByHand(file, tab, "Check the docs")
+  terminal.append({ type: "outcome", at: Date.now(), prompt: "Check the docs", outcome: { _tag: "cancelled" } })
+  const { history } = open(cwd, true)
+  expect(history).toMatchObject([
+    { kind: "exchange", user: "Rename it" },
+    { kind: "exchange", user: "Check the docs" }
+  ])
+  expect(JSON.stringify(history[0])).toContain("renamed src/index.js")
+  expect(JSON.stringify(history[1])).not.toContain("renamed src/index.js")
+  expect(JSON.stringify(history)).not.toContain(byHandSentinel)
+})
+
+for (const unchecked of [{}, { unchecked: true }] as const) {
+  for (const unsaved of ["tab", "outcome"] as const) {
+    const kind = "unchecked" in unchecked ? "unchecked" : "checked"
+    it(`recovers once the ${kind} answer of a print run killed before its conversation saved its ${unsaved}`, async () => {
+      const { cwd, file, printed, settle } = await startedPrintRun()
+      settle({ _tag: "done", answer: "Renamed it.", ...unchecked })
+      await printed
+      loseRecords(file, (record) =>
+        record.type === "outcome" ||
+        (unsaved === "tab" && record.type === "tab" && record.tab.status === "done"))
+      expect(outcomesIn(file)).toEqual([])
+      const answered = [{ kind: "exchange", user: "Rename it", answer: "Renamed it." }]
+      const first = open(cwd, true)
+      expect(first.history).toMatchObject(answered)
+      expect(outcomesIn(file)).toEqual([{ _tag: "done", answer: "Renamed it.", ...unchecked }])
+      first.release?.()
+      // The answer is the conversation's own now, and is not added again.
+      expect(open(cwd, true).history).toMatchObject(answered)
+      expect(outcomesIn(file)).toHaveLength(1)
+    })
+  }
+}
+
+it("recovers a killed print run's own answer, not that of a later run with the same prompt", async () => {
+  const { cwd, file, tab, printed, settle } = await startedPrintRun()
+  settle({ _tag: "done", answer: "Renamed it." })
+  await printed
+  loseRecords(file, (record) => record.type === "outcome")
+  continuedByHand(file, tab, "Rename it")
+  const { history } = open(cwd, true)
+  expect(history).toMatchObject([{ kind: "exchange", user: "Rename it", answer: "Renamed it." }])
+  expect(JSON.stringify(history)).not.toContain(byHandSentinel)
+  expect(outcomesIn(file)).toEqual([{ _tag: "done", answer: "Renamed it." }])
+})
+
+it("keeps a stop its conversation already saved, though the print worker had answered", async () => {
+  const { cwd, file, printed, settle } = await startedPrintRun()
+  settle({ _tag: "done", answer: "Renamed it." })
+  await printed
+  loseRecords(file, (record) => record.type === "outcome")
+  // A terminal opens no worker's file, so it settles the turn as interrupted.
+  settledByTerminal(file)
+  const { history } = open(cwd, true)
+  expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+  expect(JSON.stringify(history)).toContain("This run stopped before it finished.")
+  expect(outcomesIn(file)).toEqual([Session.interrupted])
+})
+
 it("says once that a conversation could not be saved, and still answers", async () => {
   const { host, controls } = fake()
   const lines: Array<string> = []
