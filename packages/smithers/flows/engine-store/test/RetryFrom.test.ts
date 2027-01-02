@@ -312,6 +312,28 @@ const retryDecision = (runId: string) =>
     )
   })
 
+/** Records in `runId` a settled node named `nodeId`, whose one attempt finished last. */
+const settledNode = (runId: string, nodeId: string) =>
+  Effect.gen(function*() {
+    const journal = yield* Journal.Journal
+    yield* journal.emitDurableUnfenced(
+      new JournalEvent.Input({
+        runId: JournalEvent.RunId.make(runId),
+        sourceId: JournalEvent.SourceId.make("retry-from-test"),
+        eventType: "flows.engine.attempt-finished",
+        payload: { stepKeyDigest: nodeId, attempt: 1 }
+      })
+    )
+    yield* journal.emitDurableUnfenced(
+      new JournalEvent.Input({
+        runId: JournalEvent.RunId.make(runId),
+        sourceId: JournalEvent.SourceId.make("retry-from-test"),
+        eventType: "flows.engine.node-settled",
+        payload: { nodeId, outcome: "built", stepKeyDigests: [nodeId] }
+      })
+    )
+  })
+
 /** A run's stored state. */
 const stateOf = (runId: string) =>
   Effect.gen(function*() {
@@ -410,6 +432,68 @@ describe("retryFrom replays the steps before the selected one", () => {
         expect(plain).toMatchObject({ field: "retry", expected: "no retry" })
         // A plain admission names no retry, and joins the retry's run.
         expect(success(yield* settle(Chain, "chain-3/retry", { input: "c" }))).toBe("finish(prompt(load(c)#1)#1)#2")
+      })
+    ))
+
+  it("refuses a retry whose source and step only read like the stored ones", () =>
+    once((counts) =>
+      Effect.gen(function*() {
+        yield* settle(Chain, "chain-8", { input: "k" })
+        yield* settledNode("chain-8", "its end")
+        yield* settledNode("chain-8", "1 from end")
+        const store = yield* RunStore.RunStore
+        const retryFrom = Chain.retryFrom.bind(Chain) as (
+          source: string,
+          options: { readonly step: string; readonly executionId: string }
+        ) => Effect.Effect<string, unknown, FlowRuntime.FlowRuntime | (EffectDigest.Digest | SecureRandom.SecureRandom)>
+        // Seeds a run that is the retry `stored`, then asks for chain-8 from `step` under its id.
+        const conflict = (
+          executionId: string,
+          stored: { readonly source: string; readonly step?: string },
+          step: string
+        ) =>
+          Effect.andThen(
+            store.create(
+              executionId,
+              JSON.stringify({
+                version: 1,
+                flowName: Chain._tag,
+                payload: { input: "k" },
+                capabilityCeilings: [],
+                retryFrom: { ...stored, boundaries: [] }
+              }),
+              { lineageId: executionId, roundOrdinal: 0 }
+            ),
+            Effect.flip(retryFrom("chain-8", { step, executionId }))
+          )
+
+        // No step is not a step named "its end".
+        expect(yield* conflict("chain-8/whole", { source: "chain-8" }, "its end")).toMatchObject({
+          _tag: "@smthrs/engine/ExecutionIdentityConflict",
+          field: "retry",
+          expected: "a retry of chain-8 from its end",
+          actual: "a retry of \"chain-8\" from \"its end\""
+        })
+        // A " from " inside an id does not move the line between source and step.
+        expect(yield* conflict("chain-8/split", { source: "chain-8 from 1", step: "end" }, "1 from end"))
+          .toMatchObject({
+            _tag: "@smthrs/engine/ExecutionIdentityConflict",
+            field: "retry",
+            expected: "a retry of \"chain-8 from 1\" from \"end\"",
+            actual: "a retry of \"chain-8\" from \"1 from end\""
+          })
+
+        // The same source and step still join, whatever the step is named.
+        yield* retry(Chain, "chain-8", "its end", "chain-8/end")
+        expect(success(yield* settle(Chain, "chain-8/end", { input: "k" }))).toBe("finish(prompt(load(k)#1)#1)#1")
+        yield* retry(Chain, "chain-8", "its end", "chain-8/end")
+        expect(success(yield* settle(Chain, "chain-8/end", { input: "k" }))).toBe("finish(prompt(load(k)#1)#1)#1")
+        expect((yield* stateOf("chain-8/end"))["retryFrom"]).toEqual({
+          source: "chain-8",
+          step: "its end",
+          boundaries: []
+        })
+        expect(counts).toEqual({ load: 1, prompt: 1, finish: 1 })
       })
     ))
 

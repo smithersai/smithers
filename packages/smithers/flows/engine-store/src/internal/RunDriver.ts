@@ -2295,9 +2295,21 @@ const ensureCreatedRun = (driver: Driver, options: RunCreation): Effect.Effect<v
     )
   })
 
-/** How an identity conflict names a run's retry: its source and step, or none. */
-const retryName = (retry: RunState["retryFrom"]): string =>
-  retry === undefined ? "no retry" : `a retry of ${retry.source} from ${retry.step ?? "its end"}`
+/** Whether two runs are the same retry: one source, from one step or both whole. */
+const sameRetry = (left: RunState["retryFrom"], right: RunState["retryFrom"]): boolean =>
+  left?.source === right?.source && left?.step === right?.step
+
+/**
+ * How an identity conflict names a run's retry: its source and step, or none.
+ * An id with a space could read as another retry (a step named "its end" as
+ * no step), so a retry holding one has its ids quoted.
+ */
+const retryName = (retry: RunState["retryFrom"]): string => {
+  if (retry === undefined) return "no retry"
+  const quoted = retry.source.includes(" ") || retry.step?.includes(" ") === true
+  const name = (id: string): string => quoted ? JSON.stringify(id) : id
+  return `a retry of ${name(retry.source)} from ${retry.step === undefined ? "its end" : name(retry.step)}`
+}
 
 /** The first way an existing row's identity differs from the one requested, if any. */
 const identityConflict = (
@@ -2310,7 +2322,7 @@ const identityConflict = (
   }
   // A retry joins only the retry of the same source from the same step. A
   // plain admission names no retry and joins whatever run holds the id.
-  if (options.retryFrom !== undefined && retryName(persisted.retryFrom) !== retryName(options.retryFrom)) {
+  if (options.retryFrom !== undefined && !sameRetry(persisted.retryFrom, options.retryFrom)) {
     return { field: "retry", expected: retryName(persisted.retryFrom), actual: retryName(options.retryFrom) }
   }
   if (!samePayload(persisted.payload, options.payload)) {
