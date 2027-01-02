@@ -26,7 +26,7 @@ import * as DurableEngineState from "../src/DurableEngineState.ts"
 import * as EngineStore from "../src/EngineStore.ts"
 import * as RetrySource from "../src/internal/RetrySource.ts"
 import * as RunInspection from "../src/RunInspection.ts"
-import { OutputContract } from "../src/RunState.ts"
+import { OutputContract, PayloadDeclaration } from "../src/RunState.ts"
 import * as StepBoundary from "../src/StepBoundary.ts"
 import * as TestStores from "../src/test/TestStores.ts"
 import * as PersistentDatabase from "./fixtures/PersistentDatabase.ts"
@@ -78,6 +78,19 @@ const ChainWithoutPrompt = Flow.make("retry-from/chain", {
       Node.bindPlanned(Node.capture({}, (prompted: Planned.Planned<string>) => Finish.call({ prompted })))
     ))
 })
+
+/**
+ * `Chain` as the revision `value` declares it. A payload names the revision it
+ * was recorded under before a colon; one without a colon is an earlier format's.
+ */
+const revised = (value: string) =>
+  Chain.annotate(PayloadDeclaration, {
+    value,
+    recorded: (payload: unknown) => {
+      const { input } = payload as { readonly input: string }
+      return input.includes(":") ? input.split(":")[0] : "legacy"
+    }
+  })
 
 /** prep, then fast and slow at once, then join; with a round budget, which a retry keeps. */
 const Fan = Flow.make("retry-from/fan", {
@@ -390,6 +403,45 @@ describe("retryFrom replays the steps before the selected one", () => {
     }
   })
 
+  it.each([
+    {
+      name: "the same declaration under a changed output contract",
+      retrying: revised("first").annotate(OutputContract, "replacement")
+    },
+    { name: "a flow without a declaration", retrying: Chain },
+    {
+      name: "a declaration the payload does not name",
+      retrying: Chain.annotate(PayloadDeclaration, { value: "second", recorded: () => undefined })
+    }
+  ])("retries a declared run with $name", async ({ retrying }) => {
+    const { cleanup, filename } = await database()
+    const counts: Counts = {}
+    const original = revised("first").annotate(OutputContract, "original")
+    const payload = { input: "first:a" }
+    try {
+      const step = await runPromise(process(
+        filename,
+        { counts, flows: [original] },
+        Effect.gen(function*() {
+          expect(success(yield* settle(original, "source", payload))).toBe("finish(prompt(load(first:a)#1)#1)#1")
+          return yield* nodeOf("source", Prompt.name)
+        })
+      ))
+      await runPromise(process(
+        filename,
+        { counts, flows: [retrying] },
+        Effect.gen(function*() {
+          yield* retry(retrying, "source", step, "retry")
+          expect(success(yield* settle(retrying, "retry", payload))).toBe("finish(prompt(load(first:a)#1)#2)#2")
+          expect((yield* stateOf("retry"))["payload"]).toEqual(payload)
+          expect(counts).toEqual({ load: 1, prompt: 2, finish: 2 })
+        })
+      ))
+    } finally {
+      await cleanup()
+    }
+  })
+
   it("serves earlier steps from the source and runs the selected step and every step after it", () =>
     once((counts) =>
       Effect.gen(function*() {
@@ -662,6 +714,62 @@ describe("retryFrom refuses what it cannot retry, admitting nothing", () => {
         }
       })
     ))
+
+  it.each([
+    { name: "another revision's run", declared: "first", input: "first:a", beside: [] },
+    { name: "an earlier format's run", declared: "legacy", input: "a", beside: [] },
+    {
+      name: "another revision's run beside a worker that takes any payload",
+      declared: "first",
+      input: "first:a",
+      beside: [Chain]
+    },
+    {
+      name: "another revision's run beside that revision's worker",
+      declared: "first",
+      input: "first:a",
+      beside: [revised("first")]
+    }
+  ])("refuses $name, and leaves the new id free for a compatible retry", async ({ beside, declared, input }) => {
+    const { cleanup, filename } = await database()
+    const counts: Counts = {}
+    const original = revised(declared)
+    const second = revised("second")
+    try {
+      const step = await runPromise(process(
+        filename,
+        { counts, flows: [original] },
+        Effect.gen(function*() {
+          expect(success(yield* settle(original, "source", { input }))).toBe(`finish(prompt(load(${input})#1)#1)#1`)
+          return yield* nodeOf("source", Prompt.name)
+        })
+      ))
+      await runPromise(process(
+        filename,
+        { counts, flows: [...beside, second] },
+        Effect.gen(function*() {
+          const before = yield* snapshotOf("source")
+          const refusal = yield* Effect.flip(retry(second, "source", step, "retry"))
+          expect(refusal).toMatchObject({ code: "other_flow", executionId: "source", step })
+          expect(yield* snapshotOf("source")).toEqual(before)
+          const runs = yield* RunStore.RunStore
+          expect(Exit.isFailure(yield* Effect.exit(runs.get("retry")))).toBe(true)
+          expect(counts).toEqual({ load: 1, prompt: 1, finish: 1 })
+        })
+      ))
+      await runPromise(process(
+        filename,
+        { counts, flows: [original] },
+        Effect.gen(function*() {
+          yield* retry(original, "source", step, "retry")
+          expect(success(yield* settle(original, "retry", { input }))).toBe(`finish(prompt(load(${input})#1)#2)#2`)
+          expect(counts).toEqual({ load: 1, prompt: 2, finish: 2 })
+        })
+      ))
+    } finally {
+      await cleanup()
+    }
+  })
 
   it.each([undefined, 1, 2])(
     "refuses a digestless source against a digested retry plan (pages: %s)",

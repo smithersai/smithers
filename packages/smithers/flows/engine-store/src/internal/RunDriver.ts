@@ -1915,6 +1915,17 @@ const outputContractOf = (flow: Flow.Any): string | undefined => Context.get(flo
 const payloadDeclarationOf = (flow: Flow.Any) => Context.get(flow.annotations, PayloadDeclaration)
 
 /**
+ * Whether `flow` may run a stored payload: the declaration the payload was
+ * recorded with is the flow's own. A flow without a declaration, or a payload
+ * that names none, accepts the other.
+ */
+const acceptsPayload = (flow: Flow.Any, payload: unknown): boolean => {
+  const declaration = payloadDeclarationOf(flow)
+  const recorded = declaration?.recorded(payload)
+  return recorded === undefined || recorded === declaration?.value
+}
+
+/**
  * The latest registration of a flow that declares `outputContract` and the
  * payload declaration `declarationFor` answers. A run or caller without one of
  * them accepts any registration in that respect.
@@ -4473,6 +4484,9 @@ const retryFrom = Effect.fn("FlowEngine.retryFrom")(
     if (row === undefined) return yield* refuseRetry(options, "not_found")
     const source = yield* decodeState(row.stateJson)
     if (source.flowName !== flow._tag) return yield* refuseRetry(options, "other_flow")
+    // The new run keeps the source's payload, so the retrying flow itself must
+    // match its declaration, whatever else is registered under the same tag.
+    if (!acceptsPayload(flow, source.payload)) return yield* refuseRetry(options, "other_flow")
     if (!isSettled(row.status)) return yield* refuseRetry(options, "not_settled")
     // A settled run's journal no longer moves, so it is read before the
     // admission's write transaction rather than inside it.
