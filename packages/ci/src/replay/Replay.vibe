@@ -375,6 +375,8 @@ export type Counting = (bucket: CpuBucket | undefined) => void
 
 /** What one commit's own CI gives the replay: the files to write, the units to run, and what is left out. */
 interface Prepared {
+  /** Native workflow steps need one job machine and no build result lookup. */
+  readonly bun?: TargetMap["bun"]
   readonly inventory: Inventory
   /** The generated workspace file, which Smithers build is pointed at. */
   readonly declaration: GeneratedFile
@@ -766,6 +768,8 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
     // them in the cache directory of its own copy, so each way of running a commit has a store of its own.
     const kept = path.join(work, "kept")
     try orFail(fs.makeDirectory(kept), "could not make a directory")
+    const downloads = path.join(work, "downloads")
+    try orFail(fs.makeDirectory(downloads), "could not make the download directory")
     // The run that only finds what passes here has a store of its own: it saves nothing a counted run restores.
     const keptTrial = path.join(work, "kept-trial")
     try orFail(fs.makeDirectory(keptTrial), "could not make a directory")
@@ -983,6 +987,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       return {
         inventory,
         declaration,
+        bun: request.modes.includes("fast") || thisHost() !== "linux" ? undefined : targetMap.bun,
         former: checked.former,
         generated: writtenFiles(published),
         applies: checked.changes.length > 0,
@@ -1189,12 +1194,19 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       site: Site,
       own: Prepared,
       applied?: Applied,
-      spent?: Spent
+      spent?: Spent,
+      later?: Array<Scope.Closeable>
     ): Execute<Host> => (targets) => effect {
       const causes = applied?.causes
       const selected = targets ?? own.labels
       if (selected.length === 0) return []
       try verifiedDeclaration(site, own)
+      // Check trial and applied declarations through the full CLI as an independent
+      // verification. Ordinary native jobs run the generated sequence in the
+      // isolated job executor, which performs its own fresh checkout.
+      if (own.bun !== undefined && applied === undefined && site.cache === normal.cache) {
+        return try nativeBun(commit, own, own.bun, targets, spent, later)
+      }
       runs += 1
       const warmFile = path.join(records, "run-" + runs + "-warm.json")
       const coldFile = path.join(records, "run-" + runs + "-cold.json")
@@ -1407,7 +1419,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
     }
 
     /**
-     * One run of the baseline: its units' steps in order in one fresh checkout, named as the repository is. A step
+     * Execute a serial job in a fresh checkout for either a native workflow or the original CI. A step
      * that fails blocks every step after it.
      */
     effect function runSequence(
@@ -1417,9 +1429,10 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       commit: string,
       wanted: ReadonlySet<string> | undefined,
       way: Confined,
-      store: string,
+      stored: string,
       given: Readonly<Record<string, string>>,
-      later: Array<Scope.Closeable> | undefined
+      later: Array<Scope.Closeable> | undefined,
+      bun?: { checkout: number }
     ) {
       // The job's checkout, home and temporary directory are removed when its last step ends, as a runner's machine
       // is: the disk holds no more than the jobs that run at once. A run that is timed does not wait for the removal,
@@ -1460,9 +1473,20 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
           GIT_CEILING_DIRECTORIES: at.tree
         }
         const copy = path.join(directory, path.basename(root))
+        const startCopy = bun === undefined ? 0 : try Clock.currentTimeMillis
         try cloneAt(copy, commit, place)
+        if (bun !== undefined) bun.checkout = (try Clock.currentTimeMillis) - startCopy
         // Clear the whole job between commits on every host, even where no mounts are needed.
-        const writable = rootOfJob === undefined || way.jail === undefined ? [directory, store, place.tmp] : [rootOfJob, store]
+        // Hard links let in-place writes to node_modules change tomorrow's
+        // packages. A reusable Bun store must be a separate bind mount.
+        // A disposable installation can link freely inside the machine.
+        const disposable = bun !== undefined && rootOfJob !== undefined &&
+          (way.jail === undefined || (commits.length === 1 && request.warm !== true))
+        const store = disposable ? path.join(rootOfJob, "bun-downloads") : stored
+        if (disposable) try orFail(fs.makeDirectory(store), "could not stage Bun downloads")
+        const writable = rootOfJob === undefined || way.jail === undefined
+          ? [directory, store, place.tmp]
+          : disposable ? [rootOfJob] : [rootOfJob, store]
         // The job's steps run in one namespace: what a step leaves running lives until the last step has ended.
         // Its processes are counted from the keeper's tree, once for the whole job: a program counts once however
         // many steps it outlives.
@@ -1505,8 +1529,9 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
           // A jail puts the job's temporary directory behind the machine's name. Where there is none, the job is
           // told its own, or every job would write the person's.
           const temporary = place.jail === undefined ? { TMPDIR: place.tmp } : {}
+          const install = bun !== undefined && results.length === 0 ? { BUN_INSTALL_CACHE_DIR: store } : {}
           const environment = stepEnvironment(
-            { ...temporary, ...onMachine, ...found, ...place.daemon, ...run, ...step.env, ...told },
+            { ...temporary, ...onMachine, ...found, ...place.daemon, ...run, ...step.env, ...told, ...install },
             place
           )
           const workload = withEnvironment(environment, [...shell, step.command])
@@ -1552,6 +1577,47 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
       return try ensuring(steps, later === undefined ? removal : effect {
         fork.detached removal
       })
+    }
+
+    // The generated workflow and replay consume the same literal pair.
+    // Keep each command's runner envelope, accounting, exit status and
+    // cancellation. Only the installer is given BUN_INSTALL_CACHE_DIR.
+    effect function nativeBun(
+      commit: string,
+      own: Prepared,
+      bun: NonNullable<TargetMap["bun"]>,
+      targets: ReadonlyArray<string> | undefined,
+      spent: Spent | undefined,
+      later: Array<Scope.Closeable> | undefined
+    ) {
+      const unit = own.units[0]
+      const install = unit?.steps[0]
+      const check = unit?.steps[1]
+      if (
+        !unit || !install || !check || own.units.length !== 1 || unit.variant !== undefined || unit.needs.length ||
+        !unit.machine || unit.steps.length !== 2 ||
+        own.labels.length !== 2 || install.targets.length !== 1 || check.targets.length !== 1 ||
+        install.written.trim() !== bun.install || check.written.trim() !== bun.check
+      ) throw failure("invalid-document", "the generated Bun steps do not match the job")
+      const directory = path.join(downloads, bun.downloadKey)
+      try orFail(fs.makeDirectory(directory, { recursive: true }), "could not make the Bun download directory")
+      const given = try givenAt(commit, places.normal, own)
+      const place = withVisible(places.normal, [given[eventsVariable]])
+      const wanted = targets === undefined ? undefined : new Set(targets)
+      const timing = { checkout: 0 }
+      try disk.admit(removing(later ?? []))
+      const results = try ensuring(effect {
+        return try.race [
+          runSequence([unit], "bun", 1, commit, wanted, place, directory, given, later, timing),
+          disk.ended
+        ]
+      }, disk.release)
+      if (spent !== undefined && spent.parts === undefined) {
+        const step = results.reduce((ms, result) => ms + (result.durationMs ?? 0), 0)
+        spent.parts = { ms: { checkout: timing.checkout, step } }
+      }
+      needingRights.push(...rightsOf(own.units, results))
+      return try advised(results)
     }
 
     /** Waits until what the jobs of a timed baseline run left is removed: each job's checkout, home and temporary directory. */
@@ -1740,7 +1806,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
         try progress.say(`first run ${short} ${way}`)
         const run = atCheckout(site, (staged) =>
           measure(
-            checkout(staged.copy, at, staged.place),
+            own.bun === undefined ? checkout(staged.copy, at, staged.place) : Effect.void,
             equip(staged, own),
             smithers(at, staged, own),
             undefined,
@@ -1865,7 +1931,7 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
     let appliedMs: number | undefined = undefined
     const selected = new Map<string, ReadonlyArray<string>>()
     // What each way keeps from one commit to the next: a commit that runs again starts from what it held before.
-    const keeping = [kept, normal.cache, ...(fast === undefined ? [] : [fast.cache])]
+    const keeping = [kept, downloads, normal.cache, ...(fast === undefined ? [] : [fast.cache])]
 
     // A rights exclusion is the only reason to roll back. In a standalone job with no matrix it removes
     // the whole job. A dependency at either revision can leave other work to retry.
@@ -1948,15 +2014,19 @@ export const run = <R>(request: ReplayRequest, parts: ReplayParts<R>): ReplayRep
         // A mode starts each commit as a CI run starts: with a home and a temporary directory nothing wrote to.
         try orFail(renewPlanner(normal), "could not empty the home of normal mode")
         const spent: Spent = {}
+        // Native jobs have the same machine lifetime as the baseline:
+        // stop processes before the clock stops, then discard the machine.
+        const discarded: Array<Scope.Closeable> = []
         const ran = try measure(
-          checkout(normalCopy, commit, normal.place),
+          own.bun === undefined ? checkout(normalCopy, commit, normal.place) : Effect.void,
           equip(normal, own),
-          smithers(commit, normal, own, undefined, spent),
+          smithers(commit, normal, own, undefined, spent, discarded),
           undefined,
           reruns,
           last.normal,
           tally,
-          counting
+          counting,
+          removing(discarded)
         )
         const normalRecord = recordOf(ran.results, commit, ran.wallMs, "normal", withCheckout(spent.parts, ran.checkoutMs))
         let fastPart: Pick<ReplayCommit, "fast" | "skipped" | "model"> = {}

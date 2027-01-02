@@ -108,11 +108,27 @@ dependencies on every project compile that runs.
 
 For an isolated Ubuntu job using Node 22, 24 or 26, an `npm test` running a simple `node --test tests/*.test.js`
 suite with at least 16 files can use Node's native test shards.
-Each shard gets a fresh checkout, one worker and its own record of reads. Test hooks, custom npm settings
+Each shard gets a fresh checkout, one worker and its own record of reads.
+In a suite of at least 24 files, if the two largest files are each at least
+three times the lower median size and together account for a quarter of the
+suite or more, Smithers can start them on separate workers.
+The other two workers divide the remaining tests. The shell expands the
+original glob on every run, so newly added tests still run.
+Test hooks, custom npm settings
 and complex shell scripts keep the suite together.
 
 Small jobs that run a formatter in write mode can spend more time measuring
 the writes than doing them. Smithers runs these commands on every commit.
+For a standalone hosted Ubuntu job with a plain Bun installation and
+a formatter that always runs, Smithers can generate two native workflow
+steps. They run in order after the generated files are checked. Only the
+installer gets `BUN_INSTALL_CACHE_DIR`. Both steps share the job machine.
+On Linux, replay isolates reusable downloads on a separate mount so
+editing an installed file cannot change a later install via a hard link.
+A cold single-commit run or a job without that isolation uses a disposable
+directory on the job machine. A fresh hosted runner starts cold and does
+not publish its Bun package directory. Neither step uses a cached result.
+Custom shells, conditions and explicit cache settings keep the build planner.
 
 ## When a result is reused
 

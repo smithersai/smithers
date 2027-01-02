@@ -13,12 +13,14 @@ import * as Effect from "effect/Effect"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { type Ci, type Inventory, type Job, Step } from "../../src/contract/Inventory.vibe"
+import { type Ci, ci, type Inventory, type Job, Step } from "../../src/contract/Inventory.vibe"
 import { labelsOf, path as targetMapPath, TargetMap } from "../../src/contract/TargetMap.vibe"
 import { mixParts, nodeParts, writesSources } from "../../src/decompose/Native.vibe"
 import { files } from "../../src/generate/index.vibe"
 import { legsPath, packagePath, renderFiles, workflowPath } from "../../src/generate/Render.ts"
 import { defaultMinWrapMs, planSteps, readDuration } from "../../src/generate/Steps.vibe"
+import { assemble } from "../../src/inventory/Draft.vibe"
+import { readWorkflow } from "../../src/inventory/GithubActions.vibe"
 import { smthrsRun } from "./workflow.ts"
 
 const step = (id: string, command: string, extra: Partial<Step> = {}): Step => ({
@@ -583,7 +585,13 @@ describe("native build and test parts", () => {
     expect(nodeParts(ubuntu, test, [], paths, { scripts: suite })).toBeUndefined()
   })
 
-  it("runs every file once under npm and fails on the shard containing a failing test", () => {
+  it("declines globs within test names and keeps ordinary names out of the generated script", () => {
+    expect(split(suite, test, new Set([...paths, "tests/[3].test.js"]))).toBeUndefined()
+    expect(split(suite, test, new Set([...paths, "tests/a@2.test.js"]))).toEqual(split())
+    expect(split(suite, test, new Set([...paths, "tests/$(echo a).test.js"]))).toEqual(split())
+  })
+
+  it.each([false, true])("runs all files once and reports the failed shard (weighted %s)", (balance) => {
     const dir = mkdtempSync(join(tmpdir(), "node parts "))
     try {
       const parts = split()!
@@ -594,7 +602,9 @@ describe("native build and test parts", () => {
       const tests = join(dir, "tests")
       mkdirSync(tests)
       writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "example", scripts: suite }))
-      for (const file of paths) {
+      // A file added after generation must still be run, exactly once.
+      const files = [...paths, "tests/new file.test.js"]
+      for (const file of files) {
         const check = [
           "const assert = require(\"node:assert\")",
           "assert.equal(process.env.npm_lifecycle_event, \"test\")",
@@ -602,6 +612,8 @@ describe("native build and test parts", () => {
           "require(\"node:fs\").appendFileSync(\"seen\", __filename + \"\\n\")",
           file === "tests/3.test.js" ? "process.exitCode = 1" : ""
         ]
+        if (balance && file === "tests/3.test.js") check.push("//" + "a".repeat(9000))
+        if (balance && file === "tests/15.test.js") check.push("//" + "b".repeat(4000))
         writeFileSync(join(dir, file), check.join("\n"))
       }
       const statuses = parts.map((part) =>
@@ -610,11 +622,129 @@ describe("native build and test parts", () => {
           env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir }
         }).status
       )
+      if (balance) expect(statuses).toEqual([1, 0, 0, 0])
       expect(statuses.sort()).toEqual([0, 0, 0, 1])
       expect(readFileSync(join(dir, "seen"), "utf8").trim().split("\n").sort())
-        .toEqual([...paths].map((file) => join(dir, file)).sort())
+        .toEqual(files.map((file) => join(dir, file)).sort())
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   }, 30000)
+})
+
+describe("native Bun jobs", () => {
+  const render = (extra: Partial<Step> = {}, other: Partial<Job> = {}, downloads = true) => {
+    const doc = inventory([
+      job("ci", [
+        step("ci:1", "bun i", { plainBun: true }),
+        step("ci:2", "bun run lint", { plainBun: true, alwaysRun: true, ...extra })
+      ], { runsOn: "ubuntu-latest", ...other })
+    ], { toolchains: [{ name: "bun", version: "latest", source: "workflow" }] })
+    const generated = Effect.runSync(files(doc, { downloadCache: downloads }))
+    const map = Schema.decodeUnknownSync(Schema.fromJsonString(TargetMap))(
+      generated.find((file) => file.path === targetMapPath)!.content
+    )
+    return { map, workflow: generated.find((file) => file.path === workflowPath)!.content }
+  }
+
+  it("keeps the install, check, verification and two labels in order without a build token", () => {
+    const { map, workflow: yaml } = render()
+    const workflow = yaml.replace(/\s+/g, " ")
+    expect(map.targets.map((entry) => entry.label)).toEqual(["//:ci-1", "//:ci-2"])
+    expect(map.bun).toEqual({
+      install: "bun i",
+      check: "bun run lint",
+      downloadKey: expect.stringMatching(/^[a-f0-9]{64}$/)
+    })
+    expect(workflow).toContain("/downloads/v1/" + map.bun!.downloadKey)
+    expect(workflow).toContain("persist-credentials: false")
+    expect(workflow).toContain("apply --check")
+    expect(workflow).not.toContain("SMITHERS_CACHE_TOKEN")
+    expect(workflow).not.toContain("continue-on-error")
+    expect(workflow.indexOf("apply --check")).toBeLessThan(workflow.indexOf("run: bun i"))
+    expect(workflow.indexOf("run: bun i")).toBeLessThan(workflow.indexOf("run: bun run lint"))
+    expect(workflow.match(/timeout-minutes: 360/g)).toHaveLength(2)
+    expect(workflow.match(/BUN_INSTALL_CACHE_DIR/g)).toHaveLength(1)
+    expect(() => Schema.decodeUnknownSync(TargetMap)({ ...map, bun: { ...map.bun, downloadKey: "../escape" } }))
+      .toThrow()
+  })
+
+  it("only emits a native sequence for plain steps parsed from a supported workflow", () => {
+    const parsed = (jobLine = "", stepLine = "", more = "") => {
+      const workflow = readWorkflow(
+        ".github/workflows/test.yml",
+        `on: push
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    ${jobLine}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun i
+      - run: bun run lint
+        ${stepLine}
+${more}`
+      )
+      const doc = ci(assemble("r", "0".repeat(40), [workflow]))
+      if (more) expect(doc.jobs).toHaveLength(2)
+      if (!doc.jobs.length) return undefined
+      const split = ci({
+        ...doc,
+        jobs: doc.jobs.map((job) => ({
+          ...job,
+          steps: job.steps.map((step, i) => i === 1 ? { ...step, alwaysRun: true } : step)
+        }))
+      })
+      const read = (inheritEnv?: Array<string>) => {
+        const generated = Effect.runSync(files(split, { downloadCache: true, inheritEnv }))
+        return Schema.decodeUnknownSync(Schema.fromJsonString(TargetMap))(
+          generated.find((file) => file.path === targetMapPath)!.content
+        ).bun
+      }
+      const published = read()
+      expect(read(["GIT_CONFIG_VALUE_0"])).toEqual(published)
+      return published
+    }
+    expect(parsed()?.check).toBe("bun run lint")
+    const another = `  more:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo hello
+`
+    expect(parsed("", "", another)).toBeUndefined()
+    for (
+      const field of [
+        "env: { COLOR: red }",
+        "timeout-minutes: 2",
+        "if: failure()",
+        "continue-on-error: true"
+      ]
+    ) {
+      expect(parsed(field), field).toBeUndefined()
+      expect(parsed("", field), field).toBeUndefined()
+    }
+    for (
+      const field of [
+        "defaults: { run: { shell: sh } }",
+        "container: node:24",
+        "services: { redis: { image: redis } }"
+      ]
+    ) expect(parsed(field), field).toBeUndefined()
+    expect(parsed("", "working-directory: client")).toBeUndefined()
+    expect(parsed("", "shell: sh")).toBeUndefined()
+  })
+
+  it("uses the full planner for other jobs and custom settings", () => {
+    expect(render({ plainBun: undefined }).map.bun).toBeUndefined()
+    expect(render({ alwaysRun: false }).map.bun).toBeUndefined()
+    expect(render({ env: { CI: "true" } }).map.bun).toBeUndefined()
+    expect(render({ command: "bun run lint && echo done" }).map.bun).toBeUndefined()
+    expect(render({}, { matrix: [{ version: "1" }] }).map.bun).toBeUndefined()
+    expect(render({}, { runsOn: "macos-latest" }).map.bun).toBeUndefined()
+    expect(render({}, {}, false).map.bun).toBeUndefined()
+  })
 })

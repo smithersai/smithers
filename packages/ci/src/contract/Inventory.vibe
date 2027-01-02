@@ -106,6 +106,8 @@ export const Step = Schema.Struct({
   isolated: Schema.optionalKey(Schema.Boolean),
   /** A small command that rewrites its inputs, executed without recording. */
   alwaysRun: Schema.optionalKey(Schema.Boolean),
+  /** The Actions parser verified this Bun invocation uses plain runner defaults. */
+  plainBun: Schema.optionalKey(Schema.Literal(true)),
   shares: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   inOrder: Schema.optionalKey(Schema.Boolean),
   whole: Schema.optionalKey(Schema.Struct({ feature: Schema.NonEmptyString, detail: Schema.String })),

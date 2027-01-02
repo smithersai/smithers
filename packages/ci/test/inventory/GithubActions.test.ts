@@ -97,6 +97,7 @@ jobs:
           id: "ci.yml:build:1",
           name: "Install",
           command: "bun install --frozen-lockfile",
+          plainBun: true,
           cwd: "",
           env: {},
           secrets: [],
@@ -116,6 +117,22 @@ jobs:
     expect(jobs[1]?.needs).toEqual(["ci.yml:build"])
     expect(jobs[1]?.runsOn).toBe("self-hosted,linux")
     expect(jobs[2]?.needs).toEqual(["ci.yml:build", "ci.yml:test"])
+  })
+
+  it.each([
+    "shell: sh",
+    "shell: bash",
+    "timeout-minutes: 1",
+    "working-directory: app",
+    "if: github.ref == 'refs/heads/main'",
+    "env: { NAME: value }",
+    "continue-on-error: true"
+  ])("preserves runner settings on an otherwise plain Bun command (%s)", (setting) => {
+    const job = jobOf(withSteps(`      - run: bun i
+      - run: bun run lint
+        ${setting}`))
+    const lint = job.steps[1]
+    expect(job.unsupported.length > 0 || !lint?.plainBun || lint.cwd !== "").toBe(true)
   })
 
   it("reads each form of trigger and reports event filters", () => {

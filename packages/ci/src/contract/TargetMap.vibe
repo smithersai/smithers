@@ -66,6 +66,12 @@ export type Entry = typeof Entry.Type
 export const TargetMap = Schema.Struct({
   version: Schema.Literal(1),
   targets: Schema.Array(Entry),
+  /** A serial, always-run job compiled to two native workflow steps. */
+  bun: Schema.optionalKey(Schema.Struct({
+    install: Schema.NonEmptyString,
+    check: Schema.NonEmptyString,
+    downloadKey: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
+  })),
   maxJobs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))
 })
 

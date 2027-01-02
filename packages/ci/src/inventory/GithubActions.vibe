@@ -837,6 +837,14 @@ const addRun = (
     runner: written.text
   })
   if (job.steps.length > before) {
+    // Only the parser knows whether the wrapper carries a condition,
+    // computed environment, custom shell or other extra work. Never infer
+    // that a command can stand alone from its literal text.
+    if (/^bun [^\r\n]+$/.test(command.trim()) && start.length === 2 && start[0] === "bash" && start[1] === "-e" &&
+      !fromSetup && inAction === undefined && !directory && !context.store && !state.python && !state.zigCacheDirs &&
+      !env.entries.size && !keeps.length && !fills.size && facts.condition === undefined && facts.limit === undefined) {
+      job.steps[before] = { ...job.steps[before]!, plainBun: true }
+    }
     for (const key of written.outcomes) state.outcomes.add(key)
     if (!context.store) {
       state.ran = true

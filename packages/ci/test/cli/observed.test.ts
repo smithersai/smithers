@@ -9,6 +9,8 @@
  * repository's own CI. The reads are recorded by `strace`, so the case runs on
  * a Linux host that has it.
  */
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ReplayReport } from "../../src/contract/ReplayReport.vibe"
 import { observedFixture } from "./observedFixture.ts"
@@ -95,3 +97,106 @@ describe("a repository whose CI is npm ci, then npm run lint and npm test", () =
     540_000
   )
 })
+
+it.skipIf(!observes)(
+  "invalidates a warm Node shard when a failing test grows into the largest pair",
+  async () => {
+    const root = scratch("node-shards")
+    git(root, "init", "--quiet", "--initial-branch=main")
+    const padded = (size: number) => "//" + "a".repeat(size) + "\n"
+    const tests = Object.fromEntries(
+      Array.from({ length: 26 }, (_, i) => [
+        `tests/${i}.test.js`,
+        padded(i === 3 ? 10000 : i === 6 ? 8000 : 200)
+      ])
+    )
+    commit(root, "original", {
+      ...tests,
+      "package.json": JSON.stringify({ name: "example", scripts: { test: "node --test tests/*.test.js" } }),
+      ".github/workflows/test.yml": `on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+`
+    })
+    commit(root, "docs", { "README.md": "new" })
+    commit(root, "grow and fail", { "tests/17.test.js": padded(9000) + "throw Error('moved test failed')\n" })
+    commit(root, "repair", { "tests/17.test.js": padded(9000) })
+    git(root, "rm", "tests/3.test.js")
+    commit(root, "remove largest")
+    const result = await spawn(bin, ["replay", "--commits", "4", "--no-trial", "--no-apply-check", "--json"], root, {
+      ...process.env,
+      PATH: replayPath(process.env.PATH ?? "", scratch("shard-tools"))
+    })
+    expect(result.code, result.stderr).toBe(0)
+    const report = JSON.parse(result.stdout) as ReplayReport
+    expect(report.mismatches).toBe(0)
+    expect(report.commits.map((c) => c.baseline.ok)).toEqual([true, false, true, true])
+    expect(report.commits.map((c) => c.normal.ok)).toEqual([true, false, true, true])
+    expect(report.commits[0]?.normal.counts.hit).toBe(4)
+    expect(report.commits[1]?.normal.counts.failed).toBe(1)
+  },
+  540_000
+)
+
+it.skipIf(process.platform !== "linux")(
+  "keeps installed files separate from reusable Bun downloads across commits",
+  async () => {
+    const root = scratch("bun-links")
+    const tools = scratch("bun-tools")
+    writeFileSync(
+      join(tools, "bun"),
+      `#!/bin/sh
+set -eu
+case "$*" in
+  --version) echo 1.3.1 ;;
+  i)
+    store="\${BUN_INSTALL_CACHE_DIR:-$HOME/downloads}"
+    mkdir -p "$store"
+    if ! test -f "$store/a"; then echo initial > "$store/a"; fi
+    ln "$store/a" installed 2>/dev/null || cp "$store/a" installed ;;
+  "run lint")
+    grep -qx initial installed
+    echo changed > installed ;;
+  *) exit 8 ;;
+esac
+`,
+      { mode: 0o755 }
+    )
+    git(root, "init", "--quiet", "--initial-branch=main")
+    commit(root, "initial", {
+      "package.json": JSON.stringify({ scripts: { lint: "biome check --write" } }),
+      ".github/workflows/check.yml": `on: push
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun i
+      - run: bun run lint
+`
+    })
+    commit(root, "first", { "README.md": "one" })
+    commit(root, "next", { "README.md": "two" })
+    const result = await spawn(bin, ["replay", "--commits", "2", "--no-trial", "--no-apply-check", "--json"], root, {
+      ...process.env,
+      PATH: tools + ":" + replayPath(process.env.PATH ?? "", scratch("bun-path"))
+    })
+    expect(result.code, result.stderr).toBe(0)
+    const report = JSON.parse(result.stdout) as ReplayReport
+    expect(report.mismatches).toBe(0)
+    expect(report.commits.map((c) => c.baseline.ok)).toEqual([true, true])
+    expect(report.commits.map((c) => c.normal.ok)).toEqual([true, true])
+    expect(report.commits.map((c) => c.normal.counts.ran)).toEqual([2, 2])
+  },
+  120_000
+)

@@ -53,14 +53,61 @@ export const mixParts = (
 // Give only the top-level Node test runner a shard. NODE_OPTIONS would
 // also partition a nested test process. npm still sets up the script's
 // environment and /bin/sh expands the original glob at execution time.
-const npmShard = (body: string, shard: string) => [
+// Choose at execution time so edits, renames and size changes don't
+// invalidate the generated workflow. Only return numeric positions to
+// the shell. Keep ordinary shards for balanced suites or a long tail
+// that would swamp two workers. This is a hint, never a test filter.
+const choosePair = `const { lstatSync } = require("node:fs")
+const files = process.argv.slice(2).map((path, index) => {
+  const info = lstatSync(path)
+  return { at: index + 1, size: info.isFile() ? info.size : 0 }
+})
+if (files.length >= 24 && files.every(file => file.size > 0)) {
+  files.sort((a, b) => b.size - a.size)
+  const [first, second] = files
+  const median = files[Math.floor(files.length / 2)].size
+  const total = files.reduce((n, file) => n + file.size, 0)
+  if (second.size >= 3 * median && (first.size + second.size) * 4 >= total) {
+    console.log(first.at + ":" + second.at)
+  }
+}`
+
+const testCommand = (body: string, index: number, total: number) => {
+  const node = "node --test --test-concurrency=1"
+  const glob = body.slice("node --test ".length)
+  const ordinary = `exec ${node} --test-shard=${index + 1}/${total}`
+  if (total !== 4) return [`  ${ordinary} ${glob}`]
+  const take = 'set -- "$@" "$file"'
+  return [
+    `  set -- ${glob}`,
+    "  pair=$(NODE_OPTIONS= node --input-type=commonjs - \"$@\" <<'SMITHERS_SIZES'",
+    choosePair,
+    "SMITHERS_SIZES",
+    "  ) || exit 1",
+    `  [ -n "$pair" ] || ${ordinary} "$@"`,
+    '  position=0',
+    '  for file do',
+    '    shift',
+    '    position=$((position + 1))',
+    '    case "$position" in',
+    `      "\${pair%:*}") ${index === 0 ? take : ":"} ;;`,
+    `      "\${pair#*:}") ${index === 1 ? take : ":"} ;;`,
+    `      *) ${index >= 2 ? take : ":"} ;;`,
+    '    esac',
+    '  done',
+    '  [ "$#" -gt 0 ] || exit 1',
+    `  exec ${node}${index < 2 ? "" : ` --test-shard=${index - 1}/2`} "$@"`
+  ]
+}
+
+const npmShard = (body: string, index: number, total: number) => [
   'shell=$(mktemp "$TMPDIR/smithers-test.XXXXXXXX") || exit 1',
   "trap 'rm -f -- \"$shell\"' EXIT",
   'cat > "$shell" <<\'SMITHERS_NODE_TEST\'',
   "#!/bin/sh",
   "unset npm_config_script_shell",
   `if [ "$#" = 2 ] && [ "$1" = -c ] && [ "$2" = '${body}' ]; then`,
-  `  exec /bin/sh -c '${body.replace("node --test ", `node --test --test-concurrency=1 --test-shard=${shard} `)}'`,
+  ...testCommand(body, index, total),
   "fi",
   'exec /bin/sh "$@"',
   "SMITHERS_NODE_TEST",
@@ -98,7 +145,11 @@ export const nodeParts = (
   for (const file of files) {
     if (!file.startsWith(prefix) || !file.endsWith(suffix)) continue
     const name = file.slice(prefix.length)
-    if (!name.startsWith(".") && !name.includes("/")) count++
+    if (name.startsWith(".") || name.includes("/")) continue
+    // Node expands glob metacharacters a second time, potentially
+    // matching a file already assigned to a different process.
+    if (/[?*{}[\]\\]|[!@+]\(/.test(name)) return undefined
+    count++
   }
   if (count < 16) return undefined
   const total = Math.min(4, Math.floor(count / 8) + 1)
@@ -106,7 +157,7 @@ export const nodeParts = (
     ...step,
     id: `${step.id}:shard-${index + 1}-of-${total}`,
     from: step.id,
-    command: npmShard(body, `${index + 1}/${total}`),
+    command: npmShard(body, index, total),
     isolated: true,
     atOnce: true
   }))
