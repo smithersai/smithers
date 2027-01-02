@@ -116,6 +116,26 @@ upgrade or roll back. A flow of yours that calls the agent inline stores its own
 input, so also finish its open runs before you upgrade or change the agent's
 `seat`, `system`, `revision` or output schema.
 
+**Mixed-version deployments.** An older worker that wakes a run from this release
+may refuse it permanently. Finish open runs and stop every incompatible worker
+before this release accepts prompts. In a rollback, finish this release's open
+runs and stop its workers before the older release accepts prompts.
+
+If incompatible workers must keep running, give each release its own store. You
+can also share a store if new work uses a distinct flow name and older workers
+stay scoped to the old flows.
+
+To find runs that may be affected, list each flow on the store its workers use.
+
+```sh
+smthrs runs list --flow app/review --json
+```
+
+Use `--cursor` to fetch more results. Omit `--status` to include runs in every
+state. The list supplies candidate ids and does not identify which runs have a
+mismatch. Worker warnings are combined by flow and reason, so the ids in your
+logs may be incomplete.
+
 A cell containing only `await ctx.call(name, input)` displays the result once
 through the usual bounded print channel. Use `const result = await ctx.call(name, input)`
 to keep it in the sandbox or `void await ctx.call(name, input)` to discard it.
