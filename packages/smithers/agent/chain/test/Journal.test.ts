@@ -1,5 +1,6 @@
-import { Effect } from "effect"
+import { Effect, Result } from "effect"
 import { describe, expect, it } from "vitest"
+import * as CallKey from "../src/CallKey.ts"
 import type * as Event from "../src/Event.ts"
 import * as Journal from "../src/Journal.ts"
 
@@ -78,6 +79,58 @@ describe("Journal", () => {
 
     expect(error.code).toBe("journal_conflict")
     expect(error.message).toContain("expected journal position 0, found 1")
+  })
+
+  it("accepts exactly the missing positions in order across every four-write retry schedule", async () => {
+    // Root and child share a journal position counter even when their call ordinals collide.
+    const positions = [0, 1, 2, 3]
+    const receipts = positions.map((position): Event.CallSettled => ({
+      _tag: "CallSettled",
+      ...(position % 2 === 0 ? {} : { chain: "1.0" }),
+      key: CallKey.make(1, "script", Math.floor(position / 2), "entry"),
+      link: 1,
+      name: "work",
+      payload: position,
+      result: "retry"
+    }))
+    let schedules: Array<Array<number>> = [[]]
+    for (let i = 0; i < positions.length; i++) {
+      schedules = schedules.flatMap((prefix) => positions.map((position) => [...prefix, position]))
+    }
+
+    for (let cut = 0; cut <= receipts.length; cut++) {
+      const seed = receipts.slice(0, cut).map((event) => ({ ...event, result: "saved" }))
+      const layer = Journal.layerMemory(seed)
+      for (const schedule of schedules) {
+        // The winning attempts are the earliest subsequence cut, cut + 1, ... in this schedule.
+        const winners: Array<number> = []
+        for (let position = cut; position < receipts.length; position++) {
+          const winner = schedule.indexOf(position, (winners.at(-1) ?? -1) + 1)
+          if (winner < 0) break
+          winners.push(winner)
+        }
+        const expected = schedule.map((_, index) => ({
+          events: [...seed, ...receipts.slice(cut, cut + winners.filter((winner) => winner <= index).length)],
+          outcome: winners.includes(index) ? "appended" : "journal_conflict"
+        }))
+
+        const actual = await withJournal(layer, (journal) =>
+          Effect.gen(function*() {
+            // Construct once. Re-executing an effect must recheck the position at execution time.
+            const writes = receipts.map((event, position) => Effect.result(journal.append(event, position)))
+            const snapshots = []
+            for (const position of schedule) {
+              const result = yield* writes[position]!
+              snapshots.push({
+                events: yield* journal.read,
+                outcome: Result.isFailure(result) ? result.failure.code : "appended"
+              })
+            }
+            return snapshots
+          }))
+        expect(actual, `cut ${cut}, schedule ${schedule}`).toEqual(expected)
+      }
+    }
   })
 
   it("provides the noop layer", async () => {

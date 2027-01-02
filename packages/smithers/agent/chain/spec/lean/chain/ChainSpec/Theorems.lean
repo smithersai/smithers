@@ -1097,4 +1097,113 @@ theorem replay_idempotent (digestOf : Text → Option Text) (chain : Text) (link
   settleFrom_nothing_live digestOf chain link scriptDigest _ again calls 0
     (replay_never_redispatches digestOf chain link scriptDigest liveResult events calls continues)
 
+/-- Replace the first `cut` live dispatches with their recorded answers. Previously settled slots do not count. -/
+def replayPrefix (first : Nat → Text) : Nat → List Step → List Step
+  | _, [] => []
+  | 0, .live key :: rest => .live key :: replayPrefix first 0 rest
+  | cut + 1, .live key :: rest => .replayed (first key.ordinal) :: replayPrefix first cut rest
+  | cut, step :: rest => step :: replayPrefix first cut rest
+
+private theorem settled_take_none {chain : Text} {link ordinal : Nat} {events : List Event}
+    (empty : settled chain link events ordinal = none) (cut : Nat) :
+    settled chain link (events.take cut) ordinal = none := by
+  rw [← List.take_append_drop cut events, settled_append] at empty
+  split at empty
+  · contradiction
+  · exact empty
+
+private theorem replay_after_crash_from (digestOf : Text → Option Text) (chain : Text) (link : Nat)
+    (scriptDigest : Text) (prior : Nat → Option Settled) (first again : Nat → Text) :
+    ∀ (calls : List Call) (from_ cut : Nat) (resumed : Nat → Option Settled),
+    (∀ n, from_ ≤ n → resumed n = lookupAfter chain link
+      ((settleFrom digestOf chain link scriptDigest prior first from_ calls).take cut) prior n) →
+    replayFrom digestOf link scriptDigest resumed from_ calls =
+      replayPrefix first cut (replayFrom digestOf link scriptDigest prior from_ calls) ∧
+    settleFrom digestOf chain link scriptDigest resumed again from_ calls =
+      (settleFrom digestOf chain link scriptDigest prior again from_ calls).drop cut
+  | [], _, _, _, _ => by simp [settleFrom, replayFrom, replayPrefix]
+  | call :: rest, from_, cut, resumed, updated => by
+    -- At the next ordinal only the unconsumed part of the saved prefix can affect the lookup.
+    have tail := replay_after_crash_from digestOf chain link scriptDigest prior first again rest (from_ + 1)
+    have below := settleFrom_below digestOf chain link scriptDigest prior first rest (from_ + 1) from_
+      (by omega)
+    have here := updated from_ (Nat.le_refl _)
+    cases step : replayStep digestOf link scriptDigest from_ call (prior from_) with
+    | replayed result =>
+      have same : resumed from_ = prior from_ := by
+        simpa [settleFrom, step, lookupAfter, settled_take_none below] using here
+      simp [settleFrom, replayFrom, replayPrefix, same, step, Step.continues]
+      apply tail
+      intro n le
+      simpa only [settleFrom, step] using updated n (by omega)
+    | live key =>
+      cases cut with
+      | zero =>
+        have same : resumed from_ = prior from_ := by
+          simpa [lookupAfter, settled] using here
+        simp [settleFrom, replayFrom, replayPrefix, same, step, Step.continues]
+        apply tail 0 resumed
+        intro n le
+        simpa using updated n (by omega)
+      | succ cut =>
+        obtain ⟨empty, shape, _⟩ := replayStep_live step
+        have ordinal : key.ordinal = from_ := by rw [shape]
+        have held : resumed from_ = some ⟨key, call.name, call.payload, first from_⟩ := by
+          simpa [settleFrom, step, lookupAfter, settled, settled_take_none below, settledBy, ordinal] using here
+        have replay := replayStep_settles (first from_) (empty ▸ step)
+        simp [settleFrom, replayFrom, replayPrefix, held, replay, step, Step.continues, ordinal]
+        apply tail
+        intro n le
+        have other : key.ordinal ≠ n := by omega
+        have next := updated n (by omega)
+        simp only [settleFrom, step, List.take_succ_cons, lookupAfter, settled, settledBy, other] at next
+        unfold lookupAfter
+        split <;> rename_i h <;> simpa [h] using next
+    | diverged reason =>
+      have same : resumed from_ = prior from_ := by
+        simpa [settleFrom, step, lookupAfter, settled] using here
+      simp [settleFrom, replayFrom, replayPrefix, same, step, Step.continues]
+    | unlisted =>
+      have same : resumed from_ = prior from_ := by
+        simpa [settleFrom, step, lookupAfter, settled] using here
+      simp [settleFrom, replayFrom, replayPrefix, same, step, Step.continues]
+
+/--
+After a crash, rerunning the same calls replays the first `cut` newly persisted answers and preserves every
+other step. It appends exactly the remaining suffix with the retry's handler results. The cut counts live calls,
+even with gaps in the prior journal or a link that stops at a divergence or an unlisted call.
+-/
+theorem replay_after_crash (digestOf : Text → Option Text) (chain : Text) (link : Nat) (scriptDigest : Text)
+    (first again : Nat → Text) (events : List Event) (calls : List Call) (cut : Nat) :
+    let prior := settled chain link events
+    let saved := (settleFrom digestOf chain link scriptDigest prior first 0 calls).take cut
+    let resumed := settled chain link (events ++ saved)
+    replayFrom digestOf link scriptDigest resumed 0 calls =
+      replayPrefix first cut (replayFrom digestOf link scriptDigest prior 0 calls) ∧
+    settleFrom digestOf chain link scriptDigest resumed again 0 calls =
+      (settleFrom digestOf chain link scriptDigest prior again 0 calls).drop cut := by
+  apply replay_after_crash_from
+  intro n _
+  rw [settled_append]
+  rfl
+
+/--
+After any finite series of crashes, the remaining writes are the suffix after the sum of the cuts.
+Each attempt has its own handler results and may crash before recording anything.
+-/
+theorem settle_after_crashes (digestOf : Text → Option Text) (chain : Text) (link : Nat) (scriptDigest : Text)
+    (again : Nat → Text) (events : List Event) (calls : List Call) (attempts : List (Nat × (Nat → Text))) :
+    let writes := fun journal answers =>
+      settleFrom digestOf chain link scriptDigest (settled chain link journal) answers 0 calls
+    let resume := fun journal (attempt : Nat × (Nat → Text)) =>
+      journal ++ (writes journal attempt.2).take attempt.1
+    writes (attempts.foldl resume events) again = (writes events again).drop (attempts.map Prod.fst).sum := by
+  induction attempts generalizing events with
+  | nil => simp
+  | cons attempt rest ih =>
+    obtain ⟨cut, first⟩ := attempt
+    dsimp only at ih
+    simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+    rw [ih, (replay_after_crash digestOf chain link scriptDigest first again events calls cut).2, List.drop_drop]
+
 end ChainSpec
