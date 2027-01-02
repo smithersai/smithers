@@ -216,6 +216,25 @@ describe("a step of a CI job whose records are all of other runs", () => {
     expect((await ci("alone", run(7))).statuses).toEqual({ alone: "ran" })
   })
 
+  posixIt("evicts the oldest reusable result when a newer reusable result survives the burst", async () => {
+    const { ci, write } = await fixture()
+    await write("print.sh", "echo first\n")
+    expect((await ci("alone", run(1))).statuses).toEqual({ alone: "ran" })
+    await write("print.sh", "echo second\n")
+    expect((await ci("alone", run(2))).statuses).toEqual({ alone: "ran" })
+    await write("print.sh", "echo run $GITHUB_RUN_ID\n")
+    for (const id of [run(3), run(4), run(5)]) {
+      expect((await ci("alone", id)).statuses).toEqual({ alone: "ran" })
+    }
+    // Four records fit. The three pinned runs leave room for the newer
+    // reusable record, so retaining the older one would evict a useful result.
+    expect(await ci("alone", run(3))).toMatchObject({ statuses: { alone: "hit" }, traced: 0 })
+    await write("print.sh", "echo second\n")
+    expect(await ci("alone", run(6))).toMatchObject({ statuses: { alone: "hit" }, traced: 0 })
+    await write("print.sh", "echo first\n")
+    expect(await ci("alone", run(7))).toMatchObject({ statuses: { alone: "ran" }, traced: 1 })
+  })
+
   posixIt("traces the real command but stops storing repeated misses after two runs", async () => {
     const { ci } = await fixture()
     for (const id of [run(1), run(2)]) {

@@ -1458,6 +1458,28 @@ describe("publication under a cobuild lease", () => {
     expect(warnings).toEqual(["smthrs: remote cache disabled after a failure: PUT returned HTTP 412"])
   })
 
+  it("keeps a quarantined publication local and publishes the next key on the same handle", async () => {
+    watchLease(({ method, path }) => method === "PUT" && path === "/ac/fenced" ? { status: 410 } : undefined)
+    const outcomes: Array<boolean> = []
+    const cobuild = {
+      id: cobuildId,
+      owner,
+      isCurrent: () => true,
+      onPublish: (published: boolean) => outcomes.push(published)
+    }
+    const { cache, warnings } = await open(await workspace())
+    const fenced = buildResult("fenced", [])
+    await cache.put("fenced", fenced, { cobuild })
+    expect(outcomes).toEqual([false])
+    expect(await cache.get("fenced")).toEqual(fenced)
+    expect(count("GET", "/ac/fenced")).toBe(0)
+    await cache.put("next", buildResult("next", []), { cobuild })
+    expect(outcomes).toEqual([false, true])
+    expect(count("PUT", "/ac/fenced")).toBe(1)
+    expect(count("PUT", "/ac/next")).toBe(1)
+    expect(warnings).toEqual([])
+  })
+
   it("reports false for every publication that did not store the result entry", async () => {
     const root = await workspace()
     let status = 409

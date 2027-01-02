@@ -419,6 +419,42 @@ const build = S.Shell.Build({ shell: "mkdir -p dist && printf built > dist/a.txt
 export const Package = S.Package({ targets: { build, command: S.Materialize(build) } })`
 
 describe("materialization after a producer settles", () => {
+  it.each([true, false])("reads no old entry during a cold materialization (cacheable producer: %s)", async (cache) => {
+    const { root, options, plan } = await fixture(materialization(cache))
+    const reads: Array<string> = []
+    const writes: Array<string> = []
+    const result = await Effect.runPromise(
+      executeEffect(plan, { ...options, readCache: false }).pipe(Effect.provideService(ExecutionServices, {
+        ...executionServicesLive,
+        cache: (config) =>
+          executionServicesLive.cache(config).pipe(Effect.map((store) => ({
+            ...store,
+            get: (key) => {
+              reads.push(key)
+              return store.get(key)
+            },
+            put: async (key, value, settings) => {
+              await store.put(key, value, settings)
+              if (value.label !== "//:build") return
+              writes.push(value.label)
+              // Force the materializer to use the current run's captured output.
+              await Fs.rm(Path.join(root, "dist"), { recursive: true })
+              await Fs.rm(Path.join(root, "out.txt"))
+            }
+          })))
+      }))
+    )
+    expect(reads).toEqual([])
+    expect(writes).toEqual(cache ? ["//:build"] : [])
+    expect(result.ok).toBe(true)
+    expect(result.results.map(({ label, status }) => [label, status])).toEqual([
+      ["//:command", "ran"],
+      ["//:build", "ran"]
+    ])
+    expect(await Fs.readFile(Path.join(root, "dist/a.txt"), "utf8")).toBe("built")
+    expect(await Fs.readFile(Path.join(root, "out.txt"), "utf8")).toBe("built")
+  })
+
   it.each([
     ["absent directory", "no artifacts available to materialize: dist is absent"],
     ["directory replaced by a file", "declared outDir is not a directory: dist"],

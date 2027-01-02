@@ -140,7 +140,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
     error: AgentAction.AgentFailure
   })
   // The annotated copy keeps the same prompt and action, so its plan does not change.
-  const flow = declared
+  const flow: typeof declared = declared
     .annotate(OutputContract, outputContractOf(output))
     .annotate(PayloadDeclaration, {
       value: declaration,
@@ -149,7 +149,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
         // No agent matches an earlier format, so its open runs stay open. Anything else is a malformed prompt.
         return isLegacyPrompt(payload) ? legacyDeclaration : undefined
       }
-    }) as typeof declared
+    })
   const implementation = AgentAction.implement(flow.action, {
     seat: options.seat,
     system,

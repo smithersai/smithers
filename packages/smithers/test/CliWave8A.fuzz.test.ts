@@ -1791,30 +1791,45 @@ export default Flow.make("waiter", {
         // A park releases the owner before a resume takes a new fence. Two
         // transitions can share a millisecond. Cross the clock tick before the
         // next request so we can require both a new timestamp and a new claim.
+        const settledKinds = new Set([
+          "control.run.parked",
+          "control.run.completed",
+          "control.run.failed",
+          "control.run.cancelled"
+        ])
+        // The journal survives the host change. Start each watch after the
+        // preceding transition so a replayed park cannot satisfy a resume.
+        let afterSequence: number | undefined
         const settled = (runId: ControlSchema.RunId, phase: string, previous?: ControlSchema.RunSummary) => {
           let last = "unread"
           return Effect.gen(function*() {
+            const ctrl = yield* Control.Control
             const runtime = yield* ControlRuntime.ControlRuntime
-            for (;;) {
-              const run = yield* runtime.getRun(runId)
-              last = `${run.status} at ${run.updatedAt}`
-              if (
-                (previous === undefined || run.updatedAt > previous.updatedAt) &&
-                run.status !== "running" && run.status !== "accepted"
-              ) {
-                if (run.status === "parked") {
-                  expect(run.parkedBy).toBeDefined()
-                  expect(run.parkedBy).not.toBe(previous?.parkedBy)
-                  while (Date.now() <= run.updatedAt) yield* Effect.sleep("1 millis")
-                }
-                return run
-              }
-              yield* Effect.sleep("10 millis")
+            const transition = yield* ctrl.watch({ runId, follow: true, afterSequence }).pipe(
+              Stream.filter((event) => {
+                last = `${event.kind} at sequence ${event.sequence}`
+                return settledKinds.has(event.kind)
+              }),
+              Stream.runHead
+            )
+            if (Option.isNone(transition)) return yield* Effect.die(`watch ended before ${phase} for ${runId}`)
+            const event = transition.value
+            expect(event.runId).toBe(runId)
+            expect(event.sequence).toBeGreaterThan(afterSequence ?? -1)
+            afterSequence = event.sequence
+            const run = yield* runtime.getRun(runId)
+            expect(event.kind).toBe(`control.run.${run.status}`)
+            if (previous !== undefined) expect(run.updatedAt).toBeGreaterThan(previous.updatedAt)
+            if (run.status === "parked") {
+              expect(run.parkedBy).toBeDefined()
+              expect(run.parkedBy).not.toBe(previous?.parkedBy)
+              while (Date.now() <= run.updatedAt) yield* Effect.sleep("1 millis")
             }
+            return run
           }).pipe(
             Effect.timeoutOrElse({
               duration: "8 seconds",
-              orElse: () => Effect.die(`${runId} did not settle after ${phase}, last state was ${last}`)
+              orElse: () => Effect.die(`${runId} did not settle after ${phase}, last event was ${last}`)
             })
           )
         }

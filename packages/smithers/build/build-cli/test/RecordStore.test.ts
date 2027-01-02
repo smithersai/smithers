@@ -123,6 +123,15 @@ describe("the records of reads in the content store", () => {
     const [back] = await RecordStore.load(cas, entry)
     expect(back?.reads.length).toBe(168_803)
     expect(back?.id).toBe("large")
+    // Rechecking a retained record larger than the small-read buffer must
+    // stream its compressed bytes, including the final partial chunk.
+    const reference = entry.records[0]!
+    expect(reference.bytes).toBeGreaterThan(64 * 1024)
+    const file = Path.join(cas, reference.digest)
+    const before = await Fs.stat(file)
+    const retained = await RecordStore.save(cas, ObservedReads.store(plain, [back!])!)
+    expect(retained.records[1]).toEqual(reference)
+    expect(await Fs.stat(file)).toMatchObject({ ino: before.ino, size: reference.bytes, mtimeMs: before.mtimeMs })
   })
 
   it("leaves out a record whose bytes, size, lines or count are not what the entry names", async () => {

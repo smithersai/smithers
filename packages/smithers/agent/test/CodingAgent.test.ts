@@ -215,6 +215,27 @@ describe("CodingAgent", () => {
     expect(host.flows).toBeUndefined()
   })
 
+  it("records the encoded and decoded output contracts independently when one has no JSON Schema", () => {
+    // A final boolean after any number of scores is a valid Effect tuple.
+    // JSON Schema cannot describe a fixed suffix after a variable-length rest.
+    const tuple = Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Number, Schema.Boolean])
+    const row = Schema.Array(Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))
+    const sample = ["review", 3, 7, true]
+    const asTuple = row.pipe(Schema.decodeTo(tuple))
+    const asRow = tuple.pipe(Schema.decodeTo(row))
+    for (const codec of [asTuple, asRow]) {
+      expect(Schema.decodeUnknownSync(codec)(sample)).toEqual(sample)
+      expect(() => Schema.decodeUnknownSync(codec)(["review", 3, 7])).toThrow()
+    }
+    const contract = (output: Schema.Top) =>
+      Context.get(CodingAgent.make("test/review", { ...configuration, output }).flow.annotations, OutputContract)
+    const known = Digest.canonical(Node.schemaIdentity(row, { onExcessProperty: "error" }))
+    expect(contract(tuple)).toBe(Digest.digest("[null,null]"))
+    expect(contract(asTuple)).toBe(Digest.digest(JSON.stringify([known, null])))
+    expect(contract(asRow)).toBe(Digest.digest(JSON.stringify([null, known])))
+    expect(contract(row)).toBe(Digest.digest(JSON.stringify([known, known])))
+  })
+
   it("reads a source file in the runnable example and delivers the observed calls in order", async () => {
     const events: Array<string> = []
     const output = await Effect.runPromise(main.pipe(

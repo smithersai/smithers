@@ -1104,9 +1104,8 @@ const executeWith = (
      */
     const coldGoName = readCache ? undefined : `cold-go-cache-${randomUUID()}`
     const coldGoCaches = new Set<string>()
-    const coldGoCache = (workspaceRoot: string): string | undefined => {
-      if (coldGoName === undefined) return undefined
-      const directory = NodePath.join(workspaceRoot, ...cacheDirectory.split("/"), "tmp", coldGoName)
+    const coldGoCache = (workspaceRoot: string, name: string): string => {
+      const directory = NodePath.join(workspaceRoot, ...cacheDirectory.split("/"), "tmp", name)
       coldGoCaches.add(directory)
       return directory
     }
@@ -1953,7 +1952,7 @@ const executeWith = (
             ? resolved.env
             : coldGoName === undefined
             ? GoCache.spawnEnvironment(resolved.env, workspaceRoot, cacheDirectory, cacheEnvironment)
-            : { GOCACHE: coldGoCache(workspaceRoot)!, ...resolved.env },
+            : { GOCACHE: coldGoCache(workspaceRoot, coldGoName), ...resolved.env },
           secrets: resolved.secrets,
           expectedExitCodes: [0],
           timeoutMs: node.timeoutMs
