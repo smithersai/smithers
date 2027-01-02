@@ -525,6 +525,7 @@ export const create = (
 
 /**
  * Repair only the final JSONL fragment; scan backwards without rereading a long conversation.
+ * An unreadable final line that has its newline is damage: it throws `Corrupt` and changes nothing.
  * Returns where the file's whole records end. With `"r"` it only looks, and changes nothing.
  */
 const repairTail = (file: string, flags: "r" | "r+" = "r+"): number => {
@@ -570,6 +571,11 @@ const repairTail = (file: string, flags: "r" | "r+" = "r+"): number => {
       JSON.parse(tail.toString("utf8"))
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error
+      if (tail.includes(10)) {
+        // Its newline was written, so it is damage, not a torn write. `load` throws with its line number.
+        load(file)
+        throw error
+      }
       return cut(start)
     }
     if (flags === "r+" && tail.at(-1) !== 10) {
@@ -722,7 +728,8 @@ export const hold = (file: string, mode: Mode): Held => {
     writeFileSync(mark, ownBirth)
     for (const name of readdirSync(folder)) {
       if (!name.startsWith(`${basename(file)}.`)) continue
-      const other = /^(print|terminal)-(\d+)$/.exec(name.slice(basename(file).length + 1))
+      // No owner has id 0: signalling it would reach this process's own group and always look alive.
+      const other = /^(print|terminal)-([1-9]\d*)$/.exec(name.slice(basename(file).length + 1))
       const pid = Number(other?.[2])
       if (other === null || pid === process.pid) continue
       if (!running(pid)) rmSync(join(folder, name), { force: true })
@@ -927,7 +934,7 @@ export const guarded = (
   }
 }
 
-/** Thrown for a record damaged before the file's last line; a torn last line (a crash mid-append) is dropped. */
+/** Thrown for an unreadable line that has its newline. One without it, torn by a crash mid-append, is dropped. */
 export class Corrupt extends Data.TaggedError("SessionCorrupt")<{
   readonly file: string
   readonly line: number
@@ -940,7 +947,8 @@ export class Corrupt extends Data.TaggedError("SessionCorrupt")<{
 
 const parse = (file: string, text: string): ReadonlyArray<Record> => {
   const lines = text.split("\n")
-  const last = lines.findLastIndex((line) => line.trim() !== "")
+  // Each record is written with its newline, so only the text after the last newline can be torn.
+  const last = lines.length - 1
   const records: Array<Record> = []
   for (const [index, line] of lines.entries()) {
     if (line.trim() === "") continue
@@ -1001,7 +1009,14 @@ export const lastTurn = (file: string): ReadonlyArray<Record> | undefined => {
       // No UTF-8 character holds a newline byte, so the lines after the first one decode whole.
       const from = start === 0 ? 0 : bytes.indexOf(10) + 1
       if (from === 0 && start > 0) continue
-      const records = parse(file, bytes.toString("utf8", from))
+      let records: ReadonlyArray<Record>
+      try {
+        records = parse(file, bytes.toString("utf8", from))
+      } catch (error) {
+        // The span counts lines from its own start; `load` throws with the line in the whole file.
+        load(file)
+        throw error
+      }
       const prompt = records.findLastIndex((record) => record.type === "user" && record.steered !== true)
       if (prompt >= 0) return records.slice(prompt)
       if (start === 0) return undefined

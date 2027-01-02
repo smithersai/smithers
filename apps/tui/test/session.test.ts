@@ -86,6 +86,17 @@ describe("a session's last turn", () => {
     expect(() => Session.lastTurn(file)).toThrow(Session.Corrupt)
   })
 
+  it("names a damaged last line by its place in the whole file, as load and an append do", () => {
+    const file = conversation(0)
+    // The header and 124 records come before it.
+    appendFileSync(file, "{damaged\n")
+    const damaged = readFileSync(file)
+    expect(() => Session.load(file)).toThrow(/damaged at line 126$/)
+    expect(() => Session.lastTurn(file)).toThrow(/damaged at line 126$/)
+    expect(() => Session.reopen(file).append({ type: "name", name: "after" })).toThrow(/damaged at line 126$/)
+    expect(readFileSync(file).equals(damaged)).toBe(true)
+  })
+
   it("finds no turn in a file with no prompt, and throws for a missing one", () => {
     const writer = Session.create("/work/repo")
     writer.append({ type: "note", at: 1, text: "A note" })
@@ -162,10 +173,56 @@ describe("session files", () => {
     expect(Session.load(writer.file).map((record) => record.type)).toEqual(["session", "user"])
   })
 
-  it.each(["", "\n", "\n\n"])("repairs a torn tail before appending after resume (suffix %j)", (suffix) => {
+  it.each(["\n", "\n\n", "\n  "])("refuses an unreadable last line that has its newline (suffix %j)", (suffix) => {
+    const { append, file } = Session.create("/work/repo")
+    append({ type: "user", at: 1, text: "kept 中文 🦉" })
+    appendFileSync(file, `{"type":"user","at":2,"te${suffix}`)
+    const damaged = readFileSync(file)
+    const next = Session.reopen(file, "/work/repo")
+    const resume = () => next.append({ type: "user", at: 3, text: "after resume" })
+    expect(() => Session.load(file)).toThrow(/damaged at line 3$/)
+    expect(() => Session.lastTurn(file)).toThrow(/damaged at line 3$/)
+    expect(resume).toThrow(/damaged at line 3$/)
+    // A second try finds the same damage.
+    expect(resume).toThrow(/damaged at line 3$/)
+    expect(readFileSync(file).equals(damaged)).toBe(true)
+  })
+
+  it("refuses a damaged header that has its newline instead of writing another", () => {
+    const file = join(process.env.SMITHERS_TUI_SESSION_DIR!, "header.jsonl")
+    const damaged = `{"type":"session","vers\n`
+    writeFileSync(file, damaged)
+    expect(() => Session.load(file)).toThrow(/damaged at line 1$/)
+    expect(() => Session.reopen(file, "/work/repo").append({ type: "user", at: 1, text: "first" }))
+      .toThrow(/damaged at line 1$/)
+    expect(readFileSync(file, "utf8")).toBe(damaged)
+  })
+
+  it("keeps a damaged last line byte for byte however often a guarded save is tried", () => {
+    const { append, file } = Session.create("/work/repo")
+    append({ type: "user", at: 1, text: "kept" })
+    appendFileSync(file, "{oops\n")
+    const damaged = readFileSync(file)
+    const failures: Array<Session.WriteFailed> = []
+    const writer = Session.guarded(Session.reopen(file), (failure) => failures.push(failure))
+    expect(writer.append({ type: "name", name: "first try" })).toBe(false)
+    expect(writer.append({ type: "user", at: 2, text: "second try" })).toBe(false)
+    expect(writer.append({
+      type: "outcome",
+      at: 3,
+      prompt: "second try",
+      outcome: { _tag: "done", answer: "third try" }
+    })).toBe(false)
+    expect(readFileSync(file).equals(damaged)).toBe(true)
+    expect(failures).toEqual([
+      expect.objectContaining({ file, message: expect.stringMatching(/damaged at line 3$/) })
+    ])
+  })
+
+  it("repairs a torn tail before appending after resume", () => {
     const writer = Session.create("/work/repo")
     writer.append({ type: "user", at: 1, text: "kept 中文 🦉" })
-    appendFileSync(writer.file, "{\"type\":\"user\",\"at\":2,\"te" + suffix)
+    appendFileSync(writer.file, "{\"type\":\"user\",\"at\":2,\"te")
     expect(Session.load(writer.file)).toHaveLength(2)
     Session.reopen(writer.file).append({ type: "user", at: 3, text: "after resume" })
     expect(Session.load(writer.file).filter((record) => record.type === "user").map((record) => record.text))
@@ -1703,6 +1760,17 @@ describe("a conversation open in one process", () => {
       expect(beside(file)).toEqual([`${basename(file)}.${theirs}-${process.ppid}`])
       gone()
     }
+  })
+
+  it("has no owner in a mark that names process 0, and still has one in a live process's mark", () => {
+    const { file } = Session.create("/work/held-by-zero")
+    other(file, "print", 0)
+    other(file, "terminal", 0)
+    const held = Session.hold(file, "terminal")
+    if ("pid" in held) throw new Error(`refused for process ${held.pid}`)
+    held.release()
+    other(file, "terminal")
+    expect(Session.hold(file, "print")).toEqual({ pid: process.ppid })
   })
 
   it("is not held when the disk refuses the mark, by a terminal or a print run", () => {
