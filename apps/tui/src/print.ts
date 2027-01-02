@@ -77,12 +77,25 @@ const workerRecords = (header: Session.Record | undefined, file: string): Readon
   return records
 }
 
+/** Filesystem codes that say no regular file is at a path, so reading it again cannot help. */
+const absent: ReadonlySet<unknown> = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ELOOP", "ENAMETOOLONG"])
+
+/**
+ * Whether `error` is the filesystem failing to read a file that may be whole, as EIO, EMFILE and EACCES are.
+ * Node's own `ERR_` codes name a bad argument, not a failed read.
+ */
+const isUnread = (error: unknown): boolean => {
+  const code = (error as { readonly code?: unknown } | null | undefined)?.code
+  return typeof code === "string" && /^E[A-Z0-9]+$/.test(code) && !absent.has(code)
+}
+
 /**
  * The run a print turn made of its own worker: `run`, that run's records, and `steps`, the same after any
  * its file was seeded with. The worker is the root first saved in the turn, as last saved before its outcome.
  * A person can continue it later in the same file, even with the same prompt, so the run ends at its own
  * outcome, at the next prompt, or where the conversation says a later run of that file began.
  * Undefined for an interactive turn, and for a worker whose file is missing, malformed or not this conversation's.
+ * Throws when the file could not be read this time: taken as missing, an answered turn would be saved as stopped.
  */
 const ownRun = (records: ReadonlyArray<Session.Record>, turn: ReadonlyArray<Session.Record>) => {
   const settled = turn.findIndex((record) => record.type === "outcome")
@@ -94,12 +107,16 @@ const ownRun = (records: ReadonlyArray<Session.Record>, turn: ReadonlyArray<Sess
   // A worker an earlier turn launched can be saved again during this one.
   if (tab === undefined || first === undefined || !turn.includes(first)) return undefined
   try {
-    const file = workerRecords(records[0], tab.file)
     const from = tab.continuedFrom ?? 0
+    // Another save of this same run has its continuation id and start, so it is not a later run.
     const later = records.find((record) =>
-      record.type === "tab" && record.tab.file === tab.file && (record.tab.continuedFrom ?? 0) > from
+      record.type === "tab" && record.tab.file === tab.file &&
+      (record.tab.continuationId !== tab.continuationId || (record.tab.continuedFrom ?? 0) > from)
     )
-    const rest = file.slice(from, later?.type === "tab" ? later.tab.continuedFrom : undefined)
+    // A later run that began at 0 found no file: nothing in it is this run's.
+    const until = later?.type === "tab" ? later.tab.continuedFrom ?? 0 : undefined
+    const file = workerRecords(records[0], tab.file).slice(0, until)
+    const rest = file.slice(from)
     const asked = rest.findIndex(isPrompt)
     const end = rest.findIndex((record, at) => at > asked && (record.type === "outcome" || isPrompt(record)))
     const run = end < 0 ? rest : rest.slice(0, rest[end]!.type === "outcome" ? end + 1 : end)
@@ -108,6 +125,7 @@ const ownRun = (records: ReadonlyArray<Session.Record>, turn: ReadonlyArray<Sess
     Session.restore(steps)
     return { run, steps }
   } catch (error) {
+    if (isUnread(error)) throw error
     Log.write("print.history", error)
     return undefined
   }

@@ -1562,6 +1562,31 @@ for (const prompt of ["Rename it", "Now delete it"]) {
   }
 }
 
+for (const prompt of ["Rename it", "Now delete it"]) {
+  for (const settled of [true, false]) {
+    const name = settled ? "a settled" : "an open"
+    it(`keeps a person's "${prompt}" out of ${name} print turn killed before its worker's file was saved`, async () => {
+      const { cwd, file, tab } = await startedPrintRun()
+      if (settled) settledByTerminal(file)
+      // The killed process never saved the file, so the person's run starts it: a header, then their records.
+      const [header] = readFileSync(tab.file, "utf8").split("\n")
+      writeFileSync(tab.file, "")
+      continuedByHand(file, tab, prompt)
+      writeFileSync(tab.file, `${header}\n${readFileSync(tab.file, "utf8")}`)
+      expect(Session.isHeaderFor(Session.load(tab.file)[0], cwd)).toBe(true)
+      expect(readFileSync(tab.file, "utf8")).toContain(byHandSentinel)
+      const starts = Session.load(file).flatMap((record) =>
+        record.type === "tab" && record.tab.continuationId !== undefined ? [record.tab.continuedFrom] : []
+      )
+      expect(starts).toEqual([0, 0])
+      const { history } = open(cwd, true)
+      expect(history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
+      expect(JSON.stringify(history)).not.toContain(byHandSentinel)
+      expect(outcomesIn(file)).toEqual([Session.interrupted])
+    })
+  }
+}
+
 it("tells a stopped terminal turn without the steps of a print worker saved again during it", async () => {
   const { cwd, file, tab } = await startedPrintRun()
   settledByTerminal(file)
@@ -1806,6 +1831,23 @@ it("recovers a killed print run's answer from a worker in its directory's legacy
   expect(outcomesIn(file)).toEqual([answered])
 })
 
+it("settles a killed print run as interrupted when its worker's file is gone", async () => {
+  const { cwd, file, worker } = await answeredPrintRun()
+  moved(worker, `${worker}.saved`)
+  expectInterrupted(cwd, file)
+})
+
+it("recovers a killed print run's answer when its worker's tab was saved again", async () => {
+  const { cwd, file } = await answeredPrintRun()
+  const saved = Session.load(file).findLast((record) => record.type === "tab")
+  if (saved?.type !== "tab") throw new Error("The print run saved no worker")
+  const terminal = Session.reopen(file)
+  terminal.append(saved)
+  terminal.append({ type: "tab", tab: { ...saved.tab, continuedFrom: 0 } })
+  expect(open(cwd, true).history).toMatchObject([{ kind: "exchange", user: "Rename it", answer: "Renamed it." }])
+  expect(outcomesIn(file)).toEqual([{ _tag: "done", answer: "Renamed it." }])
+})
+
 it("opens no worker's file in a terminal for a settled turn or one a terminal ran", async () => {
   const { file, tab } = await startedPrintRun()
   settledByTerminal(file)
@@ -1911,6 +1953,38 @@ it("leaves a conversation in place and unmarked when --continue cannot read it",
   // Once the disk reads again, so does the conversation.
   expect(open(cwd, true).history).toMatchObject([{ kind: "exchange", user: "Rename it" }])
 })
+
+for (const code of ["EIO", "EMFILE", "EACCES"]) {
+  it(`settles nothing while an answered print worker fails to read with ${code}, then recovers it once`, async () => {
+    const { cwd, file, worker } = await answeredPrintRun()
+    const before = readFileSync(file, "utf8")
+    const read = Session.load
+    const load = spyOn(Session, "load").mockImplementation((path) => {
+      if (path === worker) throw Object.assign(new Error(`${code}: cannot read the worker`), { code })
+      return read(path)
+    })
+    try {
+      expect(() => Print.reopened(Session.load(file), "supervised")).toThrow(code)
+      load.mockClear()
+      const refused = Print.conversation(cwd, true)
+      expect(load).toHaveBeenCalledWith(worker)
+      expect(refused).toHaveProperty("error")
+      expect("error" in refused && refused.error).not.toContain("Moved to")
+    } finally {
+      load.mockRestore()
+    }
+    expect(readFileSync(file, "utf8")).toBe(before)
+    expect(existsSync(`${file}.damaged`)).toBe(false)
+    expect(markedHere(file)).toBe(false)
+    // Once the disk reads again, the answer is recovered, and is not added a second time.
+    const answered = [{ kind: "exchange", user: "Rename it", answer: "Renamed it." }]
+    const next = open(cwd, true)
+    expect(next.history).toMatchObject(answered)
+    next.release?.()
+    expect(open(cwd, true).history).toMatchObject(answered)
+    expect(outcomesIn(file)).toEqual([{ _tag: "done", answer: "Renamed it." }])
+  })
+}
 
 it("keeps a conversation whose stopped worker's file is malformed", async () => {
   const { host, inputs } = fake()
