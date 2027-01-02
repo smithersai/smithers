@@ -156,6 +156,17 @@ const earlier = Flow.make(reviewer.flow._tag, {
 })
 const earlierImplementation = AgentAction.implement(earlier.action, { ...configuration, prompt: earlier.prompt })
 
+/** An earlier declaration of `reviewer` that stored each prompt as `{ v1 }`. */
+const earlierV1 = Flow.make(reviewer.flow._tag, {
+  modelInvocable: false,
+  model: configuration.seat,
+  system: configuration.system,
+  payload: { prompt: Schema.Struct({ v1: Schema.String.check(Schema.isPattern(/\S/)) }) },
+  prompt: ({ prompt }) => prompt.v1,
+  success: Schema.String,
+  error: AgentAction.AgentFailure
+})
+
 /** `reviewer` as declared before runs recorded an output contract. */
 const unguardedFlow = reviewer.flow.annotate(OutputContract, undefined) as typeof reviewer.flow
 const unguarded: typeof reviewer = {
@@ -596,46 +607,63 @@ describe("CodingAgent", () => {
     }
   }, 180_000)
 
-  it("refuses an unresolved run recorded before prompts were resumable instead of starting it over", async () => {
+  it.each([
+    {
+      format: "bare string",
+      layer: Interpreter.layerWithImplementations(earlier, earlierImplementation),
+      start: (prompt: string, executionId: string) => earlier.execute({ prompt }, { executionId, discard: true })
+    },
+    {
+      format: "v1",
+      layer: Interpreter.layerWithImplementations(
+        earlierV1,
+        AgentAction.implement(earlierV1.action, { ...configuration, prompt: earlierV1.prompt })
+      ),
+      start: (prompt: string, executionId: string) =>
+        earlierV1.execute({ prompt: { v1: prompt } }, { executionId, discard: true })
+    }
+  ])("leaves an open run with a $format prompt unclaimed until it is cancelled", async ({ layer, start }) => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const task = "Review once."
     const executionId = "before-upgrade"
-    const earlierLayer = Interpreter.layerWithImplementations(earlier, earlierImplementation)
     try {
       await Effect.runPromise(Effect.gen(function*() {
         const dispatched = yield* Deferred.make<void>()
         const model = unanswered(dispatched)
         // Leaving this scope releases the host while its first model call is still open.
         yield* Effect.gen(function*() {
-          yield* earlier.execute({ prompt: task }, { executionId, discard: true })
+          yield* start(task, executionId)
           yield* Deferred.await(dispatched)
-          const polled = yield* earlier.poll(executionId)
-          expect(Option.exists(polled, (result) => result._tag === "Complete")).toBe(false)
-        }).pipe(Effect.provide(earlierLayer.pipe(
+        }).pipe(Effect.provide(layer.pipe(
           Layer.provideMerge(CodingAgent.layerHost()),
           Layer.provideMerge(sqliteServices(root, "before", model))
         )))
       }))
+      const released = storedRow(root, executionId)
+      expect(released).toEqual({ status: expect.stringMatching(/^(pending|running|suspended)$/), ...unowned })
 
       let calls = 0
       const model = ScriptedModel.make({ script: () => reply("answer " + ++calls) })
       await Effect.runPromise(
         Effect.gen(function*() {
-          // Resuming the run directly returns, and the run settles refused without reaching the model.
+          // A wake must not settle the run: a refusal is permanent, and nobody asked this host to end it.
           expect(yield* reviewer.flow.resume(executionId).pipe(Effect.timeout("20 seconds"))).toBeUndefined()
-          const exit = yield* settled(reviewer.flow.poll(executionId))
-          expect(Exit.isFailure(exit) && Interpreter.refusalCode(exit.cause)).toEqual(Option.some("payload_changed"))
-          expect(calls).toBe(0)
+          const exit = yield* settled(reviewer.flow.poll(executionId)).pipe(Effect.timeoutOption("1 second"))
+          expect(exit).toEqual(Option.none())
           // Reusing its id with the same prompt is a typed conflict, not an answer or a run that never settles.
-          const refusal = yield* Effect.flip(reviewer.run(task, { executionId })).pipe(
-            Effect.timeoutOption("20 seconds")
-          )
-          expect(Option.getOrUndefined(refusal)).toMatchObject({
-            code: "execution_identity_conflict",
-            field: "payload"
-          })
+          for (const request of [reviewer.run(task, { executionId }), reviewer.start(task, { executionId })]) {
+            const refusal = yield* Effect.flip(request).pipe(Effect.timeoutOption("20 seconds"))
+            expect(Option.getOrUndefined(refusal)).toMatchObject({
+              code: "execution_identity_conflict",
+              field: "payload"
+            })
+          }
+          expect(storedRow(root, executionId)).toEqual(released)
+          // The open run can still be cancelled, and no step above reached the model.
+          yield* reviewer.flow.interrupt(executionId).pipe(Effect.timeout("20 seconds"))
+          expect(yield* cancelledRow(root, executionId)).toEqual({ status: "cancelled", ...unowned })
           expect(calls).toBe(0)
-          // The same host answers fresh work, so the refusal came from the earlier journal.
+          // The same host answers fresh work, so only the earlier format kept it from running.
           expect(yield* reviewer.run(task)).toBe("answer 1")
         }).pipe(Effect.provide(reviewer.layer.pipe(
           Layer.provideMerge(CodingAgent.layerHost()),
@@ -775,11 +803,17 @@ describe("CodingAgent", () => {
     const revised = CodingAgent.make("test/review", { ...configuration, revision: "2" })
     const stored = Schema.encodeUnknownSync(Schema.toCodecJson(revised.flow.payloadSchema))({ prompt: v2 })
     expect(declared?.recorded(stored)).toBe(other)
+    // Earlier formats name a reserved value that is not a digest, so no agent ever matches them.
+    expect(declared?.value).toMatch(/^[0-9a-f]{64}$/)
+    expect(declared?.recorded({ prompt: v2 })).toBe("legacy-prompt")
+    expect(declared?.recorded({ prompt: { v1: v2 } })).toBe("legacy-prompt")
     // Anything else names no declaration, so a host still refuses it instead of leaving it open forever.
     for (
       const prompt of [
-        v2,
-        { v1: v2 },
+        "",
+        " \t",
+        { v1: " \t" },
+        { v1: 1 },
         { v2 },
         { v2: 1, declaration: other },
         { v2: " ", declaration: other },

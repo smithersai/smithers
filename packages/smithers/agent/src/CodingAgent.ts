@@ -61,9 +61,9 @@ const declarationOf = (seat: string, system: ReadonlyArray<string> = [], revisio
 
 /**
  * A prompt, stored as `{ v2, declaration }`, so a run recorded under other values
- * is never started over. Earlier releases stored `{ v1 }` or a bare string, and
- * each side refuses the other's runs. A later change that recorded runs cannot
- * resume under needs a new key.
+ * is never started over. Earlier releases stored `{ v1 }` or a bare string. This
+ * release leaves their open runs unsettled, and they refuse its runs. A later
+ * change that recorded runs cannot resume under needs a new key.
  */
 const promptOf = (declaration: ReturnType<typeof declarationOf>) =>
   Schema.Struct({ v2: Schema.String, declaration: Schema.Literal(declaration) }).pipe(
@@ -85,6 +85,17 @@ const isStoredPrompt = Schema.is(Schema.Struct({
     v2: Schema.String.check(Schema.isPattern(/\S/)),
     declaration: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))
   })
+}))
+
+/** The declaration reported for prompts of earlier releases. It is not a digest, so no agent declares it. */
+const legacyDeclaration = "legacy-prompt"
+
+/** Whether an encoded payload holds a prompt an earlier release stored, as `{ v1 }` or a bare string. */
+const isLegacyPrompt = Schema.is(Schema.Struct({
+  prompt: Schema.Union([
+    Schema.String.check(Schema.isPattern(/\S/)),
+    Schema.Struct({ v1: Schema.String.check(Schema.isPattern(/\S/)) })
+  ])
 }))
 
 /**
@@ -133,8 +144,11 @@ const define = <const Name extends string, Output extends Schema.Top>(
     .annotate(OutputContract, outputContractOf(output))
     .annotate(PayloadDeclaration, {
       value: declaration,
-      // Text that is not a digest is a malformed prompt, not another declaration.
-      recorded: (payload: unknown) => isStoredPrompt(payload) ? payload.prompt.declaration : undefined
+      recorded: (payload: unknown) => {
+        if (isStoredPrompt(payload)) return payload.prompt.declaration
+        // No agent matches an earlier format, so its open runs stay open. Anything else is a malformed prompt.
+        return isLegacyPrompt(payload) ? legacyDeclaration : undefined
+      }
     }) as typeof declared
   const implementation = AgentAction.implement(flow.action, {
     seat: options.seat,
@@ -151,8 +165,10 @@ const define = <const Name extends string, Output extends Schema.Top>(
      * refused too, and `.flow.resume` leaves the open run for a host with the
      * original values.
      *
-     * Runs stored in an older prompt format still settle as refused. So do runs
-     * recorded before the output schema was tracked, when only that schema changed.
+     * An open run stored in an older prompt format never continues here either.
+     * `run` and `start` refuse its id, `.flow.resume` leaves it open, and
+     * `.flow.interrupt` cancels it. Runs recorded before the output schema was
+     * tracked still settle as refused when only that schema changed.
      */
     flow,
     /** Register once in the application's runtime, before accepting work. */

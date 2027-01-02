@@ -104,11 +104,15 @@ have no output digest. Change `revision` before you reconnect to one with a
 different output schema. Otherwise an open run can end as refused with
 `plan_changed`, and restoring the original schema does not reopen it.
 
-**Upgrade note:** This release stores prompts in a new format. It refuses runs
-stored in an older format, even when `seat` and `system` are unchanged, and
-permanently settles an open one as refused when it wakes. Releases that use an
-older format refuse its runs too. Finish open runs before you upgrade or roll
-back. A flow of yours that calls the agent inline stores its own
+**Upgrade note:** This release stores prompts in a new format. It never
+continues a run stored in an older format, even when `seat` and `system` are
+unchanged. Calling `.run` or `.start` with that run's execution id fails with
+`ExecutionIdentityConflict`. An open run stays open and unclaimed when it wakes.
+Cancel it with `.flow.interrupt(executionId)`, or leave it for a worker on the
+release that recorded it. Smithers does not promise that continuing it there is
+safe, because its model calls or tools may already have run. Releases that use
+an older format still refuse this release's runs. Finish open runs before you
+upgrade or roll back. A flow of yours that calls the agent inline stores its own
 input, so also finish its open runs before you upgrade or change the agent's
 `seat`, `system`, `revision` or output schema.
 
