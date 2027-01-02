@@ -297,6 +297,129 @@ it("tells nothing of a live turn whose saved records are not its own prompt and 
   expect(live.tell([])).toMatchObject([{ kind: "exchange", user: "Run checks" }])
 })
 
+const keepApi = "Keep the public API"
+const onlySrc = "Only touch src/"
+/** The steers `given` to a turn, those that `saved`, and how its stop tells them; `unlisted` for an older outcome. */
+const partlySaved: ReadonlyArray<{
+  readonly name: string
+  readonly given: ReadonlyArray<string>
+  readonly saved: ReadonlyArray<string>
+  readonly steering: string
+  readonly unlisted?: string
+}> = [
+  {
+    name: "a refused middle steer",
+    given: [keepApi, onlySrc, "Add no dependency"],
+    saved: [keepApi, "Add no dependency"],
+    steering: `User: ${keepApi}\nUser: ${onlySrc}\nUser: Add no dependency`
+  },
+  {
+    name: "repeats that all saved",
+    given: [keepApi, keepApi],
+    saved: [keepApi, keepApi],
+    steering: `User: ${keepApi}\nUser: ${keepApi}`
+  },
+  {
+    name: "a refused repeat",
+    given: [keepApi, onlySrc, keepApi],
+    saved: [keepApi],
+    steering: `User: ${keepApi}\nUser: ${onlySrc}\nUser: ${keepApi}`,
+    unlisted: `User: ${keepApi}\nUser: ${onlySrc}\n\n${keepApi}`
+  },
+  {
+    name: "refused steers, one with a blank line",
+    given: ["Fix these:\n\n- tests\n- docs", onlySrc],
+    saved: [],
+    steering: `User: Fix these:\n\n- tests\n- docs\nUser: ${onlySrc}`,
+    unlisted: `User: Fix these:\n\n- tests\n- docs\n\n${onlySrc}`
+  },
+  {
+    name: "a refused steer before a saved one the turn was never given",
+    given: [onlySrc],
+    saved: [keepApi],
+    steering: `User: ${onlySrc}\nUser: ${keepApi}`
+  },
+  { name: "an empty steer", given: [onlySrc, ""], saved: [onlySrc], steering: `User: ${onlySrc}` },
+  { name: "a saved steer the turn was never given", given: [], saved: [keepApi], steering: `User: ${keepApi}` },
+  { name: "no steering", given: [], saved: [], steering: "" }
+]
+
+for (const plugin of ["supervised", "code"] as const) {
+  for (const outcome of [{ _tag: "cancelled" }, { _tag: "failed", message: "Checks refused" }] as const) {
+    it(`tells a ${plugin} terminal's ${outcome._tag} turn every steer once, in order, though the disk refused some`, () => {
+      for (const { name, given, saved, steering, unlisted } of partlySaved) {
+        for (const listed of [true, false]) {
+          const cwd = mkdtempSync(join(tmpdir(), "tui-refused-steer-"))
+          const writer = Session.create(cwd)
+          writer.append({ type: "user", at: 1, text: "Rename it", by: "user" })
+          for (const text of saved) writer.append({ type: "user", at: 2, text, steered: true, by: "user" })
+          writer.append({
+            type: "outcome",
+            at: 3,
+            prompt: ["Rename it", ...given].join("\n\n"),
+            ...(listed && given.length > 0 ? { steered: given } : {}),
+            outcome
+          })
+          const said = listed ? steering : unlisted ?? steering
+          const stopped = { kind: "exchange", user: "Rename it", steering: said, briefSteering: said }
+          const live = Print.emptyRetelling(plugin)
+          live.stopped(Session.lastTurn(writer.file)!, 0)
+          const history = live.tell([])
+          expect({ name, listed, history }).toMatchObject({ name, listed, history: [stopped] })
+          const restarted = Print.reopened(Session.load(writer.file), plugin)
+          expect(restarted.tell(restarted.entries)).toEqual(history)
+          // The model reads it as the person's words, never as the run's output.
+          const { exchanges } = Context.dialogue(history, "Go on", 1_000_000)
+          expect(exchanges.map(({ user }) => user)).toEqual([said === "" ? "Rename it" : `Rename it\n${said}`])
+          expect(exchanges[0]?.answer).not.toMatch(/Keep the|Only touch|Fix these|Add no/)
+          // A later turn keeps its own steer, and its answer is told as before.
+          writer.append({ type: "user", at: 4, text: "Carry on", by: "user" })
+          writer.append({ type: "user", at: 5, text: "Push it", steered: true, by: "user" })
+          writer.append({
+            type: "outcome",
+            at: 6,
+            prompt: "Carry on\n\nPush it",
+            outcome: { _tag: "done", answer: "Pushed" }
+          })
+          const later = Print.reopened(Session.load(writer.file), plugin)
+          const after = later.tell(later.entries)
+          expect(after).toMatchObject([stopped, { kind: "exchange", user: "Carry on\n\nPush it", answer: "Pushed" }])
+          const printed = Print.conversation(cwd, true, undefined, plugin)
+          expect("history" in printed ? printed.history : printed.error).toEqual(after)
+        }
+      }
+    })
+  }
+}
+
+it("takes no steering from an outcome whose prompt is not the turn's own followed by a blank line", () => {
+  const prompt: Session.Record = { type: "user", at: 1, text: "Rename it" }
+  const unproven = [
+    "Other\n\nDelete it",
+    "Rename it all\n\nDelete it",
+    "Rename it\nDelete it",
+    undefined as unknown as string
+  ]
+  for (const said of unproven) {
+    for (const listed of [{}, { steered: ["Delete it"] }]) {
+      const outcome: Session.Record = {
+        type: "outcome",
+        at: 2,
+        prompt: said,
+        ...listed,
+        outcome: { _tag: "cancelled" }
+      }
+      const live = Print.emptyRetelling("supervised")
+      live.stopped([prompt, outcome], 0)
+      const restarted = Print.reopened([prompt, outcome], "supervised")
+      for (const history of [live.tell([]), restarted.tell(restarted.entries)]) {
+        expect(history).toMatchObject([{ kind: "exchange", user: "Rename it", steering: "", briefSteering: "" }])
+        expect(JSON.stringify(history)).not.toContain("Delete it")
+      }
+    }
+  }
+})
+
 it("runs the prompt as a worker that delegates, waits for its children and prints their aggregate", async () => {
   const { host, controls, inputs } = fake()
   const printed = Print.run({ host, prompt: "Review the range", workerSeat: "worker:test", delegable: [] })

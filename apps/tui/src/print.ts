@@ -103,6 +103,61 @@ const entered = (record: Session.Record): boolean => {
   }
 }
 
+/**
+ * The steers a terminal's stopped turn was given, oldest first. Its outcome's prompt must prove them: it is
+ * the turn's own `prompt`, then each steer after a blank line. An outcome from before it listed them is cut
+ * only around those that `saved`, so refused neighbours are one message, still whole and in order.
+ */
+const delivered = (
+  prompt: string,
+  outcome: Extract<Session.Record, { readonly type: "outcome" }>,
+  saved: ReadonlyArray<string>
+): Array<string> => {
+  if (typeof outcome.prompt !== "string" || !outcome.prompt.startsWith(`${prompt}\n\n`)) return []
+  const { steered } = outcome
+  if (steered !== undefined && [prompt, ...steered].join("\n\n") === outcome.prompt) return [...steered]
+  const steers: Array<string> = []
+  // What is left to place, from the blank line before it.
+  let rest = outcome.prompt.slice(prompt.length)
+  for (const text of saved) {
+    const at = `${rest}\n\n`.indexOf(`\n\n${text}\n\n`)
+    // Steers are given in order: once one was not, none after it was.
+    if (at < 0) break
+    steers.push(rest.slice(2, at), text)
+    rest = rest.slice(at + 2 + text.length)
+  }
+  return [...steers, rest.slice(2)]
+}
+
+/**
+ * A terminal's stopped turn with every steer it was given, in order. One whose own record the disk refused
+ * is only in the turn's outcome. Every saved steer stays, whether or not the turn was given it.
+ */
+const resteered = (turn: ReadonlyArray<Session.Record>): ReadonlyArray<Session.Record> => {
+  const prompt = turn[0]
+  const end = turn.findIndex((record) => record.type === "outcome")
+  const outcome = turn[end]
+  if (prompt?.type !== "user" || outcome?.type !== "outcome") return turn
+  const ran = turn.slice(0, end)
+  const saved = ran.flatMap((record) => record.type === "user" && record.steered === true ? [record.text] : [])
+  const waiting = delivered(prompt.text, outcome, saved)
+  /** Takes the next `count` waiting steers, as the records the disk refused. */
+  const refused = (count: number) =>
+    waiting.splice(0, count).flatMap((text): Array<Session.Record> =>
+      text.trim() === "" ? [] : [{ type: "user", at: outcome.at, text, steered: true }]
+    )
+  const whole = ran.flatMap((record): Array<Session.Record> => {
+    if (record.type !== "user" || record.steered !== true) return [record]
+    const at = waiting.indexOf(record.text)
+    // One not waiting was never given to the turn, so all that were came before it.
+    const before = refused(at < 0 ? waiting.length : at)
+    // Now this steer is first in line, or the line is empty.
+    waiting.shift()
+    return [...before, record]
+  })
+  return [...whole, ...refused(waiting.length), ...turn.slice(end)]
+}
+
 /** What a stopped turn says in place of its steps where they do not fit a model's context window. */
 const stepsLeftOut = "This run stopped before it finished. Its steps are left out to fit the model's context window."
 
@@ -181,7 +236,7 @@ const unanswered = (
     if (outcome !== undefined && outcome._tag !== "done") {
       if (later > answered) break
       if (told.length === retold) return { told, omitted: answered - later }
-      const turn = stepsOf(records.slice(start, end))
+      const turn = stepsOf(resteered(records.slice(start, end)))
       told.push(stop(turn, record.text, outcome.message, answered - later, outdated, plugin))
     }
     outcome = undefined
@@ -239,7 +294,7 @@ const retelling = (
     const outcome = turn.find((record) => record.type === "outcome")
     if (prompt?.type !== "user" || prompt.steered === true || outcome?.type !== "outcome") return
     if (outcome !== turn.at(-1) || outcome.outcome._tag === "done") return
-    const stops = [stop(stepsOf(turn), prompt.text, outcome.outcome.message, at, false, plugin), ...turns]
+    const stops = [stop(stepsOf(resteered(turn)), prompt.text, outcome.outcome.message, at, false, plugin), ...turns]
     omitted = stops[retold]?.at ?? omitted
     turns = stops.slice(0, retold)
   }

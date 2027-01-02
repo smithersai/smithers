@@ -1422,6 +1422,8 @@ export function App(props: AppProps) {
         type: "outcome",
         at,
         prompt: said,
+        // The disk may have refused a steer's own record, so a stop is also retold from these.
+        ...(outcome._tag === "done" || steered.length === 0 ? {} : { steered }),
         outcome: headline === undefined ? outcome : { ...outcome, headline }
       })
       if (outcome._tag === "done") entries.current.push({ kind: "exchange", user: said, answer: outcome.answer })

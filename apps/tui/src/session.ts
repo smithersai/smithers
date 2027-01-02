@@ -143,6 +143,8 @@ export type Record =
     readonly type: "outcome"
     readonly at: number
     readonly prompt: string
+    /** The steers joined into a stopped or failed terminal turn's `prompt`, in order; absent in older files. */
+    readonly steered?: ReadonlyArray<string>
     readonly outcome: {
       readonly _tag: string
       readonly answer?: string
