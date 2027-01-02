@@ -2,8 +2,8 @@
 title: Explain when to keep CI unchanged
 status: done
 area: build
-owner: Codex
-updated: 2026-12-28
+owner: Codex CI report review
+updated: 2027-01-01
 links:
   - packages/ci/src/report/Timing.ts
   - packages/ci/examples/review-revisions.md
@@ -15,3 +15,12 @@ and elapsed savings of at least 5s and 10% on average and on most commits.
 This heuristic keeps a short check or a single outlier from driving a rollout.
 The review experiment stays in the source tree. Neither feature changes CI
 requirements, approves a revision or authorizes reuse.
+
+A saving just below five seconds can round up to the trial minimum.
+Both report views now say when elapsed savings are below that minimum.
+The reason names the missed average or explains that too few commits
+qualified. Sub-millisecond changes retain their direction.
+
+The regression in `packages/ci/test/report/Round2.test.ts` uses five
+commits. Four saved five seconds each and one saved 4,848 milliseconds.
+The average was 4,969.6 milliseconds. The recommendation stays unchanged.

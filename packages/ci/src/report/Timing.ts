@@ -60,7 +60,10 @@ const explain = (report: ReplayReport): Advice => {
   )
 }
 
-const meaningful = (baseline: number, saved: number) => saved >= 5000 && saved >= baseline / 10
+const minimumWallSavingsMs = 5000
+const minimumRelativeSavingsMs = (baseline: number) => baseline / 10
+const meaningful = (baseline: number, saved: number) =>
+  saved >= minimumWallSavingsMs && saved >= minimumRelativeSavingsMs(baseline)
 
 // Compare each change only with its own baseline. A cache hit and a quicker
 // run can coincide without one causing the other.
@@ -74,7 +77,7 @@ const reuseTiming = (pairs: ReplayReport["commits"]) => {
       (avg, { baseline, normal }, i) => avg + (baseline.wallMs - normal.wallMs - avg) / (i + 1),
       0
     )
-    const change = mean === 0 ? "the same elapsed time as" : `${delta(mean)} than`
+    const change = mean === 0 ? "the same elapsed time as" : `${elapsedDelta(mean)} than`
     return `${count(group.length, "commit")} ${label} cache hits averaged ${change} baseline.`
   }
   const without = pairs.filter(({ normal }) => normal.counts.hit === 0)
@@ -138,13 +141,20 @@ const advise = (report: ReplayReport, sample: Sample | null): Advice => {
   }
   const wins =
     pairs.filter(({ baseline, normal }) => meaningful(baseline.wallMs, baseline.wallMs - normal.wallMs)).length
-  if (!meaningful(sample.baselineMeanMs, wallSavedMs) || wins <= pairs.length / 2) {
+  const meetsWallMinimum = wallSavedMs >= minimumWallSavingsMs
+  const meetsRelativeMinimum = wallSavedMs >= minimumRelativeSavingsMs(sample.baselineMeanMs)
+  const lacksMajority = wins <= pairs.length / 2
+  if (!meetsWallMinimum || !meetsRelativeMinimum || lacksMajority) {
+    const missed = [meetsWallMinimum ? "" : "5s", meetsRelativeMinimum ? "" : "10%"].filter(Boolean).join(" and ")
+    const averageReason = missed ? `Average savings fell short of ${missed}. ` : ""
+    const commitReason = `${wins} of ${pairs.length} commits saved at least 5s and 10%.` +
+      (lacksMajority ? " A trial needs both on most commits." : "")
     return {
       ...savings,
       decision: "no-change",
       reason: wallSavedMs <= 0
         ? "Normal mode did not reduce average elapsed time."
-        : `${wins} of ${pairs.length} commits saved at least 5s and 10%. A trial needs both on average and on most commits.`,
+        : averageReason + commitReason,
       next: investigate(pairs, workSavedMs)
     }
   }
@@ -171,7 +181,16 @@ const advise = (report: ReplayReport, sample: Sample | null): Advice => {
  */
 export const recommendationOf = (report: ReplayReport): Advice => advise(report, comparisonOf(report))
 
-const delta = (ms: number) => ms === 0 ? "unchanged" : `${duration(Math.abs(ms))} ${ms > 0 ? "less" : "more"}`
+const delta = (ms: number) => {
+  if (ms === 0) return "unchanged"
+  const rounded = duration(Math.abs(ms))
+  return `${rounded === "0ms" ? "under 1ms" : rounded} ${ms > 0 ? "less" : "more"}`
+}
+
+const elapsedDelta = (ms: number) =>
+  ms > 0 && ms < minimumWallSavingsMs && duration(ms) === duration(minimumWallSavingsMs)
+    ? "just under 5s less"
+    : delta(ms)
 
 const describe = ({ decision, reason, next, wallSavedMs, workSavedMs, cpuSavedMs }: Advice) => {
   const title = {
@@ -181,7 +200,7 @@ const describe = ({ decision, reason, next, wallSavedMs, workSavedMs, cpuSavedMs
   }[decision]
   const means = wallSavedMs === undefined || workSavedMs === undefined ? [] : [[
     "Mean per commit",
-    `elapsed ${delta(wallSavedMs)}`,
+    `elapsed ${elapsedDelta(wallSavedMs)}`,
     `summed target time ${delta(workSavedMs)}`,
     ...(cpuSavedMs === undefined ? [] : [`CPU time ${delta(cpuSavedMs)}`])
   ].join(" · ")]

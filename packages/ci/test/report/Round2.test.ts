@@ -514,6 +514,30 @@ describe("recommendations for normal mode", () => {
     expect(recommendationOf({ ...report, flaky: 1 }).next).not.toContain("cache hits")
   })
 
+  it.each(
+    [[4949, "4.9s less"], [4950, "just under 5s less"]] as const
+  )("uses the same elapsed label for a %i ms saving in the summary and reuse groups", (saved, label) => {
+    const withReuse = withHits(1, 0, 0)
+    const report = {
+      ...withReuse,
+      commits: withReuse.commits.map((pair) => ({
+        ...pair,
+        normal: { ...pair.normal, wallMs: pair.baseline.wallMs - saved }
+      }))
+    }
+    const advice = recommendationOf(report)
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: saved, workSavedMs: -5000 })
+    const reuse = `1 commit with cache hits averaged ${label} than baseline. ` +
+      `2 commits without cache hits averaged ${label} than baseline.`
+    expect(advice.next).toBe(`Keep the current workflow. ${reuse}`)
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain(`elapsed ${label}`)
+      expect(output).toContain(advice.next)
+      expect(output).not.toContain("5.0s less")
+    }
+  })
+
   it("flags zero reuse even when a timing gain qualifies for a trial", () => {
     const slow = withHits(0, 0, 0)
     expect(recommendationOf(slow).next).toContain("No cache hits")
@@ -531,6 +555,7 @@ describe("recommendations for normal mode", () => {
   it("counts elapsed time independently of parallel work and reports a CPU regression", () => {
     const advice = recommendationOf(gain)
     expect(advice).toMatchObject({ decision: "trial", wallSavedMs: 5000, workSavedMs: 60000, cpuSavedMs: -10000 })
+    expect(advice.reason).toBe("Elapsed time fell by at least 5s and 10% on average and on 3 of 3 commits.")
     expect(advice.next).toContain("apply --check")
     const document = Schema.decodeUnknownSync(ReplayReport)({ ...gain, recommendation: advice })
     expect(document.recommendation).toEqual(advice)
@@ -538,6 +563,7 @@ describe("recommendations for normal mode", () => {
       const output = render(document)
       expect(output).toContain("Try normal mode alongside CI")
       expect(output).toContain("elapsed 5.0s less · summed target time 1m 00s less · CPU time 10.0s more")
+      expect(output).toContain(advice.reason)
       expect(output).toContain("Keep every required check enabled.")
     }
     const native = { ...gain, targets: ["//:unit"] }
@@ -551,7 +577,80 @@ describe("recommendations for normal mode", () => {
     const advice = recommendationOf(trial)
     expect(advice).toMatchObject({ decision: "trial", workSavedMs: -30000 })
     expect(advice).not.toHaveProperty("cpuSavedMs")
-    expect(text(trial)).toContain("elapsed 5.0s less · summed target time 30.0s more")
+    for (const render of [text, html]) {
+      const output = render(trial)
+      expect(output).toContain("elapsed 5.0s less · summed target time 30.0s more")
+      expect(output).not.toContain("CPU time")
+    }
+  })
+
+  it("shows when average savings round up to the trial minimum but fall short", () => {
+    const report = measured([40000, 35000], [40000, 35000], [40000, 35000], [40000, 35000], [40000, 35152])
+    const advice = recommendationOf(report)
+    expect(advice.decision).toBe("no-change")
+    expect(advice.wallSavedMs).toBeCloseTo(4969.6)
+    expect(advice.reason).toBe("Average savings fell short of 5s. 4 of 5 commits saved at least 5s and 10%.")
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("Keep CI unchanged")
+      expect(output).toContain("elapsed just under 5s less")
+      expect(output).not.toContain("elapsed 5.0s less")
+      expect(output).toContain(advice.reason)
+    }
+  })
+
+  it("identifies the percentage requirement even when savings exceed five seconds", () => {
+    const report = measured([100000, 94000], [100000, 94000], [100000, 94000])
+    const advice = recommendationOf(report)
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: 6000 })
+    expect(advice.reason).toBe(
+      "Average savings fell short of 10%. 0 of 3 commits saved at least 5s and 10%. A trial needs both on most commits."
+    )
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("Keep CI unchanged")
+      expect(output).toContain("elapsed 6.0s less")
+      expect(output).toContain(advice.reason)
+    }
+  })
+
+  it("identifies a missed majority when average savings meet both requirements", () => {
+    const report = measured([50000, 35000], [50000, 47000], [50000, 47000])
+    const advice = recommendationOf(report)
+    expect(advice).toMatchObject({ decision: "no-change", wallSavedMs: 7000 })
+    expect(advice.reason).toBe("1 of 3 commits saved at least 5s and 10%. A trial needs both on most commits.")
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("Keep CI unchanged")
+      expect(output).toContain("elapsed 7.0s less")
+      expect(output).toContain(advice.reason)
+    }
+  })
+
+  it.each(
+    [
+      [
+        49999,
+        1 / 3,
+        "less",
+        "Average savings fell short of 5s and 10%. 0 of 3 commits saved at least 5s and 10%. " +
+        "A trial needs both on most commits."
+      ],
+      [50001, -1 / 3, "more", "Normal mode did not reduce average elapsed time."]
+    ] as const
+  )("keeps the direction of a fractional millisecond delta for %i ms", (normal, saved, direction, reason) => {
+    const report = measured([50000, normal], [50000, 50000], [50000, 50000])
+    const advice = recommendationOf(report)
+    expect(advice.decision).toBe("no-change")
+    expect(advice.wallSavedMs).toBeCloseTo(saved)
+    expect(advice.reason).toBe(reason)
+    for (const render of [text, html]) {
+      const output = render(report)
+      expect(output).toContain("Keep CI unchanged")
+      expect(output).toContain(`elapsed under 1ms ${direction}`)
+      expect(output).not.toMatch(/elapsed 0ms (less|more)|elapsed unchanged/)
+      expect(output).toContain(advice.reason)
+    }
   })
 
   it("recommends nothing when parallel work falls but the wait stays the same", () => {
