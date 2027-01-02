@@ -43,7 +43,7 @@ gets one attempt with no automatic retry.
 A stored prompt belongs to the `seat`, `system` and optional `revision` that
 recorded it. Only a digest of those values is stored with the prompt. Change
 `revision`, or give the agent a new name, when you change its host, its tools,
-its grants, the model behind its seat or its output schema:
+its grants or the model behind its seat:
 
 ```ts
 import { CodingAgent } from "@smthrs/agent"
@@ -71,22 +71,35 @@ After any of the three values changes, use `.run` to reconnect, not
 Neither refusal asks the model or calls a tool. Finish open runs before you
 change a value, or choose a new id to run the prompt again.
 
-The guarantee covers only changes to `seat`, `system` and `revision`. Smithers
+Apart from the output schema, described next, the guarantee covers only changes
+to `seat`, `system` and `revision`. Smithers
 compares the `revision` string and does not inspect the host, its tools, its
 grants or the model behind its seat, so a change to any of those without a new
 `revision` is not detected. Agents that omit `revision` keep matching the
 prompts they already stored. Adding one later counts as a change.
 
-Change `revision` before you reconnect with a different output schema. Otherwise
-an open run can end as refused with `plan_changed`, and restoring the original
-schema does not reopen it.
+On a persistent runtime, a new run also records a digest of its output schema,
+covering both the encoded and decoded forms. Calling `.run` or `.start` with the
+same execution id and a different schema fails with `ExecutionIdentityConflict`
+before any model or tool is reached. An open run stays unsettled, even after
+`.flow.resume`, until a host with the original schema continues it. A host with a
+different schema can still cancel it.
+
+The digest does not cover behavior a JSON Schema cannot describe, such as the
+code inside a custom check or transformation. Change `revision` when that code
+changes.
+
+Runs recorded by earlier releases, and runs opened by another flow's handoff,
+have no output digest. Change `revision` before you reconnect to one with a
+different output schema. Otherwise an open run can end as refused with
+`plan_changed`, and restoring the original schema does not reopen it.
 
 **Upgrade note:** This release stores prompts in a new format. It refuses runs
 recorded by earlier releases in the same way, even when `seat` and `system` are
 unchanged, and earlier releases refuse its runs. Finish open runs before you
 upgrade or roll back. A flow of yours that calls the agent inline stores its own
 input, so also finish its open runs before you upgrade or change the agent's
-`seat`, `system` or `revision`.
+`seat`, `system`, `revision` or output schema.
 
 A cell containing only `await ctx.call(name, input)` displays the result once
 through the usual bounded print channel. Use `const result = await ctx.call(name, input)`

@@ -15,6 +15,7 @@
 
 import { CapabilityPattern } from "@smthrs/capability/Capability"
 import { Flow } from "@smthrs/flow"
+import * as Context from "effect/Context"
 import * as Schema from "effect/Schema"
 
 /** @private */
@@ -96,6 +97,24 @@ export const FailureCoordinates = Schema.Struct({
 })
 
 /**
+ * A flow annotation naming the output contract its runs are admitted with.
+ *
+ * A flow opts in with `flow.annotate(OutputContract, digest)`. Each run it
+ * admits records the digest. Reusing the run's id under another digest is an
+ * identity conflict, and only a registration declaring the same digest drives
+ * the run. Flows that declare none keep their existing behavior.
+ *
+ * Reserved for the packages that declare flows on an author's behalf.
+ *
+ * @since 1.0.0
+ * @category annotations
+ */
+export const OutputContract = Context.Reference<string | undefined>(
+  "@smthrs/engine-store/RunState/OutputContract",
+  { defaultValue: () => undefined }
+)
+
+/**
  * The versioned state stored for a durable flow run: which flow it is, the
  * encoded `payload` it was started with, and — as they arrive — its
  * `result` and its cancellation timestamp.
@@ -113,6 +132,11 @@ export const RunState = Schema.Struct({
   flowName: Schema.NonEmptyString,
   payload: Schema.Unknown,
   capabilityCeilings: Schema.optionalKey(Schema.Array(Schema.Array(CapabilityPattern))),
+  // The `OutputContract` the run's flow declared at admission. Only a
+  // registration declaring the same one may drive the run. Absent on a run
+  // admitted before the field existed, by a flow that declares none, or by a
+  // handoff: any registration of the flow drives those.
+  outputContract: Schema.optionalKey(Schema.NonEmptyString),
   // Key origins are immutable fork metadata, independent of the chosen frame.
   // Copied attempts, not ancestry alone, authorize reuse of an origin's key.
   forkKeyRunIds: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),

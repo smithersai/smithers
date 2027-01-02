@@ -6,7 +6,9 @@
  */
 
 import * as Digest from "@smthrs/core/Digest"
+import { OutputContract } from "@smthrs/engine-store/RunState"
 import { Flow, Interpreter } from "@smthrs/flow"
+import { Node } from "@smthrs/plan"
 import type * as Duration from "effect/Duration"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
@@ -27,9 +29,10 @@ export interface Options {
   readonly system?: ReadonlyArray<string> | undefined
   /**
    * Names configuration the agent cannot see, such as the model behind the seat,
-   * tools, grants or output contract. The sandbox engine your host selects is not
-   * inferred, so include it here when it can change. Runs recorded under another
-   * revision are refused. Omit it to keep matching runs recorded without one.
+   * tools, grants or code inside the output schema. The sandbox engine your host
+   * selects is not inferred, so include it here when it can change. Runs recorded
+   * under another revision are refused. Omit it to keep matching runs recorded
+   * without one.
    */
   readonly revision?: string | undefined
   /** Wall-clock allowance from the first durable start, including parks. */
@@ -69,6 +72,22 @@ const promptOf = (seat: string, system: ReadonlyArray<string> = [], revision?: s
   )
 }
 
+/**
+ * A digest of an output schema's encoded and decoded forms, so two schemas that
+ * share a wire type still differ. A form that has no JSON Schema is recorded as
+ * unknown rather than refused, because such an output is a valid declaration.
+ */
+const outputContractOf = (output: Schema.Top): string => {
+  const formOf = (schema: Schema.Top) => {
+    try {
+      return Digest.canonical(Node.schemaIdentity(schema, { onExcessProperty: "error" }))
+    } catch {
+      return null
+    }
+  }
+  return Digest.digest(JSON.stringify([formOf(output), formOf(Schema.toType(output))]))
+}
+
 const define = <const Name extends string, Output extends Schema.Top>(
   name: Name,
   options: Options,
@@ -80,7 +99,7 @@ const define = <const Name extends string, Output extends Schema.Top>(
   }
   // A private copy, so the instructions sent always match the digest stored with each prompt.
   const system = options.system && Object.freeze([...options.system])
-  const flow = Flow.make(name, {
+  const declared = Flow.make(name, {
     modelInvocable: false,
     model: options.seat,
     system,
@@ -92,6 +111,8 @@ const define = <const Name extends string, Output extends Schema.Top>(
     success: output,
     error: AgentAction.AgentFailure
   })
+  // The annotated copy keeps the same prompt and action, so its plan does not change.
+  const flow = declared.annotate(OutputContract, outputContractOf(output)) as typeof declared
   const implementation = AgentAction.implement(flow.action, {
     seat: options.seat,
     system,
@@ -106,6 +127,11 @@ const define = <const Name extends string, Output extends Schema.Top>(
      * restoring the original values does not reopen the run. To reconnect safely,
      * call `run` or `start` with the same prompt and execution id. If the values
      * changed, that call is refused and an open run stays unsettled.
+     *
+     * On a persistent runtime, `run` and `start` also refuse a changed output
+     * schema. `.flow.resume` then leaves the open run for a host with the original
+     * schema. Runs recorded before the output schema was tracked still settle as
+     * refused.
      */
     flow,
     /** Register once in the application's runtime, before accepting work. */

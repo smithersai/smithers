@@ -3,6 +3,7 @@ import { AgentAction, Budget, CodingAgent, EventSink, QuotaPolicy, ScriptedJudge
 import * as Entry from "@smthrs/agent/CodingAgent"
 import * as Digest from "@smthrs/core/Digest"
 import { FlowEngine } from "@smthrs/engine"
+import { OutputContract } from "@smthrs/engine-store/RunState"
 import { Flow, Interpreter } from "@smthrs/flow"
 import * as Model from "@smthrs/model/Model"
 import { Node } from "@smthrs/plan"
@@ -15,6 +16,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
+import { DatabaseSync } from "node:sqlite"
 import { text } from "node:stream/consumers"
 import { fileURLToPath } from "node:url"
 import { describe, expect, expectTypeOf, it } from "vitest"
@@ -58,6 +60,25 @@ const settled = (poll: ReturnType<typeof reviewer.flow.poll>) =>
         ? Effect.succeed(polled.value.exit)
         : Effect.fail("unsettled")
     ),
+    Effect.retry(Schedule.spaced("20 millis")),
+    Effect.timeout("20 seconds")
+  )
+
+/** The stored row of a cancelled run, which has no result to poll. It must be recorded before the deadline. */
+const cancelledRow = (root: string, runId: string) =>
+  Effect.sync(() => {
+    const database = new DatabaseSync(join(root, "turns.sqlite"), { readOnly: true })
+    try {
+      return database.prepare(
+        `SELECT status, owner_host_id, owner_pid, owner_nonce, claim_host_id, claim_pid, claim_nonce
+         FROM flows_runs WHERE run_id = ?`
+      ).get(runId) as unknown as { readonly status: string } | undefined
+    } finally {
+      database.close()
+    }
+  }).pipe(
+    // A database error is a defect, so only a row that is not cancelled yet is read again.
+    Effect.flatMap((row) => row?.status === "cancelled" ? Effect.succeed(row) : Effect.fail("pending")),
     Effect.retry(Schedule.spaced("20 millis")),
     Effect.timeout("20 seconds")
   )
@@ -121,6 +142,18 @@ const earlier = Flow.make(reviewer.flow._tag, {
   error: AgentAction.AgentFailure
 })
 const earlierImplementation = AgentAction.implement(earlier.action, { ...configuration, prompt: earlier.prompt })
+
+/** `reviewer` as declared before runs recorded an output contract. */
+const unguardedFlow = reviewer.flow.annotate(OutputContract, undefined) as typeof reviewer.flow
+const unguarded: typeof reviewer = {
+  flow: unguardedFlow,
+  layer: Interpreter.layerWithImplementations(
+    unguardedFlow,
+    AgentAction.implement(unguardedFlow.action, { ...configuration, prompt: unguardedFlow.prompt })
+  ),
+  run: (prompt, options) => unguardedFlow.execute({ prompt }, { executionId: options?.executionId }),
+  start: (prompt, options) => unguardedFlow.execute({ prompt }, { executionId: options?.executionId, discard: true })
+}
 
 /** A parent whose own name, input, callback and captures are the same for either release of the agent. */
 const parentOf = (agent: typeof earlier | typeof reviewer.flow) =>
@@ -340,7 +373,100 @@ describe("CodingAgent", () => {
     }
   }, 60_000)
 
-  it("settles an open run as plan_changed when only the output changes after its host is released", async () => {
+  it.each<{ readonly changed: string; readonly output: Schema.Codec<unknown, string> }>([
+    { changed: "wire form", output: Schema.Literals(["approve", "reject"]) },
+    { changed: "decoded type", output: Schema.NumberFromString }
+  ])("refuses an open run when the output's $changed changes, leaving it for a matching host", async ({ output }) => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const { executionId, task } = midRun
+    const revised = CodingAgent.make("test/review", { ...configuration, output })
+    const events: Array<string> = []
+    try {
+      const requests = await releaseBetweenCells(root)
+      const model = secondTurn(requests)
+      const conflict = {
+        code: "execution_identity_conflict",
+        field: "flow",
+        message: expect.stringContaining("changed output schema")
+      }
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          expect(yield* Effect.flip(revised.run(task, { executionId }))).toMatchObject(conflict)
+          expect(yield* Effect.flip(revised.start(task, { executionId }))).toMatchObject(conflict)
+          // Resuming the run directly returns without driving or settling it.
+          expect(yield* revised.flow.resume(executionId)).toBeUndefined()
+          const polled = yield* revised.flow.poll(executionId)
+          expect(Option.exists(polled, (result) => result._tag === "Complete")).toBe(false)
+        }).pipe(
+          Effect.timeout("20 seconds"),
+          Effect.provide(revised.layer.pipe(
+            Layer.provideMerge(CodingAgent.layerHost()),
+            Layer.provideMerge(sqliteServices(root, "after", model)),
+            Layer.provideMerge(EventSink.layer({ emit: (event) => Effect.sync(() => void events.push(event._tag)) }))
+          ))
+        )
+      )
+      // The refused host reached neither a model nor a tool.
+      expect(requests).toHaveLength(2)
+      expect(events.filter((tag) => /^(model|cell)-/.test(tag))).toEqual([])
+
+      const restored = await Effect.runPromise(
+        Effect.gen(function*() {
+          const answer = yield* reviewer.run(task, { executionId })
+          const replayed = yield* reviewer.run(task, { executionId })
+          return { answer, replayed }
+        }).pipe(
+          Effect.timeout("60 seconds"),
+          Effect.provide(sqliteHost(reviewer, root, "restored", model, events))
+        )
+      )
+      expect(restored).toEqual({ answer: "ahpla/ateb", replayed: "ahpla/ateb" })
+      // The matching host asked only for the turn that was cut off, and finished the run once.
+      expect(requests).toHaveLength(3)
+      expect(requests[2]).toBe(requests[1])
+      expect(events.filter((tag) => tag === "resolved")).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 180_000)
+
+  it("cancels an open run from a host whose output schema changed without driving it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
+    const { executionId } = midRun
+    const revised = CodingAgent.make("test/review", {
+      ...configuration,
+      output: Schema.Literals(["approve", "reject"])
+    })
+    const events: Array<string> = []
+    try {
+      const requests = await releaseBetweenCells(root)
+      await Effect.runPromise(
+        Effect.gen(function*() {
+          yield* revised.flow.interrupt(executionId).pipe(Effect.timeout("20 seconds"))
+          // The run ends because it was cancelled, not because the changed host refused it.
+          expect(yield* cancelledRow(root, executionId)).toEqual({
+            status: "cancelled",
+            owner_host_id: null,
+            owner_pid: null,
+            owner_nonce: null,
+            claim_host_id: null,
+            claim_pid: null,
+            claim_nonce: null
+          })
+        }).pipe(Effect.provide(revised.layer.pipe(
+          Layer.provideMerge(CodingAgent.layerHost()),
+          Layer.provideMerge(sqliteServices(root, "after", secondTurn(requests))),
+          Layer.provideMerge(EventSink.layer({ emit: (event) => Effect.sync(() => void events.push(event._tag)) }))
+        )))
+      )
+      expect(requests).toHaveLength(2)
+      expect(events.filter((tag) => /^(model|cell)-/.test(tag))).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it("settles an open run recorded without an output contract as plan_changed when the output changes", async () => {
     const root = mkdtempSync(join(tmpdir(), "smithers-code-"))
     const { executionId, task } = midRun
     const revised = CodingAgent.make("test/review", {
@@ -349,7 +475,7 @@ describe("CodingAgent", () => {
     })
     const events: Array<string> = []
     try {
-      const requests = await releaseBetweenCells(root)
+      const requests = await releaseBetweenCells(root, unguarded)
       const model = secondTurn(requests)
       await Effect.runPromise(
         Effect.gen(function*() {

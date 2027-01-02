@@ -29,7 +29,7 @@ import * as DurableEngineState from "../DurableEngineState.ts"
 import * as EngineStoreMetrics from "../EngineStoreMetrics.ts"
 import { EventTypes } from "../EventTypes.ts"
 import * as ExecutionFacts from "../ExecutionFacts.ts"
-import { type OnParentExit, type ReleaseCause, RunState } from "../RunState.ts"
+import { type OnParentExit, OutputContract, type ReleaseCause, RunState } from "../RunState.ts"
 import * as WakeBus from "../WakeBus.ts"
 import * as ActionPersistence from "./ActionPersistence.ts"
 import * as EffectRecords from "./EffectRecords.ts"
@@ -1908,6 +1908,22 @@ const cancelOwned = (
     )
   })
 
+/** The output contract a flow declares, or `undefined` when it declares none. */
+const outputContractOf = (flow: Flow.Any): string | undefined => Context.get(flow.annotations, OutputContract)
+
+/**
+ * The latest registration of a flow that declares `outputContract`. A run or
+ * caller without a contract takes the latest registration, whatever it declares.
+ */
+const registrationFor = (
+  driver: Driver,
+  flowName: string,
+  outputContract: string | undefined
+): Registration | undefined =>
+  driver.registrations.get(flowName)?.filter((registration) =>
+    outputContract === undefined || outputContractOf(registration.flow) === outputContract
+  ).at(-1)
+
 /**
  * Admits the cancellation run `runId`'s flow declares (`Flow.OnCancel`), with
  * the run's own payload, and answers its execution id; nothing when the flow
@@ -1921,7 +1937,7 @@ const admitCancellationRun = (
   state: RunState
 ): Effect.Effect<string | undefined> =>
   Effect.gen(function*() {
-    const registration = driver.registrations.get(state.flowName)?.at(-1)
+    const registration = registrationFor(driver, state.flowName, state.outputContract)
     if (registration === undefined) return undefined
     const declared = Context.getOption(registration.flow.annotations, Flow.OnCancel)
     if (Option.isNone(declared)) return undefined
@@ -2203,6 +2219,8 @@ interface RunCreation {
   readonly capabilityCeilings: NonNullable<RunState["capabilityCeilings"]>
   /** The retry the new row would be, which a join must be too. */
   readonly retryFrom?: RunState["retryFrom"] | undefined
+  /** The output contract the caller declares, which must be the one a guarded row recorded. */
+  readonly outputContract?: string | undefined
   readonly onCreated: Effect.Effect<void, never, never>
 }
 
@@ -2280,6 +2298,14 @@ const identityConflict = (
       field: "payload",
       expected: "the encoded payload the execution was admitted with",
       actual: "a different encoded payload"
+    }
+  }
+  // A row without a contract predates it or never declared one, so any caller joins it.
+  if (persisted.outputContract !== undefined && persisted.outputContract !== options.outputContract) {
+    return {
+      field: "flow",
+      expected: `${options.flowName} with its original output schema`,
+      actual: `${options.flowName} with a changed output schema`
     }
   }
   if (
@@ -2888,7 +2914,8 @@ const driveRun = (
     if (initial === undefined) return
     const state = yield* decodeState(initial.stateJson)
     attempt.state = state
-    const registration = driver.registrations.get(state.flowName)?.at(-1)
+    // Checked before the claim, so a host with another output contract never takes the run from a matching one.
+    const registration = registrationFor(driver, state.flowName, state.outputContract)
     if (registration === undefined) return yield* driveUnregistered(driver, executionId, initial, state)
     // Selection and ownership are one synchronous operation, before claim can
     // yield to registration teardown.
@@ -2908,8 +2935,8 @@ const driveRun = (
   })
 
 /**
- * Answers a wake for a run whose flow this process has not registered: it
- * can still close a run whose cancellation was requested, and otherwise
+ * Answers a wake for a run whose flow this process has not registered, or has
+ * registered only with another output contract: it can still close a run whose cancellation was requested, and otherwise
  * leaves the run for a worker that registers the flow.
  */
 const driveUnregistered = (
@@ -2961,8 +2988,11 @@ const driveUnregistered = (
     // process that does register the flow still reclaims the run.
     if (driver.warnedUnregistered.has(state.flowName)) return
     driver.warnedUnregistered.add(state.flowName)
+    const reason = driver.registrations.has(state.flowName)
+      ? "which is registered in this process with a different output schema; leaving it parked for a worker that registers the original one"
+      : "which is not registered in this process; leaving it parked for a worker that registers the flow"
     yield* Effect.logWarning(
-      `engine-store: run ${executionId} woke for flow ${state.flowName}, which is not registered in this process; leaving it parked for a worker that registers the flow`,
+      `engine-store: run ${executionId} woke for flow ${state.flowName}, ${reason}`,
       { runId: executionId, flowName: state.flowName }
     )
   })
@@ -4096,6 +4126,7 @@ const admitIn = (
         executionId: options.executionId,
         stateJson: createdStateJson,
         payload,
+        outputContract: state.outputContract,
         lineageId: round.rootExecutionId,
         roundOrdinal: round.ordinal,
         ...(previousExecutionId === undefined
@@ -4167,6 +4198,7 @@ const admittedState = (
     // caller that discarded it detached the child on purpose. Nothing
     // later rewrites this.
     const onParentExit: OnParentExit = options.discard === true ? "detach" : "cancel"
+    const outputContract = outputContractOf(flow)
     return {
       version: 1,
       flowName: flow._tag,
@@ -4177,6 +4209,7 @@ const admittedState = (
         ? {}
         : { parentExecutionId: options.parent.executionId }),
       ...(flow.maxRounds === undefined ? {} : { maxRounds: flow.maxRounds }),
+      ...(outputContract === undefined ? {} : { outputContract }),
       origin,
       // A carried child replays the child its source opened at this
       // boundary, whole: its keys resolve to the copied attempts.
@@ -4425,6 +4458,8 @@ const admitRetry = (
         // A fresh retry id has no children, so its edge cannot close a cycle;
         // a joined one already holds this edge.
         const parentRecorded = yield* recordParentEdge(driver, admission).pipe(Effect.orDie)
+        // A retry is a new run, so it records the contract it will run under, not its source's.
+        const outputContract = outputContractOf(flow)
         const state: RunState = {
           version: 1,
           flowName: flow._tag,
@@ -4434,6 +4469,7 @@ const admitRetry = (
           onParentExit: options.parent === undefined ? "detach" : "cancel",
           ...(options.parent === undefined ? {} : { parentExecutionId: options.parent.executionId }),
           ...(flow.maxRounds === undefined ? {} : { maxRounds: flow.maxRounds }),
+          ...(outputContract === undefined ? {} : { outputContract }),
           origin,
           forkKeyRunIds: [options.source, ...(source.forkKeyRunIds ?? [])],
           retryFrom: retry
@@ -4448,6 +4484,7 @@ const admitRetry = (
           lineageId: options.executionId,
           roundOrdinal: 0,
           retryFrom: retry,
+          outputContract,
           onCreated: Effect.gen(function*() {
             yield* recordCreated(driver, flow, admission, createdStateJson)
             replayed = yield* copyAttempts({ from: options.source, to: options.executionId, attempts: seed.attempts })
@@ -4675,10 +4712,14 @@ type ExecuteOptions<Discard extends boolean> = Admission & {
 
 /** Admission must never create work the current host has no implementation for. */
 const requireRegistration = (driver: Driver, flow: Flow.Any) =>
-  driver.registrations.has(flow._tag)
+  registrationFor(driver, flow._tag, outputContractOf(flow)) !== undefined
     ? Effect.void
     : Effect.die(
-      new FlowEngine.FlowNotRegistered({ flowName: flow._tag, message: `Flow ${flow._tag} is not registered` })
+      new FlowEngine.FlowNotRegistered({
+        flowName: flow._tag,
+        message: `Flow ${flow._tag} is not registered` +
+          (driver.registrations.has(flow._tag) ? " with this output schema" : "")
+      })
     )
 
 const execute = Effect.fn("FlowEngine.execute")(
