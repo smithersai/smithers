@@ -1244,7 +1244,28 @@ export type Fork =
   }
   | { readonly _tag: "Stale" }
 
-/** pi's /fork: a new session holding `source`'s records before `turn`. `source` is only read. */
+/**
+ * The records a fork copies from `file`, saved by a tab of the conversation in `source` under `header`.
+ * A worker's request is saved before its file, so a missing or cut-short file holds none.
+ * A file that conversation does not own throws `Corrupt`.
+ */
+const forkedWorkerRecords = (source: string, header: Record | undefined, file: string): ReadonlyArray<Record> => {
+  const beside = dirname(source)
+  const cwd = header?.type === "session" ? header.cwd : beside
+  const saved = resolve(cwd, file)
+  if (lstatSync(saved, { throwIfNoEntry: false }) === undefined) return []
+  const path = isHeaderFor(header, cwd) ? workerPath(cwd, file, beside) : undefined
+  if (path === undefined) throw new Corrupt(saved, 1)
+  requireRegular(path)
+  const records = load(path)
+  if (records.length > 0 && !isHeaderFor(records[0], cwd)) throw new Corrupt(path, 1)
+  return records.filter((record) => record.type !== "session")
+}
+
+/**
+ * pi's /fork: a new session holding `source`'s records before `turn`. `source` is only read.
+ * Throws `Corrupt` when a tab names a saved worker that `source` does not own.
+ */
 export const fork = (source: string, cwd: string, turn: Turn): Fork => {
   const records = load(source)
   const at = records[turn.index]
@@ -1260,6 +1281,10 @@ export const fork = (source: string, cwd: string, turn: Turn): Fork => {
   for (const record of records) if (record.type === "tab") last.set(key(record.tab), record)
   const settled = new Set<TabRecord>()
   for (const record of before) if (record.type === "tab") settled.add(last.get(key(record.tab))!)
+  // Every worker is checked before any copy is written, so a refused fork leaves nothing behind.
+  const seeds = new Map(
+    [...settled].map(({ tab }) => [tab.file, forkedWorkerRecords(source, records[0], tab.file)] as const)
+  )
   const copies = new Map<string, string>()
   try {
     const kept = [...before, ...[...settled].filter((record) => !before.includes(record))].map((record): Record => {
@@ -1268,7 +1293,7 @@ export const fork = (source: string, cwd: string, turn: Turn): Fork => {
       if (!copies.has(original)) {
         const worker = create(cwd, "worker", {
           parent: original,
-          seed: existsSync(original) ? load(original).filter((record) => record.type !== "session") : []
+          seed: seeds.get(original)!
         })
         copies.set(original, worker.file)
       }
