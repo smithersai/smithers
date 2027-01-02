@@ -1,5 +1,5 @@
 import { KeyEvent } from "@opentui/core"
-import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test"
+import { afterEach, beforeEach, describe, expect, it, setSystemTime, spyOn } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
@@ -360,6 +360,50 @@ describe("session files", () => {
     expect(existsSync(healthy.file)).toBe(true)
     expect(Session.quarantine(malformed.file, error)).toContain(`Moved to ${basename(malformed.file)}.damaged.`)
     expect(existsSync(malformed.file)).toBe(false)
+  })
+
+  it("sets aside a conversation holding a line that is no record or lacks its required field", () => {
+    for (const record of [null, { type: "tab" }, { type: "shell", at: 2, excluded: false }]) {
+      const malformed = Session.create("/work/repo")
+      malformed.append({ type: "user", at: 1, text: "one" })
+      appendFileSync(malformed.file, `${JSON.stringify(record)}\n`)
+      const error = quarantineCause(() => Session.restore(Session.load(malformed.file)))
+      expect(Session.quarantine(malformed.file, error)).toContain(`Moved to ${basename(malformed.file)}.damaged.`)
+      expect(existsSync(malformed.file)).toBe(false)
+    }
+  })
+
+  it("leaves a conversation in place when an intact record is not supported", () => {
+    const intact = Session.create("/work/repo")
+    intact.append({ type: "user", at: 1, text: "one" })
+    // A contribution kind this version does not know: whole, but `restore` throws on it.
+    const contribution = { kind: "badge", badge: { id: "build" } }
+    appendFileSync(intact.file, `${JSON.stringify({ type: "contribution", owner: "runtime:cell", contribution })}\n`)
+    appendFileSync(intact.file, `${JSON.stringify({ type: "from-a-later-version", at: 2 })}\n`)
+    const before = readFileSync(intact.file)
+    const error = quarantineCause(() => Session.restore(Session.load(intact.file)))
+    expect(Session.quarantine(intact.file, error)).not.toContain("Moved to")
+    expect(readFileSync(intact.file).equals(before)).toBe(true)
+    expect(existsSync(`${intact.file}.damaged`)).toBe(false)
+    expect(Session.list("/work/repo")).toHaveLength(1)
+  })
+
+  it("leaves a conversation in place when a reducer throws on its intact records", () => {
+    const intact = Session.create("/work/repo")
+    intact.append({ type: "user", at: 1, text: "one" })
+    const before = readFileSync(intact.file)
+    const reducer = spyOn(Transcript, "user").mockImplementation(() => {
+      throw new Error("reducer regression")
+    })
+    try {
+      const error = quarantineCause(() => Session.restore(Session.load(intact.file)))
+      expect(Session.quarantine(intact.file, error)).not.toContain("Moved to")
+    } finally {
+      reducer.mockRestore()
+    }
+    expect(readFileSync(intact.file).equals(before)).toBe(true)
+    expect(existsSync(`${intact.file}.damaged`)).toBe(false)
+    expect(Session.list("/work/repo")).toHaveLength(1)
   })
 
   it("sets a damaged file aside without replacing one set aside before", () => {
@@ -1733,6 +1777,23 @@ describe("a shell command's launch", () => {
   }
   const outputs = (transcript: Transcript.Transcript) =>
     transcript.items.flatMap((item) => item.kind === "shell" ? [item.output] : [])
+
+  it("keeps a settled launch's row when its id repeats, and refuses every later result for that id", () => {
+    const restored = restoreLines(
+      { type: "shell-start", at: 2, id: "a", excluded: false },
+      { type: "shell", at: 3, id: "a", excluded: false, result: finished("first") },
+      { type: "shell-start", at: 4, id: "a", excluded: false },
+      { type: "shell", at: 5, id: "a", excluded: false, result: finished("second") },
+      { type: "shell", at: 6, id: "a", excluded: false, result: finished("third") }
+    )
+    const shells = restored.transcript.items.filter((item) => item.kind === "shell")
+    expect(shells.map((item) => [item.at, item.result])).toEqual([
+      [2, finished("first")],
+      [4, { command: "", output: "", exitCode: null, cancelled: true }]
+    ])
+    expect(restored.entries).toEqual([{ kind: "shell", text: Shell.contextText(finished("first")) }])
+    expect(restored.prompts).toEqual(["fix add", "!first"])
+  })
 
   it("keeps rows in launch order, and entries and prompts in completion order, when launches settle in reverse", () => {
     const restored = restoreLines(

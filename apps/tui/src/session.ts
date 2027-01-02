@@ -1072,23 +1072,43 @@ export const lastTurn = (file: string): ReadonlyArray<Record> | undefined => {
   }
 }
 
+/** The field a record of each type cannot be read without. A type not named here is never called malformed. */
+const required: ReadonlyMap<string, string> = new Map([
+  ["panel", "panel"],
+  ["card", "panel"],
+  ["contribution", "contribution"],
+  ["tab", "tab"],
+  ["flow", "run"],
+  ["flow-command", "command"],
+  ["monitor", "monitor"],
+  ["patch", "receipt"],
+  ["user", "text"],
+  ["event", "event"],
+  ["outcome", "outcome"],
+  ["shell", "result"],
+  ["queued", "prompt"]
+])
+
+/** Whether a parsed line is no record at all, or lacks the field its type requires. */
+const isMalformed = (record: unknown): boolean => {
+  if (typeof record !== "object" || record === null) return true
+  const field = required.get((record as Record).type)
+  if (field === undefined) return false
+  const value: unknown = Reflect.get(record, field)
+  return value === undefined || value === null
+}
+
 /**
- * Whether `file` itself is damaged: `error` names an unreadable line of it, or its records parse but do
- * not restore. A failed read, another file's damage or a defect elsewhere is no proof of that.
+ * Whether `file` itself is damaged: `error` names an unreadable line of it, or one of its records is malformed.
+ * A failed read, another file's damage, or intact records that do not restore are no proof of that: a reducer
+ * defect or a record from a later version must never hide a conversation.
  */
 const provesDamage = (file: string, error: unknown): boolean => {
   if (error instanceof Corrupt) return error.file === file
-  let records: ReadonlyArray<Record>
   try {
-    records = load(file)
+    return load(file).some(isMalformed)
   } catch {
     return false
-  }
-  try {
-    restore(recover(records).records)
-    return false
-  } catch {
-    return true
   }
 }
 
@@ -1468,7 +1488,7 @@ export const restore = (records: ReadonlyArray<Record>): {
   }
   /** Each launched `!cmd`'s row and the index it was placed at, by the id its result names. */
   const launches = new Map<string, { readonly row: Transcript.Item; readonly at: number }>()
-  /** Results that name a launch they cannot settle. */
+  /** Launches that repeat an id, and results that name a launch they cannot settle. */
   const refused = unpaired(records)
   const entries: Array<Context.Entry> = []
   const prompts: Array<string> = []
@@ -1579,7 +1599,9 @@ export const restore = (records: ReadonlyArray<Record>): {
         const at = transcript.items.length
         // A display name only: a result replaces it with its own command, and it is never a prompt or context.
         foldShell(at, (one) => Transcript.shellStart(one, launchLabel(record) ?? "", record.excluded, record.at))
-        launches.set(record.id, { row: transcript.items[at]!, at })
+        // A repeated launch keeps its own row but never takes the first one's slot. Which of them a later result
+        // belongs to is unknown, so `unpaired` refuses it and each row still open reads unconfirmed.
+        if (!refused.has(record)) launches.set(record.id, { row: transcript.items[at]!, at })
         break
       }
       case "shell": {
